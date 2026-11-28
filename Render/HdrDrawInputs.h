@@ -240,4 +240,11 @@ namespace Dark
         return addHdrCopyPasses(b, copyName, drawName, copy, uses, std::forward<CopyExec>(copyExec), std::forward<Exec>(exec));
     }
 
+    template <class CopyExec, class Exec> bool addHdrCopyDepthWritePasses(FeatureBuilder& b, const char* copyName, const char* drawName, const HdrTransientCopy& copy, CopyExec&& copyExec, Exec&& exec)
+    {
+        HdrDrawUses uses;
+        uses.depthWrite = true;
+        return addHdrCopyPassesImpl(b, copyName, drawName, Rg::TextureHandle{}, &copy, uses, std::forward<CopyExec>(copyExec), std::forward<Exec>(exec));
+    }
+
 } // namespace Dark

@@ -863,7 +863,8 @@ void SandboxFrame::render()
                 ag->prevWorld      = worldMat;
                 ag->prevWorldValid = true;
             }
-            lateDepthWrite = m_camouflage.pipeline().drawModel(cmd, sceneTable, gpu, worldDraws.skinRing, *model, pose, worldMat, viewProj, camPos, app().m_sceneWorld.cloudTime, fill);
+            lateDepthWrite = m_camouflage.pipeline().drawModel(cmd, sceneTable, app().renderer().width(), app().renderer().height(), gpu, worldDraws.skinRing, *model, pose, worldMat, viewProj, camPos,
+                                                               app().m_sceneWorld.cloudTime, fill);
         }
     };
     m_camouflage.setFrameDraw(app().m_vision.camouflage ? CamouflageFeature::Draw::of(drawBody) : CamouflageFeature::Draw{});
