@@ -191,15 +191,20 @@ namespace Dark
                 resetAutoExposure(*ae->state);
                 meter = false;
             }
-            else if (deferredMeter)
+            else
             {
-                // Resize drops the 1x1. Zero the correction before this frame can apply a stale sample.
-                if (s.syncAutoExposureSize(*m_renderer))
-                    resetAutoExposure(*ae->state);
-                const float measured = (ae->settings->mode == ExposureMode::Auto && !ae->hold) ? s.m_autoExposure.readMeasuredLuma(m_renderer->frameIndex()) : 0.0f;
-                *ae->result          = adaptExposure(*ae->state, measured, exposure, ae->dt, *ae->settings);
-                exposure             = ae->result->finalExposure;
-                meter                = ae->settings->mode == ExposureMode::Auto && !ae->hold;
+                // Wanting a measurement is independent of being able to take one: the pass builder logs a
+                // skipped meter only when it is asked to meter. Adaptation runs only when it can.
+                meter = ae->settings->mode == ExposureMode::Auto && !ae->hold;
+                if (deferredMeter)
+                {
+                    // Resize drops the 1x1. Zero the correction before this frame can apply a stale sample.
+                    if (s.syncAutoExposureSize(*m_renderer))
+                        resetAutoExposure(*ae->state);
+                    const float measured = meter ? s.m_autoExposure.readMeasuredLuma(m_renderer->frameIndex()) : 0.0f;
+                    *ae->result          = adaptExposure(*ae->state, measured, exposure, ae->dt, *ae->settings);
+                    exposure             = ae->result->finalExposure;
+                }
             }
             tonemap.exposure = exposure;
         }

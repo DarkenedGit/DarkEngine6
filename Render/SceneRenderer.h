@@ -405,8 +405,9 @@ private:
     // The Post entry with declared uses (render-graph plan Phase 6 part 2): meter (when requested)
     // -> bloom -> TAA -> motion blur -> tonemap, each step its own graph pass binding a
     // descriptor-ring table, so the graph plans every barrier. tonemap.usePostHdr is set here.
-    // meterAutoExposure records this frame's 1x1. The entry adapts tonemap.exposure from the
-    // previous sample before the call (CoreAutoExposure), so bloom and tonemap share that exposure.
+    // meterAutoExposure asks for this frame's 1x1 (skipped, and logged once, when the pipeline cannot
+    // meter). The entry adapts tonemap.exposure from the previous sample before the call (CoreAutoExposure),
+    // so bloom and tonemap share that exposure.
     // FrameView::holdTemporal (see requestHistories) forces a TAA reset and skips motion blur so a
     // strobe is not smeared. Runs while execute() builds the graph, before any pass executes: the
     // settings and the previous view-proj are captured now, but `viewProj` is read when the passes

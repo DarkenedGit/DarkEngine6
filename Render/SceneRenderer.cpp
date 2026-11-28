@@ -1101,8 +1101,7 @@ void SceneRenderer::addPostPasses(FeatureBuilder& b, Renderer& renderer, const M
     };
 
     // ---- Auto exposure: reduce -> downsample chain -> copy the 1x1 into this frame's readback.
-    // The levels are graph transients: without a transient heap nothing is metered and the host (which
-    // asks the same canMeter) applies no correction, as with an invalid pipeline. The readbacks persist.
+    // The readbacks outlive the per-frame levels.
     const uint32_t meterLevels = meterAutoExposure && !m_setup.disabled.has(EnginePass::AutoExposure) && m_autoExposure.canMeter(renderer.targets(), true)
                                      ? AutoExposurePipeline::levelCount(renderer.width(), renderer.height())
                                      : 0u;
