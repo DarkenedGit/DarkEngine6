@@ -479,6 +479,7 @@ private:
     Rg::HistoryTargets m_ssrHistory;
     bool           m_autoExposureEnabled    = false;
     bool               m_loggedGtaoNoHeap       = false;
+    bool               m_loggedSsrNoHeap        = false;
     bool           m_initialized            = false;
     CoreFrameInputs m_coreFrame{};
     CoreEntry          m_coreEntries[kCoreEntryCount]{

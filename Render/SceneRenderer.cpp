@@ -548,9 +548,17 @@ void SceneRenderer::addSsrPasses(FeatureBuilder& b, Renderer& renderer, const Ca
     const HistoryView   history  = renderer.targets() ? renderer.targets()->historyView(m_ssrHistory) : HistoryView{};
     const bool          run      = drawSettings.enabled && m_ssr.isValid() && renderer.device() != nullptr && renderer.depthSrvCpu().ptr != 0 && renderer.attribSrvCpu().ptr != 0 &&
                      renderer.velocitySrvCpu().ptr != 0 && depth.valid() && attrib.valid() && velocity.valid() && histCurr.valid() && history.valid();
+    // Half is a graph transient: without a transient heap SSR takes the disabled path below (lighting
+    // binds its dummy), never skipping the frame or the other core passes. SsrCapture needs no heap.
+    const bool heap = renderer.targets() && renderer.targets()->transientsReady();
+    if (run && !heap && !m_loggedSsrNoHeap)
+    {
+        m_loggedSsrNoHeap = true;
+        DE_LOG_ERROR(LogCategory::Render, "SceneRenderer: no transient heap — SSR skipped (logs once)");
+    }
     Renderer* const    rr  = &renderer;
     SsrPipeline* const ssr = &m_ssr;
-    if (!run)
+    if (!run || !heap)
     {
         markHistoryUnwritten(m_ssrHistory, "Ssr");
         // Disabled outputs: lighting binds the dummy. The pass keeps the list entry (the order check
@@ -570,7 +578,7 @@ void SceneRenderer::addSsrPasses(FeatureBuilder& b, Renderer& renderer, const Ca
     const bool                        debug     = renderer.debugState().ssrDebug == 2;
 
     const auto          importSsr = [&](SsrTarget t) { return importTracked(b.graph(), SsrPipeline::name(t), ssr->resource(t), textureViews(ssr->srv(t), ssr->rtv(t))); };
-    TextureHandle       half      = importSsr(SsrTarget::Half);
+    TextureHandle       half;
     TextureHandle       full      = importSsr(SsrTarget::Full);
     const TextureHandle scene     = importSsr(ssr->sceneColorRead()); // last frame's capture
     TextureHandle       conf      = debug ? importSsr(SsrTarget::Debug) : TextureHandle{};
@@ -586,13 +594,15 @@ void SceneRenderer::addSsrPasses(FeatureBuilder& b, Renderer& renderer, const Ca
             d.depth  = pb.read(depth, Use::PixelSrv);
             d.attrib = pb.read(attrib, Use::PixelSrv);
             d.scene  = pb.read(scene, Use::PixelSrv);
-            d.half = half = pb.write(half, Use::RenderTarget);
+            d.half = half = pb.write(pb.create(SsrPipeline::name(SsrTarget::Half), SsrPipeline::halfDesc()), Use::RenderTarget);
         },
         [ssr, rr, cam, havePrev, prev, env, drawSettings, resetHistory](PassContext& c, const Trace& d)
         {
             profileGpuBegin(c.cmd(), "SSR", ProfileColor::Ssr);
-            const SsrFrameParams params = ssr->uploadParams(*cam, havePrev ? prev : cam->GetViewProj(), env, drawSettings, resetHistory, static_cast<uint32_t>(rr->frameIndex()));
-            ssr->drawStep(c.cmd(), SsrStep::Trace, params, rgSrvTable(c, { d.depth, d.attrib, d.scene, d.scene, d.scene }), rgRtv(c, d.half));
+            const uint32_t       halfW  = c.width(d.half);
+            const uint32_t       halfH  = c.height(d.half);
+            const SsrFrameParams params = ssr->uploadParams(*cam, havePrev ? prev : cam->GetViewProj(), env, drawSettings, resetHistory, static_cast<uint32_t>(rr->frameIndex()), halfW, halfH);
+            ssr->drawTrace(c.cmd(), params, rgSrvTable(c, { d.depth, d.attrib, d.scene, d.scene, d.scene }), rgRtv(c, d.half), halfW, halfH);
         });
 
     struct Upsample

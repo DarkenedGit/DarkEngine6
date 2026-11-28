@@ -117,10 +117,11 @@ namespace Dark
     SsrRaySetup ssrSetupDda(const Math::Vector3f& worldPos, const Math::Vector3f& R, const Math::Matrix4f& viewProj, float nearZ, float resX, float resY,
                             float rayLength);
 
-    // SSR's own targets, imported into the frame graph each frame (render-graph plan Phase 6 part 3).
+    // SSR's targets. Full, the capture ping-pong and Debug are registered and imported each frame; Half
+    // is a per-frame graph transient (halfDesc), so only name() applies to it.
     enum class SsrTarget : uint8_t
     {
-        Half,        // trace output (ceil half res)
+        Half,        // trace output (ceil half res), transient
         Full,        // upsample + temporal output, read by lighting
         SceneColor0, // capture ping-pong (ceil half res), read by the next trace and by water
         SceneColor1,
@@ -128,13 +129,12 @@ namespace Dark
     };
 
     // One draw. Each is its own declared graph pass binding one ring table of kSrvCount SRVs:
-    //   trace:    depth, attrib, scene color, scene color, scene color -> Half
+    //   trace:    depth, attrib, scene color, scene color, scene color -> Half (drawTrace)
     //   upsample: Half, depth, attrib, history prev, velocity          -> Full + history curr (MRT)
     //   debug:    Full x5                                              -> Debug
     //   capture:  scene HDR x5                                         -> the capture target
     enum class SsrStep : uint8_t
     {
-        Trace,
         Upsample,
         Debug,
         Capture,
@@ -180,19 +180,27 @@ namespace Dark
         SsrPipeline(const SsrPipeline&)            = delete;
         SsrPipeline& operator=(const SsrPipeline&) = delete;
 
-        // Graph targets (render-graph plan Phase 5): Half/SceneColor0/1 (ceil half), Full and Debug are
-        // registered output-relative; Renderer::resize recreates them. The temporal history is the
-        // graph's SsrHistory pair (historyDesc), passed to draw. `targets` must outlive this.
+        // Full, Debug and SceneColor0/1 (ceil half) are registered output-relative; Renderer::resize
+        // recreates them. They are read outside the trace/upsample passes (lighting, the SSR tile, water
+        // and the next frame's trace), so they are not transients. Half is written by Trace and read only
+        // by Upsample in one frame: a graph transient (halfDesc: ceil half res, the size of the captures).
+        // The temporal history is the graph's SsrHistory pair (historyDesc), passed to draw. `targets`
+        // must outlive this.
         bool create(GraphTargets& targets);
         void release();
-        static Rg::TargetDesc historyDesc();
+        static Rg::TargetDesc  historyDesc();
+        static Rg::TextureDesc halfDesc();
 
         // Declared graph passes (render-graph plan Phase 6 part 3). The uploads write this frame's
         // constants (call them from the step's execute: the camera is jittered by then).
-        SsrFrameParams uploadParams(const Camera3D& camera, const Math::Matrix4f& prevViewProj, const IEnvironmentProvider* env, const SsrSettings& settings, bool resetHistory, uint32_t frameIndex);
+        // halfW/halfH are the graph-resolved extents of this frame's Half transient.
+        SsrFrameParams uploadParams(const Camera3D& camera, const Math::Matrix4f& prevViewProj, const IEnvironmentProvider* env, const SsrSettings& settings, bool resetHistory, uint32_t frameIndex,
+                                    uint32_t halfW, uint32_t halfH);
         SsrFrameParams uploadCaptureParams(uint32_t frameIndex);
         SsrFrameParams paramsAddress(uint32_t frameIndex) const; // what uploadParams returned this frame
-        // Records `step` into rtv (and historyRtv for Upsample) from `table`. No barriers.
+        // Record one draw from `table`. No barriers. drawTrace draws into the Half transient's rtv at its
+        // graph-resolved extents; drawStep records `step` into rtv (and historyRtv for Upsample).
+        void drawTrace(ID3D12GraphicsCommandList* cmd, const SsrFrameParams& params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_CPU_DESCRIPTOR_HANDLE halfRtv, uint32_t halfW, uint32_t halfH) const;
         void drawStep(ID3D12GraphicsCommandList* cmd, SsrStep step, const SsrFrameParams& params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
                       D3D12_CPU_DESCRIPTOR_HANDLE historyRtv = {}) const;
 
@@ -218,7 +226,10 @@ namespace Dark
         bool               createTargets();
         void resetTargets();
         const GraphTarget& target(SsrTarget which) const;
-        void               fillParams(SsrGpuParams& out, const Camera3D& camera, const Math::Matrix4f& prevViewProj, const SsrSettings& settings, bool resetHistory, uint32_t frameIndex) const;
+        void fillParams(SsrGpuParams& out, const Camera3D& camera, const Math::Matrix4f& prevViewProj, const SsrSettings& settings, bool resetHistory, uint32_t frameIndex, uint32_t halfW,
+                        uint32_t halfH) const;
+        void drawFullscreen(ID3D12GraphicsCommandList* cmd, ID3D12PipelineState* pso, UINT nRtv, const D3D12_CPU_DESCRIPTOR_HANDLE* rtvs, uint32_t w, uint32_t h, const SsrFrameParams& params,
+                            D3D12_GPU_DESCRIPTOR_HANDLE table) const;
 
         GraphTargets*                m_targets = nullptr;
         ComPtr<ID3D12RootSignature>  m_rootSignature;
@@ -229,7 +240,6 @@ namespace Dark
         ComPtr<ID3D12Resource>       m_cbUpload;
         uint8_t*                     m_cbMapped = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS    m_cbGpu    = 0;
-        GraphTarget                  m_half;
         GraphTarget                  m_full;
         GraphTarget                  m_sceneColor[2];
         GraphTarget                  m_debug;
