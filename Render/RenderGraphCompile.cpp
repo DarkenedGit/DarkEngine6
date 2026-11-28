@@ -1041,6 +1041,7 @@ namespace Dark::Rg
             f.value(r.lifetime);
             f.value(r.tex.sizeMode);
             f.value(r.tex.scale);
+            f.value(r.tex.rounding);
             f.value(r.width);
             f.value(r.height);
             f.value(r.tex.mips);
