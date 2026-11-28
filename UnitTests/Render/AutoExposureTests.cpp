@@ -166,21 +166,21 @@ TEST(AutoExp, PipelineCreates)
     if (!device)
         GTEST_SKIP() << "no WARP device at FL 12_1";
 
-    // Graph targets (render-graph plan Phase 5): the pyramid follows GraphTargets::resizeAfterDrain.
+    // The levels are per-frame graph transients: only the readbacks exist outside a frame.
     Dark::GraphTargets targets;
     ASSERT_TRUE(targets.init(device.Get(), 1280, 720));
     Dark::AutoExposurePipeline pipeline;
     ASSERT_TRUE(pipeline.create(targets, nullptr));
     EXPECT_TRUE(pipeline.isValid());
-    const uint64_t generation = pipeline.generation();
+    EXPECT_FALSE(pipeline.noteOutputSize(1280, 720)); // the first call only records
     ASSERT_TRUE(targets.resizeAfterDrain(1280, 720));
-    EXPECT_EQ(pipeline.generation(), generation); // same size: nothing recreated
+    EXPECT_FALSE(pipeline.noteOutputSize(1280, 720)); // same size: nothing dropped
     EXPECT_FLOAT_EQ(pipeline.readMeasuredLuma(0), 0.0f);
     pipeline.invalidateReadback();
     EXPECT_FLOAT_EQ(pipeline.readMeasuredLuma(1), 0.0f);
 
     ASSERT_TRUE(targets.resizeAfterDrain(800, 600));
-    EXPECT_NE(pipeline.generation(), generation);
+    EXPECT_TRUE(pipeline.noteOutputSize(800, 600));
     EXPECT_TRUE(pipeline.isValid());
     EXPECT_FLOAT_EQ(pipeline.readMeasuredLuma(0), 0.0f);
     pipeline.release();

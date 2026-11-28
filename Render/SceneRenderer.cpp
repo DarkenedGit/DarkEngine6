@@ -150,7 +150,6 @@ bool SceneRenderer::createPostPipelines(Renderer& renderer, const char* tag)
     {
         if (!targets || !m_autoExposure.create(*targets, &renderer))
             DE_LOG_WARN(LogCategory::Render, "{}: AutoExposurePipeline create failed — exposure correction stays 0", tag);
-        m_autoExposureGeneration = m_autoExposure.isValid() ? m_autoExposure.generation() : 0;
     }
     if (!targets || !m_gtao.create(*targets))
         DE_LOG_WARN(LogCategory::Render, "{}: GtaoPipeline create failed — SSAO disabled", tag);
@@ -258,7 +257,6 @@ void SceneRenderer::shutdown()
     m_taaHistory               = {};
     m_gtaoHistory              = {};
     m_ssrHistory               = {};
-    m_autoExposureGeneration   = 0;
     m_autoExposureEnabled      = false;
     m_colorRemapCb.destroy();
     m_initialized              = false;
@@ -1054,16 +1052,11 @@ void SceneRenderer::drawDecalsPass(Rg::PassContext& c, Renderer& renderer, const
 
 bool SceneRenderer::syncAutoExposureSize(Renderer& renderer)
 {
-    // Renderer::resize recreates the pyramid (one GPU drain for every graph target); this only
-    // notices that through the generation and drops the stale 1x1. No wait here.
+    // A resize makes the stored 1x1 stale (the pyramid is rebuilt per frame at the output size); this
+    // notices the new size and drops it. No wait here.
     if (!m_autoExposureEnabled || !m_autoExposure.isValid())
         return false;
-    const uint64_t generation = m_autoExposure.generation();
-    if (generation == m_autoExposureGeneration)
-        return false;
-    m_autoExposureGeneration = generation;
-    m_autoExposure.invalidateReadback();
-    return true;
+    return m_autoExposure.noteOutputSize(renderer.width(), renderer.height());
 }
 
 void SceneRenderer::addPostPasses(FeatureBuilder& b, Renderer& renderer, const Math::Matrix4f& viewProj, TonemapSettings tonemap, bool meterAutoExposure)
@@ -1108,13 +1101,16 @@ void SceneRenderer::addPostPasses(FeatureBuilder& b, Renderer& renderer, const M
     };
 
     // ---- Auto exposure: reduce -> downsample chain -> copy the 1x1 into this frame's readback.
-    if (meterAutoExposure && !m_setup.disabled.has(EnginePass::AutoExposure) && m_autoExposure.prepare())
+    // The levels are graph transients: without a transient heap nothing is metered and the host (which
+    // asks the same canMeter) applies no correction, as with an invalid pipeline. The readbacks persist.
+    const uint32_t meterLevels = meterAutoExposure && !m_setup.disabled.has(EnginePass::AutoExposure) && m_autoExposure.canMeter(renderer.targets(), true)
+                                     ? AutoExposurePipeline::levelCount(renderer.width(), renderer.height())
+                                     : 0u;
+    if (meterLevels > 0)
     {
         AutoExposurePipeline* ae     = &m_autoExposure;
-        const uint32_t        levels = ae->levelCount();
-        TextureHandle         level[AutoExposurePipeline::kMaxLevels]{};
-        for (uint32_t i = 0; i < levels; ++i)
-            level[i] = importTracked(g, AutoExposurePipeline::levelName(i), ae->levelResource(i), textureViews(ae->levelSrv(i), ae->levelRtv(i)));
+        const uint32_t        levels = meterLevels;
+        TextureHandle         level[AutoExposurePipeline::kMaxLevels]{}; // each created by the pass that first draws it
 
         struct Reduce
         {
@@ -1126,29 +1122,28 @@ void SceneRenderer::addPostPasses(FeatureBuilder& b, Renderer& renderer, const M
             [&](PassBuilder& pb, Reduce& d) {
                 d.hdr   = pb.read(hdr, Use::PixelSrv);
                 d.depth = pb.read(depth, Use::PixelSrv);
-                d.dst = level[0] = pb.write(level[0], Use::RenderTarget);
+                d.dst = level[0] = pb.write(pb.create(AutoExposurePipeline::levelName(0), AutoExposurePipeline::levelDesc(0)), Use::RenderTarget);
             },
             [ae, width, height, openScope](PassContext& c, const Reduce& d) {
                 if (openScope)
                     profileGpuBegin(c.cmd(), "Post", ProfileColor::Post);
                 profileGpuBegin(c.cmd(), "Auto Exposure", ProfileColor::AutoExposure);
-                ae->drawReduce(c.cmd(), rgSrvTable(c, { d.hdr, d.depth }), width, height);
+                ae->drawReduce(c.cmd(), rgSrvTable(c, { d.hdr, d.depth }), rgRtv(c, d.dst), c.width(d.dst), c.height(d.dst), width, height);
             });
         for (uint32_t i = 1; i < levels; ++i)
         {
             struct Down
             {
                 TextureHandle src, dst;
-                uint32_t      index;
             };
             b.addPass<Down>(
                 "Post.AutoExposure.Down",
-                [&](PassBuilder& pb, Down& d) {
+                [&](PassBuilder& pb, Down& d)
+                {
                     d.src = pb.read(level[i - 1], Use::PixelSrv);
-                    d.dst = level[i] = pb.write(level[i], Use::RenderTarget);
-                    d.index          = i;
+                    d.dst = level[i] = pb.write(pb.create(AutoExposurePipeline::levelName(i), AutoExposurePipeline::levelDesc(i)), Use::RenderTarget);
                 },
-                [ae](PassContext& c, const Down& d) { ae->drawDownsample(c.cmd(), d.index, rgSrvTable(c, { d.src })); });
+                [ae](PassContext& c, const Down& d) { ae->drawDownsample(c.cmd(), rgSrvTable(c, { d.src }), rgRtv(c, d.dst), c.width(d.dst), c.height(d.dst), c.width(d.src), c.height(d.src)); });
         }
         struct Readback
         {
@@ -1156,12 +1151,14 @@ void SceneRenderer::addPostPasses(FeatureBuilder& b, Renderer& renderer, const M
         };
         b.addPass<Readback>(
             "Post.AutoExposure.Readback",
-            [&](PassBuilder& pb, Readback& d) {
+            [&](PassBuilder& pb, Readback& d)
+            {
                 pb.flags(Rg::PassFlags::SideEffect); // the CPU reads the copy next time this frame index runs
                 d.last = pb.read(level[levels - 1], Use::CopySrc);
             },
-            [ae, rr](PassContext& c, const Readback&) {
-                ae->copyToReadback(c.cmd(), rr->frameIndex());
+            [ae, rr](PassContext& c, const Readback& d)
+            {
+                ae->copyToReadback(c.cmd(), rr->frameIndex(), c.resource(d.last));
                 profileGpuEnd(c.cmd()); // Auto Exposure
             });
     }

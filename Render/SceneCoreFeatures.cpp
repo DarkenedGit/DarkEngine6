@@ -182,7 +182,7 @@ namespace Dark
             float exposure            = ae->envExposure;
             *ae->result               = {};
             ae->result->finalExposure = exposure;
-            const bool deferredMeter  = s.m_autoExposure.isValid();
+            const bool deferredMeter  = s.m_autoExposure.canMeter(m_renderer->targets());
             if (s.m_setup.disabled.has(EnginePass::AutoExposure))
             {
                 // No samples this frame: drop the readback and the CPU state so the first frame back

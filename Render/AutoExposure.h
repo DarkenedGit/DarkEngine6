@@ -80,30 +80,37 @@ public:
     AutoExposurePipeline(const AutoExposurePipeline&)            = delete;
     AutoExposurePipeline& operator=(const AutoExposurePipeline&) = delete;
 
-    // Graph targets (render-graph plan Phase 5): the level chain is registered output-relative and
-    // Renderer::resize recreates it (generation() changes). The readbacks are D3D12MA buffers whose
-    // release `renderer` defers behind the frame fence (null: released at once, GPU idle; tests).
+    // Builds the pipelines and the two readback buffers (D3D12MA, released behind the frame fence
+    // through `renderer`; null: released at once, GPU idle; tests). The level chain is graph
+    // transients, one per metered frame, so nothing else is registered. The readbacks, their written
+    // flags and the host's adapted EV are the only state that outlives a frame.
     bool create(GraphTargets& targets, Renderer* renderer);
-    uint64_t generation() const; // changes when a resize recreated the pyramid
 
-    // Metering as graph passes (render-graph plan Phase 6 part 2): reduce (HDR + depth -> level 0),
-    // one downsample per level, then the copy of the 1x1 into this frame's readback slot. No step
-    // records a barrier; the passes declare the levels. prepare() once per frame before the levels
-    // are imported: picks up a recreated pyramid; false (logged once) when metering cannot run.
-    bool prepare() const;
-    uint32_t                    levelCount() const; // levels drawn: the last one is 1x1
-    uint32_t                    levelWidth(UINT index) const;
-    uint32_t                    levelHeight(UINT index) const;
-    ID3D12Resource*             levelResource(UINT index) const;
-    D3D12_CPU_DESCRIPTOR_HANDLE levelSrv(UINT index) const;
-    D3D12_CPU_DESCRIPTOR_HANDLE levelRtv(UINT index) const;
-    static const char*          levelName(UINT index); // the registered target's name
+    // Level k as a graph transient: output-relative at 1 / (4 * 2^k) (graph sizes floor with a 1 pixel
+    // minimum), RG32F. `levelName` is a literal.
+    static Rg::TextureDesc levelDesc(UINT index);
+    static const char*     levelName(UINT index);
+    // Levels drawn for an output of w x h: the pyramid ends at the first 1x1 level. 0 when it never
+    // reaches 1x1 within kMaxLevels (metering refuses).
+    static uint32_t levelCount(uint32_t outputWidth, uint32_t outputHeight);
+
+    // True when metering can run this frame: a valid pipeline and a transient heap. False otherwise;
+    // the host then applies no correction, as with an invalid pipeline. `logSkip`: log the reason
+    // once (the frame that asked for metering, not the host's per-frame query).
+    bool canMeter(const GraphTargets* targets, bool logSkip = false) const;
+    // The output size the pyramid is built for. True (and the readback is dropped) when it differs
+    // from the last call: a resize makes the stored 1x1 stale. The first call only records.
+    bool noteOutputSize(uint32_t width, uint32_t height);
+
+    // Metering as graph passes: reduce (HDR + depth -> level 0), one downsample per level, then the
+    // copy of the last level into this frame's readback slot. No step records a barrier; the passes
+    // declare the levels, whose RTVs and extents come from the graph (PassContext).
     // hdrDepth: ring table of the scene HDR and depth SRVs; srcW x srcH is the HDR size.
-    void drawReduce(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE hdrDepth, uint32_t srcW, uint32_t srcH) const;
-    // Level dst - 1 (ring table `src`) -> level dst.
-    void drawDownsample(ID3D12GraphicsCommandList* cmd, UINT dst, D3D12_GPU_DESCRIPTOR_HANDLE src) const;
-    // The last level (in COPY_SOURCE) -> readback slot frameIndex % kFrameCount.
-    void copyToReadback(ID3D12GraphicsCommandList* cmd, uint32_t frameIndex);
+    void drawReduce(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE hdrDepth, D3D12_CPU_DESCRIPTOR_HANDLE rtv, uint32_t dstW, uint32_t dstH, uint32_t srcW, uint32_t srcH) const;
+    // Previous level (ring table `src`, srcW x srcH) -> `rtv` (dstW x dstH).
+    void drawDownsample(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE src, D3D12_CPU_DESCRIPTOR_HANDLE rtv, uint32_t dstW, uint32_t dstH, uint32_t srcW, uint32_t srcH) const;
+    // `last` (the 1x1 level, in COPY_SOURCE) -> readback slot frameIndex % kFrameCount.
+    void copyToReadback(ID3D12GraphicsCommandList* cmd, uint32_t frameIndex, ID3D12Resource* last);
     // 0 when this slot has not completed a copy, or the weight was 0.
     float readMeasuredLuma(uint32_t frameIndex) const;
     // Next reads return 0 until a later meter() completes. Does not change GPU memory.
@@ -117,22 +124,22 @@ private:
     static constexpr UINT kConstantCount = 4;
 
     bool createPsos(ID3D12Device* device);
-    bool createTargets(ID3D12Device* device);
-    void resetTargets();
+    bool createReadbacks(GraphTargets& targets);
+    void resetReadbacks();
     void drawLevel(ID3D12GraphicsCommandList* cmd, ID3D12RootSignature* root, ID3D12PipelineState* pso, D3D12_GPU_DESCRIPTOR_HANDLE table,
                    D3D12_CPU_DESCRIPTOR_HANDLE rtv, uint32_t dstW, uint32_t dstH, uint32_t srcW, uint32_t srcH) const;
 
-    GraphTargets*                m_targets  = nullptr;
     Renderer*                    m_renderer = nullptr; // deferRelease for the readbacks
     ComPtr<ID3D12RootSignature>  m_rootReduce;
     ComPtr<ID3D12RootSignature>  m_rootDownsample;
     ComPtr<ID3D12PipelineState>  m_psoReduce;
     ComPtr<ID3D12PipelineState>  m_psoDownsample;
-    mutable GraphTarget          m_levels[kMaxLevels]{};
     GpuResource                  m_readback[kFrameCount]{};
     void*                        m_readbackMapped[kFrameCount]{};
     bool                         m_slotWritten[kFrameCount]{};
-    mutable bool                 m_loggedSkip = false;
+    uint32_t                     m_outputWidth  = 0;
+    uint32_t                     m_outputHeight = 0;
+    mutable bool                 m_loggedSkip   = false;
 };
 
 } // namespace Dark

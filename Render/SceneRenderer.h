@@ -413,8 +413,8 @@ private:
     // execute (hosts fill it in their GBuffer pass), so it must outlive execute(). Call
     // endCameraFrame after execute().
     void addPostPasses(FeatureBuilder& b, Renderer& renderer, const Math::Matrix4f& viewProj, TonemapSettings tonemap, bool meterAutoExposure = false);
-    // True when Renderer::resize recreated the meter's pyramid since the last call: the readback was
-    // dropped, and the Post entry zeroes the host's stored EV before adapting. Never waits.
+    // True when the output size changed since the last call: the readback was dropped, and the Post
+    // entry zeroes the host's stored EV before adapting. Never waits.
     bool syncAutoExposureSize(Renderer& renderer);
 
     bool wantsTaa(const Renderer& renderer) const;
@@ -476,7 +476,6 @@ private:
     Rg::HistoryTargets m_taaHistory;
     Rg::HistoryTargets m_gtaoHistory;
     Rg::HistoryTargets m_ssrHistory;
-    uint64_t       m_autoExposureGeneration = 0;
     bool           m_autoExposureEnabled    = false;
     bool           m_initialized            = false;
     CoreFrameInputs m_coreFrame{};
