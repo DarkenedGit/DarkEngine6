@@ -32,9 +32,6 @@ namespace Dark
             rt.BlendOpAlpha                    = D3D12_BLEND_OP_ADD;
         }
 
-        const char* const kMipNames[BloomPipeline::kMipCount] = {
-            "DE.Bloom.Extract", "DE.Bloom.Down0", "DE.Bloom.Down1", "DE.Bloom.Down2", "DE.Bloom.Down3", "DE.Bloom.Down4",
-        };
     } // namespace
 
     BloomPipeline::~BloomPipeline()
@@ -42,20 +39,8 @@ namespace Dark
         release();
     }
 
-    void BloomPipeline::resetTargets()
-    {
-        for (GraphTarget& mip : m_mips)
-        {
-            if (m_targets)
-                m_targets->unregisterTarget(mip);
-            mip = {};
-        }
-    }
-
     void BloomPipeline::release()
     {
-        resetTargets();
-        m_targets = nullptr;
         m_psoExtract.Reset();
         m_psoDownsample.Reset();
         m_psoUpsample.Reset();
@@ -65,47 +50,7 @@ namespace Dark
 
     bool BloomPipeline::isValid() const
     {
-        return m_psoExtract != nullptr && m_targets != nullptr && m_targets->resource(m_mips[0].id) != nullptr;
-    }
-
-    uint32_t BloomPipeline::mipWidth(UINT index) const
-    {
-        return m_targets->width(m_mips[index].id);
-    }
-
-    uint32_t BloomPipeline::mipHeight(UINT index) const
-    {
-        return m_targets->height(m_mips[index].id);
-    }
-
-    bool BloomPipeline::prepare() const
-    {
-        if (!m_targets)
-            return false;
-        // A recreated mip (new generation) only happens inside Renderer::resize's drained window.
-        for (GraphTarget& mip : m_mips)
-            m_targets->refresh(mip);
-        return isValid();
-    }
-
-    const char* BloomPipeline::mipName(UINT index)
-    {
-        return index < kMipCount ? kMipNames[index] : "DE.Bloom.?";
-    }
-
-    ID3D12Resource* BloomPipeline::mipResource(UINT index) const
-    {
-        return m_targets && index < kMipCount ? m_targets->resource(m_mips[index].id) : nullptr;
-    }
-
-    D3D12_CPU_DESCRIPTOR_HANDLE BloomPipeline::mipSrv(UINT index) const
-    {
-        return m_targets && index < kMipCount ? m_targets->srv(m_mips[index].id) : D3D12_CPU_DESCRIPTOR_HANDLE{};
-    }
-
-    D3D12_CPU_DESCRIPTOR_HANDLE BloomPipeline::mipRtv(UINT index) const
-    {
-        return m_targets && index < kMipCount ? m_targets->rtv(m_mips[index].id) : D3D12_CPU_DESCRIPTOR_HANDLE{};
+        return m_psoExtract != nullptr && m_psoDownsample != nullptr && m_psoUpsample != nullptr && m_psoComposite != nullptr;
     }
 
     bool BloomPipeline::createPsos(ID3D12Device* device)
@@ -225,26 +170,6 @@ namespace Dark
         return true;
     }
 
-    bool BloomPipeline::createTargets()
-    {
-        resetTargets();
-
-        // Mip k is max(floor(w / 2^(k+1)), 1): the old halving chain from w/2, as output-relative targets.
-        const float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-        for (UINT i = 0; i < kMipCount; ++i)
-        {
-            const Rg::TargetDesc desc =
-                colorTargetDesc(DXGI_FORMAT_R16G16B16A16_FLOAT, Rg::TargetSize::OutputFloor, 2u << i, D3D12_RESOURCE_STATE_RENDER_TARGET, clearColor);
-            m_mips[i] = m_targets->registerTarget(kMipNames[i], desc);
-            if (!m_mips[i].id.valid())
-            {
-                resetTargets();
-                return false;
-            }
-        }
-        return true;
-    }
-
     bool BloomPipeline::create(GraphTargets& targets)
     {
         ID3D12Device* device = targets.device();
@@ -254,18 +179,10 @@ namespace Dark
             release();
             return false;
         }
-        if (m_targets != &targets)
-            resetTargets();
-        m_targets = &targets;
         if (!m_psoExtract && !createPsos(device))
-        {
-            resetTargets();
-            return false;
-        }
-        if (!createTargets())
             return false;
 
-        DE_LOG_INFO(LogCategory::Render, "BloomPipeline: ready {}x{} ({} mips, graph targets)", mipWidth(0), mipHeight(0), kMipCount);
+        DE_LOG_INFO(LogCategory::Render, "BloomPipeline: ready ({} mips, graph transients)", kMipCount);
         return true;
     }
 

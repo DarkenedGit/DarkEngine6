@@ -1167,61 +1167,59 @@ void SceneRenderer::addPostPasses(FeatureBuilder& b, Renderer& renderer, const M
     }
 
     // ---- Bloom: extract -> downsample -> additive upsample -> additive composite into HDR.
-    if (renderer.debugState().bloom && !m_setup.disabled.has(EnginePass::Bloom) && m_bloom.prepare())
+    // The mip chain is graph transients, so bloom needs a transient heap; without one it is skipped
+    // for the frame and the scene is still tonemapped.
+    if (renderer.debugState().bloom && !m_setup.disabled.has(EnginePass::Bloom) && m_bloom.isValid() && renderer.targets() && renderer.targets()->transientsReady())
     {
         const BloomPipeline* bloom    = &m_bloom;
         const float          strength = BloomPipeline::kDefaultStrength;
         const float          exposure = tonemap.exposure;
         constexpr UINT       kMips    = BloomPipeline::kMipCount;
-        TextureHandle        mip[kMips]{};
-        for (UINT i = 0; i < kMips; ++i)
-            mip[i] = importTracked(g, BloomPipeline::mipName(i), bloom->mipResource(i), textureViews(bloom->mipSrv(i), bloom->mipRtv(i)));
+        TextureHandle        mip[kMips]{}; // each created by the first step that draws it
 
         struct Step
         {
             TextureHandle src, dst;
-            uint32_t      dstW, dstH, srcW, srcH;
             BloomStep     step;
             bool          openPost, openBloom, closeBloom;
         };
-        // One pass: `src` sampled, `dst` drawn (read too when additive).
-        const auto addStep = [&](const char* name, BloomStep step, TextureHandle src, TextureHandle& dst, uint32_t dstW, uint32_t dstH, uint32_t srcW, uint32_t srcH,
-                                 bool first, bool last) {
+        // One pass: `src` sampled, `dst` drawn (read too when additive). `create` >= 0 makes `dst` that
+        // mip as a transient; its first draw covers every pixel, so nothing reads discarded contents.
+        const auto addStep = [&](const char* name, BloomStep step, TextureHandle src, TextureHandle& dst, int create, bool first, bool last)
+        {
             const bool additive = step == BloomStep::Upsample || step == BloomStep::Composite;
             const bool openP    = first && openPost();
             b.addPass<Step>(
                 name,
-                [&](PassBuilder& pb, Step& d) {
+                [&](PassBuilder& pb, Step& d)
+                {
+                    if (create >= 0)
+                        dst = pb.create(BloomPipeline::mipName(static_cast<UINT>(create)), BloomPipeline::mipDesc(static_cast<UINT>(create)));
                     d.src  = pb.read(src, Use::PixelSrv);
                     d.dst  = additive ? pb.readWrite(dst, Use::RenderTarget) : pb.write(dst, Use::RenderTarget);
                     dst    = d.dst;
-                    d.dstW = dstW;
-                    d.dstH = dstH;
-                    d.srcW = srcW;
-                    d.srcH = srcH;
                     d.step = step;
                     d.openPost   = openP;
                     d.openBloom  = first;
                     d.closeBloom = last;
                 },
-                [bloom, strength, exposure](PassContext& c, const Step& d) {
+                [bloom, strength, exposure](PassContext& c, const Step& d)
+                {
                     if (d.openPost)
                         profileGpuBegin(c.cmd(), "Post", ProfileColor::Post);
                     if (d.openBloom)
                         profileGpuBegin(c.cmd(), "Bloom", ProfileColor::Bloom);
-                    bloom->drawStep(c.cmd(), d.step, rgSrvTable(c, { d.src }), rgRtv(c, d.dst), d.dstW, d.dstH, d.srcW, d.srcH, strength, exposure);
+                    bloom->drawStep(c.cmd(), d.step, rgSrvTable(c, { d.src }), rgRtv(c, d.dst), c.width(d.dst), c.height(d.dst), c.width(d.src), c.height(d.src), strength, exposure);
                     if (d.closeBloom)
                         profileGpuEnd(c.cmd()); // Bloom
                 });
         };
-        addStep("Post.Bloom.Extract", BloomStep::Extract, hdr, mip[0], bloom->mipWidth(0), bloom->mipHeight(0), width, height, true, false);
+        addStep("Post.Bloom.Extract", BloomStep::Extract, hdr, mip[0], 0, true, false);
         for (UINT i = 0; i < BloomPipeline::kDownCount; ++i)
-            addStep("Post.Bloom.Down", BloomStep::Downsample, mip[i], mip[i + 1], bloom->mipWidth(i + 1), bloom->mipHeight(i + 1), bloom->mipWidth(i), bloom->mipHeight(i), false,
-                    false);
+            addStep("Post.Bloom.Down", BloomStep::Downsample, mip[i], mip[i + 1], static_cast<int>(i + 1), false, false);
         for (UINT i = kMips - 1; i > 0; --i)
-            addStep("Post.Bloom.Up", BloomStep::Upsample, mip[i], mip[i - 1], bloom->mipWidth(i - 1), bloom->mipHeight(i - 1), bloom->mipWidth(i), bloom->mipHeight(i), false,
-                    false);
-        addStep("Post.Bloom.Composite", BloomStep::Composite, mip[0], hdr, width, height, bloom->mipWidth(0), bloom->mipHeight(0), false, true);
+            addStep("Post.Bloom.Up", BloomStep::Upsample, mip[i], mip[i - 1], -1, false, false);
+        addStep("Post.Bloom.Composite", BloomStep::Composite, mip[0], hdr, -1, false, true);
         b.set(R::Hdr, hdr);
     }
 
