@@ -1432,6 +1432,7 @@ namespace
         Rg::TextureHandle        captured;
         bool                     skyAdded = false, waterAdded = false, cloudsAdded = false, underAdded = false;
         bool                     camoAdded = false, translucentAdded = false, overlaysAdded = false, particlesAdded = false;
+        bool                     transientUnderwaterCopy = false; // the copy is created by the copy pass
 
         bool run(bool capture, bool underwater = false, bool camouflage = false)
         {
@@ -1563,20 +1564,27 @@ namespace
                                           fb.opaque("Underwater", {}, {}, [this](Rg::PassContext&) { ran.push_back("Underwater.Skip"); });
                                           return;
                                       }
+                                      const auto copyExec = [this](Rg::PassContext&, const UnderwaterTargets& d)
+                                      {
+                                          ran.push_back("Underwater.Copy");
+                                          underCopy = d;
+                                      };
+                                      const auto drawExec = [this](Rg::PassContext&, const UnderwaterTargets& d)
+                                      {
+                                          ran.push_back("Underwater");
+                                          under = d;
+                                      };
+                                      if (transientUnderwaterCopy)
+                                      {
+                                          HdrTransientCopy transient;
+                                          transient.name        = "DE.Underwater.HdrCopy";
+                                          transient.desc.format = kRgba;
+                                          underAdded            = addUnderwaterPasses(fb, transient, copyExec, drawExec);
+                                          return;
+                                      }
                                       const Rg::TextureHandle copy =
                                           fb.graph().importTexture("DE.Underwater.HdrCopy", absDesc(1280, 720, kRgba), fakeResource(61), Rg::Layout::ShaderResource, Rg::Layout::Undefined);
-                                      underAdded = addUnderwaterPasses(
-                                          fb, copy,
-                                          [this](Rg::PassContext&, const UnderwaterTargets& d)
-                                          {
-                                              ran.push_back("Underwater.Copy");
-                                              underCopy = d;
-                                          },
-                                          [this](Rg::PassContext&, const UnderwaterTargets& d)
-                                          {
-                                              ran.push_back("Underwater");
-                                              under = d;
-                                          });
+                                      underAdded = addUnderwaterPasses(fb, copy, copyExec, drawExec);
                                   });
             if (!host.features.compileFrame(g, "test"))
                 return false;
@@ -1827,6 +1835,38 @@ TEST(FrameFeatures, UnderwaterCopiesHdrThenDrawsOntoIt)
     EXPECT_EQ(dstDraw[0].after.layout, Rg::Layout::ShaderResource);
     const std::string depth = accessOf(f.accesses("Underwater"), f.host.graph.findResource("Depth"));
     EXPECT_NE(depth.find("\"use\":\"DepthRead\",\"read\":true,\"write\":false"), std::string::npos) << depth;
+}
+
+TEST(FrameFeatures, UnderwaterCopyAsATransientIsCreatedByTheCopyPassAndDiscarded)
+{
+    DeclaredHdrDrawFrame f;
+    f.transientUnderwaterCopy = true;
+    ASSERT_TRUE(f.run(true, true));
+    EXPECT_TRUE(f.host.features.orderOk());
+    ASSERT_TRUE(f.underAdded);
+    EXPECT_LT(f.at("Underwater.Copy"), f.at("Underwater"));
+    EXPECT_EQ(f.under.copy, f.underCopy.copy);
+    const Rg::ResourceInfo copy = f.host.graph.resourceInfo(f.host.graph.findResource("DE.Underwater.HdrCopy"));
+    EXPECT_EQ(copy.lifetime, Rg::Lifetime::Transient);
+    EXPECT_FALSE(copy.opaqueUse);
+    // First use is a discard from UNDEFINED into the copy destination layout.
+    const std::vector<Rg::BarrierRec> dstCopy = f.into("DE.Underwater.HdrCopy", "Underwater.Copy");
+    ASSERT_EQ(dstCopy.size(), 1u);
+    EXPECT_EQ(dstCopy[0].before.layout, Rg::Layout::Undefined);
+    EXPECT_EQ(dstCopy[0].after.layout, Rg::Layout::CopyDest);
+    EXPECT_TRUE(dstCopy[0].discard);
+    const std::vector<Rg::BarrierRec> dstDraw = f.into("DE.Underwater.HdrCopy", "Underwater");
+    ASSERT_EQ(dstDraw.size(), 1u);
+    EXPECT_EQ(dstDraw[0].before.layout, Rg::Layout::CopyDest);
+    EXPECT_EQ(dstDraw[0].after.layout, Rg::Layout::ShaderResource);
+}
+
+TEST(FrameFeatures, UnderwaterTransientCopyIsAbsentWithoutTheUnderwaterView)
+{
+    DeclaredHdrDrawFrame f;
+    f.transientUnderwaterCopy = true;
+    ASSERT_TRUE(f.run(true, false));
+    EXPECT_EQ(f.host.graph.findResource("DE.Underwater.HdrCopy"), Rg::kInvalidIndex);
 }
 
 TEST(FrameFeatures, HdrDrawHelpersAddNothingWithoutHdrAndDepth)

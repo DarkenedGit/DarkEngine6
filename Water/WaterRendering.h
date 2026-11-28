@@ -66,18 +66,17 @@ namespace Dark
         }
         // Underwater: copies HDR, draws the fog from the copy with `frame(Rg::PassContext&)` (an
         // UnderwaterFrame, read at execute), then `ceiling(Rg::PassContext&, const WaterTables&)` with HDR
-        // + read-only depth bound. Without the copy (or its pipeline) only the ceiling draws.
+        // + read-only depth bound. Without the copy (or its pipeline or heap) only the ceiling draws.
         template <class Frame, class Ceiling> void addUnderwaterPasses(FeatureBuilder& b, Renderer& renderer, Frame&& frame, Ceiling&& ceiling, const FrameSetup& setup = {})
         {
             if (setup.disabled.has(EnginePass::Underwater))
                 return;
             WaterRendering* const   self = this;
             Renderer* const         rr   = &renderer;
-            const Rg::TextureHandle copy = importUnderwaterCopy(b, renderer);
-            if (copy.valid() && b.handle(RenderResource::Hdr).valid() && b.handle(RenderResource::Depth).valid())
+            if (underwaterCopyReady(renderer) && b.handle(RenderResource::Hdr).valid() && b.handle(RenderResource::Depth).valid())
             {
                 Dark::addUnderwaterPasses(
-                    b, copy, [](Rg::PassContext& c, const UnderwaterTargets& d) { copyHdr(c, d); },
+                    b, underwaterCopy(), [](Rg::PassContext& c, const UnderwaterTargets& d) { copyHdr(c, d); },
                     [self, rr, frame = std::forward<Frame>(frame), ceiling = std::forward<Ceiling>(ceiling)](Rg::PassContext& c, const UnderwaterTargets& d)
                     {
                         self->drawUnderwater(c, *rr, d, frame(c));
@@ -99,7 +98,10 @@ namespace Dark
 
     private:
         WaterTables       waterTables(Rg::PassContext& c, const Renderer& renderer, Rg::TextureHandle depth, Rg::TextureHandle sceneColor, Rg::TextureHandle shadow) const;
-        Rg::TextureHandle importUnderwaterCopy(FeatureBuilder& b, Renderer& renderer);
+        // The fog's HDR copy is a graph transient, so a frame without the underwater view holds no
+        // memory for it. It needs the pipeline and a transient heap; without either only the ceiling draws.
+        bool                    underwaterCopyReady(const Renderer& renderer) const;
+        static HdrTransientCopy underwaterCopy();
         void              drawUnderwater(Rg::PassContext& c, const Renderer& renderer, const UnderwaterTargets& d, const UnderwaterFrame& frame) const;
 
         WaterPipeline      m_water;

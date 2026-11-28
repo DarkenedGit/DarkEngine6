@@ -1,6 +1,7 @@
 #include "Water/WaterRendering.h"
 
 #include "Core/Log.h"
+#include "Render/GraphTargets.h"
 #include "Render/LightingViews.h"
 #include "Render/Renderer.h"
 #include "Render/RgViews.h"
@@ -42,11 +43,18 @@ namespace Dark
         return t;
     }
 
-    Rg::TextureHandle WaterRendering::importUnderwaterCopy(FeatureBuilder& b, Renderer& renderer)
+    bool WaterRendering::underwaterCopyReady(const Renderer& renderer) const
     {
-        if (!m_underwater.isValid() || !m_underwater.ensureCopy(renderer))
-            return {};
-        return importTracked(b.graph(), "DE.Underwater.HdrCopy", m_underwater.copyResource(), textureViews(m_underwater.copySrv()));
+        const GraphTargets* targets = renderer.targets();
+        return m_underwater.isValid() && targets && targets->valid() && targets->transients().ready();
+    }
+
+    HdrTransientCopy WaterRendering::underwaterCopy()
+    {
+        HdrTransientCopy copy;
+        copy.name        = "DE.Underwater.HdrCopy";
+        copy.desc.format = DXGI_FORMAT_R16G16B16A16_FLOAT; // CopyResource from HDR needs the same format
+        return copy;
     }
 
     void WaterRendering::drawUnderwater(Rg::PassContext& c, const Renderer& renderer, const UnderwaterTargets& d, const UnderwaterFrame& frame) const
