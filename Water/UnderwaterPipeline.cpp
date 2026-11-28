@@ -2,7 +2,6 @@
 
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
-#include "Render/GraphTargets.h"
 #include "Render/Profile.h"
 #include "Render/Renderer.h"
 #include "Render/ShaderCompile.h"
@@ -107,36 +106,8 @@ namespace Dark
 
     void UnderwaterPipeline::release()
     {
-        if (m_targets)
-            m_targets->unregisterTarget(m_copy);
-        m_copy    = {};
-        m_targets = nullptr;
         m_pso.Reset();
         m_rootSignature.Reset();
-    }
-
-    bool UnderwaterPipeline::ensureCopy(Renderer& renderer)
-    {
-        // Registered on first use (only underwater frames pay for it); Renderer::resize keeps it at
-        // the output size, so there is no lazy resize and no GPU wait here.
-        if (m_copy.id.valid())
-            return m_targets->resource(m_copy.id) != nullptr;
-        GraphTargets* targets = renderer.targets();
-        if (!targets || !targets->valid())
-            return false;
-        m_targets = targets;
-        m_copy    = targets->registerTarget("DE.Underwater.HdrCopy", copyTargetDesc(DXGI_FORMAT_R16G16B16A16_FLOAT, D3D12_RESOURCE_STATE_COMMON));
-        return m_copy.id.valid();
-    }
-
-    ID3D12Resource* UnderwaterPipeline::copyResource() const
-    {
-        return m_targets && m_copy.id.valid() ? m_targets->resource(m_copy.id) : nullptr;
-    }
-
-    D3D12_CPU_DESCRIPTOR_HANDLE UnderwaterPipeline::copySrv() const
-    {
-        return m_targets && m_copy.id.valid() ? m_targets->srv(m_copy.id) : D3D12_CPU_DESCRIPTOR_HANDLE{};
     }
 
     void UnderwaterPipeline::draw(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE table, const UnderwaterFrame& frame) const

@@ -410,6 +410,11 @@ namespace Dark
         std::erase_if(m_impl->retired, [&](const Impl::Retired& r) { return r.fence <= completedFence; });
     }
 
+    bool TransientHeap::ready() const
+    {
+        return m_impl->allocator != nullptr;
+    }
+
     uint64_t TransientHeap::capacity() const
     {
         return m_impl->memory.allocation() ? m_impl->memory.bytes() : 0;

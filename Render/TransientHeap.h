@@ -83,6 +83,9 @@ namespace Dark
         void retireAfter(uint64_t fence);
         void collect(uint64_t completedFence);
 
+        // Initialized with an allocator: realize can place transients (unless the device cannot).
+        bool ready() const;
+
         uint64_t capacity() const;          // bytes of placement memory held (0 = none)
         uint32_t placedCount() const;       // transients in the current set
         uint32_t rebuilds() const;          // placements built since init

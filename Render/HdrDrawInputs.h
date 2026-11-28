@@ -157,12 +157,20 @@ namespace Dark
     };
     using UnderwaterTargets = HdrCopyTargets;
 
-    // `copy`: the HDR copy target imported for this frame. `copyExec(PassContext&, const
-    // HdrCopyTargets&)` records the copy (hdr and copy are set); `exec` draws (`uses` as for
-    // addHdrDrawPass; the compute reads are not offered). Returns false (and adds nothing) when a
-    // target is missing.
-    template <class CopyExec, class Exec>
-    bool addHdrCopyPasses(FeatureBuilder& b, const char* copyName, const char* drawName, Rg::TextureHandle copy, const HdrDrawUses& uses, CopyExec&& copyExec, Exec&& exec)
+    // The copy as a graph transient: created by the copy pass, placed by the TransientHeap, alive only
+    // between the copy and the draw. `name` must outlive the frame (a literal).
+    struct HdrTransientCopy
+    {
+        const char*     name = "";
+        Rg::TextureDesc desc;
+    };
+
+    // `copy`: the HDR copy target imported for this frame, or (`transient`) the copy the copy pass
+    // creates. `copyExec(PassContext&, const HdrCopyTargets&)` records the copy (hdr and copy are
+    // set); `exec` draws (`uses` as for addHdrDrawPass; the compute reads are not offered). Returns
+    // false (and adds nothing) when a target is missing.
+    template <class CopyExec, class Exec> bool addHdrCopyPassesImpl(FeatureBuilder& b, const char* copyName, const char* drawName, Rg::TextureHandle copy, const HdrTransientCopy* transient,
+                                                                    const HdrDrawUses& uses, CopyExec&& copyExec, Exec&& exec)
     {
         HdrCopyTargets in;
         in.hdr   = b.handle(RenderResource::Hdr);
@@ -172,7 +180,7 @@ namespace Dark
             in.sceneColor = publishedSceneColor(b);
         if (uses.shadow)
             in.shadow = b.handle(RenderResource::Shadow);
-        if (!in.valid())
+        if (!in.hdr.valid() || !in.depth.valid() || (!in.copy.valid() && !transient))
             return false;
         Rg::TextureHandle copied;
         b.addPass<HdrCopyTargets>(
@@ -180,7 +188,7 @@ namespace Dark
             [&](Rg::PassBuilder& pb, HdrCopyTargets& d)
             {
                 d.hdr  = pb.read(in.hdr, Rg::Use::CopySrc);
-                d.copy = copied = pb.write(in.copy, Rg::Use::CopyDst);
+                d.copy = copied = pb.write(transient ? pb.create(transient->name, transient->desc) : in.copy, Rg::Use::CopyDst);
             },
             std::forward<CopyExec>(copyExec));
         HdrDrawUses drawUses   = uses;
@@ -205,11 +213,22 @@ namespace Dark
         return true;
     }
 
+    template <class CopyExec, class Exec>
+    bool addHdrCopyPasses(FeatureBuilder& b, const char* copyName, const char* drawName, Rg::TextureHandle copy, const HdrDrawUses& uses, CopyExec&& copyExec, Exec&& exec)
+    {
+        return addHdrCopyPassesImpl(b, copyName, drawName, copy, nullptr, uses, std::forward<CopyExec>(copyExec), std::forward<Exec>(exec));
+    }
+
     // The underwater entry: the fog samples the copy and depth, then the water ceiling draws onto HDR
     // (sampling this frame's capture when there is one, and the shadow map).
     template <class CopyExec, class Exec> bool addUnderwaterPasses(FeatureBuilder& b, Rg::TextureHandle copy, CopyExec&& copyExec, Exec&& exec)
     {
         return addHdrCopyPasses(b, "Underwater.Copy", "Underwater", copy, waterUses(), std::forward<CopyExec>(copyExec), std::forward<Exec>(exec));
+    }
+
+    template <class CopyExec, class Exec> bool addUnderwaterPasses(FeatureBuilder& b, const HdrTransientCopy& copy, CopyExec&& copyExec, Exec&& exec)
+    {
+        return addHdrCopyPassesImpl(b, "Underwater.Copy", "Underwater", Rg::TextureHandle{}, &copy, waterUses(), std::forward<CopyExec>(copyExec), std::forward<Exec>(exec));
     }
 
     // As addHdrCopyPasses with no extra reads, but the draw also writes depth, so the passes after it
