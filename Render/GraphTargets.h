@@ -87,6 +87,11 @@ namespace Dark
         {
             return m_transients;
         }
+        // Graph transients can be placed (valid targets and an initialized heap).
+        bool transientsReady() const
+        {
+            return valid() && m_transients.ready();
+        }
 
         // Retired targets are released once `fence` (the fence value that will cover work recorded
         // from now on) has completed; collect() frees what `completed` covers.

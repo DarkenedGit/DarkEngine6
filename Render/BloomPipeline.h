@@ -37,20 +37,26 @@ namespace Dark
         BloomPipeline(const BloomPipeline&)            = delete;
         BloomPipeline& operator=(const BloomPipeline&) = delete;
 
-        // Graph targets (render-graph plan Phase 5): the mip chain is registered output-relative and
-        // Renderer::resize recreates it.
+        // Builds the pipelines only: the mip chain is graph transients (one per frame that runs bloom),
+        // so no target is registered. `targets` supplies the device.
         bool create(GraphTargets& targets);
         void release();
         bool isValid() const;
 
-        // Once per frame before the mips are imported into the graph: picks up recreated mips.
-        bool prepare() const;
-        ID3D12Resource*             mipResource(UINT index) const;
-        D3D12_CPU_DESCRIPTOR_HANDLE mipSrv(UINT index) const;
-        D3D12_CPU_DESCRIPTOR_HANDLE mipRtv(UINT index) const;
-        uint32_t                    mipWidth(UINT index) const;
-        uint32_t                    mipHeight(UINT index) const;
-        static const char*          mipName(UINT index); // the registered target's name
+        // Mip k (the Extract target is k = 0) as a graph transient: output-relative at 1 / 2^(k+1)
+        // (graph sizes floor with a 1 pixel minimum), RGBA16F. `mipName` is a literal.
+        static Rg::TextureDesc mipDesc(UINT index)
+        {
+            Rg::TextureDesc d;
+            d.scale  = 1.0f / static_cast<float>(2u << (index < kMipCount ? index : kMipCount - 1));
+            d.format = static_cast<uint32_t>(DXGI_FORMAT_R16G16B16A16_FLOAT);
+            return d;
+        }
+        static const char* mipName(UINT index)
+        {
+            constexpr const char* kNames[kMipCount] = { "DE.Bloom.Extract", "DE.Bloom.Down0", "DE.Bloom.Down1", "DE.Bloom.Down2", "DE.Bloom.Down3", "DE.Bloom.Down4" };
+            return index < kMipCount ? kNames[index] : "DE.Bloom.?";
+        }
 
         // Records one step into `rtv` (dstW x dstH) from the one-SRV ring table `src` (srcW x srcH).
         // exposure scales kThreshold and kKnee by 1/exposure. Exposure 1 keeps those scene-luminance
@@ -62,16 +68,12 @@ namespace Dark
         static constexpr UINT kConstantCount = 8;
 
         bool createPsos(ID3D12Device* device);
-        bool createTargets();
-        void resetTargets();
 
-        GraphTargets*                m_targets = nullptr;
         ComPtr<ID3D12RootSignature>  m_rootSignature;
         ComPtr<ID3D12PipelineState>  m_psoExtract;
         ComPtr<ID3D12PipelineState>  m_psoDownsample;
         ComPtr<ID3D12PipelineState>  m_psoUpsample;
         ComPtr<ID3D12PipelineState>  m_psoComposite;
-        mutable GraphTarget          m_mips[kMipCount]{};
     };
 
 // A pixel that is bright after exposure is the pixel that blooms. Exposure 1 keeps 1.0 and 0.5.
