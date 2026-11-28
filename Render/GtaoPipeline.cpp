@@ -59,10 +59,20 @@ namespace Dark
         return colorTargetDesc(DXGI_FORMAT_R16_FLOAT, Rg::TargetSize::OutputFloor, 1, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, identity);
     }
 
+    Rg::TextureDesc GtaoPipeline::halfDesc()
+    {
+        Rg::TextureDesc desc;
+        desc.sizeMode = Rg::SizeMode::RelativeToOutput;
+        desc.scale    = 0.5f;
+        desc.rounding = Rg::SizeRounding::Ceil;
+        desc.format   = DXGI_FORMAT_R8_UNORM;
+        desc.clear[0] = 1.0f; // identity AO, the registered target's optimized clear
+        return desc;
+    }
+
     bool GtaoPipeline::isValid() const
     {
-        return m_psoGtao && m_psoUpsample && m_psoCompose && m_targets && m_targets->resource(m_aoHalf.id) && m_targets->resource(m_aoFull.id) && m_targets->resource(m_aoCompose.id) && m_cbUpload &&
-               m_cbMapped;
+        return m_psoGtao && m_psoUpsample && m_psoCompose && m_targets && m_targets->resource(m_aoFull.id) && m_targets->resource(m_aoCompose.id) && m_cbUpload && m_cbMapped;
     }
 
     D3D12_CPU_DESCRIPTOR_HANDLE GtaoPipeline::composeSrvCpu() const
@@ -80,7 +90,10 @@ namespace Dark
         switch (which)
         {
         case GtaoTarget::Half:
-            return m_aoHalf;
+        {
+            static const GraphTarget kTransient{};
+            return kTransient;
+        }
         case GtaoTarget::Full:
             return m_aoFull;
         case GtaoTarget::Compose:
@@ -122,11 +135,9 @@ namespace Dark
     {
         if (m_targets)
         {
-            m_targets->unregisterTarget(m_aoHalf);
             m_targets->unregisterTarget(m_aoFull);
             m_targets->unregisterTarget(m_aoCompose);
         }
-        m_aoHalf    = {};
         m_aoFull    = {};
         m_aoCompose = {};
     }
@@ -297,13 +308,11 @@ namespace Dark
     {
         resetTargets();
 
-        // Half is rounded up (ceil(w/2)), matching the produce pass's 2x2 footprint.
         const float identity[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
         const D3D12_RESOURCE_STATES rt = D3D12_RESOURCE_STATE_RENDER_TARGET;
-        m_aoHalf                                = m_targets->registerTarget(name(GtaoTarget::Half), colorTargetDesc(DXGI_FORMAT_R8_UNORM, Rg::TargetSize::OutputCeil, 2, rt, identity));
         m_aoFull                                = m_targets->registerTarget(name(GtaoTarget::Full), colorTargetDesc(DXGI_FORMAT_R8_UNORM, Rg::TargetSize::OutputFloor, 1, rt, identity));
         m_aoCompose                             = m_targets->registerTarget(name(GtaoTarget::Compose), colorTargetDesc(DXGI_FORMAT_R8_UNORM, Rg::TargetSize::OutputFloor, 1, rt, identity));
-        if (!m_aoHalf.id.valid() || !m_aoFull.id.valid() || !m_aoCompose.id.valid())
+        if (!m_aoFull.id.valid() || !m_aoCompose.id.valid())
         {
             resetTargets();
             return false;
@@ -337,17 +346,16 @@ namespace Dark
             return false;
         m_srvIncr = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
-        DE_LOG_INFO(LogCategory::Render, "GtaoPipeline: ready {}x{} (half {}x{}, graph targets)", targets.width(m_aoFull.id), targets.height(m_aoFull.id), targets.width(m_aoHalf.id),
-                    targets.height(m_aoHalf.id));
+        DE_LOG_INFO(LogCategory::Render, "GtaoPipeline: ready {}x{} (half: graph transient)", targets.width(m_aoFull.id), targets.height(m_aoFull.id));
         return true;
     }
 
-    void GtaoPipeline::fillParams(GtaoGpuParams& out, const Camera3D& camera, const Math::Matrix4f& prevViewProj, const GtaoSettings& settings,
-                                  bool resetHistory, uint32_t frameIndex) const
+    void GtaoPipeline::fillParams(GtaoGpuParams& out, const Camera3D& camera, const Math::Matrix4f& prevViewProj, const GtaoSettings& settings, bool resetHistory, uint32_t frameIndex, uint32_t halfW,
+                                  uint32_t halfH) const
     {
         out = {};
-        out.invSizeHalf[0] = 1.0f / static_cast<float>(Math::Max(m_targets->width(m_aoHalf.id), 1u));
-        out.invSizeHalf[1] = 1.0f / static_cast<float>(Math::Max(m_targets->height(m_aoHalf.id), 1u));
+        out.invSizeHalf[0] = 1.0f / static_cast<float>(Math::Max(halfW, 1u));
+        out.invSizeHalf[1] = 1.0f / static_cast<float>(Math::Max(halfH, 1u));
         out.invSizeFull[0] = 1.0f / static_cast<float>(Math::Max(m_targets->width(m_aoFull.id), 1u));
         out.invSizeFull[1] = 1.0f / static_cast<float>(Math::Max(m_targets->height(m_aoFull.id), 1u));
         copyMatrix(out.invProj, camera.GetProj().Inverse());
@@ -390,13 +398,14 @@ namespace Dark
         cmd->DrawInstanced(3, 1, 0, 0);
     }
 
-    D3D12_GPU_VIRTUAL_ADDRESS GtaoPipeline::uploadParams(const Camera3D& camera, const Math::Matrix4f& prevViewProj, const GtaoSettings& settings, bool resetHistory, uint32_t frameIndex)
+    D3D12_GPU_VIRTUAL_ADDRESS GtaoPipeline::uploadParams(const Camera3D& camera, const Math::Matrix4f& prevViewProj, const GtaoSettings& settings, bool resetHistory, uint32_t frameIndex,
+                                                         uint32_t halfW, uint32_t halfH)
     {
         if (!isValid())
             return 0;
         const UINT    frame = frameIndex % kFrameCount;
         GtaoGpuParams params{};
-        fillParams(params, camera, prevViewProj, settings, resetHistory, frameIndex);
+        fillParams(params, camera, prevViewProj, settings, resetHistory, frameIndex, halfW, halfH);
         std::memcpy(m_cbMapped + static_cast<size_t>(frame) * kCbBytes, &params, sizeof(params));
         return m_cbGpu + static_cast<UINT64>(frame) * kCbBytes;
     }
@@ -406,12 +415,13 @@ namespace Dark
         return isValid() ? m_cbGpu + static_cast<UINT64>(frameIndex % kFrameCount) * kCbBytes : 0;
     }
 
-    void GtaoPipeline::drawProduce(ID3D12GraphicsCommandList* cmd, D3D12_GPU_VIRTUAL_ADDRESS params, D3D12_GPU_DESCRIPTOR_HANDLE table) const
+    void GtaoPipeline::drawProduce(ID3D12GraphicsCommandList* cmd, D3D12_GPU_VIRTUAL_ADDRESS params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_CPU_DESCRIPTOR_HANDLE halfRtv, uint32_t halfW,
+                                   uint32_t halfH) const
     {
         if (!isValid())
             return;
-        const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[1] = { rtv(GtaoTarget::Half) };
-        drawFullscreen(cmd, m_psoGtao.Get(), 1, rtvs, m_targets->width(m_aoHalf.id), m_targets->height(m_aoHalf.id), params, table);
+        const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[1] = { halfRtv };
+        drawFullscreen(cmd, m_psoGtao.Get(), 1, rtvs, halfW, halfH, params, table);
     }
 
     void GtaoPipeline::drawUpsample(ID3D12GraphicsCommandList* cmd, D3D12_GPU_VIRTUAL_ADDRESS params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_CPU_DESCRIPTOR_HANDLE historyRtv) const

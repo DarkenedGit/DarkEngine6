@@ -406,9 +406,17 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
     const HistoryView   history  = renderer.targets() ? renderer.targets()->historyView(m_gtaoHistory) : HistoryView{};
     const bool          run      = drawSettings.enabled && m_gtao.isValid() && renderer.device() != nullptr && renderer.depthSrvCpu().ptr != 0 && renderer.attribSrvCpu().ptr != 0 &&
                      renderer.velocitySrvCpu().ptr != 0 && renderer.aoSrvCpu().ptr != 0 && depth.valid() && attrib.valid() && velocity.valid() && ao.valid() && histCurr.valid() && history.valid();
+    // Half is a graph transient: without a transient heap GTAO takes the disabled path below (lighting
+    // reads the authored MRT3), never skipping the frame or the other core passes.
+    const bool heap = renderer.targets() && renderer.targets()->transientsReady();
+    if (run && !heap && !m_loggedGtaoNoHeap)
+    {
+        m_loggedGtaoNoHeap = true;
+        DE_LOG_ERROR(LogCategory::Render, "SceneRenderer: no transient heap — GTAO skipped (logs once)");
+    }
     Renderer* const     rr   = &renderer;
     GtaoPipeline* const gtao = &m_gtao;
-    if (!run)
+    if (!run || !heap)
     {
         // No GtaoOutput: lighting reads the authored MRT3. Never a white SSAO tex (compose cleared to 1
         // would wipe ORM cavities).
@@ -450,7 +458,7 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
     const Math::Matrix4f  prev     = m_prevViewProj;
 
     Rg::RenderGraph& g    = b.graph();
-    TextureHandle    half = importTracked(g, GtaoPipeline::name(GtaoTarget::Half), gtao->resource(GtaoTarget::Half), textureViews(gtao->srv(GtaoTarget::Half), gtao->rtv(GtaoTarget::Half)));
+    TextureHandle    half;
     TextureHandle    full = importTracked(g, GtaoPipeline::name(GtaoTarget::Full), gtao->resource(GtaoTarget::Full), textureViews(gtao->srv(GtaoTarget::Full), gtao->rtv(GtaoTarget::Full)));
     TextureHandle    compose =
         importTracked(g, GtaoPipeline::name(GtaoTarget::Compose), gtao->resource(GtaoTarget::Compose), textureViews(gtao->srv(GtaoTarget::Compose), gtao->rtv(GtaoTarget::Compose)));
@@ -465,13 +473,15 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
         {
             d.depth  = pb.read(depth, Use::PixelSrv);
             d.attrib = pb.read(attrib, Use::PixelSrv);
-            d.half = half = pb.write(half, Use::RenderTarget);
+            d.half = half = pb.write(pb.create(GtaoPipeline::name(GtaoTarget::Half), GtaoPipeline::halfDesc()), Use::RenderTarget);
         },
         [gtao, rr, cam, havePrev, prev, drawSettings, resetHistory](PassContext& c, const Produce& d)
         {
             profileGpuBegin(c.cmd(), "GTAO", ProfileColor::Gtao);
-            const D3D12_GPU_VIRTUAL_ADDRESS params = gtao->uploadParams(*cam, havePrev ? prev : cam->GetViewProj(), drawSettings, resetHistory, static_cast<uint32_t>(rr->frameIndex()));
-            gtao->drawProduce(c.cmd(), params, rgSrvTable(c, { d.depth, d.attrib, d.attrib, d.attrib, d.depth }));
+            const uint32_t                  halfW  = c.width(d.half);
+            const uint32_t                  halfH  = c.height(d.half);
+            const D3D12_GPU_VIRTUAL_ADDRESS params = gtao->uploadParams(*cam, havePrev ? prev : cam->GetViewProj(), drawSettings, resetHistory, static_cast<uint32_t>(rr->frameIndex()), halfW, halfH);
+            gtao->drawProduce(c.cmd(), params, rgSrvTable(c, { d.depth, d.attrib, d.attrib, d.attrib, d.depth }), rgRtv(c, d.half), halfW, halfH);
         });
 
     struct Upsample

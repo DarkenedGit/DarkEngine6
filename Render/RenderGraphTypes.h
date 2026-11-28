@@ -54,6 +54,14 @@ namespace Dark::Rg
         RelativeToOutput, // scale x output size
     };
 
+    // How a RelativeToOutput extent rounds output x scale (either way at least 1 pixel). Ceil keeps a
+    // reduced-resolution target covering the last row/column of an odd output, as a 2x2 footprint needs.
+    enum class SizeRounding : uint8_t
+    {
+        Floor,
+        Ceil,
+    };
+
     // format/viewFormat hold DXGI_FORMAT values (kept as integers so this header has no DXGI dependency).
     struct TextureDesc
     {
@@ -66,6 +74,7 @@ namespace Dark::Rg
         uint32_t format     = 0; // DXGI_FORMAT
         uint32_t viewFormat = 0;
         float    clear[4]   = {};
+        SizeRounding rounding   = SizeRounding::Floor; // RelativeToOutput only
 
         bool operator==(const TextureDesc&) const = default;
     };
