@@ -18,7 +18,7 @@ namespace Dark
         return gpuHandle(c.descriptorTable(raw, n));
     }
 
-    Rg::TextureHandle importTracked(Rg::RenderGraph& g, const char* name, ID3D12Resource* native, const Rg::TextureViews& views)
+    Rg::TextureHandle importTracked(Rg::RenderGraph& g, const char* name, ID3D12Resource* native, const Rg::TextureViews& views, Rg::Layout finalLayout)
     {
         if (!native)
             return {};
@@ -34,7 +34,7 @@ namespace Dark
         if (const ResourceStateTracker* tracker = frameStateTracker())
             if (const Rg::UseState* now = tracker->current(native))
                 initial = now->layout;
-        const Rg::TextureHandle h = g.importTexture(name, desc, native, initial, Rg::Layout::Undefined);
+        const Rg::TextureHandle h = g.importTexture(name, desc, native, initial, finalLayout);
         g.setViews(h, views);
         return h;
     }

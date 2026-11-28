@@ -210,7 +210,28 @@ namespace Dark
         }
         // The hook's pass needs a name; without one only the hook is skipped, never Post.
         if (const CorePassHook before = in.beforePost; before.fn && in.beforePostName)
-            b.opaque(in.beforePostName, { RenderResource::Hdr, RenderResource::Depth }, { RenderResource::Hdr }, [before](Rg::PassContext& c) { before(c); });
+        {
+            const auto recordHdrCopy = [](Rg::PassContext& c, const HdrCopyTargets& d)
+            {
+                ID3D12Resource* const src = c.resource(d.hdr);
+                ID3D12Resource* const dst = c.resource(d.copy);
+                if (src && dst)
+                    c.cmd()->CopyResource(dst, src);
+            };
+            bool runHook = true;
+            if (const CoreHdrCopy& copy = in.beforePostCopy; copy.passName)
+            {
+                const Rg::TextureHandle target = copy.targetName ? importTracked(b.graph(), copy.targetName, copy.target, {}, Rg::Layout::ShaderResource) : Rg::TextureHandle{};
+                runHook                        = addHdrCopyForOpaqueReader(b, copy.passName, target, recordHdrCopy);
+                if (!runHook && !m_loggedCopy)
+                {
+                    m_loggedCopy = true;
+                    DE_LOG_ERROR(LogCategory::Render, "SceneRenderer: Post's beforePost copy has no target; the hook is skipped (logs once)");
+                }
+            }
+            if (runHook)
+                b.opaque(in.beforePostName, { RenderResource::Hdr, RenderResource::Depth }, { RenderResource::Hdr }, [before](Rg::PassContext& c) { before(c); });
+        }
         else if (before.fn && !m_loggedMissing)
         {
             m_loggedMissing = true;

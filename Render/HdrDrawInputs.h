@@ -231,6 +231,27 @@ namespace Dark
         return addHdrCopyPassesImpl(b, "Underwater.Copy", "Underwater", Rg::TextureHandle{}, &copy, waterUses(), std::forward<CopyExec>(copyExec), std::forward<Exec>(exec));
     }
 
+    // A declared HDR -> `copy` copy for an OwnBarriers pass that samples `copy` right after it. `copy`
+    // must be imported with a ShaderResource final layout: the copy pass is its only declared use, so
+    // the graph moves it to a shader resource straight after the copy and the opaque reader records no
+    // barrier for it. `copyExec(c, HdrCopyTargets)` records the copy of `hdr` into `copy`. `name` must
+    // outlive the frame (a literal). Returns false (adds nothing) when HDR or `copy` is missing.
+    template <class CopyExec> bool addHdrCopyForOpaqueReader(FeatureBuilder& b, const char* name, Rg::TextureHandle copy, CopyExec&& copyExec)
+    {
+        const Rg::TextureHandle hdr = b.handle(RenderResource::Hdr);
+        if (!hdr.valid() || !copy.valid())
+            return false;
+        b.addPass<HdrCopyTargets>(
+            name,
+            [&](Rg::PassBuilder& pb, HdrCopyTargets& d)
+            {
+                d.hdr  = pb.read(hdr, Rg::Use::CopySrc);
+                d.copy = pb.write(copy, Rg::Use::CopyDst);
+            },
+            std::forward<CopyExec>(copyExec));
+        return true;
+    }
+
     // As addHdrCopyPasses with no extra reads, but the draw also writes depth, so the passes after it
     // test against what it drew. `copyName` and `drawName` must outlive the frame (literals).
     template <class CopyExec, class Exec> bool addHdrCopyDepthWritePasses(FeatureBuilder& b, const char* copyName, const char* drawName, Rg::TextureHandle copy, CopyExec&& copyExec, Exec&& exec)

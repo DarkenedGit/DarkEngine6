@@ -52,6 +52,7 @@ namespace Dark
     // Imports a persistent resource the frame ResourceStateTracker follows (a graph target or the back
     // buffer): the plan's initial layout is the tracker's current one (Undefined when untracked) and
     // there is no final layout (the tracker carries the state to the next owner). Setup time only.
-    Rg::TextureHandle importTracked(Rg::RenderGraph& g, const char* name, ID3D12Resource* native, const Rg::TextureViews& views);
+    // `finalLayout` (default: none) is where the graph leaves the import after its last declared use.
+    Rg::TextureHandle importTracked(Rg::RenderGraph& g, const char* name, ID3D12Resource* native, const Rg::TextureViews& views, Rg::Layout finalLayout = Rg::Layout::Undefined);
 
 } // namespace Dark
