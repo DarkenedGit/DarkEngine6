@@ -155,8 +155,7 @@ AutoExposurePipeline::~AutoExposurePipeline()
 
 void AutoExposurePipeline::release()
 {
-    resetTargets();
-    m_targets = nullptr;
+    resetReadbacks();
     m_psoReduce.Reset();
     m_psoDownsample.Reset();
     m_rootReduce.Reset();
@@ -164,7 +163,7 @@ void AutoExposurePipeline::release()
     m_loggedSkip = false;
 }
 
-void AutoExposurePipeline::resetTargets()
+void AutoExposurePipeline::resetReadbacks()
 {
     for (UINT i = 0; i < kFrameCount; ++i)
     {
@@ -182,58 +181,11 @@ void AutoExposurePipeline::resetTargets()
         m_readback[i].reset();
         m_slotWritten[i] = false;
     }
-    for (GraphTarget& level : m_levels)
-    {
-        if (m_targets)
-            m_targets->unregisterTarget(level);
-        level = {};
-    }
 }
 
 bool AutoExposurePipeline::isValid() const
 {
-    return m_psoReduce != nullptr && m_targets != nullptr && m_targets->resource(m_levels[0].id) != nullptr && m_readback[0];
-}
-
-uint64_t AutoExposurePipeline::generation() const
-{
-    return m_targets ? m_targets->generation(m_levels[0].id) : 0;
-}
-
-uint32_t AutoExposurePipeline::levelCount() const
-{
-    // Level k is max(floor(w / (4 * 2^k)), 1); the pyramid ends at the first 1x1 level.
-    for (UINT i = 0; i < kMaxLevels; ++i)
-        if (levelWidth(i) <= 1u && levelHeight(i) <= 1u)
-            return i + 1u;
-    return 0; // never reaches 1x1: meter() refuses
-}
-
-uint32_t AutoExposurePipeline::levelWidth(UINT index) const
-{
-    return m_targets->width(m_levels[index].id);
-}
-
-uint32_t AutoExposurePipeline::levelHeight(UINT index) const
-{
-    return m_targets->height(m_levels[index].id);
-}
-
-bool AutoExposurePipeline::prepare() const
-{
-    if (!isValid())
-    {
-        if (!m_loggedSkip)
-        {
-            DE_LOG_ERROR(LogCategory::Render, "AutoExposurePipeline: not valid — metering skipped");
-            m_loggedSkip = true;
-        }
-        return false;
-    }
-    // A recreated level (new generation) only happens inside Renderer::resize's drained window.
-    for (GraphTarget& level : m_levels)
-        m_targets->refresh(level);
-    return levelCount() > 0;
+    return m_psoReduce != nullptr && m_psoDownsample != nullptr && m_readback[0] && m_readback[1];
 }
 
 const char* AutoExposurePipeline::levelName(UINT index)
@@ -241,19 +193,43 @@ const char* AutoExposurePipeline::levelName(UINT index)
     return index < kMaxLevels ? kLevelNames[index] : "DE.AutoExposure.?";
 }
 
-ID3D12Resource* AutoExposurePipeline::levelResource(UINT index) const
+Rg::TextureDesc AutoExposurePipeline::levelDesc(UINT index)
 {
-    return m_targets && index < kMaxLevels ? m_targets->resource(m_levels[index].id) : nullptr;
+    Rg::TextureDesc d;
+    d.scale  = 1.0f / static_cast<float>(4u << (index < kMaxLevels ? index : kMaxLevels - 1));
+    d.format = static_cast<uint32_t>(DXGI_FORMAT_R32G32_FLOAT);
+    return d;
 }
 
-D3D12_CPU_DESCRIPTOR_HANDLE AutoExposurePipeline::levelSrv(UINT index) const
+uint32_t AutoExposurePipeline::levelCount(uint32_t outputWidth, uint32_t outputHeight)
 {
-    return m_targets && index < kMaxLevels ? m_targets->srv(m_levels[index].id) : D3D12_CPU_DESCRIPTOR_HANDLE{};
+    // Level k is max(floor(w / (4 * 2^k)), 1); the pyramid ends at the first 1x1 level.
+    for (UINT i = 0; i < kMaxLevels; ++i)
+        if ((outputWidth >> (i + 2)) <= 1u && (outputHeight >> (i + 2)) <= 1u)
+            return i + 1u;
+    return 0;
 }
 
-D3D12_CPU_DESCRIPTOR_HANDLE AutoExposurePipeline::levelRtv(UINT index) const
+bool AutoExposurePipeline::canMeter(const GraphTargets* targets, bool logSkip) const
 {
-    return m_targets && index < kMaxLevels ? m_targets->rtv(m_levels[index].id) : D3D12_CPU_DESCRIPTOR_HANDLE{};
+    if (isValid() && targets && targets->transientsReady())
+        return true;
+    if (logSkip && !m_loggedSkip)
+    {
+        DE_LOG_ERROR(LogCategory::Render, "AutoExposurePipeline: {} — metering skipped", isValid() ? "no transient heap" : "not valid");
+        m_loggedSkip = true;
+    }
+    return false;
+}
+
+bool AutoExposurePipeline::noteOutputSize(uint32_t width, uint32_t height)
+{
+    const bool changed = m_outputWidth != 0 && (m_outputWidth != width || m_outputHeight != height);
+    m_outputWidth      = width;
+    m_outputHeight     = height;
+    if (changed)
+        invalidateReadback();
+    return changed;
 }
 
 void AutoExposurePipeline::invalidateReadback()
@@ -309,55 +285,33 @@ bool AutoExposurePipeline::createPsos(ID3D12Device* device)
     return true;
 }
 
-bool AutoExposurePipeline::createTargets(ID3D12Device* device)
+bool AutoExposurePipeline::createReadbacks(GraphTargets& targets)
 {
-    resetTargets();
+    resetReadbacks();
 
     D3D12_FEATURE_DATA_FORMAT_SUPPORT support{};
     support.Format = DXGI_FORMAT_R32G32_FLOAT;
-    const bool formatOk = SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support)))
-        && (support.Support1 & D3D12_FORMAT_SUPPORT1_RENDER_TARGET) != 0
-        && (support.Support1 & D3D12_FORMAT_SUPPORT1_SHADER_LOAD) != 0;
+    const bool formatOk = SUCCEEDED(targets.device()->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) && (support.Support1 & D3D12_FORMAT_SUPPORT1_RENDER_TARGET) != 0 &&
+                          (support.Support1 & D3D12_FORMAT_SUPPORT1_SHADER_LOAD) != 0;
     if (!formatOk)
     {
         DE_LOG_ERROR(LogCategory::Render, "AutoExposurePipeline: R32G32_FLOAT is not supported as a render target");
         return false;
     }
 
-    // Every level is registered (output-relative, max(floor(w / (4 * 2^k)), 1)) so a resize never
-    // changes the registry; levels past the first 1x1 stay 1x1 and are not drawn.
-    const float zero4[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-    for (UINT i = 0; i < kMaxLevels; ++i)
-    {
-        const Rg::TargetDesc desc = colorTargetDesc(DXGI_FORMAT_R32G32_FLOAT, Rg::TargetSize::OutputFloor, 4u << i, D3D12_RESOURCE_STATE_RENDER_TARGET, zero4);
-        m_levels[i] = m_targets->registerTarget(kLevelNames[i], desc);
-        if (!m_levels[i].id.valid())
-        {
-            resetTargets();
-            return false;
-        }
-    }
-    if (levelCount() == 0)
-    {
-        DE_LOG_ERROR(LogCategory::Render, "AutoExposurePipeline: pyramid did not reach 1x1 ({}x{})", levelWidth(0), levelHeight(0));
-        resetTargets();
-        return false;
-    }
-
-    // Size independent: survives every resize (the host still drops the samples, see invalidateReadback).
+    // Size independent: survives every resize (the host still drops the samples, see noteOutputSize).
     const wchar_t* readNames[kFrameCount] = { L"DE.AutoExposure.Read0", L"DE.AutoExposure.Read1" };
     for (UINT i = 0; i < kFrameCount; ++i)
     {
-        if (!m_targets->allocator().createBuffer(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST,
-                                                 D3D12_RESOURCE_FLAG_NONE, readNames[i], m_readback[i]))
+        if (!targets.allocator().createBuffer(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE, readNames[i], m_readback[i]))
         {
             DE_LOG_ERROR(LogCategory::Render, "AutoExposurePipeline: readback buffer allocation failed");
-            resetTargets();
+            resetReadbacks();
             return false;
         }
         if (FailedHr(m_readback[i].get()->Map(0, nullptr, &m_readbackMapped[i]), "Map auto exposure readback"))
         {
-            resetTargets();
+            resetReadbacks();
             return false;
         }
         std::memset(m_readbackMapped[i], 0, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
@@ -374,20 +328,19 @@ bool AutoExposurePipeline::create(GraphTargets& targets, Renderer* renderer)
         release();
         return false;
     }
-    if (m_targets != &targets)
-        resetTargets();
-    m_targets  = &targets;
     m_renderer = renderer;
     if (!m_psoReduce && !createPsos(device))
     {
-        resetTargets();
+        resetReadbacks();
         return false;
     }
-    if (!createTargets(device))
+    if (!createReadbacks(targets))
         return false;
 
-    DE_LOG_INFO(LogCategory::Render, "AutoExposurePipeline: ready {}x{} ({} levels, graph targets)", levelWidth(0), levelHeight(0), levelCount());
-    m_loggedSkip = false;
+    DE_LOG_INFO(LogCategory::Render, "AutoExposurePipeline: ready (graph transient levels)");
+    m_outputWidth  = 0;
+    m_outputHeight = 0;
+    m_loggedSkip   = false;
     return true;
 }
 
@@ -415,27 +368,28 @@ void AutoExposurePipeline::drawLevel(ID3D12GraphicsCommandList* cmd, ID3D12RootS
     cmd->DrawInstanced(3, 1, 0, 0);
 }
 
-void AutoExposurePipeline::drawReduce(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE hdrDepth, uint32_t srcW, uint32_t srcH) const
+void AutoExposurePipeline::drawReduce(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE hdrDepth, D3D12_CPU_DESCRIPTOR_HANDLE rtv, uint32_t dstW, uint32_t dstH, uint32_t srcW,
+                                      uint32_t srcH) const
 {
-    if (!cmd || !m_psoReduce || hdrDepth.ptr == 0 || !m_targets)
+    if (!cmd || !m_psoReduce || hdrDepth.ptr == 0 || rtv.ptr == 0)
         return;
     cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    drawLevel(cmd, m_rootReduce.Get(), m_psoReduce.Get(), hdrDepth, levelRtv(0), levelWidth(0), levelHeight(0), srcW, srcH);
+    drawLevel(cmd, m_rootReduce.Get(), m_psoReduce.Get(), hdrDepth, rtv, dstW, dstH, srcW, srcH);
 }
 
-void AutoExposurePipeline::drawDownsample(ID3D12GraphicsCommandList* cmd, UINT dst, D3D12_GPU_DESCRIPTOR_HANDLE src) const
+void AutoExposurePipeline::drawDownsample(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE src, D3D12_CPU_DESCRIPTOR_HANDLE rtv, uint32_t dstW, uint32_t dstH, uint32_t srcW,
+                                          uint32_t srcH) const
 {
-    if (!cmd || !m_psoDownsample || src.ptr == 0 || !m_targets || dst == 0 || dst >= kMaxLevels)
+    if (!cmd || !m_psoDownsample || src.ptr == 0 || rtv.ptr == 0)
         return;
     cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    drawLevel(cmd, m_rootDownsample.Get(), m_psoDownsample.Get(), src, levelRtv(dst), levelWidth(dst), levelHeight(dst), levelWidth(dst - 1), levelHeight(dst - 1));
+    drawLevel(cmd, m_rootDownsample.Get(), m_psoDownsample.Get(), src, rtv, dstW, dstH, srcW, srcH);
 }
 
-void AutoExposurePipeline::copyToReadback(ID3D12GraphicsCommandList* cmd, uint32_t frameIndex)
+void AutoExposurePipeline::copyToReadback(ID3D12GraphicsCommandList* cmd, uint32_t frameIndex, ID3D12Resource* last)
 {
-    const uint32_t levels = m_targets ? levelCount() : 0;
-    const UINT     frame  = frameIndex % kFrameCount;
-    if (!cmd || levels == 0 || !m_readback[frame])
+    const UINT frame = frameIndex % kFrameCount;
+    if (!cmd || !last || !m_readback[frame])
         return;
     // The 1x1 was the downsample's render target; leave nothing bound to it.
     cmd->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
@@ -450,7 +404,7 @@ void AutoExposurePipeline::copyToReadback(ID3D12GraphicsCommandList* cmd, uint32
     dst.PlacedFootprint.Footprint.RowPitch = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
 
     D3D12_TEXTURE_COPY_LOCATION src{};
-    src.pResource        = levelResource(levels - 1);
+    src.pResource        = last;
     src.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     src.SubresourceIndex = 0;
 

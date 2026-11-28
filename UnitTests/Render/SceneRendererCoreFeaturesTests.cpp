@@ -249,6 +249,30 @@ TEST(SceneRendererCoreFeatures, DeclaredEntriesRunInListOrder)
     EXPECT_TRUE(missingInputs().empty());
 }
 
+TEST(SceneRendererCoreFeatures, SkippedAutoExposureMeterLogsOnceWhenMeteringIsRequested)
+{
+    ErrorCapture errors;
+    Bundle       bundle;
+    ASSERT_TRUE(bundle.created);
+    bundle.scene.setCoreFrame(bundle.inputs());
+
+    // The test device has no auto-exposure pipeline, so it cannot meter. Auto mode still asks the Post
+    // pass to meter, which is where the skip is logged (once); the host query itself never logs.
+    ASSERT_EQ(bundle.exposureSettings.mode, ExposureMode::Auto);
+    const auto skipLogs = [] { return std::count_if(g_errors.begin(), g_errors.end(), [](const std::string& e) { return e.find("metering skipped") != std::string::npos; }); };
+    EXPECT_EQ(skipLogs(), 0);
+
+    Rg::RenderGraph graph;
+    FeatureFrame    features;
+    coreOrder(bundle.registry, graph, features);
+    EXPECT_EQ(skipLogs(), 1);
+    coreOrder(bundle.registry, graph, features);
+    EXPECT_EQ(skipLogs(), 1);
+
+    // The environment exposure holds: nothing adapts without a meter.
+    EXPECT_FLOAT_EQ(bundle.exposureResult.finalExposure, bundle.exposure.envExposure);
+}
+
 TEST(SceneRendererCoreFeatures, HooksRunAtExecute)
 {
     ErrorCapture errors;
@@ -555,6 +579,8 @@ TEST(SceneRendererCoreFeatures, EmptyGameSlotAddsNoPassAndKeepsEveryCoreEntry)
     ErrorCapture errors;
     Bundle       bundle;
     ASSERT_TRUE(bundle.created);
+    // The test device cannot meter, and a requested meter logs; these tests assert a clean log.
+    bundle.exposureSettings.mode = ExposureMode::Manual;
     bundle.scene.setCoreFrame(bundle.inputs());
 
     Rg::RenderGraph graph;
@@ -585,6 +611,8 @@ TEST(SceneRendererCoreFeatures, GameFeaturesRunInTheSlotInTheOrderAdded)
     FakeGameFeature idle(nullptr);
     FakeGameFeature second("Game.Second");
     ASSERT_TRUE(bundle.created);
+    // The test device cannot meter, and a requested meter logs; these tests assert a clean log.
+    bundle.exposureSettings.mode = ExposureMode::Manual;
     ASSERT_TRUE(bundle.scene.addGameFeature(&first));
     ASSERT_TRUE(bundle.scene.addGameFeature(&idle));
     ASSERT_TRUE(bundle.scene.addGameFeature(&second));

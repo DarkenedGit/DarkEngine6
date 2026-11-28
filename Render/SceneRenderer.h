@@ -405,16 +405,17 @@ private:
     // The Post entry with declared uses (render-graph plan Phase 6 part 2): meter (when requested)
     // -> bloom -> TAA -> motion blur -> tonemap, each step its own graph pass binding a
     // descriptor-ring table, so the graph plans every barrier. tonemap.usePostHdr is set here.
-    // meterAutoExposure records this frame's 1x1. The entry adapts tonemap.exposure from the
-    // previous sample before the call (CoreAutoExposure), so bloom and tonemap share that exposure.
+    // meterAutoExposure asks for this frame's 1x1 (skipped, and logged once, when the pipeline cannot
+    // meter). The entry adapts tonemap.exposure from the previous sample before the call (CoreAutoExposure),
+    // so bloom and tonemap share that exposure.
     // FrameView::holdTemporal (see requestHistories) forces a TAA reset and skips motion blur so a
     // strobe is not smeared. Runs while execute() builds the graph, before any pass executes: the
     // settings and the previous view-proj are captured now, but `viewProj` is read when the passes
     // execute (hosts fill it in their GBuffer pass), so it must outlive execute(). Call
     // endCameraFrame after execute().
     void addPostPasses(FeatureBuilder& b, Renderer& renderer, const Math::Matrix4f& viewProj, TonemapSettings tonemap, bool meterAutoExposure = false);
-    // True when Renderer::resize recreated the meter's pyramid since the last call: the readback was
-    // dropped, and the Post entry zeroes the host's stored EV before adapting. Never waits.
+    // True when the output size changed since the last call: the readback was dropped, and the Post
+    // entry zeroes the host's stored EV before adapting. Never waits.
     bool syncAutoExposureSize(Renderer& renderer);
 
     bool wantsTaa(const Renderer& renderer) const;
@@ -476,7 +477,6 @@ private:
     Rg::HistoryTargets m_taaHistory;
     Rg::HistoryTargets m_gtaoHistory;
     Rg::HistoryTargets m_ssrHistory;
-    uint64_t       m_autoExposureGeneration = 0;
     bool           m_autoExposureEnabled    = false;
     bool           m_initialized            = false;
     CoreFrameInputs m_coreFrame{};
