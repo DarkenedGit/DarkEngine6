@@ -1433,6 +1433,7 @@ namespace
         bool                     skyAdded = false, waterAdded = false, cloudsAdded = false, underAdded = false;
         bool                     camoAdded = false, translucentAdded = false, overlaysAdded = false, particlesAdded = false;
         bool                     transientUnderwaterCopy = false; // the copy is created by the copy pass
+        bool                     transientCamouflageCopy = false; // likewise for Camouflage
 
         bool run(bool capture, bool underwater = false, bool camouflage = false)
         {
@@ -1516,20 +1517,27 @@ namespace
                 host.features.declare(PassId::Game,
                                       [this](FeatureBuilder& fb)
                                       {
+                                          const auto copyExec = [this](Rg::PassContext&, const HdrCopyTargets& d)
+                                          {
+                                              ran.push_back("Camouflage.Copy");
+                                              camoCopy = d;
+                                          };
+                                          const auto drawExec = [this](Rg::PassContext&, const HdrCopyTargets& d)
+                                          {
+                                              ran.push_back("Camouflage");
+                                              camo = d;
+                                          };
+                                          if (transientCamouflageCopy)
+                                          {
+                                              HdrTransientCopy transient;
+                                              transient.name        = "DE.Camouflage.SceneCopy";
+                                              transient.desc.format = kRgba;
+                                              camoAdded             = addHdrCopyDepthWritePasses(fb, "Camouflage.Copy", "Camouflage", transient, copyExec, drawExec);
+                                              return;
+                                          }
                                           const Rg::TextureHandle copy =
                                               fb.graph().importTexture("DE.Camouflage.SceneCopy", absDesc(1280, 720, kRgba), fakeResource(62), Rg::Layout::ShaderResource, Rg::Layout::Undefined);
-                                          camoAdded = addHdrCopyDepthWritePasses(
-                                              fb, "Camouflage.Copy", "Camouflage", copy,
-                                              [this](Rg::PassContext&, const HdrCopyTargets& d)
-                                              {
-                                                  ran.push_back("Camouflage.Copy");
-                                                  camoCopy = d;
-                                              },
-                                              [this](Rg::PassContext&, const HdrCopyTargets& d)
-                                              {
-                                                  ran.push_back("Camouflage");
-                                                  camo = d;
-                                              });
+                                          camoAdded = addHdrCopyDepthWritePasses(fb, "Camouflage.Copy", "Camouflage", copy, copyExec, drawExec);
                                       });
             const auto overlay = [this](PassId id, const char* name, HdrDrawUses uses, HdrDrawTargets* out, bool* added)
             {
@@ -1859,6 +1867,39 @@ TEST(FrameFeatures, UnderwaterCopyAsATransientIsCreatedByTheCopyPassAndDiscarded
     ASSERT_EQ(dstDraw.size(), 1u);
     EXPECT_EQ(dstDraw[0].before.layout, Rg::Layout::CopyDest);
     EXPECT_EQ(dstDraw[0].after.layout, Rg::Layout::ShaderResource);
+}
+
+TEST(FrameFeatures, CamouflageCopyAsATransientIsCreatedByTheCopyPassAndDiscarded)
+{
+    DeclaredHdrDrawFrame f;
+    f.transientCamouflageCopy = true;
+    ASSERT_TRUE(f.run(true, false, true));
+    EXPECT_TRUE(f.host.features.orderOk());
+    ASSERT_TRUE(f.camoAdded);
+    EXPECT_LT(f.at("Camouflage.Copy"), f.at("Camouflage"));
+    EXPECT_EQ(f.camo.copy, f.camoCopy.copy);
+    EXPECT_EQ(f.camo.hdr.version, f.camoCopy.hdr.version + 1);
+    const Rg::ResourceInfo copy = f.host.graph.resourceInfo(f.host.graph.findResource("DE.Camouflage.SceneCopy"));
+    EXPECT_EQ(copy.lifetime, Rg::Lifetime::Transient);
+    EXPECT_FALSE(copy.opaqueUse);
+    // First use is a discard from UNDEFINED into the copy destination layout.
+    const std::vector<Rg::BarrierRec> dstCopy = f.into("DE.Camouflage.SceneCopy", "Camouflage.Copy");
+    ASSERT_EQ(dstCopy.size(), 1u);
+    EXPECT_EQ(dstCopy[0].before.layout, Rg::Layout::Undefined);
+    EXPECT_EQ(dstCopy[0].after.layout, Rg::Layout::CopyDest);
+    EXPECT_TRUE(dstCopy[0].discard);
+    const std::vector<Rg::BarrierRec> srcDraw = f.into("DE.Camouflage.SceneCopy", "Camouflage");
+    ASSERT_EQ(srcDraw.size(), 1u);
+    EXPECT_EQ(srcDraw[0].before.layout, Rg::Layout::CopyDest);
+    EXPECT_EQ(srcDraw[0].after.layout, Rg::Layout::ShaderResource);
+}
+
+TEST(FrameFeatures, CamouflageTransientCopyIsAbsentWhenCamouflageIsOff)
+{
+    DeclaredHdrDrawFrame f;
+    f.transientCamouflageCopy = true;
+    ASSERT_TRUE(f.run(true, false, false));
+    EXPECT_EQ(f.host.graph.findResource("DE.Camouflage.SceneCopy"), Rg::kInvalidIndex);
 }
 
 TEST(FrameFeatures, UnderwaterTransientCopyIsAbsentWithoutTheUnderwaterView)

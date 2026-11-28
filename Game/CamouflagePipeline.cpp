@@ -7,11 +7,9 @@
 #include "Math/MathHelper.h"
 #include "Render/DepthState.h"
 #include "Render/GpuModel.h"
-#include "Render/GraphTargets.h"
 #include "Render/GpuResourceCache.h"
 #include "Render/Mesh.h"
 #include "Render/Renderer.h"
-#include "Render/RgViews.h"
 #include "Render/ShaderCompile.h"
 #include "Render/SkinningUploadRing.h"
 
@@ -68,10 +66,6 @@ namespace Dark
 
     void CamouflagePipeline::release()
     {
-        if (m_targets)
-            m_targets->unregisterTarget(m_copy);
-        m_copy    = {};
-        m_targets = nullptr;
         m_rootSignature.Reset();
         m_psoSkinned.Reset();
         m_psoStatic.Reset();
@@ -183,39 +177,6 @@ namespace Dark
         return true;
     }
 
-    bool CamouflagePipeline::ensureCopy(Renderer& renderer)
-    {
-        // Registered on first use; Renderer::resize keeps it at the output size (no lazy resize wait).
-        if (!m_copy.id.valid())
-        {
-            GraphTargets* targets = renderer.targets();
-            if (!targets || !targets->valid() || !isValid())
-                return false;
-            m_targets = targets;
-            m_copy    = targets->registerTarget("DE.Camouflage.SceneCopy", copyTargetDesc(m_format, D3D12_RESOURCE_STATE_COMMON));
-            if (!m_copy.id.valid())
-                return false;
-        }
-        return m_targets->resource(m_copy.id) != nullptr;
-    }
-
-    ID3D12Resource* CamouflagePipeline::copyResource() const
-    {
-        return m_targets && m_copy.id.valid() ? m_targets->resource(m_copy.id) : nullptr;
-    }
-
-    D3D12_CPU_DESCRIPTOR_HANDLE CamouflagePipeline::copySrv() const
-    {
-        return m_targets && m_copy.id.valid() ? m_targets->srv(m_copy.id) : D3D12_CPU_DESCRIPTOR_HANDLE{};
-    }
-
-    Rg::TextureHandle CamouflagePipeline::importCopy(Rg::RenderGraph& g, Renderer& renderer)
-    {
-        if (!isValid() || !ensureCopy(renderer))
-            return {};
-        return importTracked(g, "DE.Camouflage.SceneCopy", copyResource(), textureViews(copySrv()));
-    }
-
     bool CamouflagePipeline::bindDraw(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE sceneTable, ID3D12PipelineState* pso) const
     {
         if (!cmd || !pso || !m_rootSignature)
@@ -227,12 +188,13 @@ namespace Dark
         return true;
     }
 
-    bool CamouflagePipeline::drawModel(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE sceneTable, GpuResourceCache& gpu, SkinningUploadRing& ring, const Model& model,
-                                       const AnimPose* pose, const Math::Matrix4f& world, const Math::Matrix4f& viewProj, const Math::Vector3f& cameraPos, float time, DebugFill fill)
+    bool CamouflagePipeline::drawModel(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE sceneTable, uint32_t copyWidth, uint32_t copyHeight, GpuResourceCache& gpu, SkinningUploadRing& ring,
+                                       const Model& model, const AnimPose* pose, const Math::Matrix4f& world, const Math::Matrix4f& viewProj, const Math::Vector3f& cameraPos, float time,
+                                       DebugFill fill)
     {
         (void)fill;
         GpuModel* gm = gpu.model(model.id);
-        if (!cmd || sceneTable.ptr == 0 || !isValid() || !gm || !gm->hasOpaque() || !copyResource())
+        if (!cmd || sceneTable.ptr == 0 || !isValid() || !gm || !gm->hasOpaque())
             return false;
         const GpuScope camouflage(cmd, "Camouflage", kCamouflageProfileColor);
 
@@ -241,8 +203,8 @@ namespace Dark
         cb.cameraPos[1]  = cameraPos.y;
         cb.cameraPos[2]  = cameraPos.z;
         cb.time          = time;
-        cb.invSize[0]    = 1.0f / static_cast<float>(Dark::Math::Max(m_targets->width(m_copy.id), 1u));
-        cb.invSize[1]    = 1.0f / static_cast<float>(Dark::Math::Max(m_targets->height(m_copy.id), 1u));
+        cb.invSize[0]    = 1.0f / static_cast<float>(Dark::Math::Max(copyWidth, 1u));
+        cb.invSize[1]    = 1.0f / static_cast<float>(Dark::Math::Max(copyHeight, 1u));
         cb.distort       = 0.028f;
         cb.rimStrength   = 1.15f;
 
