@@ -986,6 +986,7 @@ namespace Dark::Rg
             info.aliasSlot            = c.aliasSlot;
             info.alignment            = c.alignment;
             info.usage                = c.usage;
+            info.opaqueUse            = c.opaque;
             if (c.aliasSlot < m_aliasSlots.size())
                 info.heapOffset = m_aliasSlots[c.aliasSlot].offset;
         }

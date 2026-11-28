@@ -116,3 +116,12 @@ TEST(TransientHeap, ATransientWithoutAnAllocatorFailsTheFrame)
     EXPECT_FALSE(heap.realize(g)); // the frame must not run with an unplaced transient
     EXPECT_EQ(g.nativeResource(g.findResource("T")), nullptr);
 }
+
+TEST(TransientHeap, PlacementNeedsCapacityMixedHeapsAndNoEarlierFailure)
+{
+    constexpr uint64_t cap = 256ull << 20;
+    EXPECT_TRUE(transientUsesPlacement(cap, true, false));
+    EXPECT_FALSE(transientUsesPlacement(0, true, false));    // past the cap
+    EXPECT_FALSE(transientUsesPlacement(cap, false, false)); // Resource Heap Tier 1
+    EXPECT_FALSE(transientUsesPlacement(cap, true, true));   // placement memory already failed once
+}

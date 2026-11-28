@@ -180,3 +180,31 @@ TEST(RenderGraphPlacement, UnplaceableTransientHasNoBytes)
     EXPECT_EQ(info(g, "T1").bytes, 0u);
     EXPECT_EQ(g.aliasSlots().size(), 3u); // nothing shares a zero-byte region
 }
+
+TEST(RenderGraphPlacement, OpaqueUseIsReportedPerTransient)
+{
+    RenderGraph g;
+    g.beginFrame(512, 512);
+    const TextureHandle bb = g.importBackBuffer(nullptr, 512, 512, kBgra8);
+    TextureHandle       declared, opaque;
+    pass(g, "A", [&](PassBuilder& b) { declared = b.write(b.create("Declared", tex())); });
+    g.addPass<NoData>(
+        "Opaque",
+        [&](PassBuilder& b, NoData&)
+        {
+            b.flags(PassFlags::OwnBarriers | PassFlags::SideEffect);
+            opaque = b.write(b.create("Opaque", tex()));
+        },
+        [](PassContext&, const NoData&) {});
+    pass(g, "B",
+         [&](PassBuilder& b)
+         {
+             b.read(declared);
+             b.read(opaque);
+             b.write(bb);
+         });
+    ASSERT_TRUE(compiles(g));
+    EXPECT_FALSE(info(g, "Declared").opaqueUse);
+    EXPECT_TRUE(info(g, "Opaque").opaqueUse);
+    EXPECT_FALSE(info(g, "backbuffer").opaqueUse);
+}

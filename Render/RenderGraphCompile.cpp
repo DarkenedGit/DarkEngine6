@@ -399,6 +399,7 @@ namespace Dark::Rg
                     const uint32_t q = kQ(a.queue);
                     c.queueMask      = static_cast<uint8_t>(c.queueMask | (1u << q));
                     c.usage          = static_cast<uint8_t>(c.usage | usageBits(a.state.access));
+                    c.opaque         = c.opaque || a.opaque;
                     if (c.firstOn[q] == kNoPass)
                         c.firstOn[q] = a.pass;
                     c.lastOn[q] = a.pass;

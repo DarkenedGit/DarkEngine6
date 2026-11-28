@@ -478,6 +478,7 @@ namespace Dark::Rg
         uint64_t     heapOffset = kNoHeapOffset; // transients: byte offset in the transient heap
         uint64_t     alignment  = 0;             // transients: placement alignment
         uint8_t      usage      = 0;             // TransientUsage bits from the live accesses
+        bool         opaqueUse  = false;         // an OwnBarriers pass touches it (its owner records the barriers)
         uint16_t     versions   = 0;
         uint32_t     historyId  = kNoPass; // persistent slot id (history textures)
     };
@@ -771,6 +772,7 @@ namespace Dark::Rg
             uint32_t aliasSlot            = kNoPass;
             uint64_t alignment            = 0;
             uint8_t  usage                = 0;
+            bool     opaque               = false;
             uint32_t firstOn[kQueueCount] = { kNoPass, kNoPass }; // first / last pass per queue
             uint32_t lastOn[kQueueCount]  = { kNoPass, kNoPass };
         };

@@ -104,13 +104,14 @@ namespace Dark
         GpuResource                                  memory;
         std::vector<Placed>                          placed;
         std::vector<Retired>                         retired;
-        uint64_t                                     retireFence = 0;
-        uint64_t                                     planKey     = 0;
-        uint64_t                                     heapBytes   = 0;
-        bool                                         havePlan    = false;
-        bool                                         fallback    = false;
-        uint32_t                                     rebuilds    = 0;
-        uint32_t                                     logged      = 0; // one bit per message kind
+        uint64_t                                     retireFence     = 0;
+        uint64_t                                     planKey         = 0;
+        uint64_t                                     heapBytes       = 0;
+        bool                                         havePlan        = false;
+        bool                                         fallback        = false;
+        bool                                         placementFailed = false; // placement memory could not be allocated
+        uint32_t                                     rebuilds        = 0;
+        uint32_t                                     logged          = 0; // one bit per message kind
 
         bool logOnce(uint32_t bit)
         {
@@ -287,6 +288,14 @@ namespace Dark
                     DE_LOG_ERROR(LogCategory::Render, "TransientHeap: transient buffer '{}' is not supported", info.name);
                 return false;
             }
+            if (info.opaqueUse)
+            {
+                // An OwnBarriers pass records no discard for a placed texture's first use (debug layer
+                // error 1422), and a tracked placed texture would lose the declared passes' discard.
+                if (m.logOnce(32))
+                    DE_LOG_ERROR(LogCategory::Render, "TransientHeap: transient '{}' is used by an OwnBarriers pass; declare that pass before it creates or reads a transient", info.name);
+                return false;
+            }
             live.push_back(r);
         }
         if (live.empty())
@@ -304,10 +313,12 @@ namespace Dark
             m.retirePlaced();
             const uint64_t needed   = graph.transientHeapBytes();
             const uint64_t capacity = transientCapacity(needed, m.memory.allocation() ? m.memory.bytes() : 0);
-            m.fallback              = capacity == 0;
+            m.fallback              = !transientUsesPlacement(capacity, m.allocator->supportsMixedHeaps(), m.placementFailed);
+            if (m.fallback && capacity != 0 && !m.allocator->supportsMixedHeaps() && m.logOnce(64))
+                DE_LOG_WARN(LogCategory::Render, "TransientHeap: device is Resource Heap Tier 1; transients use committed textures");
             if (m.fallback)
             {
-                if (m.logOnce(4))
+                if (capacity == 0 && m.logOnce(4))
                 {
                     std::vector<uint16_t> big = live;
                     std::sort(big.begin(), big.end(), [&](uint16_t a, uint16_t b) { return graph.resourceInfo(a).bytes > graph.resourceInfo(b).bytes; });
@@ -321,9 +332,15 @@ namespace Dark
             else if (!m.memory.allocation() || m.memory.bytes() < capacity)
             {
                 m.retire(std::move(m.memory));
-                if (!m.allocator->allocatePlacementMemory(capacity, L"RG transient heap", m.memory))
-                    return false;
-                DE_LOG_INFO(LogCategory::Render, "TransientHeap: {:.1f} MiB placement memory for a {:.1f} MiB plan", toMiB(capacity), toMiB(needed));
+                if (m.allocator->allocatePlacementMemory(capacity, L"RG transient heap", m.memory))
+                    DE_LOG_INFO(LogCategory::Render, "TransientHeap: {:.1f} MiB placement memory for a {:.1f} MiB plan", toMiB(capacity), toMiB(needed));
+                else
+                {
+                    // Committed textures from here on; the failed allocation is not retried.
+                    m.placementFailed = true;
+                    m.fallback        = true;
+                    DE_LOG_ERROR(LogCategory::Render, "TransientHeap: placement memory unavailable; transients use committed textures");
+                }
             }
 
             for (uint32_t i = 0; i < live.size(); ++i)

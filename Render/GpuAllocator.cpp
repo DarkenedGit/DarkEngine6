@@ -119,6 +119,8 @@ namespace Dark
         }
         m_allocator.Attach(static_cast<D3D12MA::IUnknownImpl*>(allocator));
         m_device = device;
+        D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
+        m_resourceHeapTier = SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof(options))) ? options.ResourceHeapTier : D3D12_RESOURCE_HEAP_TIER_1;
         DE_LOG_INFO(LogCategory::Render, "GpuAllocator: D3D12MA ready (UMA {}, tight alignment {})", allocator->IsUMA() ? "yes" : "no", allocator->IsTightAlignmentSupported() ? "yes" : "no");
         return true;
     }
@@ -216,12 +218,13 @@ namespace Dark
     bool GpuAllocator::allocatePlacementMemory(uint64_t bytes, const wchar_t* name, GpuResource& out)
     {
         out.reset();
-        if (!m_allocator || bytes == 0)
+        if (!m_allocator || bytes == 0 || !supportsMixedHeaps())
             return false;
         // One block per pool, sized to the request, so the heap is exactly the planned capacity.
         D3D12MA::POOL_DESC poolDesc{};
         poolDesc.HeapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
-        poolDesc.HeapFlags           = D3D12_HEAP_FLAG_ALLOW_ALL_BUFFERS_AND_TEXTURES;
+        // ALLOCATOR_FLAG_DEFAULT_POOLS_NOT_ZEROED covers the default pools only; a custom pool asks itself.
+        poolDesc.HeapFlags = D3D12_HEAP_FLAG_ALLOW_ALL_BUFFERS_AND_TEXTURES | D3D12MA_RECOMMENDED_HEAP_FLAGS;
         poolDesc.BlockSize           = bytes;
         poolDesc.MinBlockCount       = 0;
         poolDesc.MaxBlockCount       = 1;

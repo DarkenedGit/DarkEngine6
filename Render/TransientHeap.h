@@ -35,6 +35,14 @@ namespace Dark
         return c;
     }
 
+    // Whether a plan is placed in the heap or gets committed textures: placement needs a capacity
+    // within the cap, a device that mixes buffers and textures in one heap (Resource Heap Tier 2), and
+    // placement memory that has not already failed to allocate (it is not retried every frame).
+    constexpr bool transientUsesPlacement(uint64_t capacity, bool mixedHeaps, bool placementFailed)
+    {
+        return capacity != 0 && mixedHeaps && !placementFailed;
+    }
+
     constexpr bool transientBudgetExceeded(uint64_t usage, uint64_t budget)
     {
         return budget > 0 && usage * 100 > budget * kTransientBudgetWarnPercent; // bytes * 100 stays far below 2^64

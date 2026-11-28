@@ -92,10 +92,16 @@ namespace Dark
         // Buffer on the given heap type (DEFAULT, UPLOAD or READBACK).
         bool createBuffer(uint64_t bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES initial, D3D12_RESOURCE_FLAGS flags, const wchar_t* name, GpuResource& out);
 
+        // True when one heap may hold buffers, render targets and other textures together
+        // (Resource Heap Tier 2): the precondition of allocatePlacementMemory.
+        bool supportsMixedHeaps() const
+        {
+            return m_resourceHeapTier >= D3D12_RESOURCE_HEAP_TIER_2;
+        }
         // Memory for placed (aliasing) resources and no resource of its own: one block of exactly
         // `bytes` in its own D3D12MA custom pool on a DEFAULT heap that holds buffers and textures
-        // together (Resource Heap Tier 2). The memory keeps its pool alive. Not zeroed: every placed
-        // texture's first use must be a discard or a clear.
+        // together (needs supportsMixedHeaps). The memory keeps its pool alive. Created not zeroed
+        // where the headers allow it: every placed texture's first use must be a discard or a clear.
         bool allocatePlacementMemory(uint64_t bytes, const wchar_t* name, GpuResource& out);
         // A texture at `offset` in `memory` (from allocatePlacementMemory), born in LAYOUT_UNDEFINED.
         // It keeps the memory alive; it must be released (deferred) before the memory is reused for
@@ -110,6 +116,7 @@ namespace Dark
     private:
         Microsoft::WRL::ComPtr<ID3D12Device> m_device;
         Microsoft::WRL::ComPtr<IUnknown>     m_allocator; // D3D12MA::Allocator
+        D3D12_RESOURCE_HEAP_TIER             m_resourceHeapTier = D3D12_RESOURCE_HEAP_TIER_1;
     };
 
 } // namespace Dark
