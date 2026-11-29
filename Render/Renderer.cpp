@@ -603,15 +603,16 @@ namespace Dark
         m_commandList->RSSetScissorRects(1, &m_scissor);
 
         m_submitOrder.beginFrame();
-        m_computeListOpen       = false;
-        m_computeUnsignalled    = false;
-        m_computeSignalled      = 0;
-        m_graphicsWaitedCompute = 0;
-        // Covered by the same slot wait: the slot's last graphics part waited for its compute work.
-        if (m_computeAlloc[m_frameIndex] && FAILED(m_computeAlloc[m_frameIndex]->Reset()))
+        m_compute.beginFrame();
+        // Covered by the same slot wait: the slot's last graphics part waited for its compute work (or a
+        // failed frame drained the GPU). A list left open by a failed Close must close first.
+        if (m_computeList && m_compute.listOpen())
+            m_compute.staleListClosed(SUCCEEDED(m_computeList->Close()));
+        if (m_computeAlloc[m_frameIndex] && !m_compute.disabled() && (m_compute.listOpen() || FAILED(m_computeAlloc[m_frameIndex]->Reset())))
         {
-            DE_LOG_ERROR(LogCategory::Render, "Renderer: compute allocator Reset failed; async compute is off");
-            resetComputeQueue();
+            // The queue and fences stay alive: the other slot's frame may still wait on them.
+            DE_LOG_ERROR(LogCategory::Render, "Renderer: the compute allocator could not be reset; async compute is off");
+            m_compute.disable();
         }
 
         {
@@ -697,9 +698,8 @@ namespace Dark
     {
         if (!m_valid || !m_commandList || !m_commandQueue)
         {
-            if (m_computeListOpen && m_computeList)
-                m_computeList->Close();
-            m_computeListOpen = false;
+            if (m_compute.listOpen() && m_computeList)
+                m_compute.staleListClosed(SUCCEEDED(m_computeList->Close()));
             if (m_shadowListOpen && m_frameIndex < kFrameCount && m_shadowList[m_frameIndex])
                 checkHr(m_shadowList[m_frameIndex]->Close(), "Shadow list Close (abandoned)");
             m_shadowListOpen     = false;
@@ -727,8 +727,16 @@ namespace Dark
         closeProfileFrame();
         profileTimersResolve(m_commandList.Get());
 
-        // The frame fence signalled after this part must cover the frame's compute work.
-        joinComputeWork();
+        // The frame fence signalled after this part must cover the frame's compute work. If it cannot,
+        // the frame fails before Present and the GPU is drained, so no allocator resets under it.
+        if (!joinComputeWork())
+        {
+            DE_LOG_ERROR(LogCategory::Render, "Renderer::endFrame: compute work could not be submitted; the frame fails");
+            m_shadowListRecorded = false;
+            checkHr(m_commandList->Close(), "CommandList Close (failed frame)");
+            waitForGpu();
+            return false;
+        }
 
         if (!checkHr(m_commandList->Close(), "CommandList Close"))
         {
@@ -790,34 +798,35 @@ namespace Dark
         m_computeQueue.Reset();
         m_computeFence.Reset();
         m_graphicsSyncFence.Reset();
-        m_computeListOpen    = false;
-        m_computeUnsignalled = false;
+        m_compute = ComputeFrameState{};
     }
 
     ID3D12GraphicsCommandList* Renderer::computeList()
     {
-        if (!asyncComputeReady() || m_frameIndex >= kFrameCount)
+        if (!asyncComputeReady() || m_frameIndex >= kFrameCount || m_compute.frameFailed())
             return nullptr;
-        if (!m_computeListOpen)
+        if (!m_compute.listOpen())
         {
             if (!checkHr(m_computeList->Reset(m_computeAlloc[m_frameIndex].Get(), nullptr), "Compute list Reset"))
                 return nullptr;
-            m_computeListOpen = true;
+            m_compute.listOpened();
         }
-        return m_computeList.Get();
+        return m_compute.listUsable() ? m_computeList.Get() : nullptr;
     }
 
     bool Renderer::submitComputePart()
     {
-        if (!m_computeListOpen || !m_computeList || !m_computeQueue)
+        if (!m_compute.listUsable() || !m_computeList || !m_computeQueue)
             return false;
-        m_computeListOpen = false;
-        if (!checkHr(m_computeList->Close(), "Compute list Close"))
-            return false;
-        ID3D12CommandList* list = m_computeList.Get();
-        m_computeQueue->ExecuteCommandLists(1, &list);
-        m_computeUnsignalled = true;
-        return true;
+        // The list stays open on failure; endFrame fails the frame and beginFrame closes it again.
+        const bool closed = checkHr(m_computeList->Close(), "Compute list Close");
+        if (closed)
+        {
+            ID3D12CommandList* list = m_computeList.Get();
+            m_computeQueue->ExecuteCommandLists(1, &list);
+        }
+        m_compute.partSubmitted(closed);
+        return closed;
     }
 
     bool Renderer::submitGraphicsPart()
@@ -859,11 +868,11 @@ namespace Dark
                 return 0;
             return ++m_graphicsSyncValue;
         }
-        if (FAILED(m_computeQueue->Signal(m_computeFence.Get(), m_computeFenceValue + 1)))
-            return 0;
-        m_computeSignalled   = ++m_computeFenceValue;
-        m_computeUnsignalled = false;
-        return m_computeSignalled;
+        const bool ok = SUCCEEDED(m_computeQueue->Signal(m_computeFence.Get(), m_computeFenceValue + 1));
+        if (ok)
+            ++m_computeFenceValue;
+        m_compute.signalled(ok, m_computeFenceValue);
+        return ok ? m_computeFenceValue : 0;
     }
 
     bool Renderer::waitQueue(Rg::Queue waitQueue, Rg::Queue signalQueue, uint64_t value)
@@ -874,21 +883,23 @@ namespace Dark
         ID3D12CommandQueue* queue = waitQueue == Rg::Queue::Graphics ? m_commandQueue.Get() : m_computeQueue.Get();
         if (FAILED(queue->Wait(fence, value)))
             return false;
-        if (waitQueue == Rg::Queue::Graphics && value > m_graphicsWaitedCompute)
-            m_graphicsWaitedCompute = value;
+        if (waitQueue == Rg::Queue::Graphics)
+            m_compute.graphicsWaited(value);
         return true;
     }
 
-    void Renderer::joinComputeWork()
+    bool Renderer::joinComputeWork()
     {
         if (!asyncComputeReady())
-            return;
-        if (m_computeListOpen)
+            return true;
+        if (m_compute.listUsable())
             submitComputePart();
-        if (m_computeUnsignalled)
+        if (m_compute.needsSignal())
             signalQueue(Rg::Queue::AsyncCompute);
-        if (m_computeSignalled > m_graphicsWaitedCompute)
-            waitQueue(Rg::Queue::Graphics, Rg::Queue::AsyncCompute, m_computeSignalled);
+        // Every compute value signalled this frame is waited for, even when a later step failed.
+        if (const uint64_t value = m_compute.graphicsWaitNeeded(); value != 0 && !waitQueue(Rg::Queue::Graphics, Rg::Queue::AsyncCompute, value))
+            return false;
+        return !m_compute.frameFailed() && !m_compute.listOpen();
     }
 
     ID3D12GraphicsCommandList* Renderer::shadowCommandList() const

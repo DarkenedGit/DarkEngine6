@@ -268,3 +268,53 @@ TEST(FrameSubmitOrder, TheShadowListGoesInFrontOfTheFirstPartOnly)
     ASSERT_EQ(order.lists(nullptr, main, lists), 1u);
     EXPECT_EQ(lists[0], main);
 }
+
+TEST(ComputeFrameState, AFailedCloseKeepsTheListOpenAndFailsTheFrameUntilItClosesAgain)
+{
+    ComputeFrameState s;
+    s.beginFrame();
+    s.listOpened();
+    s.partSubmitted(false); // Close failed: nothing was submitted
+    EXPECT_TRUE(s.listOpen());
+    EXPECT_FALSE(s.listUsable()); // no more recording or retry on a failed list this frame
+    EXPECT_TRUE(s.frameFailed());
+    EXPECT_FALSE(s.needsSignal());
+    // Next use of the slot: still open, so the allocator must not reset until it closes.
+    s.beginFrame();
+    EXPECT_TRUE(s.listOpen());
+    EXPECT_FALSE(s.frameFailed());
+    s.staleListClosed(false);
+    EXPECT_TRUE(s.listOpen());
+    s.staleListClosed(true);
+    EXPECT_FALSE(s.listOpen());
+}
+
+TEST(ComputeFrameState, ASubmittedPartIsSignalledAndWaitedForEvenWhenALaterStepFails)
+{
+    ComputeFrameState s;
+    s.beginFrame();
+    s.listOpened();
+    s.partSubmitted(true);
+    EXPECT_FALSE(s.listOpen());
+    EXPECT_TRUE(s.needsSignal());
+    s.signalled(true, 7);
+    EXPECT_FALSE(s.needsSignal());
+    EXPECT_EQ(s.graphicsWaitNeeded(), 7u);
+    s.listOpened();
+    s.partSubmitted(true);
+    s.signalled(false, 0); // the second part has no signal: the frame fence cannot cover it
+    EXPECT_TRUE(s.frameFailed());
+    EXPECT_EQ(s.graphicsWaitNeeded(), 7u); // the first part is still waited for
+    s.graphicsWaited(7);
+    EXPECT_EQ(s.graphicsWaitNeeded(), 0u);
+}
+
+TEST(ComputeFrameState, DisablingKeepsItOffAcrossFrames)
+{
+    ComputeFrameState s;
+    s.disable();
+    s.beginFrame();
+    EXPECT_TRUE(s.disabled());
+    s.listOpened();
+    EXPECT_FALSE(s.listUsable());
+}

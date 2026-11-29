@@ -91,7 +91,7 @@ namespace Dark
         // be created the renderer logs once and every pass stays on the graphics queue.
         bool asyncComputeReady() const
         {
-            return m_computeQueue && m_computeList && m_computeFence && m_graphicsSyncFence;
+            return m_computeQueue && m_computeList && m_computeFence && m_graphicsSyncFence && !m_compute.disabled();
         }
         ID3D12GraphicsCommandList* graphicsList() override
         {
@@ -310,9 +310,10 @@ namespace Dark
         bool signalTexUpdate(ID3D12CommandQueue* queue, const char* what);
         void closeProfileFrame();
         void createComputeQueue(); // optional: logs once and leaves async compute off on failure
-        void resetComputeQueue();
+        void resetComputeQueue();  // creation failure only: nothing was submitted yet
         // Submits the open compute list and has the graphics queue wait for this frame's compute work.
-        void joinComputeWork();
+        // False when some of it could not be submitted or signalled: the frame fence does not cover it.
+        bool joinComputeWork();
         void ensureIblDummyResources();
         void ensureSsrDummyResources();
         void applyIblSrvs();
@@ -365,10 +366,7 @@ namespace Dark
         ComPtr<ID3D12Fence>               m_graphicsSyncFence;
         UINT64                            m_computeFenceValue     = 0;
         UINT64                            m_graphicsSyncValue     = 0;
-        UINT64                            m_computeSignalled      = 0; // last compute fence value of this frame
-        UINT64                            m_graphicsWaitedCompute = 0; // largest compute value the graphics queue waits on
-        bool                              m_computeListOpen       = false;
-        bool                              m_computeUnsignalled    = false; // a compute part after the last compute signal
+        ComputeFrameState                 m_compute;
         FrameSubmitOrder                  m_submitOrder;
         bool (*m_renderJoin)(void* user)                       = nullptr;
         void*                              m_renderJoinUser    = nullptr;
