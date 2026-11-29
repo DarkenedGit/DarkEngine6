@@ -53,10 +53,45 @@ namespace Dark
         release();
     }
 
-    Rg::TargetDesc GtaoPipeline::historyDesc()
+    Rg::TargetDesc GtaoPipeline::historyDesc(bool uav)
     {
-        const float identity[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
-        return colorTargetDesc(DXGI_FORMAT_R16_FLOAT, Rg::TargetSize::OutputFloor, 1, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, identity);
+        const float    identity[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+        Rg::TargetDesc desc        = colorTargetDesc(DXGI_FORMAT_R16_FLOAT, Rg::TargetSize::OutputFloor, 1, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, identity);
+        desc.uav                   = uav; // R16_FLOAT is a typed UAV format: the view uses it as is
+        return desc;
+    }
+
+    GtaoProduceData GtaoPipeline::declareProduce(Rg::PassBuilder& pb, const GtaoPassPlan& plan, Rg::TextureHandle depth, Rg::TextureHandle attrib)
+    {
+        GtaoProduceData d;
+        if (plan.compute)
+        {
+            pb.queue(plan.queue);
+            pb.scope("GTAO.Produce", ProfileColor::Gtao);
+        }
+        d.depth  = pb.read(depth, plan.read);
+        d.attrib = pb.read(attrib, plan.read);
+        d.half   = pb.write(pb.create(name(GtaoTarget::Half), halfDesc()), plan.write);
+        return d;
+    }
+
+    GtaoUpsampleData GtaoPipeline::declareUpsample(Rg::PassBuilder& pb, const GtaoPassPlan& plan, Rg::TextureHandle half, Rg::TextureHandle depth, Rg::TextureHandle attrib, Rg::TextureHandle prev,
+                                                   Rg::TextureHandle velocity, Rg::TextureHandle historyCurr)
+    {
+        GtaoUpsampleData d;
+        if (plan.compute)
+        {
+            pb.queue(plan.queue);
+            pb.scope("GTAO.Upsample", ProfileColor::Gtao);
+        }
+        d.half     = pb.read(half, plan.read);
+        d.depth    = pb.read(depth, plan.read);
+        d.attrib   = pb.read(attrib, plan.read);
+        d.prev     = prev.valid() ? pb.read(prev, plan.read) : Rg::TextureHandle{};
+        d.velocity = pb.read(velocity, plan.read);
+        d.full     = pb.write(pb.create(name(GtaoTarget::Full), fullDesc()), plan.write);
+        d.hist     = pb.write(historyCurr, plan.write);
+        return d;
     }
 
     Rg::TextureDesc GtaoPipeline::halfDesc()
@@ -112,6 +147,11 @@ namespace Dark
         return m_psoGtao && m_psoUpsample && m_psoCompose && m_targets && m_cbUpload && m_cbMapped;
     }
 
+    bool GtaoPipeline::computeValid() const
+    {
+        return isValid() && m_csRootSignature && m_csGtao && m_csUpsample;
+    }
+
     const char* GtaoPipeline::name(GtaoTarget which)
     {
         switch (which)
@@ -133,6 +173,9 @@ namespace Dark
         m_psoUpsample.Reset();
         m_psoCompose.Reset();
         m_rootSignature.Reset();
+        m_csGtao.Reset();
+        m_csUpsample.Reset();
+        m_csRootSignature.Reset();
         if (m_cbUpload && m_cbMapped)
             m_cbUpload->Unmap(0, nullptr);
         m_cbUpload.Reset();
@@ -253,6 +296,88 @@ namespace Dark
         return true;
     }
 
+    bool GtaoPipeline::createComputePsos(ID3D12Device* device)
+    {
+        m_csRootSignature.Reset();
+        m_csGtao.Reset();
+        m_csUpsample.Reset();
+
+        // The graphics root signature's layout plus a UAV table; every stage sees it (compute has one).
+        D3D12_DESCRIPTOR_RANGE ranges[3]{};
+        ranges[0].RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        ranges[0].NumDescriptors                    = 4;
+        ranges[0].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+        ranges[1].RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        ranges[1].NumDescriptors                    = 1;
+        ranges[1].BaseShaderRegister                = 4;
+        ranges[1].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+        ranges[2].RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+        ranges[2].NumDescriptors                    = kUavCount;
+        ranges[2].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+        D3D12_ROOT_PARAMETER params[4]{};
+        params[kRootCbv].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_CBV;
+        params[kRootCbv].ShaderVisibility          = D3D12_SHADER_VISIBILITY_ALL;
+        params[kRootCbv].Descriptor.ShaderRegister = 0;
+        const UINT tables[3]                       = { kRootSrv, kRootVelocity, kRootUav };
+        for (UINT i = 0; i < 3; ++i)
+        {
+            params[tables[i]].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+            params[tables[i]].ShaderVisibility                    = D3D12_SHADER_VISIBILITY_ALL;
+            params[tables[i]].DescriptorTable.NumDescriptorRanges = 1;
+            params[tables[i]].DescriptorTable.pDescriptorRanges   = &ranges[i];
+        }
+
+        D3D12_STATIC_SAMPLER_DESC samps[2]{};
+        for (UINT i = 0; i < 2; ++i)
+        {
+            samps[i].Filter           = i == 0 ? D3D12_FILTER_MIN_MAG_MIP_POINT : D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+            samps[i].AddressU         = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+            samps[i].AddressV         = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+            samps[i].AddressW         = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+            samps[i].MaxLOD           = D3D12_FLOAT32_MAX;
+            samps[i].ShaderRegister   = i;
+            samps[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+        }
+
+        D3D12_ROOT_SIGNATURE_DESC rsDesc{};
+        rsDesc.NumParameters     = 4;
+        rsDesc.pParameters       = params;
+        rsDesc.NumStaticSamplers = 2;
+        rsDesc.pStaticSamplers   = samps;
+
+        ComPtr<ID3DBlob> rsBlob;
+        ComPtr<ID3DBlob> rsErr;
+        ComPtr<ID3DBlob> csGtao;
+        ComPtr<ID3DBlob> csUp;
+        bool             ok = !FailedHr(D3D12SerializeRootSignature(&rsDesc, D3D_ROOT_SIGNATURE_VERSION_1, &rsBlob, &rsErr), "D3D12SerializeRootSignature (GTAO compute)");
+        if (!ok && rsErr)
+            DE_LOG_ERROR(LogCategory::Render, "GTAO compute RS: {}", static_cast<const char*>(rsErr->GetBufferPointer()));
+        ok = ok && !FailedHr(device->CreateRootSignature(0, rsBlob->GetBufferPointer(), rsBlob->GetBufferSize(), IID_PPV_ARGS(&m_csRootSignature)), "CreateRootSignature (GTAO compute)");
+        ok = ok && compileShaderFromContent("shaders/Gtao.hlsl", "CSGtao", ShaderStage::Compute, csGtao) &&
+             compileShaderFromContent("shaders/Gtao.hlsl", "CSUpsampleTemporal", ShaderStage::Compute, csUp);
+        if (ok)
+        {
+            D3D12_COMPUTE_PIPELINE_STATE_DESC pso{};
+            pso.pRootSignature = m_csRootSignature.Get();
+            pso.CS             = { csGtao->GetBufferPointer(), csGtao->GetBufferSize() };
+            ok                 = !FailedHr(device->CreateComputePipelineState(&pso, IID_PPV_ARGS(&m_csGtao)), "CreateComputePipelineState (GTAO produce)");
+            pso.CS             = { csUp->GetBufferPointer(), csUp->GetBufferSize() };
+            ok                 = ok && !FailedHr(device->CreateComputePipelineState(&pso, IID_PPV_ARGS(&m_csUpsample)), "CreateComputePipelineState (GTAO upsample)");
+        }
+        if (ok)
+            return true;
+        m_csGtao.Reset();
+        m_csUpsample.Reset();
+        m_csRootSignature.Reset();
+        if (!m_loggedCompute)
+        {
+            m_loggedCompute = true;
+            DE_LOG_ERROR(LogCategory::Render, "GtaoPipeline: compute PSOs failed; GTAO stays on the pixel-shader path with async compute on (logs once)");
+        }
+        return false;
+    }
+
     bool GtaoPipeline::createCbv(ID3D12Device* device)
     {
         if (m_cbUpload && m_cbMapped)
@@ -302,6 +427,9 @@ namespace Dark
             release();
             return false;
         }
+        // The PS path never depends on these: a failure only keeps GTAO off the compute queue.
+        if (!m_csGtao && !m_loggedCompute)
+            (void)createComputePsos(device);
         if (!createCbv(device))
         {
             release();
@@ -401,6 +529,36 @@ namespace Dark
             return;
         const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { fullRtv, historyRtv };
         drawFullscreen(cmd, m_psoUpsample.Get(), 2, rtvs, fullW, fullH, params, table);
+    }
+
+    void GtaoPipeline::dispatch(ID3D12GraphicsCommandList* cmd, ID3D12PipelineState* pso, D3D12_GPU_VIRTUAL_ADDRESS params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_GPU_DESCRIPTOR_HANDLE uavs,
+                                uint32_t w, uint32_t h) const
+    {
+        if (!cmd || !pso || params == 0 || table.ptr == 0 || uavs.ptr == 0 || m_srvIncr == 0 || w == 0 || h == 0)
+            return;
+        cmd->SetComputeRootSignature(m_csRootSignature.Get());
+        cmd->SetPipelineState(pso);
+        cmd->SetComputeRootConstantBufferView(kRootCbv, params);
+        cmd->SetComputeRootDescriptorTable(kRootSrv, table);
+        D3D12_GPU_DESCRIPTOR_HANDLE velGpu = table;
+        velGpu.ptr += static_cast<UINT64>(4) * m_srvIncr;
+        cmd->SetComputeRootDescriptorTable(kRootVelocity, velGpu);
+        cmd->SetComputeRootDescriptorTable(kRootUav, uavs);
+        cmd->Dispatch(groupCount(w), groupCount(h), 1);
+    }
+
+    void GtaoPipeline::dispatchProduce(ID3D12GraphicsCommandList* cmd, D3D12_GPU_VIRTUAL_ADDRESS params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_GPU_DESCRIPTOR_HANDLE uavs, uint32_t halfW,
+                                       uint32_t halfH) const
+    {
+        if (computeValid())
+            dispatch(cmd, m_csGtao.Get(), params, table, uavs, halfW, halfH);
+    }
+
+    void GtaoPipeline::dispatchUpsample(ID3D12GraphicsCommandList* cmd, D3D12_GPU_VIRTUAL_ADDRESS params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_GPU_DESCRIPTOR_HANDLE uavs, uint32_t fullW,
+                                        uint32_t fullH) const
+    {
+        if (computeValid())
+            dispatch(cmd, m_csUpsample.Get(), params, table, uavs, fullW, fullH);
     }
 
     void GtaoPipeline::drawCompose(ID3D12GraphicsCommandList* cmd, D3D12_GPU_VIRTUAL_ADDRESS params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_CPU_DESCRIPTOR_HANDLE composeRtv, uint32_t composeW,

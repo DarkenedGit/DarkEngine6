@@ -1488,6 +1488,8 @@ void SandboxHud::drawDevTools()
             app().m_sceneWorld.ssao.enabled = ssaoDbg.ssaoEnabled;
             DE_LOG_INFO(LogCategory::Render, "Ssao: enabled={} debug={}", ssaoDbg.ssaoEnabled, ssaoDbg.ssaoDebug);
         }
+        if (Dark::PropCheckbox("Async compute", &ssaoDbg.asyncCompute))
+            DE_LOG_INFO(LogCategory::Render, "rg.asyncCompute={}", ssaoDbg.asyncCompute);
         Dark::PropSlider("Intensity", &app().m_sceneWorld.ssao.intensity, 0.0f, 1.0f, "%.2f");
         Dark::PropSlider("Radius", &app().m_sceneWorld.ssao.radius, 0.05f, 2.0f, "%.2f");
         Dark::PropSlider("Power", &app().m_sceneWorld.ssao.power, 0.5f, 4.0f, "%.2f");

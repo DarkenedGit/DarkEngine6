@@ -581,6 +581,10 @@ namespace Dark::Rg
         // Every slot id a history entry still owns (both slots of each live entry). Ids not in this
         // list belong to dropped or resized histories and their memory can go.
         void liveHistorySlots(std::vector<uint32_t>& out) const;
+        // The history's persistent targets changed in a way its TextureDesc does not show (e.g. a UAV
+        // added): its next history() call gets new slot ids and no valid prev, as on a format change.
+        // Call before that history() in the frame; ignored for a history already requested this frame.
+        void        redescribeHistory(const char* name);
         uint32_t    historyCount() const
         {
             return static_cast<uint32_t>(m_history.size());

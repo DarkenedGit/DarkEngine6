@@ -875,6 +875,21 @@ namespace Dark::Rg
                 e.unwritten = true;
     }
 
+    void RenderGraph::redescribeHistory(const char* name)
+    {
+        const std::string_view key = name ? name : "";
+        for (HistoryEntry& e : m_history)
+        {
+            if (e.name != key || e.requested)
+                continue;
+            e.ids[0]         = m_nextHistoryId++;
+            e.ids[1]         = m_nextHistoryId++;
+            e.initialized[0] = e.initialized[1] = false;
+            e.cur                               = 0;
+            e.prevValid                         = false;
+        }
+    }
+
     void RenderGraph::liveHistorySlots(std::vector<uint32_t>& out) const
     {
         out.clear();

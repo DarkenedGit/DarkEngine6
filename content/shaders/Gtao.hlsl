@@ -1,4 +1,5 @@
-// Jimenez 2016 GTAO (cosine-weighted horizon). Graphics-queue fullscreen PS.
+// Jimenez 2016 GTAO (cosine-weighted horizon). Fullscreen PS on graphics; with async compute, the
+// produce and upsample steps also run as CS on the compute queue (same math, UV at the texel centre).
 // VS clipXY is NDC Y-up (bit-trick); UV is derived from clip, not SV_POSITION.
 #pragma pack_matrix(row_major)
 
@@ -28,6 +29,7 @@ cbuffer GtaoGpuParams : register(b0)
 // PSGtao: t0 depth, t1 attrib
 // PSUpsampleTemporal: t0 AoHalf, t1 depth, t2 attrib, t3 history, t4 velocity
 // PSCompose: t0 authored MRT3, t1 AoFull
+// CSGtao: PSGtao's inputs -> u0 AoHalf. CSUpsampleTemporal: PSUpsampleTemporal's -> u0 AoFull, u1 history.
 Texture2D    gTex0  : register(t0);
 Texture2D    gTex1  : register(t1);
 Texture2D    gTex2  : register(t2);
@@ -35,6 +37,8 @@ Texture2D    gTex3  : register(t3);
 Texture2D    gTex4  : register(t4);
 SamplerState gPoint : register(s0);
 SamplerState gLin   : register(s1);
+RWTexture2D<unorm float> gOutAo   : register(u0); // R8_UNORM: AoHalf (produce) or AoFull (upsample)
+RWTexture2D<float>       gOutHist : register(u1); // R16_FLOAT history
 
 struct PSInput
 {
@@ -82,9 +86,8 @@ float IntegrateArcCosWeight(float2 h, float n)
     return 0.25f * (arc.x + arc.y);
 }
 
-float PSGtao(PSInput input) : SV_TARGET
+float GtaoVisibility(float2 uv)
 {
-    float2 uv    = input.uv;
     float  depth = gTex0.SampleLevel(gPoint, uv, 0).r;
     if (IsSkyDepth(depth))
         return 1.0f;
@@ -162,10 +165,13 @@ float PSGtao(PSInput input) : SV_TARGET
     return saturate(vis / (float)GTAO_DIRECTIONS);
 }
 
-DualOut PSUpsampleTemporal(PSInput input)
+float PSGtao(PSInput input) : SV_TARGET
 {
-    float2 uv    = input.uv;
-    int2   texel = int2(input.position.xy);
+    return GtaoVisibility(input.uv);
+}
+
+DualOut UpsampleTemporal(float2 uv, int2 texel)
+{
     float  depthC = gTex1.Load(int3(texel, 0)).r;
 
     DualOut o;
@@ -230,6 +236,34 @@ DualOut PSUpsampleTemporal(PSInput input)
     o.hist = saturate(filtered);
     o.ao   = lerp(1.0f, pow(saturate(filtered), power), intensity);
     return o;
+}
+
+DualOut PSUpsampleTemporal(PSInput input)
+{
+    return UpsampleTemporal(input.uv, int2(input.position.xy));
+}
+
+// 8x8 groups over the output UAV; threads past its edge write nothing.
+[numthreads(8, 8, 1)]
+void CSGtao(uint3 id : SV_DispatchThreadID)
+{
+    uint w, h;
+    gOutAo.GetDimensions(w, h);
+    if (id.x >= w || id.y >= h)
+        return;
+    gOutAo[id.xy] = GtaoVisibility((float2(id.xy) + 0.5f) * invSizeHalf);
+}
+
+[numthreads(8, 8, 1)]
+void CSUpsampleTemporal(uint3 id : SV_DispatchThreadID)
+{
+    uint w, h;
+    gOutAo.GetDimensions(w, h);
+    if (id.x >= w || id.y >= h)
+        return;
+    const DualOut o = UpsampleTemporal((float2(id.xy) + 0.5f) * invSizeFull, int2(id.xy));
+    gOutAo[id.xy]   = o.ao;
+    gOutHist[id.xy] = o.hist;
 }
 
 float PSCompose(PSInput input) : SV_TARGET

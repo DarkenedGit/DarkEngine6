@@ -15,6 +15,20 @@ namespace Dark::Rg
         if (!name || !resolveTargetExtent(desc, pool.outputWidth(), pool.outputHeight(), extent))
             return out;
 
+        const uint64_t hash  = hashTargetDesc(desc);
+        bool           known = false;
+        for (Described& d : m_described)
+        {
+            if (d.name != name)
+                continue;
+            known = true;
+            if (d.hash != hash)
+                g.redescribeHistory(name); // new slot ids: slotTarget registers targets with this desc
+            d.hash = hash;
+        }
+        if (!known)
+            m_described.push_back({ name, hash });
+
         TextureDesc td;
         td.sizeMode   = SizeMode::Absolute;
         td.width      = extent.width;
@@ -80,6 +94,7 @@ namespace Dark::Rg
         for (const Slot& s : m_slots)
             pool.unregisterTexture(s.target);
         m_slots.clear();
+        m_described.clear();
     }
 
 } // namespace Dark::Rg

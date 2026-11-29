@@ -32,6 +32,7 @@ namespace Dark
         int       iblDebug          = 0;    // 0 off, 1 irradiance, 2 prefiltered lod0, 3 LUT
         bool      ssaoEnabled       = false; // AND with GtaoSettings.enabled
         int       ssaoDebug         = 0;    // 0 off, 1 AoFull overlay tile
+        bool      asyncCompute      = false; // rg.asyncCompute: GTAO produce/upsample on the compute queue when it exists
         bool      ssrEnabled        = true; // AND with SsrSettings.enabled
         int       ssrDebug          = 0;    // 0 off, 1 radiance, 2 confidence
         int       localShadowDebug  = 0;    // 0 off, 1 shadow factor, 2 face id (volume pass only)
