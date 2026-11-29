@@ -233,6 +233,28 @@ TEST(ShaderCompile, AutoExposure)
     EXPECT_TRUE(compileShaderFromFile(hlsl, "PSDownsample", ShaderStage::Pixel, down));
 }
 
+TEST(ShaderCompile, AutoExposureHistogram)
+{
+    const std::filesystem::path hlsl = Dark::resolveContentPath("shaders/AutoExposureHistogram.hlsl");
+    if (hlsl.empty())
+        GTEST_SKIP() << "shaders/AutoExposureHistogram.hlsl not on content roots";
+
+    const D3D_SHADER_MACRO accumulateMacros[] = {
+        { "AE_ACCUMULATE", "1" },
+        { nullptr, nullptr },
+    };
+    const D3D_SHADER_MACRO finalizeMacros[] = {
+        { "AE_FINALIZE", "1" },
+        { nullptr, nullptr },
+    };
+    ComPtr<ID3DBlob> clear;
+    ComPtr<ID3DBlob> accumulate;
+    ComPtr<ID3DBlob> finalize;
+    EXPECT_TRUE(compileShaderFromFile(hlsl, "CSClear", ShaderStage::Compute, clear));
+    EXPECT_TRUE(compileShaderFromFile(hlsl, "CSAccumulate", ShaderStage::Compute, accumulate, accumulateMacros));
+    EXPECT_TRUE(compileShaderFromFile(hlsl, "CSFinalize", ShaderStage::Compute, finalize, finalizeMacros));
+}
+
 TEST(ShaderCompile, TerrainErosion)
 {
     const std::filesystem::path hlsl = Dark::resolveContentPath("shaders/TerrainErosion.hlsl");

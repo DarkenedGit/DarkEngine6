@@ -32,7 +32,7 @@ Night sits near 0.55, clear noon near 1.05. Forward sky still multiplies by this
 
 Luminance for the meter is the same Rec.709 weights bloom already uses: `dot(rgb, float3(0.2126, 0.7152, 0.0722))`. Mid-grey is **0.18** linear. Sky depth is `IsSkyDepth` (`depth <= 0`) in `Depth.hlsli`.
 
-The frame has no compute pass. Terrain erosion is `cs_5_0` on a private command list and is not a model for post. Bloom, temporal anti-aliasing, ambient occlusion, reflections, and motion blur are fullscreen pixel shaders and render targets.
+v1 has no compute pass (the compute meter below came later, on the async compute queue). Terrain erosion is `cs_5_0` on a private command list and is not a model for post. Bloom, temporal anti-aliasing, ambient occlusion, reflections, and motion blur are fullscreen pixel shaders and render targets.
 
 ---
 
@@ -260,4 +260,12 @@ Visual check, not a unit test: walk from an open noon field into a shadowed fore
 
 ## Later, not v1
 
-A histogram percentile is the right meter when a bright window inside a dark room dominates the average. Build it only after an interior shows that failure. It would still feed `adaptExposure` the same single luminance, so the CPU side would not change. It would be the first frame-loop compute pass, which this stack has avoided on purpose.
+A histogram percentile is the right meter when a bright window inside a dark room dominates the average. Build it only after an interior shows that failure. It would still feed `adaptExposure` the same single luminance, so the CPU side would not change.
+
+## Compute meter (async compute)
+
+With async compute on and the compute PSOs built, the meter runs on the async compute queue (`content/shaders/AutoExposureHistogram.hlsl`): clear a 64 x 1 R32_UINT histogram, accumulate over level 0's quarter-res grid in 8x8 groups, finalize one 1x1 RG32F. Each step has its own profiler scope (`AutoExposure.Clear`, `.Histogram`, `.Finalize`). Without async compute, or when the compute PSOs fail (logged once), the pixel reduce and pyramid above run unchanged.
+
+- **Same meter.** Both paths call `MeterSample` in `AutoExposureMeter.hlsli` (point load, sky weight 0, centre weight 1 falling to 0.15, luminance floored at 1e-4) at the same texel centres. Accumulate keeps exact `(sum log2(L) * w, sum w)` per group and finalize sums the groups. The 1x1 has the last pyramid level's layout, so the readback slot, `measuredLumaFromSums` and `adaptExposure` are shared. It equals the pyramid to float rounding when every level halves evenly. On odd sizes the pyramid's floor drops edge texels; the exact sum keeps them.
+- **Histogram.** 64 bins of log2 luminance over [-12, +8] EV (0.3125 EV each), clamped to the end bins. Each texel adds its weight quantized to 1/1024. Sky adds nothing. It is copied into the same readback slot at offset 512. It is a readout, not the meter: the Sandbox Exposure panel shows its median EV next to `log2(measured)`. A percentile meter would read it without a GPU change.
+- **Scheduling.** Accumulate reads the HDR after its last write before post, as the pixel reduce does. Bloom's extract and mip chain overlap it, and Bloom's composite (the next HDR write) waits for it. The readback copy stays on graphics, declared before Tonemap, because the frame fence that guards the CPU read covers the graphics queue.

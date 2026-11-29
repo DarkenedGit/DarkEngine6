@@ -215,6 +215,9 @@ TEST(AutoExp, PipelineCreates)
     Dark::AutoExposurePipeline pipeline;
     ASSERT_TRUE(pipeline.create(targets, nullptr));
     EXPECT_TRUE(pipeline.isValid());
+    EXPECT_TRUE(pipeline.computeValid()); // the compute meter's PSOs (RG32F typed UAV stores are FL11 required)
+    uint32_t bins[Dark::kAeHistogramBins]{};
+    EXPECT_FALSE(pipeline.readHistogram(0, bins));    // no copy yet
     EXPECT_FALSE(pipeline.noteOutputSize(1280, 720)); // the first call only records
     ASSERT_TRUE(targets.resizeAfterDrain(1280, 720));
     EXPECT_FALSE(pipeline.noteOutputSize(1280, 720)); // same size: nothing dropped
@@ -228,6 +231,7 @@ TEST(AutoExp, PipelineCreates)
     EXPECT_FLOAT_EQ(pipeline.readMeasuredLuma(0), 0.0f);
     pipeline.release();
     EXPECT_FALSE(pipeline.isValid());
+    EXPECT_FALSE(pipeline.computeValid());
     EXPECT_EQ(targets.pool().count(), 0u);
 }
 
