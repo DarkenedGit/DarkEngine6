@@ -20,7 +20,15 @@ namespace Dark
     class AssetManager;
     class World;
 
+    // Optional motive bits. A plain string in barks.json stays tags 0.
+    struct BarkLine
+    {
+        std::string text;
+        uint32_t    tags = 0;
+    };
+
     // content/ai/barks.json. Each list is the pool one line is drawn from.
+    // chats stay string pairs. They are suppressed, not tag-filtered.
     struct GuardBarks
     {
         bool                                             enabled     = true;
@@ -31,15 +39,15 @@ namespace Dark
         float                                            idleMax     = 55.0f;
         float                                            chatRange   = 8.0f;
         float                                            chatEvery   = 40.0f;
-        std::vector<std::string>                         suspicious;
-        std::vector<std::string>                         investigate;
-        std::vector<std::string>                         alert;
-        std::vector<std::string>                         answer;
-        std::vector<std::string>                         lost;
-        std::vector<std::string>                         giveUp;
-        std::vector<std::string>                         foundBody;
-        std::vector<std::string>                         idle;
-        std::vector<std::string>                         missing;
+        std::vector<BarkLine>                            suspicious;
+        std::vector<BarkLine>                            investigate;
+        std::vector<BarkLine>                            alert;
+        std::vector<BarkLine>                            answer;
+        std::vector<BarkLine>                            lost;
+        std::vector<BarkLine>                            giveUp;
+        std::vector<BarkLine>                            foundBody;
+        std::vector<BarkLine>                            idle;
+        std::vector<BarkLine>                            missing;
         std::vector<std::pair<std::string, std::string>> chats;
     };
 
@@ -70,13 +78,27 @@ namespace Dark
     private:
         struct Guard
         {
-            AI::Alertness  last     = AI::Alertness::Calm;
-            float          cooldown = 0.0f;
-            float          idleIn   = 0.0f;
-            int            voice    = 0;
-            int            pitch    = 0;
-            int            rate     = 0;
-            Audio::VoiceId playing  = 0;
+            AI::Alertness  last      = AI::Alertness::Calm;
+            float          cooldown  = 0.0f;
+            float          idleIn    = 0.0f;
+            int            voice     = 0;
+            int            hashPitch = 0;
+            int            hashRate  = 0;
+            int            pitch     = 0;
+            int            rate      = 0;
+            Audio::VoiceId playing   = 0;
+        };
+        struct SpeechGate
+        {
+            bool     apply      = false;
+            bool     quiet      = false;
+            bool     lowE       = false;
+            bool     bodyQuiet  = false;
+            bool     preferDuty = false;
+            uint32_t tags       = 0;
+            int      pitchAdd   = 0;
+            int      rateAdd    = 0;
+            float    idleScale  = 1.0f;
         };
         struct Line
         {
@@ -89,9 +111,11 @@ namespace Dark
             uint64_t    request = 0;
         };
 
-        const std::string& pickLine(const std::vector<std::string>& pool);
+        const std::string& pickLine(const std::vector<BarkLine>& pool, uint32_t mask, bool preferDuty);
         float              random01();
-        Guard&             guardFor(Entity e);
+        Guard&             guardFor(Entity e, float idleScale = 1.0f);
+        void               applyVoice(Guard& guard, const SpeechGate& gate);
+        SpeechGate         speechFor(World& world, Entity e);
 
         GuardBarks                                  m_barks;
         Audio::SpeechSynth                          m_synth;
@@ -106,6 +130,10 @@ namespace Dark
         float                                       m_clock  = 0.0f;
         float                                       m_lastAlertAt = -100.0f;
         uint32_t                                    m_rng    = 0x9E3779B9u;
+        float                                       m_fatigueIdleMul = 0.40f;
+        bool                                        m_fatigueIdleLoaded = false;
+        bool                                        m_fatigueIdleAttempted = false;
+        bool                                        m_barkFallbackWarned = false;
     };
 
 } // namespace Dark

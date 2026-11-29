@@ -216,7 +216,8 @@ void DialogueEditorPanel::drawNode()
         Dark::DialogueCondition& condition = choice.conditions[static_cast<size_t>(i)];
         ImGui::PushID(1000 + i);
         comboOp("Op", condition.op, Dark::kDialogueConditionOpCount, Dark::dialogueConditionOpName);
-        const bool needsCmp = condition.op == Dark::DialogueConditionOp::Fact || condition.op == Dark::DialogueConditionOp::Item;
+        const bool needsCmp = condition.op == Dark::DialogueConditionOp::Fact || condition.op == Dark::DialogueConditionOp::Item
+                              || condition.op == Dark::DialogueConditionOp::Motive;
         const bool forbidsCmp = condition.op == Dark::DialogueConditionOp::QuestActive || condition.op == Dark::DialogueConditionOp::QuestComplete
                                 || condition.op == Dark::DialogueConditionOp::Objective || condition.op == Dark::DialogueConditionOp::Alertness;
         if (needsCmp && condition.cmp == Dark::DialogueCmp::None)

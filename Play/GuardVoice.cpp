@@ -1,15 +1,18 @@
 #include "Play/GuardVoice.h"
 
 #include "AI/AiComponents.h"
+#include "AI/Motive.h"
 #include "Assets/AssetManager.h"
 #include "Character/HealthComponent.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
+#include "Math/MathHelper.h"
 #include "Play/Interaction.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <fstream>
 #include <memory>
@@ -23,7 +26,7 @@ namespace Dark
 
         constexpr uintmax_t kMaxBarkBytes = 256 * 1024;
 
-        void readLines(const json& lines, const char* key, std::vector<std::string>& out)
+        void readLines(const json& lines, const char* key, std::vector<BarkLine>& out)
         {
             if (!lines.contains(key))
                 return;
@@ -35,8 +38,38 @@ namespace Dark
             }
             for (const json& line : list)
             {
-                if (line.is_string() && !line.get_ref<const std::string&>().empty())
-                    out.push_back(line.get<std::string>());
+                if (line.is_string())
+                {
+                    if (!line.get_ref<const std::string&>().empty())
+                        out.push_back(BarkLine{ line.get<std::string>(), 0 });
+                    continue;
+                }
+                if (!line.is_object())
+                    continue;
+                if (!line.contains("text") || !line["text"].is_string() || line["text"].get_ref<const std::string&>().empty())
+                {
+                    DE_LOG_WARN(LogCategory::AI, "GuardBarks: \"{}\" line needs a text string", key);
+                    continue;
+                }
+                if (line.contains("tags") && !line["tags"].is_array())
+                {
+                    DE_LOG_WARN(LogCategory::AI, "GuardBarks: \"{}\" tags should be a list", key);
+                    continue;
+                }
+                BarkLine bark;
+                bark.text = line["text"].get<std::string>();
+                if (line.contains("tags"))
+                {
+                    for (const json& tag : line["tags"])
+                    {
+                        if (!tag.is_string())
+                            continue;
+                        AI::MotiveTag bit{};
+                        if (AI::motiveTagFromName(tag.get_ref<const std::string&>(), bit))
+                            bark.tags |= static_cast<uint32_t>(bit);
+                    }
+                }
+                out.push_back(std::move(bark));
             }
         }
 
@@ -120,6 +153,10 @@ namespace Dark
     void GuardVoice::start(GuardBarks barks)
     {
         m_barks = std::move(barks);
+        m_barkFallbackWarned = false;
+        // A new start can see a motives file that was missing the first time.
+        m_fatigueIdleLoaded = false;
+        m_fatigueIdleAttempted = false;
         reset();
         if (m_barks.enabled)
             m_synth.start();
@@ -148,30 +185,145 @@ namespace Dark
         return static_cast<float>((m_rng >> 8) & 0xFFFFFF) / 16777216.0f;
     }
 
-    const std::string& GuardVoice::pickLine(const std::vector<std::string>& pool)
+    const std::string& GuardVoice::pickLine(const std::vector<BarkLine>& pool, uint32_t mask, bool preferDuty)
     {
         static const std::string kNone;
         if (pool.empty())
             return kNone;
-        size_t i = static_cast<size_t>(random01() * static_cast<float>(pool.size())) % pool.size();
-        if (pool.size() > 1 && pool[i] == m_lastLine)
-            i = (i + 1) % pool.size();
-        m_lastLine = pool[i];
-        return pool[i];
+
+        // Mask 0 is today's full pool, including lists longer than the stack filter.
+        if (mask == 0)
+        {
+            size_t i = static_cast<size_t>(random01() * static_cast<float>(pool.size())) % pool.size();
+            if (pool.size() > 1 && pool[i].text == m_lastLine)
+                i = (i + 1) % pool.size();
+            m_lastLine = pool[i].text;
+            return pool[i].text;
+        }
+
+        int tagged[16];
+        int plain[16];
+        int all[16];
+        int nTagged = 0;
+        int nPlain  = 0;
+        int nAll    = 0;
+        const int   limit = static_cast<int>(pool.size() < 16 ? pool.size() : 16);
+        for (int i = 0; i < limit; ++i)
+        {
+            all[nAll++] = i;
+            if (pool[static_cast<size_t>(i)].tags == 0)
+                plain[nPlain++] = i;
+            else if ((pool[static_cast<size_t>(i)].tags & mask) != 0u)
+                tagged[nTagged++] = i;
+        }
+        const int* rows = nullptr;
+        int        n    = 0;
+        if (nTagged > 0)
+        {
+            rows = tagged;
+            n    = nTagged;
+        }
+        else if (nPlain > 0)
+        {
+            rows = plain;
+            n    = nPlain;
+        }
+        else
+        {
+            if (!m_barkFallbackWarned)
+            {
+                m_barkFallbackWarned = true;
+                DE_LOG_WARN(LogCategory::AI, "GuardBarks: no line matched the motive tags");
+            }
+            rows = all;
+            n    = nAll;
+        }
+        if (n <= 0 || !rows)
+            return kNone;
+        size_t slot = static_cast<size_t>(random01() * static_cast<float>(n)) % static_cast<size_t>(n);
+        if (n > 1 && pool[static_cast<size_t>(rows[slot])].text == m_lastLine)
+            slot = (slot + 1) % static_cast<size_t>(n);
+        if (preferDuty && n > 1)
+        {
+            bool hasDuty  = false;
+            bool hasOther = false;
+            for (int k = 0; k < n; ++k)
+            {
+                const bool duty = (pool[static_cast<size_t>(rows[k])].tags & static_cast<uint32_t>(AI::MotiveTag::Duty)) != 0u;
+                hasDuty         = hasDuty || duty;
+                hasOther        = hasOther || !duty;
+            }
+            const size_t picked = static_cast<size_t>(rows[slot]);
+            if (hasDuty && hasOther && (pool[picked].tags & static_cast<uint32_t>(AI::MotiveTag::Duty)) == 0u)
+                slot = (slot + 1) % static_cast<size_t>(n);
+        }
+        const size_t picked = static_cast<size_t>(rows[slot]);
+        m_lastLine = pool[picked].text;
+        return pool[picked].text;
     }
 
-    GuardVoice::Guard& GuardVoice::guardFor(Entity e)
+    GuardVoice::Guard& GuardVoice::guardFor(Entity e, float idleScale)
     {
         auto [it, added] = m_guards.try_emplace(e.id());
         if (added)
         {
             const uint32_t h = e.id() * 2654435761u;
-            it->second.voice = static_cast<int>(h >> 7);
-            it->second.pitch = static_cast<int>((h >> 12) % 6) - 3;
-            it->second.rate  = static_cast<int>((h >> 17) % 3) - 1;
-            it->second.idleIn = m_barks.idleMin + random01() * (m_barks.idleMax - m_barks.idleMin);
+            it->second.voice     = static_cast<int>(h >> 7);
+            it->second.hashPitch = static_cast<int>((h >> 12) % 6) - 3;
+            it->second.hashRate  = static_cast<int>((h >> 17) % 3) - 1;
+            it->second.pitch     = it->second.hashPitch;
+            it->second.rate      = it->second.hashRate;
+            const float span     = m_barks.idleMax - m_barks.idleMin;
+            it->second.idleIn    = idleScale * (m_barks.idleMin + random01() * span);
         }
         return it->second;
+    }
+
+    void GuardVoice::applyVoice(Guard& guard, const SpeechGate& gate)
+    {
+        if (!gate.apply)
+        {
+            guard.pitch = guard.hashPitch;
+            guard.rate  = guard.hashRate;
+            return;
+        }
+        guard.pitch = AI::offsetSapi(guard.hashPitch, gate.pitchAdd);
+        guard.rate  = AI::offsetSapi(guard.hashRate, gate.rateAdd);
+    }
+
+    GuardVoice::SpeechGate GuardVoice::speechFor(World& world, Entity e)
+    {
+        SpeechGate gate;
+        const AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e);
+        if (!motive || !motive->last.apply)
+            return gate;
+        gate.apply      = true;
+        gate.quiet      = motive->last.quietBark;
+        // -0.40 is the low-E bark line. quietExtraversion (0.25) only feeds quietBark itself.
+        gate.lowE       = motive->traits.v[static_cast<int>(AI::TraitId::Extraversion)] <= -0.40f;
+        // foundBody uses 0.90. quietBark's 0.70 threshold must not silence a body call.
+        gate.bodyQuiet  = motive->last.fearScore >= 0.90f;
+        gate.preferDuty = motive->last.preferDuty;
+        gate.tags       = motive->last.tags;
+        gate.pitchAdd   = motive->last.pitchAdd;
+        gate.rateAdd    = motive->last.rateAdd;
+        const float extra = motive->traits.v[static_cast<int>(AI::TraitId::Extraversion)];
+        const float extraScale = Math::Clamp(1.0f - 0.30f * extra, 0.60f, 1.40f);
+        // apply is already true here, so a false switch never reads the file.
+        // One try per tick: a miss must not reload once per guard, and the next tick can pick up a fixed file.
+        if (!m_fatigueIdleLoaded && !m_fatigueIdleAttempted)
+        {
+            m_fatigueIdleAttempted = true;
+            AI::MotiveTuning tuning;
+            if (AI::loadMotiveTuning(tuning) && std::isfinite(tuning.fatigueIdleMul))
+            {
+                m_fatigueIdleMul = tuning.fatigueIdleMul;
+                m_fatigueIdleLoaded = true;
+            }
+        }
+        const float fatigueScale = Math::Clamp(1.0f + m_fatigueIdleMul * motive->needs.fatigue, 1.0f, 1.50f);
+        gate.idleScale = extraScale * fatigueScale;
+        return gate;
     }
 
     void GuardVoice::say(Entity guard, const std::string& text, float delay, Entity after)
@@ -239,6 +391,8 @@ namespace Dark
         if (!m_barks.enabled)
             return;
         m_clock += dt;
+        if (!m_fatigueIdleLoaded)
+            m_fatigueIdleAttempted = false;
 
         struct Seen
         {
@@ -260,8 +414,11 @@ namespace Dark
         });
         for (Entity e : reporting)
         {
-            guardFor(e).last = AI::Alertness::Investigating;
-            say(e, pickLine(m_barks.missing));
+            const SpeechGate gate = speechFor(world, e);
+            Guard&           g    = guardFor(e, gate.idleScale);
+            applyVoice(g, gate);
+            g.last = AI::Alertness::Investigating;
+            say(e, pickLine(m_barks.missing, gate.tags, gate.preferDuty));
         }
 
         auto nearestBuddy = [&](const Seen& self, float range) {
@@ -281,8 +438,10 @@ namespace Dark
 
         for (const Seen& s : guards)
         {
-            const bool fresh = !m_guards.contains(s.e.id());
-            Guard&     g     = guardFor(s.e);
+            const bool       fresh = !m_guards.contains(s.e.id());
+            const SpeechGate gate  = speechFor(world, s.e);
+            Guard&           g     = guardFor(s.e, gate.idleScale);
+            applyVoice(g, gate);
             if (g.playing && !audio.isPlaying(g.playing))
                 g.playing = 0;
             if (g.playing)
@@ -295,40 +454,58 @@ namespace Dark
             }
             const AI::Alertness was   = g.last;
             const bool          ready = g.cooldown <= 0.0f;
-            const std::vector<std::string>* pool = nullptr;
+            const bool          hushSoft = gate.apply && (gate.quiet || gate.lowE);
+            const std::vector<BarkLine>* pool = nullptr;
             if (s.now == AI::Alertness::Alert && was != AI::Alertness::Alert)
             {
-                const bool first = m_clock - m_lastAlertAt > 4.0f;
-                if (first)
-                    say(s.e, pickLine(m_barks.alert));
-                else if (ready)
-                    say(s.e, pickLine(m_barks.answer), 0.3f + 0.4f * random01());
+                const bool hushAlert = gate.apply && gate.quiet;
+                const bool first     = m_clock - m_lastAlertAt > 4.0f;
+                if (!hushAlert)
+                {
+                    if (first)
+                        say(s.e, pickLine(m_barks.alert, gate.tags, gate.preferDuty));
+                    else if (ready)
+                        say(s.e, pickLine(m_barks.answer, gate.tags, gate.preferDuty), 0.3f + 0.4f * random01());
+                }
                 m_lastAlertAt = m_clock;
                 g.cooldown    = 4.0f;
             }
             else if (s.now == AI::Alertness::Suspicious && was == AI::Alertness::Calm)
-                pool = &m_barks.suspicious;
+            {
+                if (!hushSoft)
+                    pool = &m_barks.suspicious;
+            }
             else if (s.now == AI::Alertness::Investigating && (was == AI::Alertness::Calm || was == AI::Alertness::Suspicious))
-                pool = &m_barks.investigate;
+            {
+                if (!hushSoft)
+                    pool = &m_barks.investigate;
+            }
             else if (s.now == AI::Alertness::Searching && was == AI::Alertness::Alert)
                 pool = &m_barks.lost;
             else if (s.now == AI::Alertness::Searching && was != AI::Alertness::Searching)
-                pool = &m_barks.foundBody;
+            {
+                if (!(gate.apply && gate.bodyQuiet))
+                    pool = &m_barks.foundBody;
+            }
             else if (s.now == AI::Alertness::Calm && (was == AI::Alertness::Investigating || was == AI::Alertness::Searching))
-                pool = &m_barks.giveUp;
+            {
+                if (!(gate.apply && gate.quiet))
+                    pool = &m_barks.giveUp;
+            }
             else if (s.now == AI::Alertness::Calm && was == AI::Alertness::Calm)
             {
                 g.idleIn -= dt;
                 if (g.idleIn <= 0.0f)
                 {
-                    g.idleIn = m_barks.idleMin + random01() * (m_barks.idleMax - m_barks.idleMin);
-                    if ((s.pos - listener).MagnitudeSqrd() < m_barks.hearRange * m_barks.hearRange && !g.playing)
+                    const float span = m_barks.idleMax - m_barks.idleMin;
+                    g.idleIn = gate.idleScale * (m_barks.idleMin + random01() * span);
+                    if ((s.pos - listener).MagnitudeSqrd() < m_barks.hearRange * m_barks.hearRange && !g.playing && !hushSoft)
                         pool = &m_barks.idle;
                 }
             }
             if (pool && (ready || pool == &m_barks.foundBody || pool == &m_barks.lost))
             {
-                say(s.e, pickLine(*pool));
+                say(s.e, pickLine(*pool, gate.tags, gate.preferDuty));
                 g.cooldown = 4.0f;
             }
             g.last = s.now;
@@ -338,6 +515,10 @@ namespace Dark
         if (m_chatIn <= 0.0f && !m_barks.chats.empty())
         {
             m_chatIn = m_barks.chatEvery * (0.7f + 0.6f * random01());
+            auto chatHushed = [&](Entity e) {
+                const SpeechGate gate = speechFor(world, e);
+                return gate.apply && (gate.quiet || gate.lowE);
+            };
             for (size_t a = 0; a < guards.size(); ++a)
             {
                 if (guards[a].now != AI::Alertness::Calm || (guards[a].pos - listener).MagnitudeSqrd() > m_barks.hearRange * m_barks.hearRange)
@@ -347,6 +528,12 @@ namespace Dark
                 {
                     if (guards[b].now != AI::Alertness::Calm || (guards[b].pos - guards[a].pos).MagnitudeSqrd() > m_barks.chatRange * m_barks.chatRange)
                         continue;
+                    if (chatHushed(guards[a].e) || chatHushed(guards[b].e))
+                        continue;
+                    const SpeechGate gateA = speechFor(world, guards[a].e);
+                    const SpeechGate gateB = speechFor(world, guards[b].e);
+                    applyVoice(guardFor(guards[a].e, gateA.idleScale), gateA);
+                    applyVoice(guardFor(guards[b].e, gateB.idleScale), gateB);
                     const auto& chat = m_barks.chats[static_cast<size_t>(random01() * static_cast<float>(m_barks.chats.size())) % m_barks.chats.size()];
                     say(guards[a].e, chat.first);
                     say(guards[b].e, chat.second, 0.4f, guards[a].e);
@@ -395,16 +582,23 @@ namespace Dark
             if (readyClip != m_ready.end() && readyClip->second)
             {
                 const AssetRef<Audio::SoundClip>& clip = readyClip->second;
+                float volumeMul = 1.0f;
+                if (const AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(line.guard))
+                {
+                    if (motive->last.apply)
+                        volumeMul = motive->last.barkVolumeMul;
+                }
+                const Math::Vector3f mouth = xf->position + Math::Vector3f{ 0.0f, 1.6f, 0.0f };
                 Audio::PlayDesc desc;
                 desc.spatial     = true;
-                desc.position    = xf->position + Math::Vector3f{ 0.0f, 1.6f, 0.0f };
-                desc.volume      = m_barks.volume;
+                desc.position    = mouth;
+                desc.volume      = m_barks.volume * volumeMul;
                 desc.minDistance = 3.0f;
                 desc.maxDistance = m_barks.maxDistance;
                 desc.sourceId    = line.guard.id();
                 desc.doppler     = false;
                 // Stimulus stays empty. Barks are speech, not a noise cue. hearRange in the bark file is the player-listener cull.
-                g.playing        = audio.play(clip, desc);
+                g.playing = audio.play(clip, desc);
                 if (clip->sampleRate() > 0)
                     shown = static_cast<float>(clip->frameCount()) / static_cast<float>(clip->sampleRate()) + 0.6f;
             }

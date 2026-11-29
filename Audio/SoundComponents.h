@@ -60,8 +60,8 @@ namespace Dark
     void tickSoundEmitters(World& world, Audio::AudioSystem& audio, AssetManager& assets);
 
     // ui keeps an interface click audible while the world is held.
-    bool playSoundCue(World& world, Audio::AudioSystem& audio, AssetManager& assets, Entity e, const char* name, bool ui = false);
-    bool playSoundCueAt(World& world, Audio::AudioSystem& audio, AssetManager& assets, Entity e, const char* name, const Math::Vector3f& position);
+    bool playSoundCue(World& world, Audio::AudioSystem& audio, AssetManager& assets, Entity e, const char* name, bool ui = false, float pitch = 1.0f);
+    bool playSoundCueAt(World& world, Audio::AudioSystem& audio, AssetManager& assets, Entity e, const char* name, const Math::Vector3f& position, float pitch = 1.0f);
     bool playMusicCue(World& world, Audio::AudioSystem& audio, AssetManager& assets, Entity e, const char* name);
 
 } // namespace Dark

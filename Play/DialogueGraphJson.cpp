@@ -1,5 +1,6 @@
 #include "Play/DialogueGraphJson.h"
 
+#include "AI/Motive.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
 
@@ -34,6 +35,43 @@ namespace Dark
             return true;
         }
 
+        bool readTagList(const json& object, uint32_t& tags, std::string* error)
+        {
+            tags = 0;
+            if (!object.contains("tags"))
+                return true;
+            const json& list = object["tags"];
+            if (!list.is_array())
+                return fail(error, "tags must be a list");
+            for (const json& item : list)
+            {
+                if (!item.is_string())
+                    return fail(error, "tag name must be a string");
+                AI::MotiveTag bit{};
+                if (!AI::motiveTagFromName(item.get_ref<const std::string&>(), bit))
+                    continue;
+                tags |= static_cast<uint32_t>(bit);
+            }
+            return true;
+        }
+
+        void writeTagList(json& object, uint32_t tags)
+        {
+            if (tags == 0)
+                return;
+            json list = json::array();
+            for (uint32_t bit = 0; bit <= 24; ++bit)
+            {
+                const auto tag = static_cast<AI::MotiveTag>(1u << bit);
+                if (!AI::motiveHasTag(tags, tag))
+                    continue;
+                const char* name = AI::motiveTagName(tag);
+                if (name[0] != '\0')
+                    list.push_back(name);
+            }
+            object["tags"] = std::move(list);
+        }
+
         bool readLine(const json& object, DialogueLine& line, std::unordered_set<std::string>& ids, std::string* error)
         {
             if (!object.is_object())
@@ -51,7 +89,7 @@ namespace Dark
                 return fail(error, detail);
             if (line.speaker.size() > kMaxIdBytes)
                 return fail(error, "line speaker is too long");
-            return true;
+            return readTagList(object, line.tags, error);
         }
 
         bool readBank(const json& list, std::vector<DialogueLine>& out, std::unordered_set<std::string>& ids, std::string* error)
@@ -72,7 +110,8 @@ namespace Dark
 
         bool acceptCondition(const DialogueCondition& cond, std::string* error)
         {
-            const bool needsCmp = cond.op == DialogueConditionOp::Fact || cond.op == DialogueConditionOp::Item;
+            const bool needsCmp = cond.op == DialogueConditionOp::Fact || cond.op == DialogueConditionOp::Item
+                                  || cond.op == DialogueConditionOp::Motive;
             const bool forbidsCmp = cond.op == DialogueConditionOp::QuestActive || cond.op == DialogueConditionOp::QuestComplete
                                     || cond.op == DialogueConditionOp::Objective || cond.op == DialogueConditionOp::Alertness;
             const char* name = dialogueConditionOpName(cond.op);
@@ -187,6 +226,7 @@ namespace Dark
                 object["clip"] = line.clip;
             if (!line.speaker.empty())
                 object["speaker"] = line.speaker;
+            writeTagList(object, line.tags);
             return object;
         }
 
@@ -312,6 +352,8 @@ namespace Dark
                         return fail(error, detail);
                     if (!jsonBoolOr(choiceJson, "once", choice.once, false, "Dialogue", &detail))
                         return fail(error, detail);
+                    if (!readTagList(choiceJson, choice.tags, error))
+                        return false;
                     if (choiceJson.contains("conditions"))
                     {
                         const json& list = choiceJson["conditions"];
@@ -383,6 +425,7 @@ namespace Dark
                 choiceJson["text"] = choice.text;
                 choiceJson["next"] = choice.next;
                 choiceJson["once"] = choice.once;
+                writeTagList(choiceJson, choice.tags);
                 choiceJson["conditions"] = json::array();
                 choiceJson["effects"]    = json::array();
                 for (const DialogueCondition& cond : choice.conditions)

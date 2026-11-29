@@ -19,6 +19,7 @@
 #include "Play/GuardVoice.h"
 #include "Media/MovieHud.h"
 #include "Play/DialogueHud.h"
+#include "Play/MotiveHud.h"
 #include "Play/LootHud.h"
 #include "Ui/SimTimeHud.h"
 #include "Play/PlayerFlashlight.h"
@@ -1757,6 +1758,21 @@ void SandboxHud::drawDevTools()
         }
         if (ImGui::BeginTabItem("Gameplay"))
         {
+            MotiveHudView motive;
+            motive.world = &app().world();
+            const float motiveW = static_cast<float>(app().renderer().width());
+            const float motiveH = static_cast<float>(app().renderer().height());
+            if (motiveW > 1.0f && motiveH > 1.0f)
+            {
+                motive.cursorRay = app().m_sceneWorld.camera.ScreenPointToRay(
+                    static_cast<float>(app().input().mouseX()),
+                    static_cast<float>(app().input().mouseY()),
+                    motiveW,
+                    motiveH);
+                motive.useCursor = true;
+            }
+            drawMotiveHud(motive);
+
     if (ImGui::CollapsingHeader("NPC info", ImGuiTreeNodeFlags_DefaultOpen))
     {
         if (Dark::PropCheckbox("Show overlay", &app().m_hud.npcInfo().enabled))

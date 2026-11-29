@@ -1,5 +1,6 @@
 #include "Play/DialogueSpeech.h"
 
+#include "AI/Motive.h"
 #include "Assets/AssetManager.h"
 #include "Core/Log.h"
 #include "ECS/Components.h"
@@ -154,8 +155,19 @@ namespace Dark
 
         const uint32_t h     = speaker.id() * 2654435761u;
         const int      voice = static_cast<int>(h >> 7);
-        const int      pitch = static_cast<int>((h >> 12) % 6) - 3;
-        const int      rate  = static_cast<int>((h >> 17) % 3) - 1;
+        int            pitch = static_cast<int>((h >> 12) % 6) - 3;
+        int            rate  = static_cast<int>((h >> 17) % 3) - 1;
+        if (m_world && speaker.valid())
+        {
+            if (const AI::MotiveComponent* motive = m_world->get<AI::MotiveComponent>(speaker))
+            {
+                if (motive->last.apply)
+                {
+                    pitch = AI::offsetSapi(pitch, motive->last.pitchAdd);
+                    rate  = AI::offsetSapi(rate, motive->last.rateAdd);
+                }
+            }
+        }
         // The wait loop calls acquire every frame. Rebuild the key only when the line changes.
         const bool reuseKey = m_request != 0 && m_keyVoice == voice && m_keyPitch == pitch && m_keyRate == rate && m_keyLineId == line.id
             && m_keyText == line.text && !m_requestKey.empty();

@@ -1,5 +1,6 @@
 #include "Play/HunterCue.h"
 
+#include "AI/Motive.h"
 #include "Animation/AnimGraphComponent.h"
 #include "Audio/SoundComponents.h"
 #include "ECS/World.h"
@@ -25,7 +26,8 @@ namespace Dark
         // The bank often has the cue, so the mark has to land before the sound returns.
         if (isStep && mark && isStep(user, hunter, cue))
             mark(user, hunter);
-        if (playSoundCue(world, audio, assets, hunter, cue))
+        const float pitch = std::strcmp(cue, "grunt") == 0 ? AI::appliedCuePitch(world.get<AI::MotiveComponent>(hunter)) : 1.0f;
+        if (playSoundCue(world, audio, assets, hunter, cue, false, pitch))
             return;
         if (std::strcmp(cue, "pounce") == 0)
             playSoundCue(world, audio, assets, hunter, "impact");

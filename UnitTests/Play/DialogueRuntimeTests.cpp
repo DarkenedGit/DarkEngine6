@@ -1,4 +1,5 @@
 #include "AI/AiComponents.h"
+#include "AI/Motive.h"
 #include "Character/HealthComponent.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
@@ -329,4 +330,53 @@ TEST(DialogueRuntime, FailedTakeDoesNotGrantTheChoice)
     DialogueMemoryComponent* memory = talk.world.get<DialogueMemoryComponent>(talk.npc);
     ASSERT_NE(memory, nullptr);
     EXPECT_FALSE(dialogueHeard(memory->lines, "pay"));
+}
+
+TEST(DialogueRuntime, StartedTalkNotesOneDialogueAppraisal)
+{
+    DialogueGraphDef graph = gateGraph();
+    Talk talk = makeTalk();
+    talk.world.emplace<AI::MotiveComponent>(talk.npc);
+    DialogueRuntime runtime;
+    runtime.setGraph(&graph);
+    runtime.setFacts(talk.facts);
+
+    auto dialogueCount = [&]() {
+        const AI::MotiveComponent* motive = talk.world.get<AI::MotiveComponent>(talk.npc);
+        int n = 0;
+        for (const AI::Appraisal& slot : motive->ring)
+        {
+            if (slot.kind == AI::AppraisalKind::Dialogue)
+                ++n;
+        }
+        return n;
+    };
+
+    ASSERT_TRUE(runtime.tryStart(talk.world, talk.player, talk.npc, nullptr));
+    EXPECT_EQ(dialogueCount(), 1);
+    const AI::MotiveComponent* motive = talk.world.get<AI::MotiveComponent>(talk.npc);
+    const AI::Appraisal* noted = nullptr;
+    for (const AI::Appraisal& slot : motive->ring)
+    {
+        if (slot.kind == AI::AppraisalKind::Dialogue)
+            noted = &slot;
+    }
+    ASSERT_NE(noted, nullptr);
+    EXPECT_NEAR(noted->intensity, 0.3f, 1.0e-4f);
+    EXPECT_EQ(noted->source, talk.player.id());
+
+    EXPECT_FALSE(runtime.tryStart(talk.world, talk.player, talk.npc, nullptr));
+    EXPECT_EQ(dialogueCount(), 1);
+
+    runtime.interrupt(DialogueInterrupt::Cancel);
+    talk.world.emplace<AiAgentComponent>(talk.npc);
+    talk.world.get<AiAgentComponent>(talk.npc)->aware.alertness = AI::Alertness::Alert;
+    graph.refusal.clear();
+    EXPECT_FALSE(runtime.tryStart(talk.world, talk.player, talk.npc, nullptr));
+    EXPECT_EQ(dialogueCount(), 1);
+
+    graph.refusal.push_back(DialogueLine{ "no", "Not now.", false, {} });
+    ASSERT_TRUE(runtime.tryStart(talk.world, talk.player, talk.npc, nullptr));
+    EXPECT_EQ(runtime.phase(), DialoguePhase::Refusal);
+    EXPECT_EQ(dialogueCount(), 2);
 }

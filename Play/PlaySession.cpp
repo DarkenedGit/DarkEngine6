@@ -2,6 +2,7 @@
 #include "Play/SimTicks.h"
 
 #include "AI/AiComponents.h"
+#include "AI/Motive.h"
 #include "Content/ContentDb.h"
 #include "AI/Exposure.h"
 #include "AI/AiSystem.h"
@@ -616,7 +617,7 @@ namespace Dark
             return false;
         m_host.ai->applyHunterDamage(*world, target, 1.0e6f);
         if (const TransformComponent* gxf = world->get<TransformComponent>(target))
-            playSoundCueAt(*world, *m_host.audio, *m_host.assets, target, "grunt", gxf->position);
+            playSoundCueAt(*world, *m_host.audio, *m_host.assets, target, "grunt", gxf->position, AI::appliedCuePitch(world->get<AI::MotiveComponent>(target)));
         DE_LOG_INFO("Player: takedown");
         m_rt.quest.event("takedown");
         return true;

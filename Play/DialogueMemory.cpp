@@ -1,5 +1,6 @@
 #include "Play/DialogueMemory.h"
 
+#include "AI/Motive.h"
 #include "Core/Log.h"
 #include "ECS/World.h"
 
@@ -41,6 +42,20 @@ namespace Dark
             }
             return false;
         }
+
+        void warnLineFallback(std::string_view graphId)
+        {
+            static std::string seen[32];
+            static int         count = 0;
+            for (int i = 0; i < count; ++i)
+            {
+                if (seen[i] == graphId)
+                    return;
+            }
+            if (count < 32)
+                seen[count++] = std::string(graphId);
+            DE_LOG_WARN(LogCategory::AI, "Dialogue: no line matched motive tags in \"{}\"", graphId);
+        }
     } // namespace
 
     bool dialogueHeard(const DialogueLineMemory& memory, const std::string& id)
@@ -62,6 +77,11 @@ namespace Dark
     }
 
     const DialogueLine* pickDialogueLine(DialogueLineMemory& memory, const std::vector<DialogueLine>& bank)
+    {
+        return pickDialogueLine(memory, bank, 0, false);
+    }
+
+    const DialogueLine* pickDialogueLine(DialogueLineMemory& memory, const std::vector<DialogueLine>& bank, uint32_t tagMask, bool preferDuty, std::string_view graphId)
     {
         std::vector<const DialogueLine*> open;
         open.reserve(bank.size());
@@ -102,10 +122,77 @@ namespace Dark
         }
         if (open.empty())
             return nullptr;
-        size_t index = static_cast<size_t>(random01(memory.rng) * static_cast<float>(open.size())) % open.size();
-        if (open.size() > 1 && open[index]->id == previous)
-            index = (index + 1) % open.size();
-        return open[index];
+
+        const DialogueLine* filtered[16];
+        int                 filteredCount = 0;
+        bool                useOpen       = tagMask == 0;
+        if (tagMask != 0)
+        {
+            const DialogueLine* tagged[16];
+            const DialogueLine* plain[16];
+            int                 nTagged = 0;
+            int                 nPlain  = 0;
+            for (const DialogueLine* line : open)
+            {
+                if ((line->tags & tagMask) != 0u)
+                {
+                    if (nTagged < 16)
+                        tagged[nTagged++] = line;
+                }
+                else if (line->tags == 0)
+                {
+                    if (nPlain < 16)
+                        plain[nPlain++] = line;
+                }
+            }
+            const DialogueLine* const* rows = nullptr;
+            int                        n    = 0;
+            if (nTagged > 0)
+            {
+                rows = tagged;
+                n    = nTagged;
+            }
+            else if (nPlain > 0)
+            {
+                rows = plain;
+                n    = nPlain;
+            }
+            else
+            {
+                warnLineFallback(graphId);
+                useOpen = true;
+            }
+            if (!useOpen)
+            {
+                for (int i = 0; i < n; ++i)
+                    filtered[i] = rows[i];
+                filteredCount = n;
+            }
+        }
+
+        const size_t n = useOpen ? open.size() : static_cast<size_t>(filteredCount);
+        if (n == 0)
+            return nullptr;
+        size_t index = static_cast<size_t>(random01(memory.rng) * static_cast<float>(n)) % n;
+        auto at = [&](size_t slot) -> const DialogueLine* {
+            return useOpen ? open[slot] : filtered[slot];
+        };
+        if (n > 1 && at(index)->id == previous)
+            index = (index + 1) % n;
+        if (tagMask != 0 && preferDuty && n > 1)
+        {
+            bool hasDuty  = false;
+            bool hasOther = false;
+            for (size_t i = 0; i < n; ++i)
+            {
+                const bool duty = AI::motiveHasTag(at(i)->tags, AI::MotiveTag::Duty);
+                hasDuty         = hasDuty || duty;
+                hasOther        = hasOther || !duty;
+            }
+            if (hasDuty && hasOther && !AI::motiveHasTag(at(index)->tags, AI::MotiveTag::Duty))
+                index = (index + 1) % n;
+        }
+        return at(index);
     }
 
     void clearDialogueMemory(World& world)

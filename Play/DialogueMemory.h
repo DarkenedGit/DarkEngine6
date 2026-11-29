@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Dark
@@ -52,6 +53,8 @@ namespace Dark
     };
 
     const DialogueLine* pickDialogueLine(DialogueLineMemory& memory, const std::vector<DialogueLine>& bank);
+    const DialogueLine* pickDialogueLine(DialogueLineMemory& memory, const std::vector<DialogueLine>& bank, uint32_t tagMask, bool preferDuty,
+                                         std::string_view graphId = {});
     bool                dialogueHeard(const DialogueLineMemory& memory, const std::string& id);
     void                rememberDialogueLine(DialogueLineMemory& memory, const DialogueLine& line);
     void                rememberDialogueChoice(DialogueLineMemory& memory, const std::string& choiceId);

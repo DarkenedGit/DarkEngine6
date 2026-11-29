@@ -2,6 +2,7 @@
 
 #include "AI/AiComponents.h"
 #include "AI/Awareness.h"
+#include "AI/Motive.h"
 #include "Character/HealthComponent.h"
 #include "Core/Log.h"
 #include "Gameplay/Inventory.h"
@@ -28,6 +29,26 @@ namespace Dark
             case DialogueCmp::None:         return false;
             }
             return false;
+        }
+
+        bool compareFloat(DialogueCmp cmp, float left, float right)
+        {
+            switch (cmp)
+            {
+            case DialogueCmp::Equal:        return left == right;
+            case DialogueCmp::NotEqual:     return left != right;
+            case DialogueCmp::Less:         return left < right;
+            case DialogueCmp::LessEqual:    return left <= right;
+            case DialogueCmp::Greater:      return left > right;
+            case DialogueCmp::GreaterEqual: return left >= right;
+            case DialogueCmp::None:         return false;
+            }
+            return false;
+        }
+
+        int motivePercent(float unit)
+        {
+            return static_cast<int>(std::lround(static_cast<double>(unit) * 100.0));
         }
 
         bool parseAlertness(const std::string& name, AI::Alertness& out)
@@ -150,6 +171,87 @@ namespace Dark
                     return false;
             }
             return true;
+        }
+        case DialogueConditionOp::Motive:
+        {
+            if (!view.motive)
+            {
+                graph.noteUnknown("motive");
+                return false;
+            }
+            if (condition.cmp == DialogueCmp::None)
+                return false;
+            const AI::MotiveComponent& motive = *view.motive;
+            if (condition.key == "pain")
+                return compareFloat(condition.cmp, AI::painLevelFromInjury(motive.needs.injury), static_cast<float>(condition.value));
+            int percent = 0;
+            bool known = false;
+            if (condition.key == "injury")
+            {
+                percent = motivePercent(motive.needs.injury);
+                known = true;
+            }
+            else if (condition.key == "hunger")
+            {
+                percent = motivePercent(motive.needs.hunger);
+                known = true;
+            }
+            else if (condition.key == "fatigue")
+            {
+                percent = motivePercent(motive.needs.fatigue);
+                known = true;
+            }
+            else if (condition.key == "safety")
+            {
+                percent = motivePercent(motive.needs.safety);
+                known = true;
+            }
+            else if (condition.key == "squad")
+            {
+                percent = motivePercent(motive.needs.squad);
+                known = true;
+            }
+            else if (condition.key == "duty")
+            {
+                percent = motivePercent(motive.needs.duty);
+                known = true;
+            }
+            else if (condition.key == "horror")
+            {
+                percent = motivePercent(motive.horror);
+                known = true;
+            }
+            else if (condition.key == "trait.openness")
+            {
+                percent = motivePercent(motive.traits.v[static_cast<int>(AI::TraitId::Openness)]);
+                known = true;
+            }
+            else if (condition.key == "trait.conscientiousness")
+            {
+                percent = motivePercent(motive.traits.v[static_cast<int>(AI::TraitId::Conscientiousness)]);
+                known = true;
+            }
+            else if (condition.key == "trait.extraversion")
+            {
+                percent = motivePercent(motive.traits.v[static_cast<int>(AI::TraitId::Extraversion)]);
+                known = true;
+            }
+            else if (condition.key == "trait.agreeableness")
+            {
+                percent = motivePercent(motive.traits.v[static_cast<int>(AI::TraitId::Agreeableness)]);
+                known = true;
+            }
+            else if (condition.key == "trait.neuroticism")
+            {
+                percent = motivePercent(motive.traits.v[static_cast<int>(AI::TraitId::Neuroticism)]);
+                known = true;
+            }
+            if (!known)
+            {
+                graph.noteUnknown("motive " + condition.key);
+                return false;
+            }
+            return compareInt(condition.cmp, percent, condition.value);
         }
         }
         return false;

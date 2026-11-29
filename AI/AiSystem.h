@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AI/AiComponents.h"
+#include "AI/Motive.h"
 #include "Audio/SoundStimulus.h"
 #include "AI/AttackPattern.h"
 #include "AI/Pathfinder.h"
@@ -58,6 +59,7 @@ namespace Dark
 
         Entity spawnHunter(World& world, AssetPinTable& pins, AssetManager& assets, const TransformComponent& xf);
         bool   attachHunter(World& world, Entity e, AssetPinTable& pins, AssetManager& assets);
+        void   attachMotive(World& world, Entity e);
 
         void setPreySense(const PreySense& sense) { m_prey = sense; }
         void setAwarenessEnabled(bool on) { m_awarenessOn = on; }
@@ -131,6 +133,8 @@ namespace Dark
         };
 
         bool bind(World& world, Entity e, View& v);
+        // soundKind None ages and scores only. A heard cue is noted after the drift and before the one score.
+        void tickMotive(World& world, View& v, float dt, AI::AppraisalKind soundKind, float soundIntensity, EntityID soundSource);
         void collectHunters(World& world);
         void tickHealthAndRespawn(World& world, float dt);
         void integrateHitReaction(World& world, View& v, float dt, Terrain::TerrainGrid& terrain);

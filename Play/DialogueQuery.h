@@ -11,6 +11,11 @@ namespace Dark
     struct HealthComponent;
     struct InventoryComponent;
 
+    namespace AI
+    {
+        struct MotiveComponent;
+    }
+
     struct DialogueQueryView
     {
         const DialogueFactsComponent* facts        = nullptr;
@@ -19,6 +24,7 @@ namespace Dark
         const HealthComponent*        npcHealth    = nullptr;
         const AiAgentComponent*       npc          = nullptr;
         const QuestRuntime*           quest        = nullptr;
+        const AI::MotiveComponent*    motive       = nullptr;
     };
 
     // False hides the choice. Unknown ops are logged once on the graph.
