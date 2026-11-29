@@ -8,6 +8,7 @@
 #include "Core/Log.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
+#include "Math/MathHelper.h"
 #include "Play/Interaction.h"
 
 #include <algorithm>
@@ -153,6 +154,9 @@ namespace Dark
     {
         m_barks = std::move(barks);
         m_barkFallbackWarned = false;
+        // A new start can see a motives file that was missing the first time.
+        m_fatigueIdleLoaded = false;
+        m_fatigueIdleAttempted = false;
         reset();
         if (m_barks.enabled)
             m_synth.start();
@@ -303,18 +307,21 @@ namespace Dark
         gate.tags       = motive->last.tags;
         gate.pitchAdd   = motive->last.pitchAdd;
         gate.rateAdd    = motive->last.rateAdd;
-        gate.volumeMul  = motive->last.barkVolumeMul;
         const float extra = motive->traits.v[static_cast<int>(AI::TraitId::Extraversion)];
-        const float extraScale = std::clamp(1.0f - 0.30f * extra, 0.60f, 1.40f);
-        // One load, and only once apply is on, so a false switch never touches the motives file.
-        if (!m_fatigueIdleLoaded)
+        const float extraScale = Math::Clamp(1.0f - 0.30f * extra, 0.60f, 1.40f);
+        // apply is already true here, so a false switch never reads the file.
+        // One try per tick: a miss must not reload once per guard, and the next tick can pick up a fixed file.
+        if (!m_fatigueIdleLoaded && !m_fatigueIdleAttempted)
         {
-            m_fatigueIdleLoaded = true;
+            m_fatigueIdleAttempted = true;
             AI::MotiveTuning tuning;
             if (AI::loadMotiveTuning(tuning) && std::isfinite(tuning.fatigueIdleMul))
+            {
                 m_fatigueIdleMul = tuning.fatigueIdleMul;
+                m_fatigueIdleLoaded = true;
+            }
         }
-        const float fatigueScale = std::clamp(1.0f + m_fatigueIdleMul * motive->needs.fatigue, 1.0f, 1.50f);
+        const float fatigueScale = Math::Clamp(1.0f + m_fatigueIdleMul * motive->needs.fatigue, 1.0f, 1.50f);
         gate.idleScale = extraScale * fatigueScale;
         return gate;
     }
@@ -384,6 +391,8 @@ namespace Dark
         if (!m_barks.enabled)
             return;
         m_clock += dt;
+        if (!m_fatigueIdleLoaded)
+            m_fatigueIdleAttempted = false;
 
         struct Seen
         {
@@ -580,8 +589,16 @@ namespace Dark
                         volumeMul = motive->last.barkVolumeMul;
                 }
                 const Math::Vector3f mouth = xf->position + Math::Vector3f{ 0.0f, 1.6f, 0.0f };
+                Audio::PlayDesc desc;
+                desc.spatial     = true;
+                desc.position    = mouth;
+                desc.volume      = m_barks.volume * volumeMul;
+                desc.minDistance = 3.0f;
+                desc.maxDistance = m_barks.maxDistance;
+                desc.sourceId    = line.guard.id();
+                desc.doppler     = false;
                 // Stimulus stays empty. Barks are speech, not a noise cue. hearRange in the bark file is the player-listener cull.
-                g.playing = audio.play(clip, makeGuardBarkPlayDesc(m_barks.volume, volumeMul, m_barks.maxDistance, mouth, line.guard.id()));
+                g.playing = audio.play(clip, desc);
                 if (clip->sampleRate() > 0)
                     shown = static_cast<float>(clip->frameCount()) / static_cast<float>(clip->sampleRate()) + 0.6f;
             }

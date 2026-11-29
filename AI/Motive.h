@@ -4,6 +4,7 @@
 
 #include "ECS/Entity.h"
 #include "ECS/Persist.h"
+#include "Math/MathHelper.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -98,12 +99,7 @@ namespace Dark::AI
     // SAPI pitch and rate. The entity hash is the base. Consumers add the motive offset only when apply is set.
     inline int offsetSapi(int hashed, int add)
     {
-        const int sum = hashed + add;
-        if (sum > 10)
-            return 10;
-        if (sum < -10)
-            return -10;
-        return sum;
+        return Math::Clamp(hashed + add, -10, 10);
     }
 
     inline constexpr int kAppraisalSlots = 4;
@@ -258,7 +254,6 @@ namespace Dark::AI
         MotiveOutput last{};
     };
 
-    // Pain and grunt PlayDesc.pitch. 1 while apply is false, including a missing component.
     inline float appliedCuePitch(const MotiveComponent* motive)
     {
         if (!motive || !motive->last.apply)

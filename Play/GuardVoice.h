@@ -61,20 +61,6 @@ namespace Dark
         float       timeLeft = 0.0f;
     };
 
-    // Shared with tick. Stimulus stays empty: hearRange culls the listener, a bark is not addNoise.
-    inline Audio::PlayDesc makeGuardBarkPlayDesc(float volume, float volumeMul, float maxDistance, const Math::Vector3f& mouth, uint32_t sourceId)
-    {
-        Audio::PlayDesc desc;
-        desc.spatial     = true;
-        desc.position    = mouth;
-        desc.volume      = volume * volumeMul;
-        desc.minDistance = 3.0f;
-        desc.maxDistance = maxDistance;
-        desc.sourceId    = sourceId;
-        desc.doppler     = false;
-        return desc;
-    }
-
     class GuardVoice
     {
     public:
@@ -102,7 +88,6 @@ namespace Dark
             int            rate      = 0;
             Audio::VoiceId playing   = 0;
         };
-        // Neutral while apply is false, so speech matches the pre-motive path.
         struct SpeechGate
         {
             bool     apply      = false;
@@ -113,7 +98,6 @@ namespace Dark
             uint32_t tags       = 0;
             int      pitchAdd   = 0;
             int      rateAdd    = 0;
-            float    volumeMul  = 1.0f;
             float    idleScale  = 1.0f;
         };
         struct Line
@@ -148,6 +132,7 @@ namespace Dark
         uint32_t                                    m_rng    = 0x9E3779B9u;
         float                                       m_fatigueIdleMul = 0.40f;
         bool                                        m_fatigueIdleLoaded = false;
+        bool                                        m_fatigueIdleAttempted = false;
         bool                                        m_barkFallbackWarned = false;
     };
 

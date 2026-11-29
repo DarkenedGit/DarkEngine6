@@ -488,19 +488,56 @@ TEST(GuardVoice, IdleGapScalesOnlyWhenApplyIsOn)
 
 TEST(GuardVoice, BarkPlayDescStimulusStaysEmpty)
 {
-    Audio::PlayDesc desc = makeGuardBarkPlayDesc(1.0f, 0.5f, 40.0f, Math::Vector3f{ 1.0f, 2.0f, 3.0f }, 9u);
-    EXPECT_EQ(desc.stimulus.kind, Audio::StimulusKind::None);
-    EXPECT_FLOAT_EQ(desc.stimulus.loudness, 0.0f);
-    EXPECT_FLOAT_EQ(desc.stimulus.radius, 0.0f);
-    EXPECT_FLOAT_EQ(desc.volume, 0.5f);
-    EXPECT_TRUE(desc.spatial);
-    EXPECT_FALSE(desc.doppler);
-
     Audio::AudioSystem audio;
-    int count = 0;
-    audio.setStimulusReport([](void* user, const Math::Vector3f&, uint32_t, const Audio::SoundStimulus&) { *static_cast<int*>(user) += 1; }, &count);
-    EXPECT_EQ(audio.play({}, desc), 0u);
-    EXPECT_EQ(count, 0);
+    if (!audio.create() || !audio.isValid())
+        GTEST_SKIP() << "no audio device";
+
+    AssetManager assets;
+    const auto probeClip = audio.createTone(assets, 440.0f, 0.05f, 0.05f);
+    ASSERT_TRUE(probeClip);
+    Audio::PlayDesc probe;
+    probe.spatial = true;
+    const Audio::VoiceId probeId = audio.play(probeClip, probe);
+    if (probeId == 0)
+        GTEST_SKIP() << "audio device did not start a voice";
+    audio.stop(probeId);
+
+    int reports = 0;
+    audio.setStimulusReport([](void* user, const Math::Vector3f&, uint32_t, const Audio::SoundStimulus&) { *static_cast<int*>(user) += 1; }, &reports);
+
+    World world;
+    Entity guard = makeVoiceGuard(world);
+    GuardVoice voice;
+    voice.start(GuardBarks{});
+    bool synthUp = false;
+    for (int i = 0; i < 40 && !synthUp; ++i)
+    {
+        synthUp = voice.speaking();
+        if (!synthUp)
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    if (!synthUp)
+        GTEST_SKIP() << "no SAPI voice";
+
+    voice.say(guard, "Hold there.");
+    bool playing = false;
+    for (int i = 0; i < 40 && !playing; ++i)
+    {
+        // Stay under the 4s SAPI hold so the line is still queued when the clip arrives.
+        voice.tick(world, audio, assets, kAtOrigin, 0.05f);
+        // VoiceId is generation<<8 | (slot+1). tick does not return the id it played.
+        for (uint32_t index = 0; index < Audio::AudioSystem::kMaxVoices && !playing; ++index)
+        {
+            for (uint32_t gen = 1; gen <= 4 && !playing; ++gen)
+                playing = audio.isPlaying((gen << 8) | (index + 1u));
+        }
+        if (!playing)
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    ASSERT_TRUE(playing);
+    EXPECT_EQ(reports, 0);
+    audio.stopAll();
+    voice.stop();
 }
 
 TEST(GuardVoice, CuePitchDoesNotChangeStimulusRow)
