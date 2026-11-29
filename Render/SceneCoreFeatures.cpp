@@ -181,6 +181,7 @@ namespace Dark
         {
             float exposure            = ae->envExposure;
             *ae->result               = {};
+            s.m_aeHistogram           = {};
             ae->result->finalExposure = exposure;
             const bool deferredMeter  = s.m_autoExposure.canMeter(m_renderer->targets());
             if (s.m_setup.disabled.has(EnginePass::AutoExposure))
@@ -202,6 +203,14 @@ namespace Dark
                     if (s.syncAutoExposureSize(*m_renderer))
                         resetAutoExposure(*ae->state);
                     const float measured = meter ? s.m_autoExposure.readMeasuredLuma(m_renderer->frameIndex()) : 0.0f;
+                    if (meter)
+                    {
+                        uint32_t            bins[kAeHistogramBins]{};
+                        const AeMeterSource source = s.m_autoExposure.readbackSource(m_renderer->frameIndex());
+                        if (source == AeMeterSource::Compute)
+                            s.m_autoExposure.readHistogram(m_renderer->frameIndex(), bins);
+                        s.m_aeHistogram = aeHistogramReadout(source, bins);
+                    }
                     *ae->result          = adaptExposure(*ae->state, measured, exposure, ae->expected, ae->dt, *ae->settings);
                     exposure             = ae->result->finalExposure;
                 }

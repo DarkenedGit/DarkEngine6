@@ -1135,11 +1135,49 @@ void SceneRenderer::addPostPasses(FeatureBuilder& b, Renderer& renderer, const M
     };
 
     // ---- Auto exposure: reduce -> downsample chain -> copy the 1x1 into this frame's readback.
-    // The readbacks outlive the per-frame levels.
+    // The readbacks outlive the per-frame levels. With async compute and the compute PSOs, the compute
+    // meter (clear -> histogram -> finalize on the compute queue) reads the same HDR instead and the
+    // copy is declared before Tonemap, so graphics waits for it only there; Bloom's composite, the next
+    // HDR write, waits for the histogram pass.
     const uint32_t meterLevels = meterAutoExposure && !m_setup.disabled.has(EnginePass::AutoExposure) && m_autoExposure.canMeter(renderer.targets(), true)
                                      ? AutoExposurePipeline::levelCount(renderer.width(), renderer.height())
                                      : 0u;
-    if (meterLevels > 0)
+    const AutoExposureMeterPlan aePlan      = autoExposureMeterPlan(b.graph().options().asyncCompute, m_autoExposure.computeValid());
+    AeReadbackData              aeComputeOut; // compute meter: copied into the readback before Tonemap
+    if (meterLevels > 0 && aePlan.compute)
+    {
+        AutoExposurePipeline* ae = &m_autoExposure;
+        TextureHandle         histogram;
+        b.addPass<AeClearData>(
+            "Post.AutoExposure.Clear",
+            [&](PassBuilder& pb, AeClearData& d)
+            {
+                d         = AutoExposurePipeline::declareClear(pb, aePlan);
+                histogram = d.histogram;
+            },
+            [ae](PassContext& c, const AeClearData& d) { ae->dispatchClear(c.cmd(), rgUavTable(c, { d.histogram, d.histogram })); });
+        TextureHandle partials;
+        b.addPass<AeAccumulateData>(
+            "Post.AutoExposure.Histogram",
+            [&](PassBuilder& pb, AeAccumulateData& d)
+            {
+                d                      = AutoExposurePipeline::declareAccumulate(pb, aePlan, hdr, depth, histogram, width, height);
+                partials               = d.partials;
+                aeComputeOut.histogram = d.histogram;
+            },
+            [ae, width, height](PassContext& c, const AeAccumulateData& d)
+            { ae->dispatchAccumulate(c.cmd(), rgSrvTable(c, { d.hdr, d.depth }), rgUavTable(c, { d.histogram, d.partials }), width, height); });
+        b.addPass<AeFinalizeData>(
+            "Post.AutoExposure.Finalize",
+            [&](PassBuilder& pb, AeFinalizeData& d)
+            {
+                d                   = AutoExposurePipeline::declareFinalize(pb, aePlan, partials);
+                aeComputeOut.result = d.result;
+            },
+            [ae, width, height](PassContext& c, const AeFinalizeData& d)
+            { ae->dispatchFinalize(c.cmd(), rgSrvTable(c, { d.partials, d.partials }), rgUavTable(c, { d.result, d.result }), width, height); });
+    }
+    else if (meterLevels > 0)
     {
         AutoExposurePipeline* ae     = &m_autoExposure;
         const uint32_t        levels = meterLevels;
@@ -1346,6 +1384,23 @@ void SceneRenderer::addPostPasses(FeatureBuilder& b, Renderer& renderer, const M
             });
         b.set(useTaa ? R::Hdr : R::Post, dst);
         usedPostHdr = !useTaa;
+    }
+
+    // ---- The compute meter's result and histogram into this frame's readback slot. A graphics copy:
+    // the frame fence that guards the CPU read covers the graphics queue.
+    if (aeComputeOut.result.valid())
+    {
+        AutoExposurePipeline* ae = &m_autoExposure;
+        b.addPass<AeReadbackData>(
+            "Post.AutoExposure.Readback",
+            [&](PassBuilder& pb, AeReadbackData& d)
+            {
+                pb.flags(Rg::PassFlags::SideEffect); // the CPU reads the copy next time this frame index runs
+                pb.scope("AutoExposure.Readback", ProfileColor::AutoExposure);
+                d.result    = pb.read(aeComputeOut.result, Use::CopySrc);
+                d.histogram = pb.read(aeComputeOut.histogram, Use::CopySrc);
+            },
+            [ae, rr](PassContext& c, const AeReadbackData& d) { ae->copyToReadback(c.cmd(), rr->frameIndex(), c.resource(d.result), c.resource(d.histogram)); });
     }
 
     // ---- Tonemap into the back buffer (closes the umbrella scope).

@@ -284,7 +284,12 @@ public:
     // Drops the meter's stored samples (the next reads return 0 until a later frame meters), e.g.
     // when the host switches auto exposure back on. Does not change GPU memory.
     void invalidateAutoExposureSamples() { m_autoExposure.invalidateReadback(); }
-
+    // Which meter produced this frame's sample, and the compute histogram's median EV (log2 luminance,
+    // before exposure) when it has weight. source None: no sample read this frame.
+    const AeHistogramReadout& autoExposureHistogram() const
+    {
+        return m_aeHistogram;
+    }
 
     // The domain features the host registered (registerXxxFeatures) before init. init creates them
     // after the scene pipelines and shutdown destroys them; the host declares them each frame.
@@ -472,6 +477,7 @@ private:
     Mesh                     m_spotVolumeMesh;
     BloomPipeline            m_bloom;
     AutoExposurePipeline     m_autoExposure;
+    AeHistogramReadout       m_aeHistogram{};
     GtaoPipeline             m_gtao;
     SsrPipeline              m_ssr;
     MotionBlurPipeline       m_motionBlur;

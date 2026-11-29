@@ -50,6 +50,8 @@
 
 #include <imgui.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -1600,6 +1602,16 @@ void SandboxHud::drawDevTools()
         ImGui::Text("measured %.3f   EV %+.2f", static_cast<double>(app().m_frame.autoExposureResult().measuredLuma), static_cast<double>(app().m_frame.autoExposureResult().evCorrection));
         ImGui::Text("artistic %.2f   final %.2f", static_cast<double>(app().m_sceneWorld.env.exposure()), static_cast<double>(app().m_frame.autoExposureResult().finalExposure));
         ImGui::Text("metered %.4f   expected %.4f", static_cast<double>(app().m_frame.autoExposureResult().measuredLuma * app().m_sceneWorld.env.exposure()), static_cast<double>(app().m_sceneWorld.env.expectedMetered()));
+        const AeHistogramReadout& meterReadout = app().m_frame.scene().autoExposureHistogram();
+        if (meterReadout.source == AeMeterSource::Compute && meterReadout.hasMedian)
+            ImGui::Text("meter compute   median %+.2f EV (log2 measured %+.2f)", static_cast<double>(meterReadout.medianEv),
+                        static_cast<double>(std::log2(std::max(app().m_frame.autoExposureResult().measuredLuma, 1.0e-4f))));
+        else if (meterReadout.source == AeMeterSource::Compute)
+            ImGui::TextDisabled("meter compute   no weighted texels (all sky)");
+        else if (meterReadout.source == AeMeterSource::Pixel)
+            ImGui::TextDisabled("meter pixel");
+        else
+            ImGui::TextDisabled("meter: no sample yet");
         ImGui::TextDisabled("Auto adds a small correction on the artistic exposure. Bright views fall faster than dark views rise.");
         ImGui::TextDisabled("Expected follows the clock (scene exposure.expected). Auto corrects metered toward it.");
         ImGui::PopID();

@@ -9,6 +9,10 @@ AutoExposure.hlsl VSMain vs
 AutoExposure.hlsl PSReduce ps AE_REDUCE=1
 AutoExposure.hlsl PSDownsample ps
 
+AutoExposureHistogram.hlsl CSClear cs
+AutoExposureHistogram.hlsl CSAccumulate cs AE_ACCUMULATE=1
+AutoExposureHistogram.hlsl CSFinalize cs AE_FINALIZE=1
+
 BasicMesh.hlsl VSMain vs
 BasicMesh.hlsl PSMain ps
 

@@ -3,6 +3,7 @@
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
 #include "Render/GraphTargets.h"
+#include "Render/Profile.h"
 #include "Render/Renderer.h"
 #include "Render/ShaderCompile.h"
 
@@ -113,6 +114,54 @@ float logAverageLuma(const LumaSample* samples, int count)
     return measuredLumaFromSums(logSum, weight);
 }
 
+uint32_t aeHistogramBin(float log2Luma)
+{
+    // floor((ev - min) * bins / range), clamped to the end bins (the shader's HistogramBin).
+    const float t = std::floor((log2Luma - kAeHistogramMinEv) * (static_cast<float>(kAeHistogramBins) / (kAeHistogramMaxEv - kAeHistogramMinEv)));
+    if (!(t > 0.0f))
+        return 0u;
+    return t >= static_cast<float>(kAeHistogramBins - 1u) ? kAeHistogramBins - 1u : static_cast<uint32_t>(t);
+}
+
+float aeHistogramBinEv(uint32_t bin)
+{
+    const float width = (kAeHistogramMaxEv - kAeHistogramMinEv) / static_cast<float>(kAeHistogramBins);
+    return kAeHistogramMinEv + (static_cast<float>(bin < kAeHistogramBins ? bin : kAeHistogramBins - 1u) + 0.5f) * width;
+}
+
+bool aeHistogramPercentileEv(const uint32_t* bins, float fraction, float& outEv)
+{
+    if (!bins)
+        return false;
+    uint64_t total = 0;
+    for (uint32_t i = 0; i < kAeHistogramBins; ++i)
+        total += bins[i];
+    if (total == 0)
+        return false;
+    const double f      = fraction > 0.0f ? (fraction < 1.0f ? static_cast<double>(fraction) : 1.0) : 0.0;
+    const double target = f * static_cast<double>(total);
+    uint64_t     run    = 0;
+    for (uint32_t i = 0; i < kAeHistogramBins; ++i)
+    {
+        run += bins[i];
+        if (bins[i] != 0 && static_cast<double>(run) >= target)
+        {
+            outEv = aeHistogramBinEv(i);
+            return true;
+        }
+    }
+    outEv = aeHistogramBinEv(kAeHistogramBins - 1u);
+    return true;
+}
+
+AeHistogramReadout aeHistogramReadout(AeMeterSource source, const uint32_t* bins)
+{
+    AeHistogramReadout r;
+    r.source    = source;
+    r.hasMedian = source == AeMeterSource::Compute && aeHistogramPercentileEv(bins, 0.5f, r.medianEv);
+    return r;
+}
+
 AutoExposureResult adaptExposure(AutoExposureState& state, float measuredLuma, float envExposure, float expectedMetered, float dt, const AutoExposureSettings& settings)
 {
     AutoExposureResult result;
@@ -161,7 +210,12 @@ void AutoExposurePipeline::release()
     m_psoDownsample.Reset();
     m_rootReduce.Reset();
     m_rootDownsample.Reset();
-    m_loggedSkip = false;
+    m_csClear.Reset();
+    m_csAccumulate.Reset();
+    m_csFinalize.Reset();
+    m_rootCompute.Reset();
+    m_loggedSkip    = false;
+    m_loggedCompute = false;
 }
 
 void AutoExposurePipeline::resetReadbacks()
@@ -180,7 +234,8 @@ void AutoExposurePipeline::resetReadbacks()
                 m_renderer->deferRelease(allocation);
         }
         m_readback[i].reset();
-        m_slotWritten[i] = false;
+        m_slotWritten[i]   = false;
+        m_slotHistogram[i] = false;
     }
 }
 
@@ -235,8 +290,11 @@ bool AutoExposurePipeline::noteOutputSize(uint32_t width, uint32_t height)
 
 void AutoExposurePipeline::invalidateReadback()
 {
-    m_slotWritten[0] = false;
-    m_slotWritten[1] = false;
+    for (UINT i = 0; i < kFrameCount; ++i)
+    {
+        m_slotWritten[i]   = false;
+        m_slotHistogram[i] = false;
+    }
 }
 
 bool AutoExposurePipeline::createPsos(ID3D12Device* device)
@@ -304,7 +362,7 @@ bool AutoExposurePipeline::createReadbacks(GraphTargets& targets)
     const wchar_t* readNames[kFrameCount] = { L"DE.AutoExposure.Read0", L"DE.AutoExposure.Read1" };
     for (UINT i = 0; i < kFrameCount; ++i)
     {
-        if (!targets.allocator().createBuffer(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE, readNames[i], m_readback[i]))
+        if (!targets.allocator().createBuffer(kReadbackSize, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE, readNames[i], m_readback[i]))
         {
             DE_LOG_ERROR(LogCategory::Render, "AutoExposurePipeline: readback buffer allocation failed");
             resetReadbacks();
@@ -315,7 +373,7 @@ bool AutoExposurePipeline::createReadbacks(GraphTargets& targets)
             resetReadbacks();
             return false;
         }
-        std::memset(m_readbackMapped[i], 0, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+        std::memset(m_readbackMapped[i], 0, kReadbackSize);
     }
     return true;
 }
@@ -337,8 +395,10 @@ bool AutoExposurePipeline::create(GraphTargets& targets, Renderer* renderer)
     }
     if (!createReadbacks(targets))
         return false;
+    if (!m_csClear)
+        (void)createComputePsos(device);
 
-    DE_LOG_INFO(LogCategory::Render, "AutoExposurePipeline: ready (graph transient levels)");
+    DE_LOG_INFO(LogCategory::Render, "AutoExposurePipeline: ready (graph transient levels{})", computeValid() ? ", compute meter" : "");
     m_outputWidth  = 0;
     m_outputHeight = 0;
     m_loggedSkip   = false;
@@ -387,7 +447,7 @@ void AutoExposurePipeline::drawDownsample(ID3D12GraphicsCommandList* cmd, D3D12_
     drawLevel(cmd, m_rootDownsample.Get(), m_psoDownsample.Get(), src, rtv, dstW, dstH, srcW, srcH);
 }
 
-void AutoExposurePipeline::copyToReadback(ID3D12GraphicsCommandList* cmd, uint32_t frameIndex, ID3D12Resource* last)
+void AutoExposurePipeline::copyToReadback(ID3D12GraphicsCommandList* cmd, uint32_t frameIndex, ID3D12Resource* last, ID3D12Resource* histogram)
 {
     const UINT frame = frameIndex % kFrameCount;
     if (!cmd || !last || !m_readback[frame])
@@ -414,7 +474,19 @@ void AutoExposurePipeline::copyToReadback(ID3D12GraphicsCommandList* cmd, uint32
     box.bottom = 1;
     box.back   = 1;
     cmd->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
-    m_slotWritten[frame] = true;
+    m_slotWritten[frame]   = true;
+    m_slotHistogram[frame] = false;
+    if (!histogram)
+        return;
+
+    dst.PlacedFootprint.Offset             = kHistogramOffset;
+    dst.PlacedFootprint.Footprint.Format   = DXGI_FORMAT_R32_UINT;
+    dst.PlacedFootprint.Footprint.Width    = kAeHistogramBins;
+    dst.PlacedFootprint.Footprint.RowPitch = kHistogramPitch;
+    src.pResource                          = histogram;
+    box.right                              = kAeHistogramBins;
+    cmd->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+    m_slotHistogram[frame] = true;
 }
 
 float AutoExposurePipeline::readMeasuredLuma(uint32_t frameIndex) const
@@ -424,6 +496,259 @@ float AutoExposurePipeline::readMeasuredLuma(uint32_t frameIndex) const
         return 0.0f;
     const float* pair = static_cast<const float*>(m_readbackMapped[slot]);
     return measuredLumaFromSums(pair[0], pair[1]);
+}
+
+bool AutoExposurePipeline::readHistogram(uint32_t frameIndex, uint32_t (&bins)[kAeHistogramBins]) const
+{
+    const UINT slot = frameIndex % kFrameCount;
+    if (!m_slotWritten[slot] || !m_slotHistogram[slot] || !m_readbackMapped[slot])
+        return false;
+    std::memcpy(bins, static_cast<const uint8_t*>(m_readbackMapped[slot]) + kHistogramOffset, sizeof(bins));
+    return true;
+}
+
+AeMeterSource AutoExposurePipeline::readbackSource(uint32_t frameIndex) const
+{
+    const UINT slot = frameIndex % kFrameCount;
+    if (!m_slotWritten[slot])
+        return AeMeterSource::None;
+    return m_slotHistogram[slot] ? AeMeterSource::Compute : AeMeterSource::Pixel;
+}
+
+// ---- Compute meter
+
+bool AutoExposurePipeline::computeValid() const
+{
+    return m_rootCompute != nullptr && m_csClear != nullptr && m_csAccumulate != nullptr && m_csFinalize != nullptr;
+}
+
+uint32_t AutoExposurePipeline::gridSize(uint32_t outputTexels)
+{
+    return outputTexels / 4u > 1u ? outputTexels / 4u : 1u;
+}
+
+uint32_t AutoExposurePipeline::groupCount(uint32_t texels)
+{
+    return (texels + 7u) / 8u;
+}
+
+const char* AutoExposurePipeline::histogramName()
+{
+    return "DE.AutoExposure.Histogram";
+}
+
+const char* AutoExposurePipeline::partialsName()
+{
+    return "DE.AutoExposure.Partials";
+}
+
+const char* AutoExposurePipeline::resultName()
+{
+    return "DE.AutoExposure.Result";
+}
+
+Rg::TextureDesc AutoExposurePipeline::histogramDesc()
+{
+    Rg::TextureDesc d;
+    d.sizeMode = Rg::SizeMode::Absolute;
+    d.width    = kAeHistogramBins;
+    d.height   = 1;
+    d.format   = static_cast<uint32_t>(DXGI_FORMAT_R32_UINT);
+    return d;
+}
+
+Rg::TextureDesc AutoExposurePipeline::partialsDesc(uint32_t outputWidth, uint32_t outputHeight)
+{
+    Rg::TextureDesc d;
+    d.sizeMode = Rg::SizeMode::Absolute;
+    d.width    = groupCount(gridSize(outputWidth));
+    d.height   = groupCount(gridSize(outputHeight));
+    d.format   = static_cast<uint32_t>(DXGI_FORMAT_R32G32_FLOAT);
+    return d;
+}
+
+Rg::TextureDesc AutoExposurePipeline::resultDesc()
+{
+    Rg::TextureDesc d;
+    d.sizeMode = Rg::SizeMode::Absolute;
+    d.width    = 1;
+    d.height   = 1;
+    d.format   = static_cast<uint32_t>(DXGI_FORMAT_R32G32_FLOAT);
+    return d;
+}
+
+AeClearData AutoExposurePipeline::declareClear(Rg::PassBuilder& pb, const AutoExposureMeterPlan& plan)
+{
+    pb.queue(plan.queue);
+    pb.scope("AutoExposure.Clear", ProfileColor::AutoExposure);
+    AeClearData d;
+    d.histogram = pb.write(pb.create(histogramName(), histogramDesc()), Rg::Use::Uav);
+    return d;
+}
+
+AeAccumulateData AutoExposurePipeline::declareAccumulate(Rg::PassBuilder& pb, const AutoExposureMeterPlan& plan, Rg::TextureHandle hdr, Rg::TextureHandle depth, Rg::TextureHandle histogram,
+                                                         uint32_t outputWidth, uint32_t outputHeight)
+{
+    pb.queue(plan.queue);
+    pb.scope("AutoExposure.Histogram", ProfileColor::AutoExposure);
+    AeAccumulateData d;
+    d.hdr       = pb.read(hdr, Rg::Use::ComputeSrv);
+    d.depth     = pb.read(depth, Rg::Use::ComputeSrv);
+    d.histogram = pb.readWrite(histogram, Rg::Use::Uav);
+    d.partials  = pb.write(pb.create(partialsName(), partialsDesc(outputWidth, outputHeight)), Rg::Use::Uav);
+    return d;
+}
+
+AeFinalizeData AutoExposurePipeline::declareFinalize(Rg::PassBuilder& pb, const AutoExposureMeterPlan& plan, Rg::TextureHandle partials)
+{
+    pb.queue(plan.queue);
+    pb.scope("AutoExposure.Finalize", ProfileColor::AutoExposure);
+    AeFinalizeData d;
+    d.partials = pb.read(partials, Rg::Use::ComputeSrv);
+    d.result   = pb.write(pb.create(resultName(), resultDesc()), Rg::Use::Uav);
+    return d;
+}
+
+bool AutoExposurePipeline::createComputePsos(ID3D12Device* device)
+{
+    m_rootCompute.Reset();
+    m_csClear.Reset();
+    m_csAccumulate.Reset();
+    m_csFinalize.Reset();
+
+    // Accumulate and finalize store RG32F through a typed UAV (an optional format on some hardware).
+    D3D12_FEATURE_DATA_FORMAT_SUPPORT support{};
+    support.Format = DXGI_FORMAT_R32G32_FLOAT;
+    bool ok        = SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) && (support.Support1 & D3D12_FORMAT_SUPPORT1_TYPED_UNORDERED_ACCESS_VIEW) != 0 &&
+              (support.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE) != 0;
+    if (!ok)
+        DE_LOG_ERROR(LogCategory::Render, "AutoExposurePipeline: R32G32_FLOAT has no typed UAV store");
+
+    D3D12_DESCRIPTOR_RANGE ranges[2]{};
+    ranges[0].RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    ranges[0].NumDescriptors                    = 2;
+    ranges[0].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+    ranges[1].RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+    ranges[1].NumDescriptors                    = 2;
+    ranges[1].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+    D3D12_ROOT_PARAMETER params[3]{};
+    params[kCsRootConstants].ParameterType            = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    params[kCsRootConstants].ShaderVisibility         = D3D12_SHADER_VISIBILITY_ALL;
+    params[kCsRootConstants].Constants.ShaderRegister = 0;
+    params[kCsRootConstants].Constants.Num32BitValues = kCsConstantCount;
+    const UINT tables[2]                              = { kCsRootSrv, kCsRootUav };
+    for (UINT i = 0; i < 2; ++i)
+    {
+        params[tables[i]].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        params[tables[i]].ShaderVisibility                    = D3D12_SHADER_VISIBILITY_ALL;
+        params[tables[i]].DescriptorTable.NumDescriptorRanges = 1;
+        params[tables[i]].DescriptorTable.pDescriptorRanges   = &ranges[i];
+    }
+    D3D12_ROOT_SIGNATURE_DESC rsDesc{};
+    rsDesc.NumParameters = 3;
+    rsDesc.pParameters   = params;
+
+    ComPtr<ID3DBlob> rsBlob;
+    ComPtr<ID3DBlob> rsErr;
+    ok = ok && !FailedHr(D3D12SerializeRootSignature(&rsDesc, D3D_ROOT_SIGNATURE_VERSION_1, &rsBlob, &rsErr), "D3D12SerializeRootSignature (auto exposure compute)");
+    if (!ok && rsErr)
+        DE_LOG_ERROR(LogCategory::Render, "AutoExposure compute RS: {}", static_cast<const char*>(rsErr->GetBufferPointer()));
+    ok = ok && !FailedHr(device->CreateRootSignature(0, rsBlob->GetBufferPointer(), rsBlob->GetBufferSize(), IID_PPV_ARGS(&m_rootCompute)), "CreateRootSignature (auto exposure compute)");
+
+    const D3D_SHADER_MACRO accumulateMacros[] = {
+        { "AE_ACCUMULATE", "1" },
+        { nullptr, nullptr },
+    };
+    const D3D_SHADER_MACRO finalizeMacros[] = {
+        { "AE_FINALIZE", "1" },
+        { nullptr, nullptr },
+    };
+    ComPtr<ID3DBlob> csClear;
+    ComPtr<ID3DBlob> csAccumulate;
+    ComPtr<ID3DBlob> csFinalize;
+    ok = ok && compileShaderFromContent("shaders/AutoExposureHistogram.hlsl", "CSClear", ShaderStage::Compute, csClear) &&
+         compileShaderFromContent("shaders/AutoExposureHistogram.hlsl", "CSAccumulate", ShaderStage::Compute, csAccumulate, accumulateMacros) &&
+         compileShaderFromContent("shaders/AutoExposureHistogram.hlsl", "CSFinalize", ShaderStage::Compute, csFinalize, finalizeMacros);
+    const struct
+    {
+        ID3DBlob*                    cs;
+        ComPtr<ID3D12PipelineState>* out;
+        const char*                  label;
+    } psos[3] = {
+        { csClear.Get(), &m_csClear, "CreateComputePipelineState (auto exposure clear)" },
+        { csAccumulate.Get(), &m_csAccumulate, "CreateComputePipelineState (auto exposure histogram)" },
+        { csFinalize.Get(), &m_csFinalize, "CreateComputePipelineState (auto exposure finalize)" },
+    };
+    for (const auto& p : psos)
+    {
+        if (!ok)
+            break;
+        D3D12_COMPUTE_PIPELINE_STATE_DESC pso{};
+        pso.pRootSignature = m_rootCompute.Get();
+        pso.CS             = { p.cs->GetBufferPointer(), p.cs->GetBufferSize() };
+        ok                 = !FailedHr(device->CreateComputePipelineState(&pso, IID_PPV_ARGS(p.out->ReleaseAndGetAddressOf())), p.label);
+    }
+    if (ok)
+        return true;
+    m_csClear.Reset();
+    m_csAccumulate.Reset();
+    m_csFinalize.Reset();
+    m_rootCompute.Reset();
+    if (!m_loggedCompute)
+    {
+        m_loggedCompute = true;
+        DE_LOG_ERROR(LogCategory::Render, "AutoExposurePipeline: compute PSOs failed; metering stays on the pixel reduce with async compute on (logs once)");
+    }
+    return false;
+}
+
+void AutoExposurePipeline::dispatch(ID3D12GraphicsCommandList* cmd, ID3D12PipelineState* pso, D3D12_GPU_DESCRIPTOR_HANDLE srvs, D3D12_GPU_DESCRIPTOR_HANDLE uavs, uint32_t groupsX, uint32_t groupsY,
+                                    uint32_t outputW, uint32_t outputH) const
+{
+    if (!cmd || !pso || uavs.ptr == 0 || groupsX == 0 || groupsY == 0)
+        return;
+    const uint32_t gridW = gridSize(outputW);
+    const uint32_t gridH = gridSize(outputH);
+    struct
+    {
+        float    invGridWidth, invGridHeight, srcWidth, srcHeight;
+        uint32_t gridWidth, gridHeight, groupsX, groupsY;
+    } constants{ 1.0f / static_cast<float>(gridW),
+                 1.0f / static_cast<float>(gridH),
+                 static_cast<float>(Math::Max(outputW, 1u)),
+                 static_cast<float>(Math::Max(outputH, 1u)),
+                 gridW,
+                 gridH,
+                 groupCount(gridW),
+                 groupCount(gridH) };
+    static_assert(sizeof(constants) == kCsConstantCount * sizeof(uint32_t), "matches AutoExposureComputeConstants");
+    cmd->SetComputeRootSignature(m_rootCompute.Get());
+    cmd->SetPipelineState(pso);
+    cmd->SetComputeRoot32BitConstants(kCsRootConstants, kCsConstantCount, &constants, 0);
+    if (srvs.ptr != 0)
+        cmd->SetComputeRootDescriptorTable(kCsRootSrv, srvs);
+    cmd->SetComputeRootDescriptorTable(kCsRootUav, uavs);
+    cmd->Dispatch(groupsX, groupsY, 1);
+}
+
+void AutoExposurePipeline::dispatchClear(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE uavs) const
+{
+    // One group of kAeHistogramBins threads; the shader reads no constants or SRVs.
+    if (computeValid())
+        dispatch(cmd, m_csClear.Get(), {}, uavs, 1, 1, 0, 0);
+}
+
+void AutoExposurePipeline::dispatchAccumulate(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE srvs, D3D12_GPU_DESCRIPTOR_HANDLE uavs, uint32_t outputW, uint32_t outputH) const
+{
+    if (computeValid() && srvs.ptr != 0)
+        dispatch(cmd, m_csAccumulate.Get(), srvs, uavs, groupCount(gridSize(outputW)), groupCount(gridSize(outputH)), outputW, outputH);
+}
+
+void AutoExposurePipeline::dispatchFinalize(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE srvs, D3D12_GPU_DESCRIPTOR_HANDLE uavs, uint32_t outputW, uint32_t outputH) const
+{
+    if (computeValid() && srvs.ptr != 0)
+        dispatch(cmd, m_csFinalize.Get(), srvs, uavs, 1, 1, outputW, outputH);
 }
 
 } // namespace Dark

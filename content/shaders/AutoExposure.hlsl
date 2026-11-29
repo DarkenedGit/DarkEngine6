@@ -2,7 +2,7 @@
 // Each downsample is a 2×2 average of that pair, so log/weight survives the pyramid.
 #pragma pack_matrix(row_major)
 
-#include "Depth.hlsli"
+#include "AutoExposureMeter.hlsli"
 
 cbuffer AutoExposureConstants : register(b0)
 {
@@ -30,11 +30,6 @@ PSInput VSMain(uint id : SV_VertexID)
     return o;
 }
 
-float luma709(float3 c)
-{
-    return dot(c, float3(0.2126f, 0.7152f, 0.0722f));
-}
-
 float2 destUv(float2 pixel)
 {
     return pixel * float2(invDstWidth, invDstHeight);
@@ -46,18 +41,12 @@ int2 srcSize()
 }
 
 #ifdef AE_REDUCE
-// Point load so a sky texel does not bleed into a ground texel and zero its weight.
 float2 PSReduce(PSInput input) : SV_TARGET
 {
-    float2 uv     = destUv(input.position.xy);
-    int2   dim    = srcSize();
-    int2   srcPx  = clamp(int2(uv * float2(dim)), int2(0, 0), dim - int2(1, 1));
-    float3 hdr    = gSrc.Load(int3(srcPx, 0)).rgb;
-    float  depth  = gDepth.Load(int3(srcPx, 0)).r;
-    float  r      = length(uv * 2.0f - float2(1.0f, 1.0f));
-    float  w      = IsSkyDepth(depth) ? 0.0f : lerp(0.15f, 1.0f, saturate(1.0f - r));
-    float  y      = log2(max(luma709(hdr), 1.0e-4f)) * w;
-    return float2(y, w);
+    float2 uv  = destUv(input.position.xy);
+    int2   dim = srcSize();
+    float2 s   = MeterSample(gSrc, gDepth, uv, dim);
+    return float2(s.x * s.y, s.y);
 }
 #endif
 
