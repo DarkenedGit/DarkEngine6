@@ -4,6 +4,7 @@
 
 #include "AI/AiComponents.h"
 #include "AI/AiSystem.h"
+#include "AI/Motive.h"
 #include "Animation/AnimGraphComponent.h"
 #include "Audio/SoundComponents.h"
 #include "Character/ArmorView.h"
@@ -379,6 +380,16 @@ namespace Dark
             const bool damaged = hp && hp->health.hp() < beforeHp;
             if (!damaged && !resolved.killed)
                 return;
+            // Blocked returned before resolve. This is the landed amount, not the alert.
+            if (AI::MotiveComponent* motive = world->get<AI::MotiveComponent>(victim))
+            {
+                const float maxHp = hp ? hp->health.maxHp() : 0.0f;
+                if (maxHp > 0.0f)
+                {
+                    const EntityID source = host.player.valid() ? host.player.id() : 0u;
+                    AI::noteAppraisal(motive->ring, motive->traits, motive->needs, AI::AppraisalKind::Damage, Math::Clamp(resolved.finalDamage / maxHp, 0.15f, 1.0f), source);
+                }
+            }
             if (response == MeleeResponse::Stagger)
                 host.ai->applyHunterHitReaction(*world, victim, knock);
             if (melee)
@@ -481,6 +492,19 @@ namespace Dark
                 if (snaps[i].e.id() == player.id())
                     playSoundCue(*world, *host.audio, *host.assets, snaps[i].e, "pain");
                 continue;
+            }
+            // A frontal block still chips. The appraisal is the landed hit, not that chip.
+            if (count <= 8 && !results[i].blocked)
+            {
+                if (AI::MotiveComponent* motive = world->get<AI::MotiveComponent>(snaps[i].e))
+                {
+                    const float maxHp = hp->health.maxHp();
+                    if (maxHp > 0.0f)
+                    {
+                        const EntityID source = player.valid() ? player.id() : 0u;
+                        AI::noteAppraisal(motive->ring, motive->traits, motive->needs, AI::AppraisalKind::Damage, Math::Clamp(results[i].finalDamage / maxHp, 0.15f, 1.0f), source);
+                    }
+                }
             }
             playSoundCueAt(*world, *host.audio, *host.assets, snaps[i].e, "pain", events[i].hitPoint);
             playSoundCueAt(*world, *host.audio, *host.assets, snaps[i].e, "grunt", events[i].hitPoint);

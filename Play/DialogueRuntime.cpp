@@ -3,6 +3,7 @@
 #include "AI/AiComponents.h"
 #include "AI/Awareness.h"
 #include "AI/Brain.h"
+#include "AI/Motive.h"
 #include "Character/HealthComponent.h"
 #include "Character/HitReaction.h"
 #include "Core/Log.h"
@@ -347,6 +348,17 @@ namespace Dark
         m_move = 0;
         m_speakerName = m_graph->speaker;
 
+        // Refusal and resume only count once the conversation is actually running.
+        auto noteTalk = [&]() {
+            if (!active())
+                return;
+            AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(npc);
+            if (!motive)
+                return;
+            const EntityID source = player.valid() ? player.id() : 0u;
+            AI::noteAppraisal(motive->ring, motive->traits, motive->needs, AI::AppraisalKind::Dialogue, 0.3f, source);
+        };
+
         const DialogueEntryKind kind = chooseDialogueEntry(true, dead, alert, combat, bookmarkOk);
         if (kind == DialogueEntryKind::Missing)
             return false;
@@ -354,12 +366,14 @@ namespace Dark
         {
             m_pauseWorld = false;
             beginRefusal(world);
+            noteTalk();
             return active();
         }
         m_pauseWorld = m_graph->pauseWorld;
         if (kind == DialogueEntryKind::Resume)
         {
             beginResume(world);
+            noteTalk();
             return active();
         }
         m_nodeId = m_graph->entry;
@@ -370,6 +384,7 @@ namespace Dark
             return false;
         }
         beginNodeLine(world);
+        noteTalk();
         return active();
     }
 

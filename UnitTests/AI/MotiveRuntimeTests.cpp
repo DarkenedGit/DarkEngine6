@@ -6,9 +6,15 @@
 #include "AI/Motive.h"
 #include "AI/MotiveSample.h"
 #include "Assets/AssetManager.h"
+#include "Audio/AudioSystem.h"
+#include "Audio/SoundStimulus.h"
 #include "Character/HealthComponent.h"
+#include "Combat/CombatSystem.h"
+#include "Combat/DamageEvent.h"
+#include "Combat/DefenseComponent.h"
 #include "Combat/HitPart.h"
 #include "Combat/HitVolumes.h"
+#include "Combat/PlayerMode.h"
 #include "Combat/PoiseComponent.h"
 #include "Combat/StatusEffectComponent.h"
 #include "Combat/StatusId.h"
@@ -17,9 +23,13 @@
 #include "ECS/Components.h"
 #include "ECS/World.h"
 #include "Math/AABox3f.h"
+#include "Math/MathHelper.h"
 #include "Math/Vector3f.h"
+#include "Play/PlaySession.h"
+#include "Play/PlayerCombat.h"
 #include "Terrain/HeightMap.h"
 #include "Terrain/TerrainGrid.h"
+#include "Weapons/Weapon.h"
 
 #include <string>
 #include <vector>
@@ -157,6 +167,34 @@ namespace
     AI::MotiveComponent* motiveOf(World& world, Entity e)
     {
         return world.get<AI::MotiveComponent>(e);
+    }
+
+    int countKind(const AI::MotiveComponent& motive, AI::AppraisalKind kind)
+    {
+        int n = 0;
+        for (const AI::Appraisal& slot : motive.ring)
+        {
+            if (slot.kind == kind)
+                ++n;
+        }
+        return n;
+    }
+
+    const AI::Appraisal* findKind(const AI::MotiveComponent& motive, AI::AppraisalKind kind)
+    {
+        for (const AI::Appraisal& slot : motive.ring)
+        {
+            if (slot.kind == kind)
+                return &slot;
+        }
+        return nullptr;
+    }
+
+    void setWorkedTraits(AI::MotiveComponent& motive)
+    {
+        motive.traits = {};
+        motive.traits.v[static_cast<int>(AI::TraitId::Conscientiousness)] = -0.1f;
+        motive.traits.v[static_cast<int>(AI::TraitId::Neuroticism)]        = 0.9f;
     }
 
 } // namespace
@@ -357,6 +395,10 @@ TEST(MotiveHorror, LivingAllyInsideThreeMetresThenKill)
         yard.ai.onHunterKilled(yard.world, ally);
     }
     EXPECT_NEAR(motive->horror, 0.80f, 1.0e-5f);
+    const AI::Appraisal* down = findKind(*motive, AI::AppraisalKind::AllyDown);
+    ASSERT_NE(down, nullptr);
+    EXPECT_NEAR(down->intensity, 1.0f, 1.0e-4f);
+    EXPECT_EQ(down->source, ally.id());
     EXPECT_FLOAT_EQ(yard.world.get<AiAgentComponent>(guard)->fleeLeft, yard.ai.packSettings().fleeSeconds);
     EXPECT_FALSE(yard.world.get<AiAgentComponent>(ally)->bodyFound);
     EXPECT_EQ(countLog(logs, "Hunter fled after seeing a kill"), 1);
@@ -477,6 +519,7 @@ TEST(MotiveHorror, FearShockForceAlertAndNoticeDoNotWriteHorror)
     EXPECT_TRUE(missing.world.get<AiAgentComponent>(down)->missingReported);
     EXPECT_FALSE(missing.world.get<AiAgentComponent>(down)->bodyFound);
     EXPECT_FLOAT_EQ(motiveOf(missing.world, mate)->horror, 0.0f);
+    EXPECT_FLOAT_EQ(motiveOf(missing.world, mate)->needs.squad, 0.0f);
 }
 
 TEST(MotiveRevive, ClearsHorrorAndDoesNotResampleWhileAwarenessIsOff)
@@ -617,6 +660,11 @@ TEST(MotiveHorror, SecondWitnessLatchesTheSameCorpse)
 
     EXPECT_FLOAT_EQ(motiveOf(yard.world, first)->horror, 0.65f);
     EXPECT_FLOAT_EQ(motiveOf(yard.world, second)->horror, 0.65f);
+    EXPECT_EQ(countKind(*motiveOf(yard.world, first), AI::AppraisalKind::BodyFound), 1);
+    const AI::Appraisal* laterBody = findKind(*motiveOf(yard.world, second), AI::AppraisalKind::BodyFound);
+    ASSERT_NE(laterBody, nullptr);
+    EXPECT_EQ(laterBody->source, body.id());
+    EXPECT_NEAR(laterBody->intensity, 0.35f, 1.0e-4f);
     EXPECT_TRUE(yard.world.get<AiAgentComponent>(body)->bodyFound);
     EXPECT_EQ(countLog(logs, "Guard: found a body"), 1);
 
@@ -667,4 +715,330 @@ TEST(MotiveDrift, LureTimeoutClearsSquadAndStepsDuty)
     EXPECT_FLOAT_EQ(agent->aware.meter, 0.0f);
     EXPECT_FLOAT_EQ(agent->soundInvestigateDelay, 0.0f);
     EXPECT_FLOAT_EQ(agent->fleeLeft, 0.0f);
+}
+
+TEST(MotiveAppraisal, WeaponNoisePushesSafetyBeforeTheScore)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(25.0f));
+    const Vector3f guardPos{ 10.0f, 1.0f, 10.0f };
+    const Entity   guard = yard.spawn(guardPos, 1, true);
+    AI::MotiveComponent* motive = motiveOf(yard.world, guard);
+    ASSERT_NE(motive, nullptr);
+    setWorkedTraits(*motive);
+    motive->needs         = {};
+    motive->needs.safety  = 0.25f;
+    motive->horror        = 0.0f;
+
+    yard.ai.addNoise(Vector3f{ 10.0f, 1.0f, 18.0f }, 48.0f, 4.0f, 0, Audio::StimulusKind::Weapon);
+    yard.tick(0.0f);
+
+    const AI::Appraisal* shot = findKind(*motive, AI::AppraisalKind::SoundWeapon);
+    ASSERT_NE(shot, nullptr);
+    EXPECT_NEAR(shot->intensity, 1.0f - 8.0f / 48.0f, 1.0e-3f);
+    EXPECT_EQ(countKind(*motive, AI::AppraisalKind::SoundWeapon), 1);
+    EXPECT_EQ(countKind(*motive, AI::AppraisalKind::None) + 1, AI::kAppraisalSlots);
+    EXPECT_NEAR(motive->needs.safety, 0.575f, 1.0e-3f);
+    EXPECT_NEAR(motive->last.soundDelayMul, 1.702f, 1.0e-3f);
+
+    AiAgentComponent* agent = yard.world.get<AiAgentComponent>(guard);
+    ASSERT_NE(agent, nullptr);
+    EXPECT_EQ(agent->aware.alertness, AI::Alertness::Suspicious);
+    EXPECT_NEAR(agent->soundInvestigateDelay, AI::soundInvestigateDelaySeconds(8.0f, 48.0f, 4.0f), 1.0e-3f);
+    EXPECT_FLOAT_EQ(agent->fleeLeft, 0.0f);
+    EXPECT_NE(yard.world.get<BrainComponent>(guard)->brain->leaf(), AI::Leaf::Flee);
+}
+
+TEST(MotiveAppraisal, FootstepDoesNotWriteOrPushSafety)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(25.0f));
+    const Entity guard = yard.spawn(Vector3f{ 10.0f, 1.0f, 10.0f }, 1, true);
+    AI::MotiveComponent* motive = motiveOf(yard.world, guard);
+    ASSERT_NE(motive, nullptr);
+    setWorkedTraits(*motive);
+    motive->needs        = {};
+    motive->needs.safety = 0.25f;
+
+    yard.ai.addNoise(Vector3f{ 10.0f, 1.0f, 18.0f }, 48.0f, 4.0f, 0, Audio::StimulusKind::Footstep);
+    yard.tick(0.0f);
+
+    EXPECT_EQ(findKind(*motive, AI::AppraisalKind::SoundWeapon), nullptr);
+    EXPECT_EQ(findKind(*motive, AI::AppraisalKind::SoundImpact), nullptr);
+    EXPECT_EQ(findKind(*motive, AI::AppraisalKind::SoundVoice), nullptr);
+    EXPECT_FLOAT_EQ(motive->needs.safety, 0.25f);
+    EXPECT_FLOAT_EQ(yard.world.get<AiAgentComponent>(guard)->fleeLeft, 0.0f);
+}
+
+TEST(MotiveAppraisal, PointBlankStillAlertsAndWritesWeapon)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(25.0f));
+    const Entity guard = yard.spawn(Vector3f{ 10.0f, 1.0f, 10.0f }, 1, true);
+    AI::MotiveComponent* motive = motiveOf(yard.world, guard);
+    ASSERT_NE(motive, nullptr);
+    setWorkedTraits(*motive);
+
+    yard.ai.addNoise(Vector3f{ 10.0f, 1.0f, 12.0f }, 48.0f, 4.0f, 0, Audio::StimulusKind::Weapon);
+    yard.tick(0.0f);
+
+    const AI::Appraisal* shot = findKind(*motive, AI::AppraisalKind::SoundWeapon);
+    ASSERT_NE(shot, nullptr);
+    EXPECT_NEAR(shot->intensity, 1.0f - 2.0f / 48.0f, 1.0e-3f);
+    AiAgentComponent* agent = yard.world.get<AiAgentComponent>(guard);
+    ASSERT_NE(agent, nullptr);
+    EXPECT_EQ(agent->aware.alertness, AI::Alertness::Alert);
+    EXPECT_TRUE(agent->hearingAlert);
+    EXPECT_FLOAT_EQ(agent->soundInvestigateDelay, 0.0f);
+    EXPECT_FLOAT_EQ(agent->fleeLeft, 0.0f);
+    EXPECT_NE(yard.world.get<BrainComponent>(guard)->brain->leaf(), AI::Leaf::Flee);
+}
+
+TEST(MotiveAppraisal, BlockedMeleeWritesNoDamageAndAShotDoes)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(25.0f));
+    const Entity hunter = yard.spawn(Vector3f{ 10.0f, 1.0f, 10.0f }, 1, true);
+    AiAgentComponent* agent = yard.world.get<AiAgentComponent>(hunter);
+    ASSERT_NE(agent, nullptr);
+    agent->forward   = Vector3f{ 0.0f, 0.0f, 1.0f };
+    agent->guardLeft = 1.0f;
+
+    const Entity player = yard.world.createEntity();
+    TransformComponent pxf{};
+    pxf.position = Vector3f{ 10.0f, 1.0f, 14.0f };
+    yard.world.emplace<TransformComponent>(player, pxf);
+    // Untagged entities resolve as hunters, and a same team filters the shot.
+    yard.world.emplace<TagComponent>(player).name = "Player";
+
+    AssetManager       assets;
+    Audio::AudioSystem audio;
+    PlayHost           host;
+    host.world  = &yard.world;
+    host.assets = &assets;
+    host.audio  = &audio;
+    host.ai     = &yard.ai;
+    host.player = player;
+    PlayRuntime          runtime;
+    Combat::CombatSystem combat;
+
+    const float before = yard.world.get<HealthComponent>(hunter)->health.hp();
+    WeaponHit   blocked;
+    blocked.hitTarget    = true;
+    blocked.targetEntity = hunter;
+    blocked.damage       = 30.0f;
+    blocked.weapon       = WeaponKind::Melee;
+    blocked.point        = Vector3f{ 10.0f, 1.0f, 11.0f };
+    blocked.direction    = Vector3f{ 0.0f, 0.0f, -1.0f };
+    onPlayerWeaponHit(host, runtime, combat, blocked);
+
+    AI::MotiveComponent* motive = motiveOf(yard.world, hunter);
+    ASSERT_NE(motive, nullptr);
+    EXPECT_FLOAT_EQ(yard.world.get<HealthComponent>(hunter)->health.hp(), before);
+    EXPECT_EQ(countKind(*motive, AI::AppraisalKind::Damage), 0);
+    EXPECT_EQ(agent->aware.alertness, AI::Alertness::Alert);
+
+    const Entity shot = yard.spawn(Vector3f{ 20.0f, 1.0f, 10.0f }, 1, true);
+    WeaponHit landed;
+    landed.hitTarget    = true;
+    landed.targetEntity = shot;
+    landed.damage       = 25.0f;
+    landed.weapon       = WeaponKind::Projectile;
+    landed.point        = Vector3f{ 20.0f, 1.0f, 11.0f };
+    landed.direction    = Vector3f{ 0.0f, 0.0f, -1.0f };
+    const float shotBefore = yard.world.get<HealthComponent>(shot)->health.maxHp();
+    onPlayerWeaponHit(host, runtime, combat, landed);
+
+    AI::MotiveComponent* shotMotive = motiveOf(yard.world, shot);
+    ASSERT_NE(shotMotive, nullptr);
+    const float dealt = shotBefore - yard.world.get<HealthComponent>(shot)->health.hp();
+    EXPECT_GT(dealt, 0.0f);
+    EXPECT_LT(dealt, shotBefore);
+    const AI::Appraisal* damage = findKind(*shotMotive, AI::AppraisalKind::Damage);
+    ASSERT_NE(damage, nullptr);
+    EXPECT_EQ(countKind(*shotMotive, AI::AppraisalKind::Damage), 1);
+    EXPECT_NEAR(damage->intensity, Math::Clamp(dealt / shotBefore, 0.15f, 1.0f), 1.0e-4f);
+    EXPECT_EQ(damage->source, player.id());
+}
+
+TEST(MotiveAppraisal, BlockedJumpChipWritesNoDamage)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(25.0f));
+    const Entity hunter = yard.spawn(Vector3f{ 10.0f, 1.0f, 10.0f }, 1, true);
+    Combat::DefenseComponent* defense = yard.world.get<Combat::DefenseComponent>(hunter);
+    ASSERT_NE(defense, nullptr);
+    defense->blocking     = true;
+    defense->facingYawRad = 0.0f;
+
+    const Entity player = yard.world.createEntity();
+    yard.world.emplace<TransformComponent>(player);
+
+    AssetManager       assets;
+    Audio::AudioSystem audio;
+    PlayHost           host;
+    host.world  = &yard.world;
+    host.assets = &assets;
+    host.audio  = &audio;
+    host.ai     = &yard.ai;
+    host.player = player;
+    PlayRuntime          runtime;
+    Combat::CombatSystem combat;
+
+    Combat::DamageEvent ev{};
+    ev.source     = player;
+    ev.target     = hunter;
+    ev.amount     = 40.0f;
+    ev.hitDir     = Vector3f{ 0.0f, 0.0f, -1.0f };
+    ev.teamSource = 1;
+    ev.flags      = Combat::DamageFlags::CanBlock;
+
+    const float before = yard.world.get<HealthComponent>(hunter)->health.hp();
+    resolvePlayerJumpHits(host, runtime, combat, &ev, 1);
+
+    EXPECT_LT(yard.world.get<HealthComponent>(hunter)->health.hp(), before);
+    EXPECT_EQ(countKind(*motiveOf(yard.world, hunter), AI::AppraisalKind::Damage), 0);
+}
+
+TEST(MotiveAppraisal, ScriptedDamageUsesTheAmountAndTakedownSaturates)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(25.0f));
+    const Entity guard = yard.spawn(Vector3f{ 10.0f, 1.0f, 10.0f }, 1, true);
+    AI::MotiveComponent* motive = motiveOf(yard.world, guard);
+    ASSERT_NE(motive, nullptr);
+    const float maxHp = yard.world.get<HealthComponent>(guard)->health.maxHp();
+
+    EXPECT_TRUE(yard.ai.applyHunterDamage(yard.world, guard, 20.0f));
+    const AI::Appraisal* chip = findKind(*motive, AI::AppraisalKind::Damage);
+    ASSERT_NE(chip, nullptr);
+    EXPECT_NEAR(chip->intensity, Math::Clamp(20.0f / maxHp, 0.15f, 1.0f), 1.0e-4f);
+    EXPECT_EQ(chip->source, 0u);
+
+    EXPECT_TRUE(yard.ai.applyHunterDamage(yard.world, guard, 1.0e6f));
+    EXPECT_EQ(countKind(*motive, AI::AppraisalKind::Damage), 2);
+    int saturated = 0;
+    for (const AI::Appraisal& slot : motive->ring)
+    {
+        if (slot.kind == AI::AppraisalKind::Damage && slot.intensity > 0.99f)
+            ++saturated;
+    }
+    EXPECT_EQ(saturated, 1);
+    EXPECT_FALSE(yard.world.get<HealthComponent>(guard)->health.alive());
+    EXPECT_FALSE(yard.ai.applyHunterDamage(yard.world, guard, 50.0f));
+    EXPECT_EQ(countKind(*motive, AI::AppraisalKind::Damage), 2);
+
+    const Entity god = yard.spawn(Vector3f{ 30.0f, 1.0f, 10.0f }, 1, true);
+    Combat::PlayerModeComponent& mode = yard.world.emplace<Combat::PlayerModeComponent>(god);
+    mode.godMode = true;
+    const float godHp = yard.world.get<HealthComponent>(god)->health.hp();
+    EXPECT_FALSE(yard.ai.applyHunterDamage(yard.world, god, 25.0f));
+    EXPECT_FLOAT_EQ(yard.world.get<HealthComponent>(god)->health.hp(), godHp);
+    EXPECT_EQ(countKind(*motiveOf(yard.world, god), AI::AppraisalKind::Damage), 0);
+}
+
+TEST(MotiveAppraisal, ShoutFlagsMatesItForcesAndDoesNotPushSquad)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(25.0f));
+    const Entity caller  = yard.spawn(Vector3f{ 10.0f, 1.0f, 10.0f }, 5, true);
+    const Entity mate    = yard.spawn(Vector3f{ 14.0f, 1.0f, 10.0f }, 5, true);
+    const Entity holding = yard.spawn(Vector3f{ 18.0f, 1.0f, 10.0f }, 5, true);
+    yard.world.get<AiAgentComponent>(holding)->aware.alertness = AI::Alertness::Alert;
+    yard.tick(0.05f);
+
+    AI::MotiveComponent* callerMotive = motiveOf(yard.world, caller);
+    AI::MotiveComponent* mateMotive   = motiveOf(yard.world, mate);
+    ASSERT_NE(callerMotive, nullptr);
+    ASSERT_NE(mateMotive, nullptr);
+    const float callerSquad = callerMotive->needs.squad;
+    const float mateSquad   = mateMotive->needs.squad;
+    const float mateDuty    = mateMotive->needs.duty;
+    EXPECT_FALSE(callerMotive->shoutUnanswered);
+    EXPECT_FALSE(mateMotive->shoutUnanswered);
+
+    yard.ai.forceAlert(yard.world, caller, Vector3f{ 10.0f, 1.0f, 20.0f });
+
+    EXPECT_FALSE(callerMotive->shoutUnanswered);
+    EXPECT_TRUE(mateMotive->shoutUnanswered);
+    EXPECT_FALSE(motiveOf(yard.world, holding)->shoutUnanswered);
+    EXPECT_EQ(yard.world.get<AiAgentComponent>(mate)->aware.alertness, AI::Alertness::Alert);
+    EXPECT_FLOAT_EQ(callerMotive->needs.squad, callerSquad);
+    EXPECT_FLOAT_EQ(mateMotive->needs.squad, mateSquad);
+    EXPECT_FLOAT_EQ(mateMotive->needs.duty, mateDuty);
+}
+
+TEST(MotiveAppraisal, NoticeMissingPulsesSquadAndLeavesZeroAlone)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(1.0f));
+    const Entity mate = yard.spawn(Vector3f{ 10.0f, 1.0f, 10.0f }, 6, true);
+    const Entity down = yard.spawn(Vector3f{ 10.0f, 1.0f, 20.0f }, 6, true);
+    kill(yard.world, down);
+    yard.world.get<AiAgentComponent>(down)->deadFor = 30.0f;
+    yard.tick(0.05f);
+
+    AI::MotiveComponent* motive = motiveOf(yard.world, mate);
+    ASSERT_NE(motive, nullptr);
+    EXPECT_TRUE(yard.world.get<AiAgentComponent>(mate)->reportMissing);
+    EXPECT_NEAR(motive->needs.squad, 0.10f, 1.0e-4f);
+    EXPECT_FLOAT_EQ(motive->horror, 0.0f);
+    EXPECT_EQ(countKind(*motive, AI::AppraisalKind::BodyFound), 0);
+}
+
+TEST(MotiveAppraisal, BodyFoundSetsTheRingAndDoesNotRelatchHorror)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(25.0f));
+    const Entity guard = yard.spawn(Vector3f{ 10.0f, 1.0f, 10.0f }, 4, true);
+    const Entity body  = yard.spawn(Vector3f{ 10.0f, 1.0f, 12.0f }, 4, true);
+    const Entity later = yard.spawn(Vector3f{ 10.0f, 1.0f, 50.0f }, 4, true);
+    yard.world.get<AiAgentComponent>(later)->forward = Vector3f{ 0.0f, 0.0f, -1.0f };
+    kill(yard.world, body);
+    yard.world.get<AiAgentComponent>(body)->deadFor = 1.0f;
+
+    yard.tick(0.05f);
+
+    AI::MotiveComponent* motive = motiveOf(yard.world, guard);
+    ASSERT_NE(motive, nullptr);
+    EXPECT_FLOAT_EQ(motive->horror, 0.80f);
+    bool latched = false;
+    for (const AI::HorrorLatch& latch : motive->horrorLatch)
+    {
+        if (latch.source == body.id() && latch.applied > 0.79f)
+            latched = true;
+    }
+    EXPECT_TRUE(latched);
+    const AI::Appraisal* found = findKind(*motive, AI::AppraisalKind::BodyFound);
+    ASSERT_NE(found, nullptr);
+    EXPECT_EQ(countKind(*motive, AI::AppraisalKind::BodyFound), 1);
+    EXPECT_NEAR(found->intensity, 1.0f, 1.0e-4f);
+    EXPECT_EQ(found->source, body.id());
+    EXPECT_FLOAT_EQ(motiveOf(yard.world, later)->horror, 0.0f);
+    EXPECT_EQ(countKind(*motiveOf(yard.world, later), AI::AppraisalKind::BodyFound), 0);
+
+    const float dt = 0.05f;
+    yard.tick(dt);
+    EXPECT_NEAR(motive->horror, 0.80f - 0.015f * dt, 1.0e-4f);
+    EXPECT_EQ(countKind(*motive, AI::AppraisalKind::BodyFound), 1);
+
+    yard.world.get<TransformComponent>(later)->position = Vector3f{ 10.0f, 1.0f, 14.0f };
+    yard.world.get<AiAgentComponent>(later)->forward    = Vector3f{ 0.0f, 0.0f, -1.0f };
+    const float guardHorror = motive->horror;
+    std::vector<std::string> logs;
+    {
+        LogCapture capture(logs);
+        yard.tick(dt);
+    }
+    EXPECT_EQ(countLog(logs, "Guard: found a body"), 0);
+    EXPECT_EQ(countKind(*motive, AI::AppraisalKind::BodyFound), 1);
+    EXPECT_NEAR(motive->horror, guardHorror - 0.015f * dt, 1.0e-4f);
+    AI::MotiveComponent* witness = motiveOf(yard.world, later);
+    ASSERT_NE(witness, nullptr);
+    EXPECT_FLOAT_EQ(witness->horror, 0.80f);
+    const AI::Appraisal* witnessBody = findKind(*witness, AI::AppraisalKind::BodyFound);
+    ASSERT_NE(witnessBody, nullptr);
+    EXPECT_EQ(countKind(*witness, AI::AppraisalKind::BodyFound), 1);
+    EXPECT_NEAR(witnessBody->intensity, 1.0f, 1.0e-4f);
+    EXPECT_EQ(witnessBody->source, body.id());
 }

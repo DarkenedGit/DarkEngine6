@@ -68,6 +68,17 @@ namespace Dark
         constexpr float kHorrorCorpse      = 0.65f;
         constexpr float kHorrorSquadCorpse = 0.15f;
         constexpr float kHorrorKill        = 0.80f;
+        constexpr float kMissingSquadPulse = 0.10f;
+
+        bool ringHas(const AI::MotiveComponent& motive, AI::AppraisalKind kind, EntityID source)
+        {
+            for (const AI::Appraisal& slot : motive.ring)
+            {
+                if (slot.kind == kind && slot.source == source)
+                    return true;
+            }
+            return false;
+        }
 
         struct MotiveTables
         {
@@ -86,6 +97,11 @@ namespace Dark
                 tables.ready        = tuningOk && peopleOk;
             }
             return tables;
+        }
+
+        void noteMotive(AI::MotiveComponent& motive, AI::AppraisalKind kind, float intensity, EntityID source, bool sameSquad)
+        {
+            AI::noteAppraisal(motive.ring, motive.traits, motive.needs, kind, intensity, source, sameSquad, motiveTables().tuning);
         }
 
         void finishAssistNeeds(World& world, Entity e)
@@ -547,7 +563,7 @@ namespace Dark
         return v.xf && v.ai && v.path && v.health && v.hit && v.brain && v.brain->brain;
     }
 
-    void AiSystem::tickMotive(World& world, View& v, float dt)
+    void AiSystem::tickMotive(World& world, View& v, float dt, AI::AppraisalKind soundKind, float soundIntensity, EntityID soundSource)
     {
         if (!m_awarenessOn || entityIsWolf(world, v.e))
             return;
@@ -599,6 +615,10 @@ namespace Dark
         const bool calmOnPatrol = alert == AI::Alertness::Calm && patrol && (patrol->waitLeft > 0.0f || (leaf == AI::Leaf::Wander && !patrol->points.empty()));
         const bool offPost      = notCalm && !v.ai->aware.seesNow && leaf != AI::Leaf::Assist;
         AI::driftDuty(motive->needs.duty, offPost, calmOnPatrol, false, dt, tuning);
+
+        // One note, then one score, so soundDelayMul reads the post-push safety.
+        if (soundKind != AI::AppraisalKind::None)
+            noteMotive(*motive, soundKind, soundIntensity, soundSource, false);
 
         float color[static_cast<int>(AI::AffectId::Count)]{};
         const AI::Appraisal* newest = nullptr;
@@ -675,6 +695,7 @@ namespace Dark
                 for (AI::HorrorLatch& latch : motive->horrorLatch)
                     latch = {};
                 motive->needs.injury = 0.0f;
+                motive->sawPlayer    = false;
             }
             v.ai->assistLeft  = 0.0f;
             v.ai->fleeLeft    = 0.0f;
@@ -1877,6 +1898,7 @@ namespace Dark
                     float               authoredRange  = 0.0f;
                     Vector3f            pos{};
                     Audio::StimulusKind kind       = Audio::StimulusKind::None;
+                    EntityID            source     = 0;
                     bool                pointBlank = false;
                 };
                 Heard heard;
@@ -1899,6 +1921,7 @@ namespace Dark
                     heard.authoredRange  = n.range;
                     heard.pos            = n.pos;
                     heard.kind           = n.kind;
+                    heard.source         = n.source;
                     const bool alerts    = n.kind == Audio::StimulusKind::Weapon || n.kind == Audio::StimulusKind::Voice;
                     heard.pointBlank     = alerts && n.loudness >= AI::kSoundAlertLoudness && d < m_aware.instantRange;
                 }
@@ -1929,7 +1952,22 @@ namespace Dark
                         keepNotice = true;
                 }
 
-                tickMotive(world, v, dt);
+                AI::AppraisalKind soundKind = AI::AppraisalKind::None;
+                if (heard.kind == Audio::StimulusKind::Weapon)
+                    soundKind = AI::AppraisalKind::SoundWeapon;
+                else if (heard.kind == Audio::StimulusKind::Impact)
+                    soundKind = AI::AppraisalKind::SoundImpact;
+                else if (heard.kind == Audio::StimulusKind::Voice)
+                    soundKind = AI::AppraisalKind::SoundVoice;
+                float soundIntensity = 0.0f;
+                if (soundKind != AI::AppraisalKind::None && heard.impulse > 0.0f && heard.authoredRange > 0.0f)
+                {
+                    const float closeness = Math::Clamp(1.0f - heard.distance / heard.authoredRange, 0.0f, 1.0f);
+                    soundIntensity        = Math::Clamp(heard.loudness / 4.0f, 0.0f, 1.0f) * closeness;
+                }
+                else
+                    soundKind = AI::AppraisalKind::None;
+                tickMotive(world, v, dt, soundKind, soundIntensity, heard.source);
 
                 AI::AwarenessInput in{};
                 in.sees              = bodyShown >= 0.05f;
@@ -2054,10 +2092,14 @@ namespace Dark
                         continue;
                     if (AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e))
                     {
-                        float add = kHorrorCorpse;
-                        if (v.ai->squad != 0 && oai->squad == v.ai->squad)
+                        const bool sameSquad = v.ai->squad != 0 && oai->squad == v.ai->squad;
+                        float      add       = kHorrorCorpse;
+                        if (sameSquad)
                             add += kHorrorSquadCorpse;
                         AI::noteHorror(motive->horror, motive->horrorLatch, other.id(), add);
+                        // bodyFound marks the first finder. A later witness still records this corpse once.
+                        if (!ringHas(*motive, AI::AppraisalKind::BodyFound, other.id()))
+                            noteMotive(*motive, AI::AppraisalKind::BodyFound, sameSquad ? 1.0f : 0.35f, other.id(), sameSquad);
                     }
                     if (oai->bodyFound)
                         continue;
@@ -2085,6 +2127,18 @@ namespace Dark
                     break;
                 }
                 sees = v.ai->aware.alertness == AI::Alertness::Alert && v.ai->aware.seesNow;
+                if (AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e))
+                {
+                    if (sees != motive->sawPlayer)
+                    {
+                        const EntityID source = player.valid() ? player.id() : 0u;
+                        if (sees)
+                            noteMotive(*motive, AI::AppraisalKind::SeePlayer, 1.0f, source, false);
+                        else
+                            noteMotive(*motive, AI::AppraisalKind::LosePlayer, 0.5f, source, false);
+                    }
+                    motive->sawPlayer = sees;
+                }
             }
             v.ai->passive = guard && v.ai->aware.alertness != AI::Alertness::Alert;
             // Chase `sees` still includes standoff and the flat fallback. See XP does not.
@@ -2606,6 +2660,16 @@ namespace Dark
     {
         bool       killed  = false;
         const bool damaged = damageEntity(world, e, amount, &killed);
+        if (damaged || killed)
+        {
+            if (AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e))
+            {
+                const HealthComponent* hp    = world.get<HealthComponent>(e);
+                const float            maxHp = hp ? hp->health.maxHp() : 0.0f;
+                if (maxHp > 0.0f)
+                    noteMotive(*motive, AI::AppraisalKind::Damage, Math::Clamp(amount / maxHp, 0.15f, 1.0f), 0, false);
+            }
+        }
         if (killed)
             noteHunterDown(world, e);
         return damaged;
@@ -2726,6 +2790,12 @@ namespace Dark
             AI::alertToInvestigate(mai->aware, dai->lastAlivePos);
             mai->aware.wary    = true;
             mai->reportMissing = true;
+            // Squad id 0 is not a squad. The pulse is the report, not horror.
+            if (mai->squad != 0)
+            {
+                if (AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(best))
+                    AI::noteSquadPulse(motive->needs.squad, kMissingSquadPulse);
+            }
             DE_LOG_INFO(LogCategory::AI, "Guard {}: noticed guard {} is missing", best.id(), down.id());
         }
     }
@@ -2801,8 +2871,11 @@ namespace Dark
             const HealthComponent*    ohp = oai ? world.get<HealthComponent>(other) : nullptr;
             if (!oxf || !ohp || !ohp->health.alive() || entityIsWolf(world, other) || !teammates(squad, callerPos, oai->squad, oxf->position))
                 continue;
+            // Already-Alert mates were not forced by this shout, and the caller is not flagged.
             if (oai->aware.alertness != AI::Alertness::Alert)
             {
+                if (AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(other))
+                    motive->shoutUnanswered = true;
                 AI::forceAlert(oai->aware, playerPos);
                 oai->aware.seesNow = false;
                 ++called;
@@ -2935,7 +3008,12 @@ namespace Dark
                 continue;
             beginFlee(world, v);
             if (AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e))
+            {
                 AI::noteHorror(motive->horror, motive->horrorLatch, victim.id(), kHorrorKill);
+                const AiAgentComponent* victimAi = world.get<AiAgentComponent>(victim);
+                const bool              sameSquad = v.ai->squad != 0 && victimAi && victimAi->squad == v.ai->squad;
+                noteMotive(*motive, AI::AppraisalKind::AllyDown, sameSquad ? 1.0f : 0.5f, victim.id(), sameSquad);
+            }
             DE_LOG_INFO(LogCategory::AI, "Hunter fled after seeing a kill");
         }
     }

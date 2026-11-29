@@ -235,6 +235,8 @@ namespace Dark::AI
         Appraisal    ring[kAppraisalSlots]{};
         uint32_t     rollSalt        = 1;
         float        chaseHold       = 0.0f;
+        // Last sees bool passed to Brain::tick. Brain fires Lose every frame that is not seeing.
+        bool         sawPlayer       = false;
         bool         shoutUnanswered = false;
         MotiveOutput last{};
     };
