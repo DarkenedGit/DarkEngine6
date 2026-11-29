@@ -152,6 +152,8 @@ bool EditorApp::attachEditorNpc(Entity e, NpcKind kind, const char* proxyWarn)
     if (haveModel)
     {
         configureNpc(host, e, kind);
+        if (kind == NpcKind::Hunter)
+            m_ai.attachMotive(world(), e);
         return true;
     }
     const ContentModelResult vis = attachNpcVisual(host, e, kind, ModelAttach::AllowStatic);
@@ -169,6 +171,8 @@ bool EditorApp::attachEditorNpc(Entity e, NpcKind kind, const char* proxyWarn)
             tickAnimGraphs(world(), assets(), 1.0f / 60.0f);
         tryLoadModelPhysics(e);
     }
+    if (kind == NpcKind::Hunter)
+        m_ai.attachMotive(world(), e);
     return true;
 }
 

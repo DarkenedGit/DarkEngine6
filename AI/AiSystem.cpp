@@ -1,5 +1,7 @@
 #include "AI/AiSystem.h"
 #include "AI/HunterJump.h"
+#include "AI/Motive.h"
+#include "AI/MotiveSample.h"
 
 #include "AI/HsmGraph.h"
 #include "AI/Sight.h"
@@ -62,6 +64,29 @@ namespace Dark
         constexpr float kLookEps           = 1.0e-6f;
         // A sighting is called in once, after this delay, with the position from that first spot.
         constexpr float kSquadRadioDelay   = 0.6f;
+        constexpr float kHorrorLivingAlly  = 0.45f;
+        constexpr float kHorrorCorpse      = 0.65f;
+        constexpr float kHorrorSquadCorpse = 0.15f;
+        constexpr float kHorrorKill        = 0.80f;
+
+        struct MotiveTables
+        {
+            bool                   ready = false;
+            AI::MotiveTuning       tuning{};
+            AI::PersonalityCatalog personalities{};
+        };
+
+        MotiveTables& motiveTables()
+        {
+            static MotiveTables tables;
+            if (!tables.ready)
+            {
+                tables.ready = true;
+                AI::loadMotiveTuning(tables.tuning);
+                AI::loadPersonalityCatalog(tables.personalities);
+            }
+            return tables;
+        }
 
         SenseQuery authoredSight(const SightComponent* sight)
         {
@@ -341,6 +366,16 @@ namespace Dark
         return true;
     }
 
+    void AiSystem::attachMotive(World& world, Entity e)
+    {
+        if (!e.valid() || !world.alive(e) || world.has<AI::MotiveComponent>(e))
+            return;
+        AI::MotiveComponent motive;
+        motive.archetype = "guard";
+        AI::traitsForArchetype(motiveTables().personalities, motive.archetype, motive.traits);
+        world.emplace<AI::MotiveComponent>(e, std::move(motive));
+    }
+
     Entity AiSystem::spawnHunter(World& world, AssetPinTable& pins, AssetManager& assets, const TransformComponent& xf)
     {
         Entity e = world.createEntity();
@@ -502,6 +537,77 @@ namespace Dark
         return v.xf && v.ai && v.path && v.health && v.hit && v.brain && v.brain->brain;
     }
 
+    void AiSystem::tickMotive(World& world, View& v, float dt)
+    {
+        if (!m_awarenessOn || entityIsWolf(world, v.e))
+            return;
+        AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(v.e);
+        if (!motive)
+            return;
+
+        const AI::MotiveTuning& tuning = motiveTables().tuning;
+        AI::MotiveBodySample    sample{};
+        if (!AI::fillMotiveBodySample(world, v.e, sample))
+            sample = {};
+        motive->needs.injury = AI::sampleInjury(sample);
+
+        const AI::Alertness alert    = v.ai->aware.alertness;
+        const AI::Leaf      leaf     = v.brain->brain->leaf();
+        const bool          notCalm  = alert != AI::Alertness::Calm;
+        const bool          combatExert = alert == AI::Alertness::Alert || alert == AI::Alertness::Searching || leaf == AI::Leaf::Chase || leaf == AI::Leaf::Assist || leaf == AI::Leaf::Flee;
+        const bool          calmWander  = alert == AI::Alertness::Calm && leaf == AI::Leaf::Wander;
+        const bool          alertSeen   = alert == AI::Alertness::Alert && v.ai->aware.seesNow;
+        AI::driftMotiveState(motive->needs, motive->hungerEmptyFor, motive->horror, tuning, notCalm, combatExert, calmWander, alertSeen, dt);
+
+        for (AI::Appraisal& slot : motive->ring)
+        {
+            if (slot.kind == AI::AppraisalKind::None)
+                continue;
+            slot.age += dt;
+            if (!(slot.age < tuning.appraisalSeconds))
+                slot = {};
+        }
+
+        bool deadMate = false;
+        if (v.ai->squad != 0)
+        {
+            for (Entity other : m_scratch)
+            {
+                if (other.id() == v.e.id())
+                    continue;
+                const AiAgentComponent* oai = world.get<AiAgentComponent>(other);
+                const HealthComponent*  ohp = oai ? world.get<HealthComponent>(other) : nullptr;
+                if (!ohp || ohp->health.alive() || oai->squad != v.ai->squad)
+                    continue;
+                deadMate = true;
+                break;
+            }
+        }
+        const bool assistJustFinished = v.ai->assistLeft > 0.0f && v.ai->assistLeft <= dt;
+        AI::decaySquad(motive->needs.squad, alert == AI::Alertness::Calm && !deadMate, assistJustFinished, dt, tuning);
+
+        const PatrolComponent* patrol = world.get<PatrolComponent>(v.e);
+        const bool calmOnPatrol = alert == AI::Alertness::Calm && patrol && (patrol->waitLeft > 0.0f || (leaf == AI::Leaf::Wander && !patrol->points.empty()));
+        const bool offPost      = notCalm && !v.ai->aware.seesNow && leaf != AI::Leaf::Assist;
+        AI::driftDuty(motive->needs.duty, offPost, calmOnPatrol, assistJustFinished, dt, tuning);
+
+        float color[static_cast<int>(AI::AffectId::Count)]{};
+        const AI::Appraisal* newest = nullptr;
+        for (const AI::Appraisal& slot : motive->ring)
+        {
+            if (slot.kind == AI::AppraisalKind::None)
+                continue;
+            if (!newest || slot.age < newest->age)
+                newest = &slot;
+        }
+        if (newest)
+        {
+            for (int i = 0; i < static_cast<int>(AI::AffectId::Count); ++i)
+                color[i] = newest->color[i];
+        }
+        motive->last = AI::scoreMotive(motive->traits, motive->needs, motive->horror, sample, color, tuning);
+    }
+
     void AiSystem::collectHunters(World& world)
     {
         m_scratch.clear();
@@ -554,6 +660,13 @@ namespace Dark
                 st->reset();
             if (Combat::PoiseComponent* poise = world.get<Combat::PoiseComponent>(e))
                 poise->reset();
+            if (AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e))
+            {
+                motive->horror = 0.0f;
+                for (AI::HorrorLatch& latch : motive->horrorLatch)
+                    latch = {};
+                motive->needs.injury = 0.0f;
+            }
             v.ai->assistLeft  = 0.0f;
             v.ai->fleeLeft    = 0.0f;
             v.ai->deadFor     = 0.0f;
@@ -1807,6 +1920,8 @@ namespace Dark
                         keepNotice = true;
                 }
 
+                tickMotive(world, v, dt);
+
                 AI::AwarenessInput in{};
                 in.sees              = bodyShown >= 0.05f;
                 in.primary           = focus;
@@ -1886,13 +2001,37 @@ namespace Dark
                 {
                     if (v.ai->aware.alertness == AI::Alertness::Alert)
                         break;
-                    AiAgentComponent*         oai = other.id() != e.id() ? world.get<AiAgentComponent>(other) : nullptr;
+                    if (other.id() == e.id() || entityIsWolf(world, other))
+                        continue;
+                    AiAgentComponent*         oai = world.get<AiAgentComponent>(other);
                     const TransformComponent* oxf = oai ? world.get<TransformComponent>(other) : nullptr;
                     const HealthComponent*    ohp = oai ? world.get<HealthComponent>(other) : nullptr;
-                    if (!oxf || !ohp || ohp->health.alive() || oai->bodyFound || oai->carried || entityIsWolf(world, other))
+                    if (!oxf || !ohp)
                         continue;
                     const Vector3f toBody{ oxf->position.x - v.xf->position.x, 0.0f, oxf->position.z - v.xf->position.z };
                     const float    bodyDist = toBody.Magnitude();
+                    if (ohp->health.alive())
+                    {
+                        const Combat::StatusEffectComponent* ost = world.get<Combat::StatusEffectComponent>(other);
+                        const bool wounded = (ost && ost->has(Combat::StatusId::Bleed)) || ohp->health.ratio() <= 0.25f;
+                        const bool faced   = bodyDist <= 3.0f || (bodyDist > 3.0f && flattenDir(v.ai->forward, toBody).Dot(toBody * (1.0f / bodyDist)) >= std::cos(m_aware.focusHalfDeg * kRad));
+                        if (wounded && bodyDist <= m_aware.bodyRange && faced)
+                        {
+                            AI::SightQuery aq = q;
+                            aq.coneDeg        = 359.0f;
+                            aq.target         = oxf->position;
+                            const bool seen   = aq.heightMap && aq.heightMap->valid() && AI::sees(aq);
+                            const bool blocked = sightBlocked(q.eye, aq.target, cubes, cubeCount) || (!m_conceal.empty() && sightBlocked(q.eye, aq.target, m_conceal.data(), static_cast<int>(m_conceal.size())));
+                            if (seen && !blocked)
+                            {
+                                if (AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e))
+                                    AI::noteHorror(motive->horror, motive->horrorLatch, other.id(), kHorrorLivingAlly);
+                            }
+                        }
+                        continue;
+                    }
+                    if (oai->bodyFound || oai->carried)
+                        continue;
                     if (bodyDist > m_aware.bodyRange)
                         continue;
                     if (bodyDist > 3.0f && flattenDir(v.ai->forward, toBody).Dot(toBody * (1.0f / bodyDist)) < std::cos(m_aware.focusHalfDeg * kRad))
@@ -1904,7 +2043,14 @@ namespace Dark
                         continue;
                     if (!m_conceal.empty() && sightBlocked(q.eye, bq.target, m_conceal.data(), static_cast<int>(m_conceal.size())))
                         continue;
-                    oai->bodyFound            = true;
+                    oai->bodyFound = true;
+                    if (AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e))
+                    {
+                        float add = kHorrorCorpse;
+                        if (v.ai->squad != 0 && oai->squad == v.ai->squad)
+                            add += kHorrorSquadCorpse;
+                        AI::noteHorror(motive->horror, motive->horrorLatch, other.id(), add);
+                    }
                     v.ai->aware.noticePos     = oxf->position;
                     v.ai->aware.heardOnly     = false;
                     v.ai->aware.alertness     = AI::Alertness::Searching;
@@ -2771,6 +2917,8 @@ namespace Dark
             if (!hunterSeesPoint(world, v, where))
                 continue;
             beginFlee(world, v);
+            if (AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e))
+                AI::noteHorror(motive->horror, motive->horrorLatch, victim.id(), kHorrorKill);
             DE_LOG_INFO(LogCategory::AI, "Hunter fled after seeing a kill");
         }
     }

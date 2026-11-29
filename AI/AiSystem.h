@@ -58,6 +58,8 @@ namespace Dark
 
         Entity spawnHunter(World& world, AssetPinTable& pins, AssetManager& assets, const TransformComponent& xf);
         bool   attachHunter(World& world, Entity e, AssetPinTable& pins, AssetManager& assets);
+        // ai.hunter only. Callers decide. attachHunter does not.
+        void   attachMotive(World& world, Entity e);
 
         void setPreySense(const PreySense& sense) { m_prey = sense; }
         void setAwarenessEnabled(bool on) { m_awarenessOn = on; }
@@ -131,6 +133,7 @@ namespace Dark
         };
 
         bool bind(World& world, Entity e, View& v);
+        void tickMotive(World& world, View& v, float dt);
         void collectHunters(World& world);
         void tickHealthAndRespawn(World& world, float dt);
         void integrateHitReaction(World& world, View& v, float dt, Terrain::TerrainGrid& terrain);

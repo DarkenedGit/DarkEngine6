@@ -332,7 +332,11 @@ namespace Dark
 
         bool attachHunter(const ArchetypeSpawnHost& host, Entity entity, std::string_view, ContentError& err)
         {
-            return attachKind(host, entity, NpcKind::Hunter, err);
+            if (!attachKind(host, entity, NpcKind::Hunter, err))
+                return false;
+            if (host.ai)
+                host.ai->attachMotive(*host.world, entity);
+            return true;
         }
 
         bool attachModelBehavior(const ArchetypeSpawnHost& host, Entity entity, std::string_view, ContentError& err)

@@ -3,6 +3,7 @@
 // Pure motive data and scoring. Does not include Combat, Character, Play, or Audio.
 
 #include "ECS/Entity.h"
+#include "ECS/Persist.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -215,6 +216,28 @@ namespace Dark::AI
     {
         EntityID source  = 0;
         float    applied = 0.0f;
+    };
+
+    // Awareness guards only. Wolves and animals do not get one.
+    struct MotiveComponent
+    {
+        static constexpr const char* kTypeName    = "Motive";
+        static constexpr uint16_t    kSaveVersion = 1;
+        static const PersistFns      kPersist;
+
+        std::string  archetype{ "guard" };
+        uint8_t      traitOverrideMask = 0;
+        TraitVector  traitOverride{};
+        TraitVector  traits{};
+        NeedVector   needs{};
+        float        hungerEmptyFor = 0.0f;
+        float        horror         = 0.0f;
+        HorrorLatch  horrorLatch[kHorrorLatchSlots]{};
+        Appraisal    ring[kAppraisalSlots]{};
+        uint32_t     rollSalt        = 1;
+        float        chaseHold       = 0.0f;
+        bool         shoutUnanswered = false;
+        MotiveOutput last{};
     };
 
     struct PersonalityArchetype
