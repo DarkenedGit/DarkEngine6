@@ -215,7 +215,13 @@ TEST(AutoExp, PipelineCreates)
     Dark::AutoExposurePipeline pipeline;
     ASSERT_TRUE(pipeline.create(targets, nullptr));
     EXPECT_TRUE(pipeline.isValid());
-    EXPECT_TRUE(pipeline.computeValid()); // the compute meter's PSOs (RG32F typed UAV stores are FL11 required)
+    // The compute meter needs RG32F typed UAV stores, an optional cap; without it the pixel meter stays.
+    D3D12_FEATURE_DATA_FORMAT_SUPPORT rg32f{};
+    rg32f.Format            = DXGI_FORMAT_R32G32_FLOAT;
+    const bool typedStoreOk = SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &rg32f, sizeof(rg32f))) &&
+                              (rg32f.Support1 & D3D12_FORMAT_SUPPORT1_TYPED_UNORDERED_ACCESS_VIEW) != 0 && (rg32f.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE) != 0;
+    EXPECT_EQ(pipeline.computeValid(), typedStoreOk);
+    EXPECT_EQ(pipeline.readbackSource(0), Dark::AeMeterSource::None);
     uint32_t bins[Dark::kAeHistogramBins]{};
     EXPECT_FALSE(pipeline.readHistogram(0, bins));    // no copy yet
     EXPECT_FALSE(pipeline.noteOutputSize(1280, 720)); // the first call only records

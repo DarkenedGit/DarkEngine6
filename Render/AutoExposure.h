@@ -83,6 +83,25 @@ float aeHistogramBinEv(uint32_t bin);
 // bin is empty.
 bool aeHistogramPercentileEv(const uint32_t* bins, float fraction, float& outEv);
 
+// Which meter wrote a readback slot's last completed copy (None: no copy since create or invalidate).
+enum class AeMeterSource : uint8_t
+{
+    None,
+    Pixel,
+    Compute
+};
+
+// What the host shows for a slot: its source, and the histogram's median EV only when that source is
+// the compute meter and the histogram holds weight (an all-sky frame has none).
+struct AeHistogramReadout
+{
+    AeMeterSource source    = AeMeterSource::None;
+    bool          hasMedian = false;
+    float         medianEv  = 0.0f;
+};
+// `bins` is read only for Compute; it may be null otherwise.
+AeHistogramReadout aeHistogramReadout(AeMeterSource source, const uint32_t* bins);
+
 // Which meter records this frame. Compute (clear, accumulate and finalize on the async compute queue,
 // one profiler scope each; the readback copy stays on graphics, which the frame fence covers) only when
 // the graph compiles with async compute and the compute PSOs exist. Otherwise the pixel reduce and
@@ -169,6 +188,8 @@ public:
     float readMeasuredLuma(uint32_t frameIndex) const;
     // The slot's histogram; false when its last copy came from the pixel meter (or none completed).
     bool readHistogram(uint32_t frameIndex, uint32_t (&bins)[kAeHistogramBins]) const;
+    // The meter whose copy the slot holds (None until a copy completes).
+    AeMeterSource readbackSource(uint32_t frameIndex) const;
 
     // ---- Compute meter (AutoExposureMeterPlan::compute). The grid is level 0's (quarter-res, floored,
     // at least 1); each 8x8 group writes one (sum y*w, sum w) partial, and finalize sums them exactly into

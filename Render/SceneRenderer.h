@@ -284,12 +284,11 @@ public:
     // Drops the meter's stored samples (the next reads return 0 until a later frame meters), e.g.
     // when the host switches auto exposure back on. Does not change GPU memory.
     void invalidateAutoExposureSamples() { m_autoExposure.invalidateReadback(); }
-    // The median EV (log2 luminance, before exposure) of the compute meter's histogram read with this
-    // frame's sample; false when that sample came from the pixel meter or there was none.
-    bool autoExposureHistogramMedianEv(float& ev) const
+    // Which meter produced this frame's sample, and the compute histogram's median EV (log2 luminance,
+    // before exposure) when it has weight. source None: no sample read this frame.
+    const AeHistogramReadout& autoExposureHistogram() const
     {
-        ev = m_aeHistogramMedianEv;
-        return m_aeHistogramValid;
+        return m_aeHistogram;
     }
 
     // The domain features the host registered (registerXxxFeatures) before init. init creates them
@@ -478,8 +477,7 @@ private:
     Mesh                     m_spotVolumeMesh;
     BloomPipeline            m_bloom;
     AutoExposurePipeline     m_autoExposure;
-    float                    m_aeHistogramMedianEv = 0.0f;
-    bool                     m_aeHistogramValid    = false;
+    AeHistogramReadout       m_aeHistogram{};
     GtaoPipeline             m_gtao;
     SsrPipeline              m_ssr;
     MotionBlurPipeline       m_motionBlur;

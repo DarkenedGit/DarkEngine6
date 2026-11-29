@@ -154,6 +154,14 @@ bool aeHistogramPercentileEv(const uint32_t* bins, float fraction, float& outEv)
     return true;
 }
 
+AeHistogramReadout aeHistogramReadout(AeMeterSource source, const uint32_t* bins)
+{
+    AeHistogramReadout r;
+    r.source    = source;
+    r.hasMedian = source == AeMeterSource::Compute && aeHistogramPercentileEv(bins, 0.5f, r.medianEv);
+    return r;
+}
+
 AutoExposureResult adaptExposure(AutoExposureState& state, float measuredLuma, float envExposure, float expectedMetered, float dt, const AutoExposureSettings& settings)
 {
     AutoExposureResult result;
@@ -497,6 +505,14 @@ bool AutoExposurePipeline::readHistogram(uint32_t frameIndex, uint32_t (&bins)[k
         return false;
     std::memcpy(bins, static_cast<const uint8_t*>(m_readbackMapped[slot]) + kHistogramOffset, sizeof(bins));
     return true;
+}
+
+AeMeterSource AutoExposurePipeline::readbackSource(uint32_t frameIndex) const
+{
+    const UINT slot = frameIndex % kFrameCount;
+    if (!m_slotWritten[slot])
+        return AeMeterSource::None;
+    return m_slotHistogram[slot] ? AeMeterSource::Compute : AeMeterSource::Pixel;
 }
 
 // ---- Compute meter

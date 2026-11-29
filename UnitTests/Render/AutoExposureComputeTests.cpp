@@ -199,6 +199,32 @@ TEST(AutoExposureCompute, WithoutComputePsosTheMeterFallsBackToThePixelReduce)
     uint32_t bins[kAeHistogramBins]{};
     EXPECT_FALSE(ae.readHistogram(0, bins));
     EXPECT_FALSE(ae.readHistogram(1, bins));
+    EXPECT_EQ(ae.readbackSource(0), Dark::AeMeterSource::None); // no copy yet: neither meter
+    EXPECT_EQ(ae.readbackSource(1), Dark::AeMeterSource::None);
+}
+
+TEST(AutoExposureCompute, ReadoutKeepsTheComputeSourceWhenTheHistogramIsEmpty)
+{
+    using Dark::AeHistogramReadout;
+    using Dark::AeMeterSource;
+    uint32_t bins[kAeHistogramBins]{};
+    // An all-sky compute frame: the histogram is empty, so there is no median, but it is still compute.
+    const AeHistogramReadout sky = Dark::aeHistogramReadout(AeMeterSource::Compute, bins);
+    EXPECT_EQ(sky.source, AeMeterSource::Compute);
+    EXPECT_FALSE(sky.hasMedian);
+    bins[40]                        = 2048;
+    const AeHistogramReadout ground = Dark::aeHistogramReadout(AeMeterSource::Compute, bins);
+    EXPECT_EQ(ground.source, AeMeterSource::Compute);
+    EXPECT_TRUE(ground.hasMedian);
+    EXPECT_FLOAT_EQ(ground.medianEv, Dark::aeHistogramBinEv(40));
+    // The pixel meter and a missing sample never report a median, whatever the bins hold.
+    for (const AeMeterSource src : { AeMeterSource::Pixel, AeMeterSource::None })
+    {
+        const AeHistogramReadout r = Dark::aeHistogramReadout(src, bins);
+        EXPECT_EQ(r.source, src);
+        EXPECT_FALSE(r.hasMedian);
+    }
+    EXPECT_FALSE(Dark::aeHistogramReadout(AeMeterSource::Pixel, nullptr).hasMedian);
 }
 
 TEST(AutoExposureCompute, HistogramBinsCover64BinsFromMinus12ToPlus8Ev)
