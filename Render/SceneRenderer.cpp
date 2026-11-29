@@ -282,9 +282,7 @@ void SceneRenderer::addDebugTilePasses(FeatureBuilder& b, Renderer& renderer, co
         const GpuScope                    overlay(cmd, "Debug Overlay", ProfileColor::DebugOverlay);
         const D3D12_CPU_DESCRIPTOR_HANDLE rtv = rgRtv(c, d.swap);
         cmd->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
-        DebugTileRequest shown      = request; // only what exists this frame
-        shown.sunShadow             = request.sunShadow && d.shadow.valid();
-        shown.localShadow           = request.localShadow && d.localShadow.valid();
+        const DebugTileRequest shown = shownDebugTiles(request, d);
         const DebugTileLayout l     = layoutDebugTiles(shown, static_cast<int32_t>(rr->width()), static_cast<int32_t>(rr->height()), tile, cascades, localN);
         DebugOverlay&         o     = self->m_debugOverlay;
         const auto            table = [&c](Rg::TextureHandle h) { return rgSrvTable(c, { h }); };
@@ -406,13 +404,14 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
     const HistoryView   history  = renderer.targets() ? renderer.targets()->historyView(m_gtaoHistory) : HistoryView{};
     const bool          run      = drawSettings.enabled && m_gtao.isValid() && renderer.device() != nullptr && renderer.depthSrvCpu().ptr != 0 && renderer.attribSrvCpu().ptr != 0 &&
                      renderer.velocitySrvCpu().ptr != 0 && renderer.aoSrvCpu().ptr != 0 && depth.valid() && attrib.valid() && velocity.valid() && ao.valid() && histCurr.valid() && history.valid();
-    // Half and Compose are graph transients: without a transient heap GTAO takes the disabled path below
-    // (lighting reads the authored MRT3), never skipping the frame or the other core passes.
+    // Half, Full and Compose are graph transients: without a transient heap GTAO takes the disabled
+    // path below (lighting reads the authored MRT3) and publishes no Full, so the SSAO tile is hidden;
+    // never skipping the frame or the other core passes.
     const bool heap = renderer.targets() && renderer.targets()->transientsReady();
-    if (run && !heap && !m_loggedGtaoNoHeap)
+    if (m_gtao.isValid() && !heap && !m_loggedGtaoNoHeap)
     {
         m_loggedGtaoNoHeap = true;
-        DE_LOG_ERROR(LogCategory::Render, "SceneRenderer: no transient heap — GTAO skipped (logs once)");
+        DE_LOG_ERROR(LogCategory::Render, "SceneRenderer: no transient heap — GTAO skipped, SSAO tile hidden (logs once)");
     }
     Renderer* const     rr   = &renderer;
     GtaoPipeline* const gtao = &m_gtao;
@@ -421,11 +420,8 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
         // No GtaoOutput: lighting reads the authored MRT3. Never a white SSAO tex (compose cleared to 1
         // would wipe ORM cavities).
         markHistoryUnwritten(m_gtaoHistory, "Gtao");
-        TextureHandle full =
-            m_gtao.isValid() ? importTracked(b.graph(), GtaoPipeline::name(GtaoTarget::Full), gtao->resource(GtaoTarget::Full), textureViews(gtao->srv(GtaoTarget::Full), gtao->rtv(GtaoTarget::Full)))
-                             : TextureHandle{};
         const TextureHandle off = b.graph().disabledOutput("Gtao.Compose");
-        if (!full.valid())
+        if (!m_gtao.isValid() || !heap)
         {
             b.opaque("Gtao", {}, {}, [](PassContext&) {});
             b.graph().blackboard().set(GtaoOutput{ off, {} });
@@ -436,8 +432,15 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
         {
             TextureHandle full;
         };
+        TextureHandle full;
         b.addPass<Clear>(
-            "Gtao", [&](PassBuilder& pb, Clear& d) { d.full = full = pb.write(full, Use::RenderTarget); },
+            "Gtao",
+            [&](PassBuilder& pb, Clear& d)
+            {
+                // Never culled when no tile reads Full: the pass is the Gtao entry the order check needs.
+                pb.flags(Rg::PassFlags::SideEffect);
+                d.full = full = pb.write(pb.create(GtaoPipeline::name(GtaoTarget::Full), GtaoPipeline::fullDesc()), Use::RenderTarget);
+            },
             [](PassContext& c, const Clear& d)
             {
                 const float identity[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
@@ -459,7 +462,7 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
 
     Rg::RenderGraph& g    = b.graph();
     TextureHandle    half;
-    TextureHandle    full = importTracked(g, GtaoPipeline::name(GtaoTarget::Full), gtao->resource(GtaoTarget::Full), textureViews(gtao->srv(GtaoTarget::Full), gtao->rtv(GtaoTarget::Full)));
+    TextureHandle    full;
     TextureHandle    compose;
 
     struct Produce
@@ -497,14 +500,14 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
             d.attrib   = pb.read(attrib, Use::PixelSrv);
             d.prev     = histPrev.valid() ? pb.read(histPrev, Use::PixelSrv) : TextureHandle{};
             d.velocity = pb.read(velocity, Use::PixelSrv);
-            d.full = full = pb.write(full, Use::RenderTarget);
+            d.full = full = pb.write(pb.create(GtaoPipeline::name(GtaoTarget::Full), GtaoPipeline::fullDesc()), Use::RenderTarget);
             d.hist = histOut = pb.write(histCurr, Use::RenderTarget);
         },
         [gtao, rr, resetPrev](PassContext& c, const Upsample& d)
         {
             const D3D12_GPU_DESCRIPTOR_HANDLE table = d.prev.valid() ? rgSrvTable(c, { d.half, d.depth, d.attrib, d.prev, d.velocity })
                                                                      : rgTable(c, { rgSrvCpu(c, d.half), rgSrvCpu(c, d.depth), rgSrvCpu(c, d.attrib), resetPrev, rgSrvCpu(c, d.velocity) });
-            gtao->drawUpsample(c.cmd(), gtao->paramsAddress(static_cast<uint32_t>(rr->frameIndex())), table, rgRtv(c, d.hist));
+            gtao->drawUpsample(c.cmd(), gtao->paramsAddress(static_cast<uint32_t>(rr->frameIndex())), table, rgRtv(c, d.full), rgRtv(c, d.hist), c.width(d.full), c.height(d.full));
         });
     b.set(R::GtaoHistory, histOut);
 
@@ -548,8 +551,9 @@ void SceneRenderer::addSsrPasses(FeatureBuilder& b, Renderer& renderer, const Ca
     const HistoryView   history  = renderer.targets() ? renderer.targets()->historyView(m_ssrHistory) : HistoryView{};
     const bool          run      = drawSettings.enabled && m_ssr.isValid() && renderer.device() != nullptr && renderer.depthSrvCpu().ptr != 0 && renderer.attribSrvCpu().ptr != 0 &&
                      renderer.velocitySrvCpu().ptr != 0 && depth.valid() && attrib.valid() && velocity.valid() && histCurr.valid() && history.valid();
-    // Half is a graph transient: without a transient heap SSR takes the disabled path below (lighting
-    // binds its dummy), never skipping the frame or the other core passes. SsrCapture needs no heap.
+    // Half, Full and Debug are graph transients: without a transient heap SSR takes the disabled path
+    // below (lighting binds its dummy), never skipping the frame or the other core passes. SsrCapture
+    // needs no heap.
     const bool heap = renderer.targets() && renderer.targets()->transientsReady();
     if (run && !heap && !m_loggedSsrNoHeap)
     {
@@ -579,9 +583,9 @@ void SceneRenderer::addSsrPasses(FeatureBuilder& b, Renderer& renderer, const Ca
 
     const auto          importSsr = [&](SsrTarget t) { return importTracked(b.graph(), SsrPipeline::name(t), ssr->resource(t), textureViews(ssr->srv(t), ssr->rtv(t))); };
     TextureHandle       half;
-    TextureHandle       full      = importSsr(SsrTarget::Full);
+    TextureHandle       full;
     const TextureHandle scene     = importSsr(ssr->sceneColorRead()); // last frame's capture
-    TextureHandle       conf      = debug ? importSsr(SsrTarget::Debug) : TextureHandle{};
+    TextureHandle       conf;
 
     struct Trace
     {
@@ -620,7 +624,7 @@ void SceneRenderer::addSsrPasses(FeatureBuilder& b, Renderer& renderer, const Ca
             d.attrib   = pb.read(attrib, Use::PixelSrv);
             d.prev     = histPrev.valid() ? pb.read(histPrev, Use::PixelSrv) : TextureHandle{};
             d.velocity = pb.read(velocity, Use::PixelSrv);
-            d.full = full = pb.write(full, Use::RenderTarget);
+            d.full = full = pb.write(pb.create(SsrPipeline::name(SsrTarget::Full), SsrPipeline::fullDesc()), Use::RenderTarget);
             d.hist = histOut = pb.write(histCurr, Use::RenderTarget);
             d.closeScope     = !debug;
         },
@@ -644,8 +648,11 @@ void SceneRenderer::addSsrPasses(FeatureBuilder& b, Renderer& renderer, const Ca
             "Ssr.Debug",
             [&](PassBuilder& pb, Debug& d)
             {
+                // Never culled, even when no tile reads the confidence: it closes the SSR GPU scope
+                // Ssr.Upsample leaves open.
+                pb.flags(Rg::PassFlags::SideEffect);
                 d.full = pb.read(full, Use::PixelSrv);
-                d.conf = conf = pb.write(conf, Use::RenderTarget);
+                d.conf = conf = pb.write(pb.create(SsrPipeline::name(SsrTarget::Debug), SsrPipeline::debugDesc()), Use::RenderTarget);
             },
             [ssr, rr](PassContext& c, const Debug& d)
             {

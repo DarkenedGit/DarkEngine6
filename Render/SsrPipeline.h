@@ -117,8 +117,8 @@ namespace Dark
     SsrRaySetup ssrSetupDda(const Math::Vector3f& worldPos, const Math::Vector3f& R, const Math::Matrix4f& viewProj, float nearZ, float resX, float resY,
                             float rayLength);
 
-    // SSR's targets. Full, the capture ping-pong and Debug are registered and imported each frame; Half
-    // is a per-frame graph transient (halfDesc), so only name() applies to it.
+    // SSR's targets. The capture ping-pong is registered and imported each frame; Half, Full and Debug
+    // are per-frame graph transients (halfDesc, fullDesc, debugDesc), so only name() applies to them.
     enum class SsrTarget : uint8_t
     {
         Half,        // trace output (ceil half res), transient
@@ -180,16 +180,19 @@ namespace Dark
         SsrPipeline(const SsrPipeline&)            = delete;
         SsrPipeline& operator=(const SsrPipeline&) = delete;
 
-        // Full, Debug and SceneColor0/1 (ceil half) are registered output-relative; Renderer::resize
-        // recreates them. They are read outside the trace/upsample passes (lighting, the SSR tile, water
-        // and the next frame's trace), so they are not transients. Half is written by Trace and read only
-        // by Upsample in one frame: a graph transient (halfDesc: ceil half res, the size of the captures).
-        // The temporal history is the graph's SsrHistory pair (historyDesc), passed to draw. `targets`
-        // must outlive this.
+        // SceneColor0/1 (ceil half) are registered output-relative (Renderer::resize recreates them):
+        // water and the next frame's trace read them, and SsrCapture runs without the transient heap.
+        // Half (Trace -> Upsample), Full (Upsample -> Lighting, the SSR tile, Debug) and Debug (Debug ->
+        // the SSR tile) are written and read in one frame by declared passes, so they are graph
+        // transients: halfDesc (ceil half res, the size of the captures), fullDesc and debugDesc (output
+        // size). The temporal history is the graph's SsrHistory pair (historyDesc), passed to draw.
+        // `targets` must outlive this.
         bool create(GraphTargets& targets);
         void release();
         static Rg::TargetDesc  historyDesc();
         static Rg::TextureDesc halfDesc();
+        static Rg::TextureDesc fullDesc();
+        static Rg::TextureDesc debugDesc();
 
         // Declared graph passes (render-graph plan Phase 6 part 3). The uploads write this frame's
         // constants (call them from the step's execute: the camera is jittered by then).
@@ -216,8 +219,6 @@ namespace Dark
 
         bool isValid() const;
         bool hasSceneColor() const;
-        D3D12_CPU_DESCRIPTOR_HANDLE fullSrvCpu() const;
-        D3D12_CPU_DESCRIPTOR_HANDLE debugConfSrvCpu() const;
         D3D12_CPU_DESCRIPTOR_HANDLE sceneColorSrvCpu() const;
 
     private:
@@ -226,6 +227,9 @@ namespace Dark
         bool               createTargets();
         void resetTargets();
         const GraphTarget& target(SsrTarget which) const;
+        // Full's output-floor extent (what fullDesc resolves to), from the registry's output size, so
+        // the capture's constants never depend on the transient heap.
+        Rg::TargetExtent fullExtent() const;
         void fillParams(SsrGpuParams& out, const Camera3D& camera, const Math::Matrix4f& prevViewProj, const SsrSettings& settings, bool resetHistory, uint32_t frameIndex, uint32_t halfW,
                         uint32_t halfH) const;
         void drawFullscreen(ID3D12GraphicsCommandList* cmd, ID3D12PipelineState* pso, UINT nRtv, const D3D12_CPU_DESCRIPTOR_HANDLE* rtvs, uint32_t w, uint32_t h, const SsrFrameParams& params,
@@ -240,9 +244,7 @@ namespace Dark
         ComPtr<ID3D12Resource>       m_cbUpload;
         uint8_t*                     m_cbMapped = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS    m_cbGpu    = 0;
-        GraphTarget                  m_full;
         GraphTarget                  m_sceneColor[2];
-        GraphTarget                  m_debug;
         UINT                         m_sceneRead            = 0;
         UINT                         m_sceneWrite           = 1;
         uint64_t                     m_sceneColorGeneration = 0; // generation of the capture hasSceneColor refers to

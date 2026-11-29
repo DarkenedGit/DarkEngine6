@@ -146,26 +146,50 @@ namespace Dark
         return desc;
     }
 
+    // Full and Debug: Upsample and Debug write every texel, so the first use discards (no clear).
+    Rg::TextureDesc SsrPipeline::fullDesc()
+    {
+        Rg::TextureDesc desc;
+        desc.sizeMode = Rg::SizeMode::RelativeToOutput;
+        desc.scale    = 1.0f;
+        desc.rounding = Rg::SizeRounding::Floor;
+        desc.format   = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        return desc;
+    }
+
+    Rg::TextureDesc SsrPipeline::debugDesc()
+    {
+        Rg::TextureDesc desc;
+        desc.sizeMode = Rg::SizeMode::RelativeToOutput;
+        desc.scale    = 1.0f;
+        desc.rounding = Rg::SizeRounding::Floor;
+        desc.format   = DXGI_FORMAT_R8_UNORM;
+        return desc;
+    }
+
+    Rg::TargetExtent SsrPipeline::fullExtent() const
+    {
+        Rg::TargetExtent out;
+        if (m_targets)
+        {
+            const float          zero4[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            const Rg::TargetDesc full     = colorTargetDesc(DXGI_FORMAT_R16G16B16A16_FLOAT, Rg::TargetSize::OutputFloor, 1, D3D12_RESOURCE_STATE_RENDER_TARGET, zero4);
+            if (!Rg::resolveTargetExtent(full, m_targets->pool().outputWidth(), m_targets->pool().outputHeight(), out))
+                out = {};
+        }
+        return out;
+    }
+
     bool SsrPipeline::isValid() const
     {
-        return m_psoTrace && m_psoUpsample && m_psoDownsample && m_psoDebug && m_targets && m_targets->resource(m_full.id) && m_targets->resource(m_sceneColor[0].id) &&
-               m_targets->resource(m_sceneColor[1].id) && m_targets->resource(m_debug.id) && m_cbUpload && m_cbMapped;
+        return m_psoTrace && m_psoUpsample && m_psoDownsample && m_psoDebug && m_targets && m_targets->resource(m_sceneColor[0].id) && m_targets->resource(m_sceneColor[1].id) && m_cbUpload &&
+               m_cbMapped;
     }
 
     bool SsrPipeline::hasSceneColor() const
     {
         // A resize recreates the captures (new generation): nothing captured into them yet.
         return isValid() && m_hasSceneColor && m_targets->generation(m_sceneColor[m_sceneRead].id) == m_sceneColorGeneration;
-    }
-
-    D3D12_CPU_DESCRIPTOR_HANDLE SsrPipeline::fullSrvCpu() const
-    {
-        return isValid() ? m_targets->srv(m_full.id) : D3D12_CPU_DESCRIPTOR_HANDLE{};
-    }
-
-    D3D12_CPU_DESCRIPTOR_HANDLE SsrPipeline::debugConfSrvCpu() const
-    {
-        return isValid() ? m_targets->srv(m_debug.id) : D3D12_CPU_DESCRIPTOR_HANDLE{};
     }
 
     D3D12_CPU_DESCRIPTOR_HANDLE SsrPipeline::sceneColorSrvCpu() const
@@ -177,23 +201,19 @@ namespace Dark
 
     const GraphTarget& SsrPipeline::target(SsrTarget which) const
     {
+        static const GraphTarget kTransient{};
         switch (which)
         {
-        case SsrTarget::Half:
-        {
-            static const GraphTarget kTransient{};
-            return kTransient;
-        }
-        case SsrTarget::Full:
-            return m_full;
         case SsrTarget::SceneColor0:
             return m_sceneColor[0];
         case SsrTarget::SceneColor1:
             return m_sceneColor[1];
+        case SsrTarget::Half:
+        case SsrTarget::Full:
         case SsrTarget::Debug:
             break;
         }
-        return m_debug;
+        return kTransient;
     }
 
     ID3D12Resource* SsrPipeline::resource(SsrTarget which) const
@@ -249,15 +269,11 @@ namespace Dark
     {
         if (m_targets)
         {
-            m_targets->unregisterTarget(m_full);
             m_targets->unregisterTarget(m_sceneColor[0]);
             m_targets->unregisterTarget(m_sceneColor[1]);
-            m_targets->unregisterTarget(m_debug);
         }
-        m_full          = {};
         m_sceneColor[0] = {};
         m_sceneColor[1] = {};
-        m_debug                = {};
         m_sceneRead            = 0;
         m_sceneWrite           = 1;
         m_hasSceneColor        = false;
@@ -442,11 +458,9 @@ namespace Dark
         const float                 zero4[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
         const DXGI_FORMAT           rgba16   = DXGI_FORMAT_R16G16B16A16_FLOAT;
         const D3D12_RESOURCE_STATES rt       = D3D12_RESOURCE_STATE_RENDER_TARGET;
-        m_full                               = m_targets->registerTarget(name(SsrTarget::Full), colorTargetDesc(rgba16, Rg::TargetSize::OutputFloor, 1, rt, zero4));
         m_sceneColor[0]                      = m_targets->registerTarget(name(SsrTarget::SceneColor0), colorTargetDesc(rgba16, Rg::TargetSize::OutputCeil, 2, rt, zero4));
         m_sceneColor[1]                      = m_targets->registerTarget(name(SsrTarget::SceneColor1), colorTargetDesc(rgba16, Rg::TargetSize::OutputCeil, 2, rt, zero4));
-        m_debug                              = m_targets->registerTarget(name(SsrTarget::Debug), colorTargetDesc(DXGI_FORMAT_R8_UNORM, Rg::TargetSize::OutputFloor, 1, rt, zero4));
-        if (!m_full.id.valid() || !m_sceneColor[0].id.valid() || !m_sceneColor[1].id.valid() || !m_debug.id.valid())
+        if (!m_sceneColor[0].id.valid() || !m_sceneColor[1].id.valid())
         {
             resetTargets();
             return false;
@@ -479,7 +493,8 @@ namespace Dark
         if (!createTargets())
             return false;
 
-        DE_LOG_INFO(LogCategory::Render, "SsrPipeline: ready {}x{} (half: graph transient)", targets.width(m_full.id), targets.height(m_full.id));
+        const Rg::TargetExtent full = fullExtent();
+        DE_LOG_INFO(LogCategory::Render, "SsrPipeline: ready {}x{} (half, full, debug: graph transients)", full.width, full.height);
         return true;
     }
 
@@ -489,8 +504,9 @@ namespace Dark
         out                = {};
         out.invSizeHalf[0]            = 1.0f / static_cast<float>(Math::Max(halfW, 1u));
         out.invSizeHalf[1]            = 1.0f / static_cast<float>(Math::Max(halfH, 1u));
-        out.invSizeFull[0] = 1.0f / static_cast<float>(Math::Max(m_targets->width(m_full.id), 1u));
-        out.invSizeFull[1] = 1.0f / static_cast<float>(Math::Max(m_targets->height(m_full.id), 1u));
+        const Rg::TargetExtent full   = fullExtent();
+        out.invSizeFull[0]            = 1.0f / static_cast<float>(Math::Max(full.width, 1u));
+        out.invSizeFull[1]            = 1.0f / static_cast<float>(Math::Max(full.height, 1u));
         const Math::Matrix4f viewProj = camera.GetViewProj();
         copyMatrix(out.invViewProj, viewProj.Inverse());
         copyMatrix(out.viewProj, viewProj);
@@ -544,8 +560,9 @@ namespace Dark
         const uint32_t halfH  = m_targets->height(m_sceneColor[0].id);
         params.invSizeHalf[0] = 1.0f / static_cast<float>(Math::Max(halfW, 1u));
         params.invSizeHalf[1] = 1.0f / static_cast<float>(Math::Max(halfH, 1u));
-        params.invSizeFull[0] = 1.0f / static_cast<float>(Math::Max(m_targets->width(m_full.id), 1u));
-        params.invSizeFull[1] = 1.0f / static_cast<float>(Math::Max(m_targets->height(m_full.id), 1u));
+        const Rg::TargetExtent full = fullExtent();
+        params.invSizeFull[0]       = 1.0f / static_cast<float>(Math::Max(full.width, 1u));
+        params.invSizeFull[1]       = 1.0f / static_cast<float>(Math::Max(full.height, 1u));
         const UINT cbOff      = cbvByteOffset(frameIndex, true);
         std::memcpy(m_cbMapped + cbOff, &params, sizeof(params));
         // The capture binds whatever sky constants this frame index holds (the root signature needs one).
@@ -588,7 +605,7 @@ namespace Dark
             return;
         ID3D12PipelineState* pso  = nullptr;
         UINT                 nRtv = 1;
-        GraphTarget          size = m_full;
+        Rg::TargetExtent     size = fullExtent();
         switch (step)
         {
         case SsrStep::Upsample:
@@ -602,11 +619,11 @@ namespace Dark
             break;
         case SsrStep::Capture:
             pso  = m_psoDownsample.Get();
-            size = m_sceneColor[0]; // the captures are ceil half res
+            size = { m_targets->width(m_sceneColor[0].id), m_targets->height(m_sceneColor[0].id) }; // the captures are ceil half res
             break;
         }
         const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { rtv, historyRtv };
-        drawFullscreen(cmd, pso, nRtv, rtvs, m_targets->width(size.id), m_targets->height(size.id), params, table);
+        drawFullscreen(cmd, pso, nRtv, rtvs, size.width, size.height, params, table);
     }
 
 } // namespace Dark
