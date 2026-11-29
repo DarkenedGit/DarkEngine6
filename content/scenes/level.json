@@ -3,7 +3,7 @@
   "exposure": {
     "adaptBright": 6.0,
     "adaptDark": 1.0,
-    "auto": false,
+    "auto": true,
     "evBias": 0.0,
     "maxEv": 1.5
   },
