@@ -132,9 +132,14 @@ AutoExposureResult adaptExposure(AutoExposureState& state, float measuredLuma, f
         return result;
     }
 
-    const float grey     = settings.targetGrey > 1.0e-4f ? settings.targetGrey : 1.0e-4f;
     const float measured = measuredLuma > 1.0e-4f ? measuredLuma : 1.0e-4f;
-    const float evTarget = std::log2(grey / measured) + settings.evBias;
+    const float env      = envExposure > 1.0e-4f ? envExposure : 1.0e-4f;
+    const float metered  = measured * env;
+    if (settings.key <= 0.0f && !(state.key > 0.0f))
+        state.key = metered;
+    const float rawKey   = settings.key > 0.0f ? settings.key : state.key;
+    const float key      = rawKey > 1.0e-4f ? rawKey : 1.0e-4f;
+    const float evTarget = std::log2(key / metered) + settings.evBias;
     const float rawSpeed = evTarget < state.ev ? settings.adaptBright : settings.adaptDark;
     const float speed    = rawSpeed > 0.0f ? rawSpeed : 0.0f;
     const float stepDt   = dt > 0.0f ? dt : 0.0f;

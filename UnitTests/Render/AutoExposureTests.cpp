@@ -22,15 +22,18 @@ using Dark::ShaderStage;
 using Dark::logAverageLuma;
 using Dark::measuredLumaFromSums;
 using Dark::resetAutoExposure;
+using Dark::restartAutoExposure;
 using Microsoft::WRL::ComPtr;
 
 namespace
 {
 
+// A fixed key of mid-grey, so the speed and clamp tests below read in plain EV.
 AutoExposureSettings autoSettings()
 {
     AutoExposureSettings s;
     s.mode = ExposureMode::Auto;
+    s.key  = 0.18f;
     return s;
 }
 
@@ -54,13 +57,61 @@ TEST(AutoExp, ManualIsArtistic)
     EXPECT_FLOAT_EQ(state.ev, 0.5f);
 }
 
-TEST(AutoExp, MidGreyIsZero)
+TEST(AutoExp, KeyIsMeteredLumaTimesTheArtisticExposure)
 {
+    // measured * env == key: no correction, whatever the artistic exposure is.
     AutoExposureState state;
     state.ev = 0.75f;
-    const AutoExposureResult r = adaptExposure(state, 0.18f, 0.8f, 30.0f, autoSettings());
-    EXPECT_NEAR(r.evCorrection, 0.0f, 1.0e-4f);
-    EXPECT_NEAR(r.finalExposure, 0.8f, 1.0e-4f);
+    const AutoExposureResult atKey = adaptExposure(state, 0.36f, 0.5f, 30.0f, autoSettings());
+    EXPECT_NEAR(atKey.evCorrection, 0.0f, 1.0e-4f);
+    EXPECT_NEAR(atKey.finalExposure, 0.5f, 1.0e-4f);
+
+    // Measured at the key, but a half artistic exposure leaves the metered luminance one EV under it.
+    AutoExposureState dusk;
+    const AutoExposureResult raised = adaptExposure(dusk, 0.18f, 0.5f, 30.0f, autoSettings());
+    EXPECT_NEAR(raised.evCorrection, 1.0f, 1.0e-4f);
+    EXPECT_NEAR(raised.finalExposure, 1.0f, 1.0e-4f);
+}
+
+TEST(AutoExp, DefaultKeyIsTakenFromTheFirstSampleSoAutoStartsAtTheAuthoredLook)
+{
+    AutoExposureSettings s;
+    s.mode = ExposureMode::Auto;
+    EXPECT_FLOAT_EQ(s.key, 0.0f);
+
+    AutoExposureState state;
+    const AutoExposureResult first = adaptExposure(state, 0.3f, 0.8f, 30.0f, s);
+    EXPECT_NEAR(state.key, 0.24f, 1.0e-5f);
+    EXPECT_NEAR(first.evCorrection, 0.0f, 1.0e-4f);
+    EXPECT_NEAR(first.finalExposure, 0.8f, 1.0e-4f);
+
+    // The view gets one EV darker: the meter holds the taken brightness, not mid-grey.
+    const AutoExposureResult darker = adaptExposure(state, 0.15f, 0.8f, 30.0f, s);
+    EXPECT_NEAR(state.key, 0.24f, 1.0e-5f);
+    EXPECT_NEAR(darker.evCorrection, 1.0f, 1.0e-3f);
+
+    // A fixed key wins over the taken one.
+    s.key = 0.12f;
+    const AutoExposureResult fixed = adaptExposure(state, 0.15f, 0.8f, 30.0f, s);
+    EXPECT_NEAR(fixed.evCorrection, 0.0f, 1.0e-3f);
+}
+
+TEST(AutoExp, NoKeyIsTakenWithoutASampleOrInManual)
+{
+    AutoExposureSettings s;
+    s.mode = ExposureMode::Auto;
+    AutoExposureState state;
+    adaptExposure(state, 0.0f, 0.8f, 0.016f, s);
+    EXPECT_FLOAT_EQ(state.key, 0.0f);
+
+    s.mode = ExposureMode::Manual;
+    adaptExposure(state, 0.3f, 0.8f, 0.016f, s);
+    EXPECT_FLOAT_EQ(state.key, 0.0f);
+
+    // With a fixed key the state never takes one either.
+    AutoExposureSettings fixed = autoSettings();
+    adaptExposure(state, 0.3f, 0.8f, 0.016f, fixed);
+    EXPECT_FLOAT_EQ(state.key, 0.0f);
 }
 
 TEST(AutoExp, EvClamp)
@@ -129,12 +180,19 @@ TEST(AutoExp, MissingSampleHolds)
     EXPECT_FLOAT_EQ(r.measuredLuma, 0.0f);
 }
 
-TEST(AutoExp, EnterAutoResets)
+TEST(AutoExp, ResetKeepsTheTakenKeyAndRestartDropsIt)
 {
     AutoExposureState state;
-    state.ev = 1.2f;
+    state.ev  = 1.2f;
+    state.key = 0.3f;
     resetAutoExposure(state);
     EXPECT_FLOAT_EQ(state.ev, 0.0f);
+    EXPECT_FLOAT_EQ(state.key, 0.3f);
+
+    state.ev = 1.2f;
+    restartAutoExposure(state);
+    EXPECT_FLOAT_EQ(state.ev, 0.0f);
+    EXPECT_FLOAT_EQ(state.key, 0.0f);
 }
 
 TEST(AutoExp, LogAverage)

@@ -207,6 +207,7 @@ json exposureToJson(const ExposureSceneDesc& exposure)
 {
     json e;
     e["auto"]        = exposure.autoExposure;
+    e["key"]         = exposure.key;
     e["evBias"]      = exposure.evBias;
     e["maxEv"]       = exposure.maxEv;
     e["adaptBright"] = exposure.adaptBright;
@@ -1098,6 +1099,7 @@ bool loadSceneFromJson(const std::filesystem::path& path, SceneFileData& outScen
             ExposureSceneDesc exposure{};
             exposure.present      = true;
             exposure.autoExposure = jsonB(e, "auto", false);
+            exposure.key          = jsonF(e, "key", 0.0f);
             exposure.evBias       = jsonF(e, "evBias", 0.0f);
             exposure.maxEv        = jsonF(e, "maxEv", 1.5f);
             exposure.adaptBright  = jsonF(e, "adaptBright", 6.0f);

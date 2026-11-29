@@ -62,7 +62,7 @@ The frame has no compute pass. Terrain erosion is `cs_5_0` on a private command 
 
 ## Key decisions
 
-1. **Meter scene-referred HDR this frame**, the image bloom already samples. Bloom’s own glow is not in the meter, so the glow cannot chase itself. The formula `log2(0.18 / measured)` is valid only on that unexposed luminance.
+1. **Meter scene-referred HDR this frame**, the image bloom already samples. Bloom’s own glow is not in the meter, so the glow cannot chase itself. The target `log2(key / (measured * envExposure))` multiplies the artistic exposure in once, because `measured` is that unexposed luminance.
 2. **Geometric mean, not a mean of linear luma and not a median.** `exp2(mean(log2(luma)))` is the standard outdoor meter. A few fireflies barely move it. A 50th percentile of the whole frame, sky included, meters the sky.
 3. **Drop sky, weight the center.** Sky weight is 0 via `IsSkyDepth`. Remaining pixels use a radial weight, 1 at the center and 0.15 at the mid-edge (the formula below). The ground under the crosshair leads. The horizon still counts.
 4. **Quarter resolution is enough.** The first pass writes `max(width/4, 1)` by `max(height/4, 1)`. The eye cannot see a meter difference against full resolution, and the pyramid stays small.
@@ -102,14 +102,15 @@ measured = (weight > 1e-6) ? exp2(logSum / weight) : 0
 ### CPU
 
 ```text
-evTarget = log2(targetGrey / max(measured, 1e-4)) + evBias
+key      = settings.key > 0 ? settings.key : state.key   // state.key = measured * envExposure on the first good sample after a restart
+evTarget = log2(key / (max(measured, 1e-4) * envExposure)) + evBias
 speed    = (evTarget < ev) ? adaptBright : adaptDark
 ev       = lerp(ev, evTarget, 1 - exp(-dt * speed))
 ev       = clamp(ev, -maxEv, maxEv)
 final    = envExposure * exp2(ev)
 ```
 
-Defaults: `targetGrey = 0.18`, `evBias = 0`, `adaptBright = 6`, `adaptDark = 1`, `maxEv = 1.5`. Manual forces the applied correction to 0 for the frame and does not change the stored `ev`. A zero measurement keeps the stored `ev` and still applies it. The host zeros `ev` when Auto is turned on and when the view resizes.
+Defaults: `key = 0` (take the key from the first good sample after `restartAutoExposure`, so Auto starts at the authored look; a scene's exposure block can fix it), `evBias = 0`, `adaptBright = 6`, `adaptDark = 1`, `maxEv = 1.5`. Manual forces the applied correction to 0 for the frame and does not change the stored `ev`. A zero measurement keeps the stored `ev` and still applies it. The host zeros `ev` and drops the taken key on scene load and when Auto is turned on (`restartAutoExposure`); a resize or a frame without samples zeros `ev` only (`resetAutoExposure`).
 
 `final` is `TonemapSettings::exposure` and the value passed into bloom.
 
@@ -152,7 +153,7 @@ enum class ExposureMode : uint8_t { Manual, Auto };
 struct AutoExposureSettings
 {
     ExposureMode mode         = ExposureMode::Auto;
-    float        targetGrey   = 0.18f;
+    float        key          = 0.0f;   // > 0 fixed target for measured * envExposure; 0 takes the first sample
     float        evBias       = 0.0f;
     float        maxEv        = 1.5f;   // clamp of the correction, not of the artistic exposure
     float        adaptBright  = 6.0f;   // 1/s, view got brighter, exposure falls
@@ -214,7 +215,8 @@ CPU, on `adaptExposure` and a shared log-average helper the shader’s 1×1 math
 | Test | Expected |
 |------|----------|
 | `AutoExp_ManualIsArtistic` | Mode Manual, any measured luma → correction 0, final == env exposure. |
-| `AutoExp_MidGreyIsZero` | Measured 0.18, bias 0, dt large → correction ~0, final == env exposure. |
+| `AutoExp_KeyIsMeteredLumaTimesTheArtisticExposure` | Fixed key 0.18: measured 0.36 at env 0.5 → correction 0; measured 0.18 at env 0.5 → +1 EV. |
+| `AutoExp_DefaultKeyIsTakenFromTheFirstSample…` | Key 0: the first sample (0.3 at env 0.8) gives correction 0 and key 0.24; a view one EV darker → +1. |
 | `AutoExp_EvClamp` | Measured far below grey → correction == +maxEv. Far above → −maxEv. Final is env exposure times `exp2` of that. |
 | `AutoExp_DtZero_NoChange` | `dt = 0` leaves the stored EV where it was. |
 | `AutoExp_DarkerRaisesOverTime` | A steady dark measurement increases EV across frames and stays under the target until it arrives. |
