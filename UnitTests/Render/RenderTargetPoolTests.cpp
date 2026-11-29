@@ -411,3 +411,26 @@ TEST(RenderTargetPool, UavIsOffByDefaultAndOnlyThenAddsUavAccessAndChangesTheHas
     TargetDesc same = plain;
     EXPECT_EQ(hashTargetDesc(same), hashTargetDesc(plain));
 }
+
+TEST(RenderTargetPool, AUavDepthDescIsRejectedBeforeAnyHistoryOrTarget)
+{
+    TargetDesc desc;
+    desc.format = 40; // D32_FLOAT
+    desc.dsv    = true;
+    desc.srv    = false;
+    TargetExtent extent;
+    EXPECT_TRUE(resolveTargetExtent(desc, 64, 64, extent));
+    desc.uav = true;
+    EXPECT_FALSE(resolveTargetExtent(desc, 64, 64, extent));
+}
+
+TEST(RenderTargetPool, UavFormatIsHashedOnlyWithUav)
+{
+    TargetDesc a;
+    a.format     = kR8;
+    TargetDesc b = a;
+    b.uavFormat  = 42; // ignored without uav: every existing desc keeps its hash
+    EXPECT_EQ(hashTargetDesc(a), hashTargetDesc(b));
+    a.uav = b.uav = true;
+    EXPECT_NE(hashTargetDesc(a), hashTargetDesc(b));
+}

@@ -119,6 +119,7 @@ namespace Dark
         DescriptorPool srv{ D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, L"DE.Graph.CpuSrv", {} };
         DescriptorPool rtv{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, L"DE.Graph.Rtv", {} };
         DescriptorPool dsv{ D3D12_DESCRIPTOR_HEAP_TYPE_DSV, L"DE.Graph.Dsv", {} };
+        bool           loggedUavFormat = false;
         struct Retired
         {
             uint64_t                           fence;
@@ -226,11 +227,24 @@ namespace Dark
         }
         if (desc.uav)
         {
-            if (!m_impl->srv.allocate(device, target->uavLease))
-                return nullptr;
             const D3D12_UNORDERED_ACCESS_VIEW_DESC view = targetUavDesc(desc);
-            device->CreateUnorderedAccessView(target->native, nullptr, &view, target->uavLease.cpu());
-            target->uav = target->uavLease.cpu().ptr;
+            if (view.Format == DXGI_FORMAT_UNKNOWN)
+            {
+                // The target is still usable through its other views; uav stays 0, so uavTable copies nothing.
+                if (!m_impl->loggedUavFormat)
+                {
+                    m_impl->loggedUavFormat = true;
+                    DE_LOG_ERROR(LogCategory::Render, "Graph targets: {} asks for a UAV in a format no UAV can take (typeless, sRGB, depth or compressed); set a typed uavFormat (logs once)",
+                                 name ? name : "<unnamed>");
+                }
+            }
+            else
+            {
+                if (!m_impl->srv.allocate(device, target->uavLease))
+                    return nullptr;
+                device->CreateUnorderedAccessView(target->native, nullptr, &view, target->uavLease.cpu());
+                target->uav = target->uavLease.cpu().ptr;
+            }
         }
         // The frame ResourceStateTracker owns the target's state from here (Phase 6): owners and the
         // graph read their before-states from it.

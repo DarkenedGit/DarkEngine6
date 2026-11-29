@@ -35,9 +35,11 @@ namespace Dark::Rg
         float      color[4] = {};
         float      depth    = 0.0f;
         uint8_t    stencil  = 0;
-        // A UAV view (mip 0, every slice, the resource format) and ALLOW_UNORDERED_ACCESS on the resource.
-        // Off leaves the resource flags and the hash exactly as before; not with dsv.
-        bool uav = false;
+        // A UAV view (mip 0, every slice) and ALLOW_UNORDERED_ACCESS on the resource. Off leaves the
+        // resource flags and the hash exactly as before; not with dsv. The view uses uavFormat, else the
+        // resource format; a typeless resource needs a typed uavFormat, or it gets no UAV view.
+        bool     uav       = false;
+        uint32_t uavFormat = 0;
 
         bool operator==(const TargetDesc&) const = default;
     };

@@ -10,7 +10,7 @@ namespace Dark::Rg
     bool resolveTargetExtent(const TargetDesc& desc, uint32_t outputWidth, uint32_t outputHeight, TargetExtent& out)
     {
         out = {};
-        if (desc.mips == 0 || desc.arraySize == 0 || desc.format == 0 || (desc.rtv && desc.dsv))
+        if (desc.mips == 0 || desc.arraySize == 0 || desc.format == 0 || (desc.rtv && desc.dsv) || (desc.uav && desc.dsv))
             return false;
         if (!std::isfinite(desc.depth))
             return false;
@@ -68,7 +68,10 @@ namespace Dark::Rg
         addFloat(desc.depth);
         add(desc.stencil);
         if (desc.uav) // only when set: every existing desc keeps its hash
+        {
             add(0x55415600u);
+            add(desc.uavFormat);
+        }
         return hash;
     }
 

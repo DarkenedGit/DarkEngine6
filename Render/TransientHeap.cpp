@@ -1,6 +1,7 @@
 #include "Render/TransientHeap.h"
 
 #include "Core/Log.h"
+#include "Render/UavFormat.h"
 
 #include <algorithm>
 #include <string>
@@ -71,10 +72,7 @@ namespace Dark
     D3D12_UNORDERED_ACCESS_VIEW_DESC transientUavDesc(const Rg::TextureDesc& desc)
     {
         D3D12_UNORDERED_ACCESS_VIEW_DESC ud{};
-        const DXGI_FORMAT                format = static_cast<DXGI_FORMAT>(desc.format);
-        const DepthFormats*              df     = depthFormats(format);
-        // A depth format has no UAV; a typeless one (shared with depth) takes its viewFormat.
-        ud.Format         = df && df->depth == format ? DXGI_FORMAT_UNKNOWN : static_cast<DXGI_FORMAT>(desc.viewFormat != 0 ? desc.viewFormat : desc.format);
+        ud.Format         = uavViewFormat(static_cast<DXGI_FORMAT>(desc.viewFormat != 0 ? desc.viewFormat : desc.format));
         const UINT slices = desc.arraySize == 0 ? 1u : desc.arraySize;
         if (slices > 1)
         {
@@ -226,7 +224,12 @@ namespace Dark
             if ((usage & Rg::kUsageUnordered) != 0)
             {
                 const D3D12_UNORDERED_ACCESS_VIEW_DESC ud = transientUavDesc(desc);
-                if (ud.Format != DXGI_FORMAT_UNKNOWN)
+                if (ud.Format == DXGI_FORMAT_UNKNOWN)
+                {
+                    if (logOnce(128))
+                        DE_LOG_ERROR(LogCategory::Render, "TransientHeap: a transient with a Uav use has no UAV format (typeless, sRGB, depth or compressed); set a typed viewFormat (logs once)");
+                }
+                else
                 {
                     // The UAV half of the CBV/SRV/UAV heap follows the kMaxTransients SRV slots.
                     const D3D12_CPU_DESCRIPTOR_HANDLE h = cpu(srvHeap.Get(), srvStep, kMaxTransients + i);

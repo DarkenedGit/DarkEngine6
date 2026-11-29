@@ -56,8 +56,8 @@ namespace Dark
     DXGI_FORMAT transientSrvFormat(const Rg::TextureDesc& desc);
     DXGI_FORMAT transientDsvFormat(const Rg::TextureDesc& desc);
     // The UAV of a transient with a Uav use (its resource has UNORDERED_ACCESS): mip 0 of every slice in
-    // viewFormat (else the format), which must be a typed format the device can write. Format
-    // DXGI_FORMAT_UNKNOWN for a depth format (no UAV).
+    // viewFormat (else the format). Format DXGI_FORMAT_UNKNOWN (no UAV) when that is typeless, sRGB,
+    // depth or compressed: a typeless transient needs a typed viewFormat.
     D3D12_UNORDERED_ACCESS_VIEW_DESC transientUavDesc(const Rg::TextureDesc& desc);
 
     // Places the graph's transient textures (render-graph plan Phase 9, §3.8). After every compile it
