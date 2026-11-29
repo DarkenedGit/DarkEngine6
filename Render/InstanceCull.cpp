@@ -116,6 +116,95 @@ namespace Dark
             return state == D3D12_RESOURCE_STATE_UNORDERED_ACCESS || state == D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         }
 
+        // The declared cull's counter clear (CSClear) on the cull's root signature. Optional: a
+        // failure is logged once per list and leaves the async cull off.
+        ComPtr<ID3D12PipelineState> createClearPso(ID3D12Device* device, ID3D12RootSignature* root, const char* what)
+        {
+            ComPtr<ID3DBlob> clear;
+            if (!device || !root || !compileShaderFromContent("shaders/InstanceCull.hlsl", "CSClear", ShaderStage::Compute, clear))
+            {
+                DE_LOG_WARN(LogCategory::Render, "{}: no counter clear pipeline; the shadow-view cull stays on the graphics queue", what);
+                return nullptr;
+            }
+            D3D12_COMPUTE_PIPELINE_STATE_DESC pso{};
+            pso.pRootSignature = root;
+            pso.CS             = { clear->GetBufferPointer(), clear->GetBufferSize() };
+            ComPtr<ID3D12PipelineState> out;
+            if (FailedHr(device->CreateComputePipelineState(&pso, IID_PPV_ARGS(&out)), "CreateComputePipelineState (instance cull clear)"))
+            {
+                DE_LOG_WARN(LogCategory::Render, "{}: no counter clear pipeline; the shadow-view cull stays on the graphics queue", what);
+                return nullptr;
+            }
+            return out;
+        }
+
+        // One declared cull: per view the counter clear, compact and argument dispatches, root views
+        // only. The caller's pass declares indices, counters and arguments Uav.
+        struct DeclaredCull
+        {
+            ID3D12RootSignature*      root        = nullptr;
+            ID3D12PipelineState*      clear       = nullptr;
+            ID3D12PipelineState*      compact     = nullptr;
+            ID3D12PipelineState*      argsPso     = nullptr;
+            ID3D12Resource*           indices     = nullptr;
+            ID3D12Resource*           counters    = nullptr;
+            ID3D12Resource*           args        = nullptr;
+            D3D12_GPU_VIRTUAL_ADDRESS aabbs       = 0;
+            D3D12_GPU_VIRTUAL_ADDRESS gbuffer     = 0;
+            D3D12_GPU_VIRTUAL_ADDRESS depth       = 0;
+            uint32_t                  indexStride = 0; // indices per view
+            uint32_t                  batchStride = 0; // counters and arguments per view
+        };
+
+        bool viewRecordable(const CullViewDesc& view, uint32_t batchStride)
+        {
+            return view.batchCount > 0 && view.batchCount <= batchStride && view.viewIndex < kMaxStaticViews;
+        }
+
+        bool recordDeclaredCull(ID3D12GraphicsCommandList* cmd, const DeclaredCull& r, const CullViewDesc* views, uint32_t viewCount)
+        {
+            if (!cmd || !r.root || !r.clear || !r.compact || !r.argsPso || !r.indices || !r.counters || !r.args || !views)
+                return false;
+            bool any = false;
+            for (uint32_t i = 0; i < viewCount; ++i)
+                any = any || viewRecordable(views[i], r.batchStride);
+            if (!any)
+                return false;
+            cmd->SetComputeRootSignature(r.root);
+            cmd->SetComputeRootShaderResourceView(kRootAabbs, r.aabbs);
+            cmd->SetComputeRootUnorderedAccessView(kRootIndices, r.indices->GetGPUVirtualAddress());
+            cmd->SetComputeRootUnorderedAccessView(kRootCounters, r.counters->GetGPUVirtualAddress());
+            cmd->SetComputeRootUnorderedAccessView(kRootArgs, r.args->GetGPUVirtualAddress());
+            for (uint32_t i = 0; i < viewCount; ++i)
+            {
+                const CullViewDesc& view = views[i];
+                if (!viewRecordable(view, r.batchStride))
+                    continue;
+                CullConstants constants{};
+                std::memcpy(constants.planes, view.planes, sizeof(constants.planes));
+                constants.itemCount     = view.itemCount;
+                constants.batchCount    = view.batchCount;
+                constants.indexBase     = view.viewIndex * r.indexStride;
+                constants.argBase       = view.viewIndex * r.batchStride;
+                constants.counterBase   = view.viewIndex * r.batchStride;
+                constants.useDepthBatch = view.useDepthBatch;
+                cmd->SetComputeRoot32BitConstants(kRootConstants, 32, &constants, 0);
+                cmd->SetComputeRootShaderResourceView(kRootBatches, view.useDepthBatch != 0 ? r.depth : r.gbuffer);
+                cmd->SetPipelineState(r.clear);
+                cmd->Dispatch((view.batchCount + 63u) / 64u, 1, 1);
+                // CSCompact counts into the zeroed counters.
+                uavBarrier(cmd, r.counters);
+                cmd->SetPipelineState(r.compact);
+                if (view.itemCount > 0)
+                    cmd->Dispatch((view.itemCount + 63u) / 64u, 1, 1);
+                // The argument pass reads this view's counters.
+                uavBarrier(cmd, r.counters);
+                cmd->SetPipelineState(r.argsPso);
+                cmd->Dispatch((view.batchCount + 63u) / 64u, 1, 1);
+            }
+            return true;
+        }
+
     } // namespace
 
     bool InstanceCull::isReady() const
@@ -142,6 +231,7 @@ namespace Dark
         m_depthIndices[1].Reset();
         m_depthCounters[0].Reset();
         m_depthCounters[1].Reset();
+        m_clearPso.Reset();
         if (!device)
             return;
 
@@ -191,6 +281,7 @@ namespace Dark
         m_depthCounters[1]->SetName(L"DrawListBatchCountersDepth1");
         m_depthIndexState[0] = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         m_depthIndexState[1] = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        m_clearPso           = createClearPso(device, m_root.Get(), "InstanceCull");
     }
 
     bool InstanceCull::createShaderVisibleHeap(ID3D12Device* device)
@@ -335,6 +426,57 @@ namespace Dark
         if (frameSlot >= kFrameSlots)
             return nullptr;
         return m_indices[frameSlot].Get();
+    }
+
+    bool InstanceCull::asyncDepthReady() const
+    {
+        return isReady() && depthSetReady() && m_clearPso != nullptr;
+    }
+
+    ID3D12Resource* InstanceCull::depthIndexResource(uint32_t frameSlot) const
+    {
+        return frameSlot < kFrameSlots ? m_depthIndices[frameSlot].Get() : nullptr;
+    }
+
+    ID3D12Resource* InstanceCull::depthCounterResource(uint32_t frameSlot) const
+    {
+        return frameSlot < kFrameSlots ? m_depthCounters[frameSlot].Get() : nullptr;
+    }
+
+    uint64_t InstanceCull::indexBytes()
+    {
+        return static_cast<uint64_t>(kMaxStaticViews) * kMaxStaticItems * sizeof(uint32_t);
+    }
+
+    uint64_t InstanceCull::counterBytes()
+    {
+        return static_cast<uint64_t>(kMaxStaticViews) * kMaxBatches * sizeof(uint32_t);
+    }
+
+    bool InstanceCull::dispatchDepthDeclared(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, D3D12_GPU_VIRTUAL_ADDRESS aabbVA, D3D12_GPU_VIRTUAL_ADDRESS gbufferRecordsVA,
+                                             D3D12_GPU_VIRTUAL_ADDRESS depthRecordsVA, ID3D12Resource* args, const CullViewDesc* views, uint32_t viewCount, bool updateStates)
+    {
+        if (!asyncDepthReady() || frameSlot >= kFrameSlots)
+            return false;
+        DeclaredCull r;
+        r.root        = m_root.Get();
+        r.clear       = m_clearPso.Get();
+        r.compact     = m_compact.Get();
+        r.argsPso     = m_argsPso.Get();
+        r.indices     = m_depthIndices[frameSlot].Get();
+        r.counters    = m_depthCounters[frameSlot].Get();
+        r.args        = args;
+        r.aabbs       = aabbVA;
+        r.gbuffer     = gbufferRecordsVA;
+        r.depth       = depthRecordsVA;
+        r.indexStride = kMaxStaticItems;
+        r.batchStride = kMaxBatches;
+        if (!recordDeclaredCull(cmd, r, views, viewCount))
+            return false;
+        // The legacy depth dispatch starts from the state the shadow passes left: their declared read.
+        if (updateStates)
+            m_depthIndexState[frameSlot] = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        return true;
     }
 
     bool InstanceCull::dispatch(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, D3D12_GPU_VIRTUAL_ADDRESS aabbVA, D3D12_GPU_VIRTUAL_ADDRESS gbufferRecordsVA, D3D12_GPU_VIRTUAL_ADDRESS depthRecordsVA, ID3D12Resource* args, D3D12_RESOURCE_STATES& argState, const CullViewDesc* views, uint32_t viewCount, CullResourceSet set)
@@ -513,6 +655,7 @@ namespace Dark
         m_depthCounters[1].Reset();
         m_depthArgs[0].Reset();
         m_depthArgs[1].Reset();
+        m_clearPso.Reset();
         if (!device)
             return;
 
@@ -570,6 +713,7 @@ namespace Dark
         m_depthArgState[1]   = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         m_depthIndexState[0] = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         m_depthIndexState[1] = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        m_clearPso           = createClearPso(device, m_root.Get(), "SkinnedInstanceCull");
     }
 
     bool SkinnedInstanceCull::createShaderVisibleHeap(ID3D12Device* device)
@@ -794,6 +938,67 @@ namespace Dark
     UINT64 SkinnedInstanceCull::argumentOffset(uint32_t viewIndex, uint32_t batchIndex)
     {
         return (static_cast<UINT64>(viewIndex) * kStride + batchIndex) * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
+    }
+
+    bool SkinnedInstanceCull::asyncDepthReady() const
+    {
+        return isReady() && depthSetReady() && m_clearPso != nullptr;
+    }
+
+    ID3D12Resource* SkinnedInstanceCull::depthIndexResource(uint32_t frameSlot) const
+    {
+        return frameSlot < kFrameSlots ? m_depthIndices[frameSlot].Get() : nullptr;
+    }
+
+    ID3D12Resource* SkinnedInstanceCull::depthCounterResource(uint32_t frameSlot) const
+    {
+        return frameSlot < kFrameSlots ? m_depthCounters[frameSlot].Get() : nullptr;
+    }
+
+    uint64_t SkinnedInstanceCull::indexBytes()
+    {
+        return static_cast<uint64_t>(kMaxStaticViews) * kStride * sizeof(uint32_t);
+    }
+
+    uint64_t SkinnedInstanceCull::counterBytes()
+    {
+        return static_cast<uint64_t>(kMaxStaticViews) * kStride * sizeof(uint32_t);
+    }
+
+    uint64_t SkinnedInstanceCull::argumentBytes()
+    {
+        return static_cast<uint64_t>(kMaxStaticViews) * kStride * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
+    }
+
+    bool SkinnedInstanceCull::dispatchDepthDeclared(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, const CullViewDesc* views, uint32_t viewCount, bool updateStates)
+    {
+        if (!asyncDepthReady() || frameSlot >= kFrameSlots)
+            return false;
+        const D3D12_GPU_VIRTUAL_ADDRESS base = slotBase(frameSlot);
+        if (base == 0)
+            return false;
+        DeclaredCull r;
+        r.root        = m_root.Get();
+        r.clear       = m_clearPso.Get();
+        r.compact     = m_compact.Get();
+        r.argsPso     = m_argsPso.Get();
+        r.indices     = m_depthIndices[frameSlot].Get();
+        r.counters    = m_depthCounters[frameSlot].Get();
+        r.args        = m_depthArgs[frameSlot].Get();
+        r.aabbs       = base;
+        r.gbuffer     = base + kSkinnedAabbBytes;
+        r.depth       = base + kSkinnedAabbBytes + kSkinnedRecordBytes;
+        r.indexStride = kStride;
+        r.batchStride = kStride;
+        if (!recordDeclaredCull(cmd, r, views, viewCount))
+            return false;
+        // The legacy depth dispatch starts from the states the shadow passes left: their declared reads.
+        if (updateStates)
+        {
+            m_depthArgState[frameSlot]   = D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
+            m_depthIndexState[frameSlot] = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        }
+        return true;
     }
 
     bool SkinnedInstanceCull::dispatch(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, const CullViewDesc* views, uint32_t viewCount, CullResourceSet set)

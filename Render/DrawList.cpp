@@ -1115,6 +1115,82 @@ void DrawList::armResourceSet(uint32_t firstView, uint32_t endView, CullResource
         m_resourceSet[i] = set;
 }
 
+uint32_t DrawList::gatherCullViews(const RenderPassKind* pass, uint32_t firstView, uint32_t endView, CullViewDesc* views) const
+{
+    compile();
+    uint32_t       viewCount = 0;
+    const uint32_t itemCount = static_cast<uint32_t>(m_items.size());
+    for (uint32_t i = firstView; i < endView && i < kMaxStaticViews; ++i)
+    {
+        const ViewSlot& slot = m_views[i];
+        if (!slot.built || !slot.gpu)
+            continue;
+        if (pass && slot.pass != *pass)
+            continue;
+        const uint32_t batches = (slot.pass == RenderPassKind::Depth) ? static_cast<uint32_t>(m_depth.size()) : static_cast<uint32_t>(m_gbuffer.size());
+        if (batches == 0 || batches > kMaxBatches)
+            continue;
+        CullViewDesc& desc = views[viewCount++];
+        desc.viewIndex     = i;
+        desc.batchCount    = batches;
+        desc.itemCount     = itemCount;
+        desc.useDepthBatch = slot.pass == RenderPassKind::Depth ? 1u : 0u;
+        std::memcpy(desc.planes, slot.planes, sizeof(desc.planes));
+    }
+    return viewCount;
+}
+
+bool DrawList::asyncShadowCullReady() const
+{
+    return m_gpuCull && cullReady() && m_gpu && m_gpu->cullUpload && depthResourceSetReady() && m_cull->asyncDepthReady();
+}
+
+uint32_t DrawList::shadowCullViews(CullViewDesc* out, uint32_t capacity, uint32_t skipBegin, uint32_t skipEnd) const
+{
+    if (!out || capacity < kMaxStaticViews || !asyncShadowCullReady())
+        return 0;
+    const RenderPassKind depth = RenderPassKind::Depth;
+    const uint32_t       all   = gatherCullViews(&depth, 0, kMaxStaticViews, out);
+    uint32_t             kept  = 0;
+    for (uint32_t i = 0; i < all; ++i)
+        if (out[i].viewIndex < skipBegin || out[i].viewIndex >= skipEnd)
+            out[kept++] = out[i];
+    return kept;
+}
+
+CullDepthBuffers DrawList::depthCullBuffers() const
+{
+    CullDepthBuffers out;
+    if (!asyncShadowCullReady())
+        return out;
+    const uint32_t frameSlot = m_frameIndex % kUploadSlots;
+    out.args                 = { m_gpu->depthArgs[frameSlot].Get(), static_cast<uint64_t>(kMaxStaticViews) * kMaxBatches * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS) };
+    out.indices              = { m_cull->depthIndexResource(frameSlot), InstanceCull::indexBytes() };
+    out.counters             = { m_cull->depthCounterResource(frameSlot), InstanceCull::counterBytes() };
+    return out;
+}
+
+bool DrawList::dispatchShadowCullDeclared(ID3D12GraphicsCommandList* cmd, uint32_t skipBegin, uint32_t skipEnd, bool updateStates)
+{
+    CullViewDesc   views[kMaxStaticViews];
+    const uint32_t viewCount = shadowCullViews(views, kMaxStaticViews, skipBegin, skipEnd);
+    if (!cmd || viewCount == 0)
+        return false;
+    const uint32_t                  frameSlot = m_frameIndex % kUploadSlots;
+    const D3D12_GPU_VIRTUAL_ADDRESS base      = m_gpu->cullUpload->GetGPUVirtualAddress() + static_cast<UINT64>(frameSlot) * kCullSlotBytes;
+    if (!m_cull->dispatchDepthDeclared(cmd, frameSlot, base, base + kCullAabbBytes, base + kCullAabbBytes + kCullRecordBytes, m_gpu->depthArgs[frameSlot].Get(), views, viewCount, updateStates))
+        return false;
+    for (uint32_t i = 0; i < viewCount; ++i)
+    {
+        m_cullDispatched[views[i].viewIndex] = true;
+        m_resourceSet[views[i].viewIndex]    = CullResourceSet::Depth;
+    }
+    // The legacy depth dispatch starts from the state the shadow passes left: their declared read.
+    if (updateStates)
+        m_gpu->depthArgState[frameSlot] = D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
+    return true;
+}
+
 bool DrawList::dispatchCull(ID3D12GraphicsCommandList* cmd, const RenderPassKind* pass, bool profile, CullResourceSet set, uint32_t firstView, uint32_t endView)
 {
     if (!cmd || !m_gpuCull || !cullReady() || !m_gpu || !m_gpu->cullUpload)
@@ -1126,27 +1202,8 @@ bool DrawList::dispatchCull(ID3D12GraphicsCommandList* cmd, const RenderPassKind
     if (firstView >= endView)
         return false;
 
-    compile();
-    CullViewDesc views[kMaxStaticViews];
-    uint32_t viewCount = 0;
-    const uint32_t itemCount = static_cast<uint32_t>(m_items.size());
-    for (uint32_t i = firstView; i < endView; ++i)
-    {
-        const ViewSlot& slot = m_views[i];
-        if (!slot.built || !slot.gpu)
-            continue;
-        if (pass && slot.pass != *pass)
-            continue;
-        const uint32_t batches = (slot.pass == RenderPassKind::Depth) ? static_cast<uint32_t>(m_depth.size()) : static_cast<uint32_t>(m_gbuffer.size());
-        if (batches == 0 || batches > kMaxBatches)
-            continue;
-        CullViewDesc& desc  = views[viewCount++];
-        desc.viewIndex      = i;
-        desc.batchCount     = batches;
-        desc.itemCount      = itemCount;
-        desc.useDepthBatch  = slot.pass == RenderPassKind::Depth ? 1u : 0u;
-        std::memcpy(desc.planes, slot.planes, sizeof(desc.planes));
-    }
+    CullViewDesc   views[kMaxStaticViews];
+    const uint32_t viewCount = gatherCullViews(pass, firstView, endView, views);
     if (viewCount == 0)
         return false;
 

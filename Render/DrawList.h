@@ -68,6 +68,18 @@ public:
     ID3D12Resource* argumentResource(uint32_t frameSlot) const;
     ID3D12Resource* cullIndexResource(uint32_t frameSlot) const;
 
+    // The shadow-view cull as a declared graph pass (the async compute queue): the GPU depth views
+    // outside [skipBegin, skipEnd) (the shadow worker's cascades) into the depth set. The caller
+    // imports depthCullBuffers() and declares them (counters, indices and arguments Uav for the
+    // cull; arguments IndirectArgs and indices read by the shadow passes). The dispatch changes no
+    // resource state; `updateStates` records the states the shadow passes leave for the legacy
+    // dispatch (false while the worker owns that tracking). It marks its views culled into the
+    // depth set, so recordDepth reads them from there.
+    bool             asyncShadowCullReady() const;
+    uint32_t         shadowCullViews(CullViewDesc* out, uint32_t capacity, uint32_t skipBegin = 0, uint32_t skipEnd = 0) const;
+    CullDepthBuffers depthCullBuffers() const;
+    bool             dispatchShadowCullDeclared(ID3D12GraphicsCommandList* cmd, uint32_t skipBegin, uint32_t skipEnd, bool updateStates);
+
     // One primitive or editor prop. False when the cap is hit or the kind is not static.
     bool     submit(const RenderItem& item);
     uint32_t mark() const;
@@ -128,6 +140,7 @@ private:
     bool setupIndirect(ID3D12Device* device, GpuUploads& gpu);
     void setupCull(ID3D12Device* device, GpuUploads& gpu);
     bool copyViewArgs(ID3D12GraphicsCommandList* cmd, ViewId view) const;
+    uint32_t gatherCullViews(const RenderPassKind* pass, uint32_t firstView, uint32_t endView, CullViewDesc* views) const;
 
     uint32_t m_frameIndex = 0;
     bool     m_indirect   = true;

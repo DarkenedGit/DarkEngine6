@@ -498,8 +498,10 @@ namespace Dark
 
     void SkinnedInstanceBuffer::beginFrame(uint32_t frameIndex)
     {
-        m_frameIndex = frameIndex;
-        m_culledMask = 0;
+        m_frameIndex   = frameIndex;
+        m_culledMask   = 0;
+        m_cullUploaded = false;
+        m_cullUploadOk = false;
         m_depthCulledMask.store(0, std::memory_order_relaxed);
         m_parts.clear();
         m_poseKeys.clear();
@@ -896,30 +898,9 @@ namespace Dark
         if (!cmd || !cullReady() || !views || viewCount == 0)
             return false;
 
-        compile();
-        const uint32_t parts = static_cast<uint32_t>(m_cullAabbs.size());
-        const uint32_t gb    = static_cast<uint32_t>(m_gbuffer.size());
-        const uint32_t db    = static_cast<uint32_t>(m_depth.size());
-
-        CullViewDesc local[kMaxStaticViews];
-        uint32_t     localCount = 0;
-        uint32_t     mask       = 0;
-        for (uint32_t i = 0; i < viewCount && localCount < kMaxStaticViews; ++i)
-        {
-            if (views[i].viewIndex >= kMaxStaticViews)
-                continue;
-            const uint32_t batches = views[i].useDepthBatch != 0 ? db : gb;
-            if (batches == 0 || batches > SkinnedInstanceCull::kStride)
-                continue;
-            const uint32_t bit = 1u << views[i].viewIndex;
-            if ((mask & bit) != 0)
-                continue;
-            CullViewDesc desc   = views[i];
-            desc.batchCount     = batches;
-            desc.itemCount      = parts;
-            local[localCount++] = desc;
-            mask |= bit;
-        }
+        CullViewDesc   local[kMaxStaticViews];
+        uint32_t       mask       = 0;
+        const uint32_t localCount = prepareCullViews(views, viewCount, ViewKind::All, local, mask);
         if (localCount == 0)
             return false;
 
@@ -931,6 +912,113 @@ namespace Dark
         else
             m_culledMask |= mask;
         return true;
+    }
+
+    uint32_t SkinnedInstanceBuffer::prepareCullViews(const CullViewDesc* views, uint32_t viewCount, ViewKind kind, CullViewDesc* out, uint32_t& mask) const
+    {
+        mask = 0;
+        if (!views || !out)
+            return 0;
+        compile();
+        const uint32_t parts = static_cast<uint32_t>(m_cullAabbs.size());
+        const uint32_t gb    = static_cast<uint32_t>(m_gbuffer.size());
+        const uint32_t db    = static_cast<uint32_t>(m_depth.size());
+        uint32_t       count = 0;
+        for (uint32_t i = 0; i < viewCount && count < kMaxStaticViews; ++i)
+        {
+            if (views[i].viewIndex >= kMaxStaticViews)
+                continue;
+            const bool depth = views[i].useDepthBatch != 0;
+            if ((kind == ViewKind::Camera && depth) || (kind == ViewKind::Depth && !depth))
+                continue;
+            const uint32_t batches = depth ? db : gb;
+            if (batches == 0 || batches > SkinnedInstanceCull::kStride)
+                continue;
+            const uint32_t bit = 1u << views[i].viewIndex;
+            if ((mask & bit) != 0)
+                continue;
+            CullViewDesc desc = views[i];
+            desc.batchCount   = batches;
+            desc.itemCount    = parts;
+            out[count++]      = desc;
+            mask |= bit;
+        }
+        return count;
+    }
+
+    bool SkinnedInstanceBuffer::uploadCullFrameOnce()
+    {
+        if (!m_cullUploaded)
+        {
+            m_cullUploaded = true;
+            m_cullUploadOk = uploadCullFrame();
+        }
+        return m_cullUploadOk;
+    }
+
+    bool SkinnedInstanceBuffer::asyncShadowCullReady() const
+    {
+        return cullReady() && m_cull->asyncDepthReady();
+    }
+
+    uint32_t SkinnedInstanceBuffer::shadowCullViewCount(const CullViewDesc* views, uint32_t viewCount) const
+    {
+        if (!asyncShadowCullReady())
+            return 0;
+        CullViewDesc local[kMaxStaticViews];
+        uint32_t     mask = 0;
+        return prepareCullViews(views, viewCount, ViewKind::Depth, local, mask);
+    }
+
+    CullDepthBuffers SkinnedInstanceBuffer::depthCullBuffers() const
+    {
+        CullDepthBuffers out;
+        if (!asyncShadowCullReady())
+            return out;
+        const uint32_t slot = m_frameIndex % kFrameSlots;
+        out.args            = { m_cull->argumentResource(slot, CullResourceSet::Depth), SkinnedInstanceCull::argumentBytes() };
+        out.indices         = { m_cull->depthIndexResource(slot), SkinnedInstanceCull::indexBytes() };
+        out.counters        = { m_cull->depthCounterResource(slot), SkinnedInstanceCull::counterBytes() };
+        return out;
+    }
+
+    bool SkinnedInstanceBuffer::dispatchShadowCullDeclared(ID3D12GraphicsCommandList* cmd, const CullViewDesc* views, uint32_t viewCount, bool updateStates)
+    {
+        if (!cmd || !asyncShadowCullReady())
+            return false;
+        CullViewDesc   local[kMaxStaticViews];
+        uint32_t       mask  = 0;
+        const uint32_t count = prepareCullViews(views, viewCount, ViewKind::Depth, local, mask);
+        if (count == 0 || !uploadCullFrameOnce())
+            return false;
+        if (!m_cull->dispatchDepthDeclared(cmd, m_frameIndex % kFrameSlots, local, count, updateStates))
+            return false;
+        m_depthCulledMask.fetch_or(mask, std::memory_order_release);
+        return true;
+    }
+
+    bool SkinnedInstanceBuffer::dispatchCameraCull(ID3D12GraphicsCommandList* cmd, const CullViewDesc* views, uint32_t viewCount)
+    {
+        if (!cmd || !cullReady())
+            return false;
+        CullViewDesc   local[kMaxStaticViews];
+        uint32_t       mask  = 0;
+        const uint32_t count = prepareCullViews(views, viewCount, ViewKind::Camera, local, mask);
+        if (count == 0 || !uploadCullFrameOnce())
+            return false;
+        return dispatchPreparedCull(cmd, local, count, CullResourceSet::Camera);
+    }
+
+    bool SkinnedInstanceBuffer::dispatchShadowCullLegacy(ID3D12GraphicsCommandList* cmd, const CullViewDesc* views, uint32_t viewCount)
+    {
+        if (!cmd || !cullReady())
+            return false;
+        CullViewDesc   local[kMaxStaticViews];
+        uint32_t       mask  = 0;
+        const uint32_t count = prepareCullViews(views, viewCount, ViewKind::Depth, local, mask);
+        if (count == 0 || !uploadCullFrameOnce())
+            return false;
+        return dispatchPreparedCull(cmd, local, count, CullResourceSet::Camera);
     }
 
     bool SkinnedInstanceBuffer::dispatchCull(ID3D12GraphicsCommandList* cmd, const CullViewDesc* views, uint32_t viewCount)

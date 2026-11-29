@@ -106,6 +106,22 @@ public:
     ID3D12Resource* cullArgumentResource(uint32_t frameSlot) const;
     ID3D12Resource* cullIndexResource(uint32_t frameSlot) const;
 
+    // uploadCullFrame at most once per frame (beginFrame resets it); the result of that upload.
+    bool uploadCullFrameOnce();
+
+    // The split cull: the camera views on the main list, the depth views as a declared graph pass
+    // into the depth set (DrawList's shadow-view cull; the caller imports depthCullBuffers()).
+    // `views` is the static list's exported GPU views, less any the caller leaves out; each call
+    // takes its own kind of view. The dispatches upload once per frame; none zeros a mask
+    // (beginFrame does). `updateStates` as DrawList::dispatchShadowCullDeclared.
+    bool             asyncShadowCullReady() const;
+    uint32_t         shadowCullViewCount(const CullViewDesc* views, uint32_t viewCount) const;
+    CullDepthBuffers depthCullBuffers() const;
+    bool             dispatchShadowCullDeclared(ID3D12GraphicsCommandList* cmd, const CullViewDesc* views, uint32_t viewCount, bool updateStates);
+    bool             dispatchCameraCull(ID3D12GraphicsCommandList* cmd, const CullViewDesc* views, uint32_t viewCount);
+    // The depth views into the camera set on `cmd`, with the legacy states (the split cull's fallback).
+    bool             dispatchShadowCullLegacy(ID3D12GraphicsCommandList* cmd, const CullViewDesc* views, uint32_t viewCount);
+
     void recordGBuffer(ID3D12GraphicsCommandList* cmd, GpuResourceCache& gpu, StaticPopulation population, const float viewProj[16], const float prevViewProj[16]) const;
     void recordDepth(ID3D12GraphicsCommandList* cmd, uint32_t viewIndex, const float lightViewProj[16]) const;
 
@@ -130,11 +146,21 @@ private:
     void destroy();
     void rebuildPoseKeys();
     bool indirectFor(uint32_t viewIndex, uint64_t& indexVa, ID3D12Resource*& args, ID3D12CommandSignature*& signature) const;
+    enum class ViewKind : uint8_t
+    {
+        All,
+        Camera,
+        Depth,
+    };
+    // This list's batch counts for `views` of `kind`; one per view index. Returns the count.
+    uint32_t prepareCullViews(const CullViewDesc* views, uint32_t viewCount, ViewKind kind, CullViewDesc* out, uint32_t& mask) const;
 
     uint32_t                         m_frameIndex = 0;
     uint32_t                         m_culledMask = 0;
     // Separate word so the shadow worker can OR depth views while main ORs the camera set.
     std::atomic<uint32_t>            m_depthCulledMask{0};
+    bool                             m_cullUploaded = false;
+    bool                             m_cullUploadOk = false;
     std::vector<Part>                m_parts;
     std::vector<const AnimPose*>     m_poseKeys;
     mutable bool                     m_compiled = false;
