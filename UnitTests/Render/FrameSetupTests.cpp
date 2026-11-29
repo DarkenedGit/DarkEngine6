@@ -8,6 +8,7 @@
 #include "Render/GBufferInputs.h"
 #include "Render/HdrDrawInputs.h"
 #include "Render/LightingInputs.h"
+#include "Render/SceneBuffers.h"
 #include "Render/ShadowInputs.h"
 #include "RenderGraphTestUtil.h"
 
@@ -355,6 +356,7 @@ namespace
         bool            shadowRequested = false;
         bool            localRequested  = false;
         bool            strictReader    = false; // Lighting reads GTAO's compose with read(), not tryRead
+        bool            postRegistered  = false; // no transient heap: DE.HdrPost is registered and imported
 
         bool run(double seconds)
         {
@@ -370,6 +372,8 @@ namespace
             for (uint32_t r = 0; r < kRenderResourceCount; ++r)
             {
                 const auto res = static_cast<RenderResource>(r);
+                if (res == RenderResource::Post && !postRegistered)
+                    continue; // FrameComposer imports Post only when it is registered
                 features.importResource(g, res, fakeResource(r), absTex(1280, 720, res == RenderResource::Depth ? Rg::Test::kD32 : Rg::Test::kRgba16F), Rg::Layout::RenderTarget);
             }
             gtaoRequested   = !setup.disabled.has(EnginePass::Gtao);
@@ -607,6 +611,8 @@ namespace
             Rg::TextureHandle hdr  = b.handle(RenderResource::Hdr);
             Rg::TextureHandle post = b.handle(RenderResource::Post);
             Rg::TextureHandle swap = b.handle(RenderResource::Swap);
+            // As addPostPasses: without the import, Post's first writer creates the transient.
+            const auto postTarget = [&post](Rg::PassBuilder& pb) { return post.valid() ? post : pb.create(SceneBuffers::kPostName, SceneBuffers::postDesc()); };
             if (!setup.disabled.has(EnginePass::AutoExposure))
             {
                 b.addPass<Rg::NoData>(
@@ -638,7 +644,7 @@ namespace
                         pb.read(hdr, Rg::Use::PixelSrv);
                         if (histPrev.valid())
                             pb.read(histPrev, Rg::Use::PixelSrv);
-                        post    = pb.write(post, Rg::Use::RenderTarget);
+                        post    = pb.write(postTarget(pb), Rg::Use::RenderTarget);
                         histOut = pb.write(histCurr, Rg::Use::RenderTarget);
                     },
                     [](Rg::PassContext&, const Rg::NoData&) {});
@@ -654,7 +660,7 @@ namespace
                     [&](Rg::PassBuilder& pb, Rg::NoData&)
                     {
                         pb.read(src, Rg::Use::PixelSrv);
-                        dst = pb.write(dst, Rg::Use::RenderTarget);
+                        dst = pb.write(taaRequested ? dst : postTarget(pb), Rg::Use::RenderTarget);
                     },
                     [](Rg::PassContext&, const Rg::NoData&) {});
                 b.set(taaRequested ? RenderResource::Hdr : RenderResource::Post, dst);
@@ -881,6 +887,58 @@ TEST(FrameSetup, DisabledRemainingPassesDropWorkAndKeepTheHdrClear)
     EXPECT_EQ(f.graph.findPass("Post.AutoExposure.Reduce"), Rg::kNoPass);
     EXPECT_NE(f.graph.findPass("Post.Tonemap"), Rg::kNoPass);
     EXPECT_TRUE(f.features.orderOk());
+}
+
+TEST(FrameSetup, PostIsATransientWrittenByTaa)
+{
+    SetupFrame f;
+    Hook       h;
+    ASSERT_TRUE(f.hooks.add(&h));
+    ASSERT_TRUE(f.run(0.0)) << errorText(f.graph);
+    const uint32_t post = f.graph.findResource(SceneBuffers::kPostName);
+    ASSERT_NE(post, Rg::kInvalidIndex);
+    const Rg::ResourceInfo info = f.graph.resourceInfo(post);
+    EXPECT_EQ(info.lifetime, Rg::Lifetime::Transient);
+    EXPECT_TRUE(info.used);
+    const std::vector<Rg::BarrierRec> recs = Rg::Test::barriersFor(f.graph, SceneBuffers::kPostName);
+    ASSERT_FALSE(recs.empty());
+    EXPECT_EQ(recs[0].pass, f.graph.findPass("Post.Taa"));
+    EXPECT_TRUE(recs[0].discard);
+    EXPECT_EQ(f.graph.findResource("Post"), Rg::kInvalidIndex); // nothing imported
+
+    // Motion blur without TAA writes Post for Tonemap instead.
+    h.disable = kTaa;
+    ASSERT_TRUE(f.run(1.0)) << errorText(f.graph);
+    const std::vector<Rg::BarrierRec> mb = Rg::Test::barriersFor(f.graph, SceneBuffers::kPostName);
+    ASSERT_FALSE(mb.empty());
+    EXPECT_EQ(mb[0].pass, f.graph.findPass("Post.MotionBlur"));
+    EXPECT_EQ(mb.back().pass, f.graph.findPass("Post.Tonemap"));
+}
+
+TEST(FrameSetup, NoPostWhenTaaAndMotionBlurAreOff)
+{
+    SetupFrame f;
+    Hook       h;
+    ASSERT_TRUE(f.hooks.add(&h));
+    h.disable = kTaa | kMb;
+    ASSERT_TRUE(f.run(0.0)) << errorText(f.graph);
+    EXPECT_EQ(f.graph.findResource(SceneBuffers::kPostName), Rg::kInvalidIndex);
+    EXPECT_NE(f.graph.findPass("Post.Tonemap"), Rg::kNoPass); // the frame still tonemaps HDR
+    EXPECT_TRUE(f.features.orderOk());
+}
+
+TEST(FrameSetup, WithoutTheTransientHeapTaaWritesTheRegisteredPost)
+{
+    SetupFrame f;
+    f.postRegistered = true;
+    Hook h;
+    ASSERT_TRUE(f.hooks.add(&h));
+    ASSERT_TRUE(f.run(0.0)) << errorText(f.graph);
+    EXPECT_EQ(f.graph.findResource(SceneBuffers::kPostName), Rg::kInvalidIndex);
+    const uint32_t post = f.graph.findResource("Post");
+    ASSERT_NE(post, Rg::kInvalidIndex);
+    EXPECT_EQ(f.graph.resourceInfo(post).lifetime, Rg::Lifetime::Imported);
+    EXPECT_TRUE(f.graph.resourceInfo(post).used);
 }
 
 TEST(FrameSetup, EmptyHookLeavesNewlyHonouredPassesOn)

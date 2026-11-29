@@ -1117,8 +1117,14 @@ void SceneRenderer::addPostPasses(FeatureBuilder& b, Renderer& renderer, const M
         return;
     }
 
+    // Post is imported only when it is registered (no transient heap). Otherwise its first writer, TAA
+    // or motion blur without TAA, creates the per-frame transient; with neither there is no Post.
+    const bool postReady  = post.valid() || (renderer.targets() && renderer.targets()->transientsReady());
+    const auto postTarget = [&post](PassBuilder& pb) { return post.valid() ? post : pb.create(SceneBuffers::kPostName, SceneBuffers::postDesc()); };
+
     // The umbrella profiler scope opens in the first pass and closes in Tonemap (always last). No
-    // pass here can be culled: each writes an import, a history or the readback (SideEffect).
+    // pass here can be culled: each writes an import, a history, the readback (SideEffect) or the
+    // Post that Tonemap reads.
     bool postScopeOpen = false;
     auto openPost      = [&postScopeOpen]() {
         const bool first = !postScopeOpen;
@@ -1249,7 +1255,7 @@ void SceneRenderer::addPostPasses(FeatureBuilder& b, Renderer& renderer, const M
     bool                 usedPostHdr = false;
     const HistoryView    taaHistory  = wantsTaa(renderer) && renderer.targets() ? renderer.targets()->historyView(m_taaHistory) : HistoryView{};
     const TextureHandle  histCurr    = b.handle(R::TaaHistory);
-    const bool           useTaa      = taaHistory.valid() && histCurr.valid() && post.valid() && velocity.valid();
+    const bool           useTaa      = taaHistory.valid() && histCurr.valid() && postReady && velocity.valid();
     if (useTaa)
     {
         TaaSettings taa{};
@@ -1275,7 +1281,7 @@ void SceneRenderer::addPostPasses(FeatureBuilder& b, Renderer& renderer, const M
                 d.prev     = histPrev.valid() ? pb.read(histPrev, Use::PixelSrv) : TextureHandle{};
                 d.velocity = pb.read(velocity, Use::PixelSrv);
                 d.depth    = pb.read(depth, Use::PixelSrv);
-                d.post = post = pb.write(post, Use::RenderTarget);
+                d.post = post = pb.write(postTarget(pb), Use::RenderTarget);
                 d.hist = histOut = pb.write(histCurr, Use::RenderTarget);
             },
             [pipe, taa, matrices, resetPrev, width, height, openP](PassContext& c, const Taa& d) {
@@ -1300,8 +1306,7 @@ void SceneRenderer::addPostPasses(FeatureBuilder& b, Renderer& renderer, const M
         markHistoryUnwritten(m_taaHistory, "Taa");
 
     // ---- Motion blur: post -> scene HDR after TAA, scene HDR -> post without it.
-    const bool useMb = !holdTemporal && renderer.debugState().motionBlur && !m_setup.disabled.has(EnginePass::MotionBlur)
-                    && m_motionBlur.isValid() && velocity.valid() && post.valid();
+    const bool useMb = !holdTemporal && renderer.debugState().motionBlur && !m_setup.disabled.has(EnginePass::MotionBlur) && m_motionBlur.isValid() && velocity.valid() && postReady;
     if (useMb)
     {
         MotionBlurSettings mb{};
@@ -1323,7 +1328,7 @@ void SceneRenderer::addPostPasses(FeatureBuilder& b, Renderer& renderer, const M
                 d.src      = pb.read(src, Use::PixelSrv);
                 d.velocity = pb.read(velocity, Use::PixelSrv);
                 d.depth    = pb.read(depth, Use::PixelSrv);
-                d.dst = dst = pb.write(dst, Use::RenderTarget);
+                d.dst = dst = pb.write(useTaa ? dst : postTarget(pb), Use::RenderTarget);
             },
             [pipe, mb, matrices, width, height, openP](PassContext& c, const Mb& d) {
                 if (openP)

@@ -153,12 +153,13 @@ namespace Dark
         m_ids[kAlbedo]   = targets.registerTexture("DE.GBuffer.Albedo", desc(DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM, kAlbedoClear, true));
         m_ids[kAttrib]   = targets.registerTexture("DE.GBuffer.Attrib", desc(DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, kAttribClear, true));
         m_ids[kVelocity] = targets.registerTexture("DE.GBuffer.Velocity", desc(DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R16G16_FLOAT, kVelocityClear, false));
-        m_ids[kPost]     = targets.registerTexture("DE.HdrPost", desc(rgba16, rgba16, rgba16, kPostClear, false));
+        const bool registerPost = registersPost(targets.transientsReady());
+        m_ids[kPost]            = registerPost ? targets.registerTexture(kPostName, desc(rgba16, rgba16, rgba16, kPostClear, false)) : Rg::TargetId{};
         m_ids[kAo]         = targets.registerTexture("DE.GBuffer.Ao", desc(DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8_UNORM, kAoClear, false));
         m_ids[kSurfaceTag] = targets.registerTexture("DE.GBuffer.SurfaceTag", desc(DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_R8G8_UNORM, kSurfaceTagClear, false));
-        for (const Rg::TargetId& id : m_ids)
+        for (uint32_t slot = 0; slot < kSlotCount; ++slot)
         {
-            if (!id.valid())
+            if (!m_ids[slot].valid() && (slot != kPost || registerPost))
             {
                 reset();
                 return false;
@@ -169,7 +170,8 @@ namespace Dark
             reset();
             return false;
         }
-        DE_LOG_INFO(LogCategory::Render, "SceneBuffers: HDR {}x{} + G-buffer + velocity + post + SurfaceTag (graph targets)", width(), height());
+        DE_LOG_INFO(LogCategory::Render, "SceneBuffers: HDR {}x{} + G-buffer + velocity + SurfaceTag (graph targets); post {}", width(), height(),
+                    registerPost ? "registered (no transient heap)" : "a graph transient");
         return true;
     }
 
