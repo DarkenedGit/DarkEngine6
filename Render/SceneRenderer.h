@@ -152,6 +152,33 @@ struct CoreHdrCopy
     const char*     passName   = nullptr;
     const char*     targetName = nullptr;
     ID3D12Resource* target     = nullptr;
+    // The target's SRV, for a declared reader's table (beforePostPasses); the opaque hook ignores it.
+    D3D12_CPU_DESCRIPTOR_HANDLE srv{};
+};
+
+// The handles a host's declared passes ahead of Post use (CoreFrameInputs::beforePostPasses).
+struct CorePostInputs
+{
+    Rg::TextureHandle hdr, depth, attrib;
+    Rg::TextureHandle copy; // beforePostCopy's target after the core's copy pass; invalid without one
+};
+
+// Declares the host's passes ahead of Post while the frame is built: `fn(ctx, b, in)` adds passes that
+// declare every resource they touch and returns the HDR version its last HDR write produced, or
+// `in.hdr` when nothing wrote HDR. Held by reference like CorePassHook.
+struct CorePassDeclare
+{
+    void* ctx                                                                       = nullptr;
+    Rg::TextureHandle (*fn)(void* ctx, FeatureBuilder& b, const CorePostInputs& in) = nullptr;
+
+    template <class F> static CorePassDeclare of(F& f)
+    {
+        return { const_cast<void*>(static_cast<const void*>(&f)), [](void* c, FeatureBuilder& b, const CorePostInputs& in) { return (*static_cast<F*>(c))(b, in); } };
+    }
+    Rg::TextureHandle operator()(FeatureBuilder& b, const CorePostInputs& in) const
+    {
+        return fn(ctx, b, in);
+    }
 };
 
 // What the core features (registerCoreFeatures) read this frame. Non-owning: the host fills it
@@ -188,13 +215,19 @@ struct CoreFrameInputs
     // `beforePostName` (a literal). A hook without a name is skipped (logged once); Post still runs.
     CorePassHook beforePost;
     const char*  beforePostName = nullptr;
-    // Optional, with beforePost: a registered HDR-sized target the hook samples. A declared pass named
-    // `passName` copies HDR into `target` (imported as `targetName`; both literals, no final layout)
-    // right before the hook and leaves it a copy destination; the hook records no copy and transitions
-    // it to a pixel-shader resource before sampling. When
-    // the copy cannot be declared the hook is skipped (logged once): it would read a stale copy. Post
-    // still runs.
+    // Optional, with beforePost or beforePostPasses: a registered HDR-sized target sampled ahead of
+    // Post. A declared pass named `passName` copies HDR into `target` (imported as `targetName`; both
+    // literals, no final layout). For the opaque hook the copy is left a copy destination and the hook
+    // transitions it before sampling; declared passes read `CorePostInputs::copy` and the graph plans
+    // the transition. When the copy cannot be declared the hook or passes are skipped (logged once):
+    // they would read a stale copy. Post still runs.
     CoreHdrCopy beforePostCopy;
+    // Optional, instead of beforePost: the host declares its own passes ahead of Post. When set,
+    // beforePost and beforePostName are ignored. With beforePostCopy the core's declared copy runs first
+    // and `CorePostInputs::copy` is its result; when the copy cannot be declared the passes are skipped
+    // (logged once), as for the hook. Declared passes may share resources with async compute readers;
+    // an opaque hook may not (MixedOpaqueUse).
+    CorePassDeclare beforePostPasses;
 };
 
 class SceneRenderer

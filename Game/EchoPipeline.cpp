@@ -4,8 +4,9 @@
 #include "Core/Log.h"
 #include "Game/GameShaders.h"
 #include "Math/MathHelper.h"
-#include "Render/Profile.h"
+#include "Render/HdrPassViews.h"
 #include "Render/Renderer.h"
+#include "Render/RgViews.h"
 #include "Render/ShaderCompile.h"
 
 #include <cstring>
@@ -114,7 +115,6 @@ void EchoPipeline::release()
     m_compositeRoot.Reset();
     m_snapPso.Reset();
     m_compositePso.Reset();
-    m_srvHeap.Reset();
     m_haveSnapshot       = false;
     m_snapshotGeneration = 0;
 }
@@ -163,21 +163,6 @@ bool EchoPipeline::create(ID3D12Device* device)
         return false;
     }
 
-    D3D12_DESCRIPTOR_HEAP_DESC gpuDesc{};
-    gpuDesc.NumDescriptors = kBufferedFrames * kSrvStride;
-    gpuDesc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-    gpuDesc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-
-    if (FailedHr(device->CreateDescriptorHeap(&gpuDesc, IID_PPV_ARGS(&m_srvHeap)), "CreateDescriptorHeap echo SRV"))
-    {
-        release();
-        return false;
-    }
-
-    m_gpuCpu  = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
-    m_gpu     = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
-    m_srvIncr = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
     DE_LOG_INFO(LogCategory::Render, "EchoPipeline: ready");
     return true;
 }
@@ -195,8 +180,7 @@ bool EchoPipeline::ensureTargets(Renderer& renderer)
     if (!m_snap.id.valid())
     {
         const float zero4[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-        m_snap = targets->registerTarget("DE.Echo.Snapshot", colorTargetDesc(DXGI_FORMAT_R16G16_FLOAT, Rg::TargetSize::OutputFloor, kSnapshotDivisor,
-                                                                             D3D12_RESOURCE_STATE_RENDER_TARGET, zero4));
+        m_snap = targets->registerTarget(kSnapshotName, colorTargetDesc(DXGI_FORMAT_R16G16_FLOAT, Rg::TargetSize::OutputFloor, kSnapshotDivisor, D3D12_RESOURCE_STATE_RENDER_TARGET, zero4));
     }
     if (!m_copy.id.valid())
         m_copy = targets->registerTarget(kBeautyCopyName, copyTargetDesc(DXGI_FORMAT_R16G16B16A16_FLOAT, D3D12_RESOURCE_STATE_COMMON));
@@ -208,24 +192,50 @@ ID3D12Resource* EchoPipeline::beautyCopy(Renderer& renderer)
     return ensureTargets(renderer) ? m_targets->resource(m_copy.id) : nullptr;
 }
 
-bool EchoPipeline::capture(ID3D12GraphicsCommandList* cmd, Renderer& renderer, const EchoSnapshotFrame& frame)
+D3D12_CPU_DESCRIPTOR_HANDLE EchoPipeline::beautyCopySrv(Renderer& renderer)
 {
-    if (!cmd || !m_snapPso || !m_snapRoot || !renderer.hasSceneBuffers())
-        return false;
+    return ensureTargets(renderer) ? m_targets->srv(m_copy.id) : D3D12_CPU_DESCRIPTOR_HANDLE{};
+}
+
+Rg::TextureHandle EchoPipeline::importSnapshot(Rg::RenderGraph& g, Renderer& renderer)
+{
     if (!ensureTargets(renderer))
-        return false;
-    const uint32_t snapW = m_targets->width(m_snap.id);
-    const uint32_t snapH = m_targets->height(m_snap.id);
+        return {};
+    return importTracked(g, kSnapshotName, m_targets->resource(m_snap.id), textureViews(m_targets->srv(m_snap.id), m_targets->rtv(m_snap.id)));
+}
 
-    ID3D12Device* device = renderer.device();
-    const D3D12_CPU_DESCRIPTOR_HANDLE attrib = renderer.attribSrvCpu();
-    const D3D12_CPU_DESCRIPTOR_HANDLE depth  = renderer.depthSrvCpu();
-    if (!device || attrib.ptr == 0 || depth.ptr == 0)
-        return false;
+EchoSnapshotPass EchoPipeline::declareSnapshot(Rg::PassBuilder& pb, Rg::TextureHandle attrib, Rg::TextureHandle depth, Rg::TextureHandle snapshot)
+{
+    pb.scope("Echo Snapshot", kEchoProfileColor);
+    EchoSnapshotPass d;
+    d.attrib   = pb.read(attrib, Rg::Use::PixelSrv);
+    d.depth    = pb.read(depth, Rg::Use::PixelSrv);
+    d.snapshot = pb.write(snapshot, Rg::Use::RenderTarget);
+    return d;
+}
 
-    const GpuScope snapScope(cmd, "Echo Snapshot", kEchoProfileColor);
-    renderer.bindHdr(false);
-    m_targets->transition(cmd, m_snap, D3D12_RESOURCE_STATE_RENDER_TARGET);
+EchoCompositePass EchoPipeline::declareComposite(Rg::PassBuilder& pb, Rg::TextureHandle snapshot, Rg::TextureHandle depth, Rg::TextureHandle copy, Rg::TextureHandle hdr)
+{
+    pb.scope("Echo Composite", kEchoProfileColor);
+    EchoCompositePass d;
+    d.snapshot = pb.read(snapshot, Rg::Use::PixelSrv);
+    d.depth    = pb.read(depth, Rg::Use::PixelSrv);
+    d.copy     = pb.read(copy, Rg::Use::PixelSrv);
+    d.hdr      = pb.readWrite(hdr, Rg::Use::RenderTarget);
+    return d;
+}
+
+bool EchoPipeline::drawSnapshot(Rg::PassContext& c, const EchoSnapshotPass& d, const Renderer& renderer, const EchoSnapshotFrame& frame)
+{
+    ID3D12GraphicsCommandList* const cmd = c.cmd();
+    if (!cmd || !m_snapPso || !m_snapRoot || !m_targets)
+        return false;
+    const D3D12_GPU_DESCRIPTOR_HANDLE table = rgSrvTable(c, { d.attrib, d.depth });
+    const D3D12_CPU_DESCRIPTOR_HANDLE rtv   = rgRtv(c, d.snapshot);
+    const uint32_t                    snapW = c.width(d.snapshot);
+    const uint32_t                    snapH = c.height(d.snapshot);
+    if (table.ptr == 0 || rtv.ptr == 0 || snapW == 0 || snapH == 0)
+        return false;
 
     D3D12_VIEWPORT vp{};
     vp.Width    = static_cast<float>(snapW);
@@ -234,19 +244,7 @@ bool EchoPipeline::capture(ID3D12GraphicsCommandList* cmd, Renderer& renderer, c
     const D3D12_RECT sc{ 0, 0, static_cast<LONG>(snapW), static_cast<LONG>(snapH) };
     cmd->RSSetViewports(1, &vp);
     cmd->RSSetScissorRects(1, &sc);
-    const D3D12_CPU_DESCRIPTOR_HANDLE snapRtv = m_targets->rtv(m_snap.id);
-    cmd->OMSetRenderTargets(1, &snapRtv, FALSE, nullptr);
-
-    const UINT frameSlot = renderer.frameIndex() % kBufferedFrames;
-    D3D12_CPU_DESCRIPTOR_HANDLE dst = m_gpuCpu;
-    dst.ptr += static_cast<SIZE_T>(frameSlot * kSrvStride) * m_srvIncr;
-    device->CopyDescriptorsSimple(1, dst, attrib, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-    D3D12_CPU_DESCRIPTOR_HANDLE depthDst = dst;
-    depthDst.ptr += m_srvIncr;
-    device->CopyDescriptorsSimple(1, depthDst, depth, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
-    D3D12_GPU_DESCRIPTOR_HANDLE gpu = m_gpu;
-    gpu.ptr += static_cast<SIZE_T>(frameSlot * kSrvStride) * m_srvIncr;
+    cmd->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
 
     float constants[kSnapConstantCount]{};
     std::memcpy(constants, frame.invViewProj, sizeof(float) * 16);
@@ -260,53 +258,25 @@ bool EchoPipeline::capture(ID3D12GraphicsCommandList* cmd, Renderer& renderer, c
 
     cmd->SetGraphicsRootSignature(m_snapRoot.Get());
     cmd->SetPipelineState(m_snapPso.Get());
-    ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get() };
-    cmd->SetDescriptorHeaps(1, heaps);
     cmd->SetGraphicsRoot32BitConstants(kRootConstants, kSnapConstantCount, constants, 0);
-    cmd->SetGraphicsRootDescriptorTable(kRootSrv, gpu);
+    cmd->SetGraphicsRootDescriptorTable(kRootSrv, table);
     cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     cmd->DrawInstanced(3, 1, 0, 0);
 
-    m_targets->transition(cmd, m_snap, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     m_haveSnapshot       = true;
     m_snapshotGeneration = m_targets->generation(m_snap.id);
     return true;
 }
 
-void EchoPipeline::composite(ID3D12GraphicsCommandList* cmd, Renderer& renderer, const EchoCompositeFrame& frame)
+void EchoPipeline::drawComposite(Rg::PassContext& c, const EchoCompositePass& d, const Renderer& renderer, const EchoCompositeFrame& frame) const
 {
-    if (!cmd || !m_compositePso || !m_compositeRoot || !hasSnapshot() || !renderer.hasSceneBuffers())
+    ID3D12GraphicsCommandList* const cmd = c.cmd();
+    if (!cmd || !m_compositePso || !m_compositeRoot || !hasSnapshot())
         return;
-
-    ID3D12Device* device = renderer.device();
-    ID3D12Resource* hdr  = renderer.hdr();
-    const D3D12_CPU_DESCRIPTOR_HANDLE depth = renderer.depthSrvCpu();
-    if (!device || !hdr || depth.ptr == 0 || !ensureTargets(renderer))
+    const D3D12_GPU_DESCRIPTOR_HANDLE table = rgSrvTable(c, { d.snapshot, d.depth, d.copy });
+    if (table.ptr == 0 || rgRtv(c, d.hdr).ptr == 0)
         return;
-    const uint32_t snapW = m_targets->width(m_snap.id);
-    const uint32_t snapH = m_targets->height(m_snap.id);
-
-    const GpuScope viewScope(cmd, "Echo Composite", kEchoProfileColor);
-    renderer.bindHdrColorTarget();
-    m_targets->transition(cmd, m_copy, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    m_targets->transition(cmd, m_snap, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-
-    const UINT frameSlot = renderer.frameIndex() % kBufferedFrames;
-    D3D12_CPU_DESCRIPTOR_HANDLE dst = m_gpuCpu;
-    dst.ptr += static_cast<SIZE_T>(frameSlot * kSrvStride + kCaptureSrvCount) * m_srvIncr;
-    device->CopyDescriptorsSimple(1, dst, m_targets->srv(m_snap.id), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
-    D3D12_CPU_DESCRIPTOR_HANDLE depthDst = dst;
-    depthDst.ptr += m_srvIncr;
-    device->CopyDescriptorsSimple(1, depthDst, depth, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
-    const D3D12_CPU_DESCRIPTOR_HANDLE beautyCpu = m_targets->srv(m_copy.id);
-    D3D12_CPU_DESCRIPTOR_HANDLE       beautyDst = depthDst;
-    beautyDst.ptr += m_srvIncr;
-    device->CopyDescriptorsSimple(1, beautyDst, beautyCpu, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
-    D3D12_GPU_DESCRIPTOR_HANDLE gpu = m_gpu;
-    gpu.ptr += static_cast<SIZE_T>(frameSlot * kSrvStride + kCaptureSrvCount) * m_srvIncr;
+    bindHdr(c, renderer, d.hdr);
 
     const float fullW = static_cast<float>(Math::Max(renderer.width(), 1u));
     const float fullH = static_cast<float>(Math::Max(renderer.height(), 1u));
@@ -323,15 +293,13 @@ void EchoPipeline::composite(ID3D12GraphicsCommandList* cmd, Renderer& renderer,
     constants[39] = kRangeTolerance;
     constants[40] = kEdgeMeters;
     constants[41] = frame.maxRange > 0.0f ? frame.maxRange : kRangeMeters;
-    constants[42] = static_cast<float>(snapW);
-    constants[43] = static_cast<float>(snapH);
+    constants[42] = static_cast<float>(c.width(d.snapshot));
+    constants[43] = static_cast<float>(c.height(d.snapshot));
 
     cmd->SetGraphicsRootSignature(m_compositeRoot.Get());
     cmd->SetPipelineState(m_compositePso.Get());
-    ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get() };
-    cmd->SetDescriptorHeaps(1, heaps);
     cmd->SetGraphicsRoot32BitConstants(kRootConstants, kViewConstantCount, constants, 0);
-    cmd->SetGraphicsRootDescriptorTable(kRootSrv, gpu);
+    cmd->SetGraphicsRootDescriptorTable(kRootSrv, table);
     cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     cmd->DrawInstanced(3, 1, 0, 0);
 }
