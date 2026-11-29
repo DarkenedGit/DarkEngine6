@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "applyOutputs": false,
+  "applyOutputs": true,
   "hardFlee": true,
   "fatigueIdleMul": 0.40,
   "fleeEnter": 0.75,

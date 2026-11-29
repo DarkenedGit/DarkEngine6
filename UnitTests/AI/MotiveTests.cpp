@@ -377,7 +377,7 @@ TEST(Motive, ShippedContentMatchesTheInCodeDefaults)
     tuning.fleeEnter                                                                             = 0.1f;
     tuning.color[static_cast<int>(AppraisalKind::SoundWeapon)][static_cast<int>(AffectId::Fear)] = -1.0f;
     ASSERT_TRUE(loadMotiveTuning(tuning));
-    EXPECT_FALSE(tuning.applyOutputs);
+    EXPECT_TRUE(tuning.applyOutputs);
     EXPECT_TRUE(tuning.hardFlee);
     EXPECT_NEAR(tuning.hungerRisePerSec, 0.00004f, 1.0e-8f);
     EXPECT_NEAR(tuning.hungerRecoverCalmPerSec, 0.000008f, 1.0e-9f);

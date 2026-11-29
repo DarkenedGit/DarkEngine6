@@ -175,6 +175,27 @@ TEST(Hsm, MemoryCanAssist)
     EXPECT_EQ(b.leaf(), Leaf::Assist);
 }
 
+TEST(Hsm, LoseArmsMemorySecTimesScale)
+{
+    Brain b;
+    ASSERT_TRUE(b.start());
+    EXPECT_NEAR(b.graph().paramFloat("memorySec", 0.0f), Brain::kMemorySec, 1.0e-4f);
+
+    b.setMemoryScale(1.005f);
+    b.tick(0.0f, true, false);
+    b.tick(0.0f, false, false);
+    ASSERT_EQ(b.leaf(), Leaf::Memory);
+    EXPECT_NEAR(b.memoryLeft(), Brain::kMemorySec, 1.0e-4f);
+
+    b.setMemoryScale(1.25f);
+    b.tick(0.0f, true, false);
+    ASSERT_EQ(b.leaf(), Leaf::Chase);
+    b.tick(0.0f, false, false);
+    ASSERT_EQ(b.leaf(), Leaf::Memory);
+    EXPECT_NEAR(b.memoryLeft(), Brain::kMemorySec * 1.25f, 1.0e-4f);
+    EXPECT_NEAR(b.graph().paramFloat("memorySec", 0.0f), Brain::kMemorySec, 1.0e-4f);
+}
+
 TEST(Hsm, AssistDoneThenSeeChases)
 {
     Brain b;

@@ -39,6 +39,7 @@ namespace Dark::AI
         void onAssistDone();
         void onFleeDone();
         Leaf leaf() const;
+        void setMemoryScale(float scale);
         bool restore(const std::vector<std::string>& pathNames, float memoryLeft);
         bool restoreHistoryRecord(std::string_view composite, std::string_view shallow, const std::vector<std::string>& deep);
         float      memoryLeft() const { return m_memoryLeft; }
@@ -50,6 +51,7 @@ namespace Dark::AI
 
         HsmGraphDef      m_def;
         HsmGraphInstance m_graph;
-        float            m_memoryLeft = 0.0f;
+        float            m_memoryLeft  = 0.0f;
+        float            m_memoryScale = 1.0f;
     };
 } // namespace Dark::AI
