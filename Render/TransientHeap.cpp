@@ -1,6 +1,7 @@
 #include "Render/TransientHeap.h"
 
 #include "Core/Log.h"
+#include "Render/UavFormat.h"
 
 #include <algorithm>
 #include <string>
@@ -66,6 +67,21 @@ namespace Dark
         if (depth && (usage & Rg::kUsageShaderResource) == 0)
             rd.Flags |= D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE;
         return rd;
+    }
+
+    D3D12_UNORDERED_ACCESS_VIEW_DESC transientUavDesc(const Rg::TextureDesc& desc)
+    {
+        D3D12_UNORDERED_ACCESS_VIEW_DESC ud{};
+        ud.Format         = uavViewFormat(static_cast<DXGI_FORMAT>(desc.viewFormat != 0 ? desc.viewFormat : desc.format));
+        const UINT slices = desc.arraySize == 0 ? 1u : desc.arraySize;
+        if (slices > 1)
+        {
+            ud.ViewDimension            = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
+            ud.Texture2DArray.ArraySize = slices;
+        }
+        else
+            ud.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+        return ud;
     }
 
     DXGI_FORMAT transientSrvFormat(const Rg::TextureDesc& desc)
@@ -205,6 +221,22 @@ namespace Dark
                 v.dsv         = w.ptr;
                 v.dsvReadOnly = r.ptr;
             }
+            if ((usage & Rg::kUsageUnordered) != 0)
+            {
+                const D3D12_UNORDERED_ACCESS_VIEW_DESC ud = transientUavDesc(desc);
+                if (ud.Format == DXGI_FORMAT_UNKNOWN)
+                {
+                    if (logOnce(128))
+                        DE_LOG_ERROR(LogCategory::Render, "TransientHeap: a transient with a Uav use has no UAV format (typeless, sRGB, depth or compressed); set a typed viewFormat (logs once)");
+                }
+                else
+                {
+                    // The UAV half of the CBV/SRV/UAV heap follows the kMaxTransients SRV slots.
+                    const D3D12_CPU_DESCRIPTOR_HANDLE h = cpu(srvHeap.Get(), srvStep, kMaxTransients + i);
+                    device->CreateUnorderedAccessView(res, nullptr, &ud, h);
+                    v.uav = h.ptr;
+                }
+            }
             return v;
         }
     };
@@ -237,7 +269,7 @@ namespace Dark
             return true;
         };
         if (!heap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kMaxTransients, m.rtvHeap, m.rtvStep) || !heap(D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 2 * kMaxTransients, m.dsvHeap, m.dsvStep) ||
-            !heap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kMaxTransients, m.srvHeap, m.srvStep))
+            !heap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 2 * kMaxTransients, m.srvHeap, m.srvStep))
         {
             shutdown();
             return false;

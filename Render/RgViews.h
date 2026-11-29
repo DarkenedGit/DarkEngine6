@@ -22,14 +22,15 @@ namespace Dark
         return D3D12_GPU_DESCRIPTOR_HANDLE{ ptr };
     }
 
-    inline Rg::TextureViews textureViews(D3D12_CPU_DESCRIPTOR_HANDLE srv, D3D12_CPU_DESCRIPTOR_HANDLE rtv = {}, D3D12_CPU_DESCRIPTOR_HANDLE dsv = {},
-                                         D3D12_CPU_DESCRIPTOR_HANDLE dsvReadOnly = {})
+    inline Rg::TextureViews textureViews(D3D12_CPU_DESCRIPTOR_HANDLE srv, D3D12_CPU_DESCRIPTOR_HANDLE rtv = {}, D3D12_CPU_DESCRIPTOR_HANDLE dsv = {}, D3D12_CPU_DESCRIPTOR_HANDLE dsvReadOnly = {},
+                                         D3D12_CPU_DESCRIPTOR_HANDLE uav = {})
     {
         Rg::TextureViews v;
         v.srv         = srv.ptr;
         v.rtv         = rtv.ptr;
         v.dsv         = dsv.ptr;
         v.dsvReadOnly = dsvReadOnly.ptr;
+        v.uav         = uav.ptr;
         return v;
     }
 
@@ -45,6 +46,16 @@ namespace Dark
     inline D3D12_GPU_DESCRIPTOR_HANDLE rgSrvTable(const Rg::PassContext& c, std::initializer_list<Rg::TextureHandle> hs)
     {
         return gpuHandle(c.srvTable(hs));
+    }
+    inline D3D12_CPU_DESCRIPTOR_HANDLE rgUavCpu(const Rg::PassContext& c, Rg::TextureHandle h)
+    {
+        return cpuHandle(c.uavCpu(h));
+    }
+    // The declared UAVs (Use::Uav), in order, as one table in the frame's descriptor ring (ptr 0 on
+    // failure, or when a resource has no UAV view: it was not created with UAV access).
+    inline D3D12_GPU_DESCRIPTOR_HANDLE rgUavTable(const Rg::PassContext& c, std::initializer_list<Rg::TextureHandle> hs)
+    {
+        return gpuHandle(c.uavTable(hs));
     }
     // A table of CPU views (graph views from rgSrvCpu, or views the graph does not own).
     D3D12_GPU_DESCRIPTOR_HANDLE rgTable(const Rg::PassContext& c, std::initializer_list<D3D12_CPU_DESCRIPTOR_HANDLE> cpu);

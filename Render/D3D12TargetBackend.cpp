@@ -14,6 +14,8 @@
 
 namespace Dark
 {
+    static_assert(Rg::kTargetFlagAllowUav == D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+
     namespace
     {
         constexpr uint32_t kPageSize = 64;
@@ -46,7 +48,7 @@ namespace Dark
 
         struct NativeTarget final : Rg::TargetStorage
         {
-            DescriptorLease srvLease, targetLease, readOnlyLease;
+            DescriptorLease srvLease, targetLease, readOnlyLease, uavLease;
             GpuResource     resource;
         };
 
@@ -117,6 +119,7 @@ namespace Dark
         DescriptorPool srv{ D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, L"DE.Graph.CpuSrv", {} };
         DescriptorPool rtv{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, L"DE.Graph.Rtv", {} };
         DescriptorPool dsv{ D3D12_DESCRIPTOR_HEAP_TYPE_DSV, L"DE.Graph.Dsv", {} };
+        bool           loggedUavFormat = false;
         struct Retired
         {
             uint64_t                           fence;
@@ -136,7 +139,7 @@ namespace Dark
     {
         ID3D12Device* device = m_impl->allocator.device();
         if (!device || !m_impl->allocator.valid() || extent.width == 0 || extent.height == 0 || desc.mips == 0 || desc.arraySize == 0 || desc.format == 0 || (desc.rtv && desc.dsv) ||
-            (desc.rtv && !(desc.flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) || (desc.dsv && !(desc.flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) ||
+            (desc.uav && desc.dsv) || (desc.rtv && !(desc.flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) || (desc.dsv && !(desc.flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) ||
             (desc.srv && (desc.flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE)))
         {
             DE_LOG_ERROR(LogCategory::Render, "Graph targets: invalid device/description for {}", name ? name : "<unnamed>");
@@ -152,7 +155,7 @@ namespace Dark
         rd.Format           = static_cast<DXGI_FORMAT>(desc.format);
         rd.SampleDesc       = { 1, 0 };
         rd.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-        rd.Flags            = static_cast<D3D12_RESOURCE_FLAGS>(desc.flags);
+        rd.Flags            = static_cast<D3D12_RESOURCE_FLAGS>(Rg::targetResourceFlags(desc));
 
         const DXGI_FORMAT targetFormat = static_cast<DXGI_FORMAT>(desc.targetFormat ? desc.targetFormat : desc.format);
         const DXGI_FORMAT srvFormat    = static_cast<DXGI_FORMAT>(desc.srvFormat ? desc.srvFormat : desc.format);
@@ -221,6 +224,27 @@ namespace Dark
             device->CreateDepthStencilView(target->native, &view, target->readOnlyLease.cpu());
             target->dsv         = target->targetLease.cpu().ptr;
             target->readOnlyDsv = target->readOnlyLease.cpu().ptr;
+        }
+        if (desc.uav)
+        {
+            const D3D12_UNORDERED_ACCESS_VIEW_DESC view = targetUavDesc(desc);
+            if (view.Format == DXGI_FORMAT_UNKNOWN)
+            {
+                // The target is still usable through its other views; uav stays 0, so uavTable copies nothing.
+                if (!m_impl->loggedUavFormat)
+                {
+                    m_impl->loggedUavFormat = true;
+                    DE_LOG_ERROR(LogCategory::Render, "Graph targets: {} asks for a UAV in a format no UAV can take (typeless, sRGB, depth or compressed); set a typed uavFormat (logs once)",
+                                 name ? name : "<unnamed>");
+                }
+            }
+            else
+            {
+                if (!m_impl->srv.allocate(device, target->uavLease))
+                    return nullptr;
+                device->CreateUnorderedAccessView(target->native, nullptr, &view, target->uavLease.cpu());
+                target->uav = target->uavLease.cpu().ptr;
+            }
         }
         // The frame ResourceStateTracker owns the target's state from here (Phase 6): owners and the
         // graph read their before-states from it.

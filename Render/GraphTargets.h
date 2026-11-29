@@ -30,6 +30,7 @@ namespace Dark
         ID3D12Resource*             curr = nullptr;
         D3D12_CPU_DESCRIPTOR_HANDLE currRtv{};
         D3D12_CPU_DESCRIPTOR_HANDLE prevSrv{};
+        D3D12_CPU_DESCRIPTOR_HANDLE currUav{}; // 0 unless the history's desc asked for a UAV
         bool                        prevValid = false;
 
         bool valid() const
@@ -116,6 +117,7 @@ namespace Dark
         D3D12_CPU_DESCRIPTOR_HANDLE rtv(Rg::TargetId id) const;
         D3D12_CPU_DESCRIPTOR_HANDLE dsv(Rg::TargetId id) const;
         D3D12_CPU_DESCRIPTOR_HANDLE readOnlyDsv(Rg::TargetId id) const;
+        D3D12_CPU_DESCRIPTOR_HANDLE uav(Rg::TargetId id) const; // 0 unless the desc asked for one
         uint32_t                    width(Rg::TargetId id) const;
         uint32_t                    height(Rg::TargetId id) const;
         uint64_t                    generation(Rg::TargetId id) const;

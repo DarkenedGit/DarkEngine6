@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include "Render/D3D12TargetBackend.h"
 #include "Render/TransientHeap.h"
 
 using namespace Dark;
@@ -124,4 +125,92 @@ TEST(TransientHeap, PlacementNeedsCapacityMixedHeapsAndNoEarlierFailure)
     EXPECT_FALSE(transientUsesPlacement(0, true, false));    // past the cap
     EXPECT_FALSE(transientUsesPlacement(cap, false, false)); // Resource Heap Tier 1
     EXPECT_FALSE(transientUsesPlacement(cap, true, true));   // placement memory already failed once
+}
+
+TEST(TransientHeap, UavDescUsesTheViewFormatAndEverySliceAndNoneForDepth)
+{
+    Rg::TextureDesc desc;
+    desc.format                         = DXGI_FORMAT_R8_UNORM;
+    D3D12_UNORDERED_ACCESS_VIEW_DESC ud = transientUavDesc(desc);
+    EXPECT_EQ(ud.Format, DXGI_FORMAT_R8_UNORM);
+    EXPECT_EQ(ud.ViewDimension, D3D12_UAV_DIMENSION_TEXTURE2D);
+    EXPECT_EQ(ud.Texture2D.MipSlice, 0u);
+    desc.format     = DXGI_FORMAT_R16_TYPELESS;
+    desc.viewFormat = DXGI_FORMAT_R16_FLOAT;
+    desc.arraySize  = 4;
+    ud              = transientUavDesc(desc);
+    EXPECT_EQ(ud.Format, DXGI_FORMAT_R16_FLOAT);
+    EXPECT_EQ(ud.ViewDimension, D3D12_UAV_DIMENSION_TEXTURE2DARRAY);
+    EXPECT_EQ(ud.Texture2DArray.ArraySize, 4u);
+    desc        = {};
+    desc.format = DXGI_FORMAT_D32_FLOAT;
+    EXPECT_EQ(transientUavDesc(desc).Format, DXGI_FORMAT_UNKNOWN);
+}
+
+TEST(TransientHeap, AUavUseGivesTheTransientUnorderedAccess)
+{
+    Rg::TextureDesc desc;
+    desc.format                  = DXGI_FORMAT_R8_UNORM;
+    const D3D12_RESOURCE_DESC rd = transientResourceDesc(64, 64, desc, Rg::kUsageShaderResource | Rg::kUsageUnordered);
+    EXPECT_NE(rd.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, 0);
+    EXPECT_EQ(transientResourceDesc(64, 64, desc, Rg::kUsageShaderResource | Rg::kUsageRenderTarget).Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, 0);
+}
+
+TEST(GraphTargetUav, TargetUavDescIsMipZeroOfEverySliceInTheResourceFormat)
+{
+    Rg::TargetDesc desc;
+    desc.format                         = DXGI_FORMAT_R16_FLOAT;
+    desc.uav                            = true;
+    D3D12_UNORDERED_ACCESS_VIEW_DESC ud = targetUavDesc(desc);
+    EXPECT_EQ(ud.Format, DXGI_FORMAT_R16_FLOAT);
+    EXPECT_EQ(ud.ViewDimension, D3D12_UAV_DIMENSION_TEXTURE2D);
+    desc.arraySize = 6;
+    ud             = targetUavDesc(desc);
+    EXPECT_EQ(ud.ViewDimension, D3D12_UAV_DIMENSION_TEXTURE2DARRAY);
+    EXPECT_EQ(ud.Texture2DArray.ArraySize, 6u);
+    EXPECT_EQ(ud.Texture2DArray.MipSlice, 0u);
+}
+
+TEST(TransientHeap, UavDescRefusesTypelessSrgbAndDepthViewFormats)
+{
+    Rg::TextureDesc desc;
+    desc.format = DXGI_FORMAT_R32_TYPELESS; // shares its typeless format with D32, no viewFormat
+    EXPECT_EQ(transientUavDesc(desc).Format, DXGI_FORMAT_UNKNOWN);
+    desc.viewFormat = DXGI_FORMAT_D32_FLOAT; // a depth view format
+    EXPECT_EQ(transientUavDesc(desc).Format, DXGI_FORMAT_UNKNOWN);
+    desc.viewFormat = DXGI_FORMAT_R32_FLOAT;
+    EXPECT_EQ(transientUavDesc(desc).Format, DXGI_FORMAT_R32_FLOAT);
+    desc        = {};
+    desc.format = DXGI_FORMAT_R8G8B8A8_TYPELESS;
+    EXPECT_EQ(transientUavDesc(desc).Format, DXGI_FORMAT_UNKNOWN);
+    desc.viewFormat = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    EXPECT_EQ(transientUavDesc(desc).Format, DXGI_FORMAT_UNKNOWN);
+    desc.viewFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+    EXPECT_EQ(transientUavDesc(desc).Format, DXGI_FORMAT_R8G8B8A8_UNORM);
+}
+
+TEST(GraphTargetUav, ATypelessOrSrgbTargetGetsNoUavFormatUnlessItNamesATypedOne)
+{
+    Rg::TargetDesc desc;
+    desc.uav    = true;
+    desc.format = DXGI_FORMAT_R8G8B8A8_TYPELESS; // like albedo and attrib
+    EXPECT_EQ(targetUavDesc(desc).Format, DXGI_FORMAT_UNKNOWN);
+    desc.uavFormat = DXGI_FORMAT_R32_UINT; // the typed view the decal pass uses
+    EXPECT_EQ(targetUavDesc(desc).Format, DXGI_FORMAT_R32_UINT);
+    desc.uavFormat = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    EXPECT_EQ(targetUavDesc(desc).Format, DXGI_FORMAT_UNKNOWN);
+    desc        = {};
+    desc.uav    = true;
+    desc.format = DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+    EXPECT_EQ(targetUavDesc(desc).Format, DXGI_FORMAT_UNKNOWN);
+}
+
+TEST(GraphTargetUav, UavViewFormatPassesTypedFormatsOnly)
+{
+    EXPECT_EQ(uavViewFormat(DXGI_FORMAT_R16_FLOAT), DXGI_FORMAT_R16_FLOAT);
+    EXPECT_EQ(uavViewFormat(DXGI_FORMAT_R8_UNORM), DXGI_FORMAT_R8_UNORM);
+    EXPECT_EQ(uavViewFormat(DXGI_FORMAT_R32_UINT), DXGI_FORMAT_R32_UINT);
+    for (DXGI_FORMAT f : { DXGI_FORMAT_UNKNOWN, DXGI_FORMAT_R16_TYPELESS, DXGI_FORMAT_R24G8_TYPELESS, DXGI_FORMAT_R24_UNORM_X8_TYPELESS, DXGI_FORMAT_D16_UNORM, DXGI_FORMAT_D24_UNORM_S8_UINT,
+                           DXGI_FORMAT_D32_FLOAT_S8X24_UINT, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_BC7_UNORM })
+        EXPECT_EQ(uavViewFormat(f), DXGI_FORMAT_UNKNOWN) << static_cast<int>(f);
 }

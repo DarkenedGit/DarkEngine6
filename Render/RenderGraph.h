@@ -148,6 +148,7 @@ namespace Dark::Rg
         uint64_t rtv         = 0;
         uint64_t dsv         = 0;
         uint64_t dsvReadOnly = 0;
+        uint64_t uav         = 0; // mip 0, all slices; only for a resource created with UAV access
     };
 
     struct HistoryPair
@@ -280,7 +281,8 @@ namespace Dark::Rg
     // executor). The view helpers return the views given with the import / history slot, and only for
     // a use the pass declared (0 otherwise, logged once per pass name): rtv() needs a RenderTarget
     // write, dsv() a DepthWrite (or DepthRead for the read-only view), srvCpu()/srvTable() a shader
-    // read (PixelSrv/ComputeSrv/AnySrv/DepthRead). srvTable copies the views into the frame's descriptor
+    // read (PixelSrv/ComputeSrv/AnySrv/DepthRead), uavCpu()/uavTable() a Uav use (read or write). srvTable
+    // and uavTable copy the views into the frame's descriptor
     // ring (Phase 6) and returns the table's GPU handle, 0 if a view is missing or the ring is full.
     class PassContext
     {
@@ -322,6 +324,9 @@ namespace Dark::Rg
         uint64_t srvCpu(TextureHandle h) const;
         uint64_t srvTable(std::initializer_list<TextureHandle> hs) const;
         uint64_t srvTable(const TextureHandle* hs, uint32_t count) const;
+        uint64_t uavCpu(TextureHandle h) const;
+        uint64_t uavTable(std::initializer_list<TextureHandle> hs) const;
+        uint64_t uavTable(const TextureHandle* hs, uint32_t count) const;
         // A table of arbitrary CPU views (views the graph does not own, e.g. a pipeline's own constants).
         uint64_t descriptorTable(const uint64_t* cpu, uint32_t count) const;
 
@@ -333,9 +338,11 @@ namespace Dark::Rg
             Dsv,
             DsvReadOnly,
             Srv,
+            Uav,
         };
         bool     declares(uint16_t resource, ViewUse view) const;
         uint64_t view(TextureHandle h, ViewUse use) const;
+        uint64_t viewTable(const TextureHandle* hs, uint32_t count, ViewUse use) const;
         PassContext(const RenderGraph& graph, uint32_t pass, Executor* executor) :
             m_graph(graph),
             m_pass(pass),

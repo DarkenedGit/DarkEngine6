@@ -96,6 +96,12 @@ namespace Dark
         return { info.storage ? static_cast<SIZE_T>(info.storage->readOnlyDsv) : 0 };
     }
 
+    D3D12_CPU_DESCRIPTOR_HANDLE GraphTargets::uav(Rg::TargetId id) const
+    {
+        const Rg::TargetInfo info = m_pool.get(id);
+        return { info.storage ? static_cast<SIZE_T>(info.storage->uav) : 0 };
+    }
+
     uint32_t GraphTargets::width(Rg::TargetId id) const
     {
         return m_pool.get(id).extent.width;
@@ -151,6 +157,7 @@ namespace Dark
         v.curr      = resource(history.curr);
         v.currRtv   = rtv(history.curr);
         v.prevSrv   = srv(history.prev);
+        v.currUav   = uav(history.curr);
         v.prevValid = history.prevValid;
         return v;
     }

@@ -24,6 +24,7 @@ namespace
         v.rtv         = base + 2;
         v.dsv         = base + 3;
         v.dsvReadOnly = base + 4;
+        v.uav         = base + 5;
         return v;
     }
 
@@ -277,4 +278,78 @@ TEST(RenderGraphViews, PostChainKeepsInsertionOrderAndAdditiveStepsGetTheirRtv)
     EXPECT_STREQ(ran[7], "Tonemap");
     // AE.Down, Extract, Down, Up (mip 0), Composite (HDR), Tonemap (back buffer).
     EXPECT_EQ(rtvs, (std::vector<uint64_t>{ 0x502, 0x602, 0x702, 0x602, 0x202, 0x102 }));
+}
+
+TEST(RenderGraphViews, UavUsesGetTheUavViewAndTablesKeepTheDeclaredOrder)
+{
+    RenderGraph g;
+    g.beginFrame(64, 64);
+    TextureHandle       vol = g.importTexture("Volume", absTex(64, 64), fake(0x20), Layout::UnorderedAccess, Layout::Undefined);
+    TextureHandle       out = g.importTexture("Out", absTex(64, 64), fake(0x30), Layout::Undefined, Layout::Undefined);
+    const TextureHandle src = g.importTexture("Src", absTex(64, 64), fake(0x40), Layout::ShaderResource, Layout::Undefined);
+    g.setViews(vol, views(0x100));
+    g.setViews(out, views(0x200));
+    g.setViews(src, views(0x300));
+    uint64_t volUav = 0, outUav = 0, table = 0, srcUav = 1, volSrv = 1, readerUav = 1;
+    g.addPass<NoData>(
+        "Cs",
+        [&](PassBuilder& b, NoData&)
+        {
+            vol = b.readWrite(vol, Use::Uav);
+            out = b.write(out, Use::Uav);
+            b.read(src, Use::ComputeSrv);
+        },
+        [&](PassContext& c, const NoData&)
+        {
+            volUav = c.uavCpu(vol);
+            outUav = c.uavCpu(out);
+            table  = c.uavTable({ out, vol });
+            srcUav = c.uavCpu(src); // read as an SRV only
+            volSrv = c.srvCpu(vol); // a UAV use is not a shader-resource read
+        });
+    g.addPass<NoData>(
+        "Reader",
+        [&](PassBuilder& b, NoData&)
+        {
+            b.read(out, Use::PixelSrv);
+            b.flags(PassFlags::SideEffect);
+        },
+        [&](PassContext& c, const NoData&) { readerUav = c.uavCpu(out); });
+    ASSERT_TRUE(compiles(g));
+    TableExecutor exec;
+    ASSERT_TRUE(g.execute(&exec));
+    EXPECT_EQ(volUav, 0x105u);
+    EXPECT_EQ(outUav, 0x205u);
+    EXPECT_EQ(table, 0x10001u);
+    ASSERT_EQ(exec.tables.size(), 1u);
+    EXPECT_EQ(exec.tables[0], (std::vector<uint64_t>{ 0x205, 0x105 }));
+    EXPECT_EQ(srcUav, 0u);
+    EXPECT_EQ(volSrv, 0u);
+    EXPECT_EQ(readerUav, 0u);
+}
+
+TEST(RenderGraphViews, UavTableWithoutAUavViewCopiesNothing)
+{
+    RenderGraph g;
+    g.beginFrame(64, 64);
+    TextureHandle a = g.importTexture("A", absTex(64, 64), fake(0x20), Layout::UnorderedAccess, Layout::Undefined);
+    TextureHandle b = g.importTexture("B", absTex(64, 64), fake(0x30), Layout::UnorderedAccess, Layout::Undefined);
+    g.setViews(a, views(0x100));
+    TextureViews noUav = views(0x200);
+    noUav.uav          = 0; // a resource created without UAV access
+    g.setViews(b, noUav);
+    uint64_t table = 1;
+    g.addPass<NoData>(
+        "Cs",
+        [&](PassBuilder& pb, NoData&)
+        {
+            a = pb.write(a, Use::Uav);
+            b = pb.write(b, Use::Uav);
+        },
+        [&](PassContext& c, const NoData&) { table = c.uavTable({ a, b }); });
+    ASSERT_TRUE(compiles(g));
+    TableExecutor exec;
+    ASSERT_TRUE(g.execute(&exec));
+    EXPECT_EQ(table, 0u);
+    EXPECT_TRUE(exec.tables.empty());
 }

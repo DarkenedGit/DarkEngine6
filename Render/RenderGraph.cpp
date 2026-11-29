@@ -330,6 +330,10 @@ namespace Dark::Rg
                 if (a.read && isShaderRead(a.use))
                     return true;
                 break;
+            case ViewUse::Uav:
+                if (a.use == Use::Uav)
+                    return true;
+                break;
             }
         }
         return false;
@@ -340,7 +344,7 @@ namespace Dark::Rg
         const auto* r = m_graph.resourceAt(h.index, ResourceKind::Texture);
         if (!r)
             return 0;
-        static const char* const kNames[] = { "RTV", "DSV", "read-only DSV", "SRV" };
+        static const char* const kNames[] = { "RTV", "DSV", "read-only DSV", "SRV", "UAV" };
         if (!declares(h.index, use))
         {
             logUndeclaredView(passName(), r->name, kNames[static_cast<uint32_t>(use)]);
@@ -356,6 +360,8 @@ namespace Dark::Rg
             return r->views.dsvReadOnly;
         case ViewUse::Srv:
             return r->views.srv;
+        case ViewUse::Uav:
+            return r->views.uav;
         }
         return 0;
     }
@@ -382,13 +388,33 @@ namespace Dark::Rg
 
     uint64_t PassContext::srvTable(const TextureHandle* hs, uint32_t count) const
     {
+        return viewTable(hs, count, ViewUse::Srv);
+    }
+
+    uint64_t PassContext::uavCpu(TextureHandle h) const
+    {
+        return view(h, ViewUse::Uav);
+    }
+
+    uint64_t PassContext::uavTable(std::initializer_list<TextureHandle> hs) const
+    {
+        return uavTable(hs.begin(), static_cast<uint32_t>(hs.size()));
+    }
+
+    uint64_t PassContext::uavTable(const TextureHandle* hs, uint32_t count) const
+    {
+        return viewTable(hs, count, ViewUse::Uav);
+    }
+
+    uint64_t PassContext::viewTable(const TextureHandle* hs, uint32_t count, ViewUse use) const
+    {
         constexpr uint32_t kMaxTable = 32;
         if (!hs || count == 0 || count > kMaxTable)
             return 0;
         uint64_t cpu[kMaxTable];
         for (uint32_t i = 0; i < count; ++i)
         {
-            cpu[i] = srvCpu(hs[i]);
+            cpu[i] = view(hs[i], use);
             if (cpu[i] == 0)
                 return 0;
         }

@@ -35,9 +35,22 @@ namespace Dark::Rg
         float      color[4] = {};
         float      depth    = 0.0f;
         uint8_t    stencil  = 0;
+        // A UAV view (mip 0, every slice) and ALLOW_UNORDERED_ACCESS on the resource. Off leaves the
+        // resource flags and the hash exactly as before; not with dsv. The view uses uavFormat, else the
+        // resource format; a typeless resource needs a typed uavFormat, or it gets no UAV view.
+        bool     uav       = false;
+        uint32_t uavFormat = 0;
 
         bool operator==(const TargetDesc&) const = default;
     };
+
+    // D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS (the backend checks the value).
+    inline constexpr uint32_t kTargetFlagAllowUav = 0x4;
+    // The resource flags a target is created with: desc.flags, plus UAV access when desc.uav asks.
+    constexpr uint32_t targetResourceFlags(const TargetDesc& desc)
+    {
+        return desc.flags | (desc.uav ? kTargetFlagAllowUav : 0u);
+    }
 
     struct TargetExtent
     {
@@ -68,7 +81,7 @@ namespace Dark::Rg
     {
         virtual ~TargetStorage() = default;
         ID3D12Resource* native   = nullptr;
-        uintptr_t       srv = 0, rtv = 0, dsv = 0, readOnlyDsv = 0;
+        uintptr_t       srv = 0, rtv = 0, dsv = 0, readOnlyDsv = 0, uav = 0;
     };
 
     class TargetBackend
