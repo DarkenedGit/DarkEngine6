@@ -118,6 +118,17 @@ namespace Dark
         return l;
     }
 
+    // The tiles drawn this frame: `r` without the ones whose texture the pass did not get (no AO, e.g.
+    // GTAO has no transient heap, or no shadow map), so a missing texture takes no slot.
+    inline DebugTileRequest shownDebugTiles(const DebugTileRequest& r, const DebugTileReads& d)
+    {
+        DebugTileRequest shown = r;
+        shown.ssao             = r.ssao && d.ao.valid();
+        shown.sunShadow        = r.sunShadow && d.shadow.valid();
+        shown.localShadow      = r.localShadow && d.localShadow.valid();
+        return shown;
+    }
+
     // The Overlay entry: reads what `r` asks for (GTAO's full AO and SSR's targets from their
     // published outputs, the rest from the frame's resources) and draws onto the back buffer Post
     // wrote. False (nothing added) without a back buffer or a request.

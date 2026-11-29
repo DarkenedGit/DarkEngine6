@@ -144,7 +144,6 @@ TEST(Gtao, Create_NoDevice_False)
     GtaoPipeline gtao;
     EXPECT_FALSE(gtao.create(targets));
     EXPECT_FALSE(gtao.isValid());
-    EXPECT_EQ(gtao.aoFullSrvCpu().ptr, 0u);
 }
 
 TEST(Gtao, Release_WithoutCreate_Safe)
@@ -153,7 +152,6 @@ TEST(Gtao, Release_WithoutCreate_Safe)
     gtao.release();
     gtao.release();
     EXPECT_FALSE(gtao.isValid());
-    EXPECT_EQ(gtao.aoFullSrvCpu().ptr, 0u);
 }
 
 TEST(Gtao, HistoryDesc_RestsAsShaderResource)
@@ -170,7 +168,6 @@ TEST(Gtao, Invalid_HandlesAreZero)
 {
     const GtaoPipeline gtao;
     EXPECT_FALSE(gtao.isValid());
-    EXPECT_EQ(gtao.aoFullSrvCpu().ptr, 0u);
 }
 
 TEST(Gtao, Resize_RecreatesTargets)
@@ -185,16 +182,13 @@ TEST(Gtao, Resize_RecreatesTargets)
     GtaoPipeline gtao;
     ASSERT_TRUE(gtao.create(targets));
     EXPECT_TRUE(gtao.isValid());
-    // AoFull only: Half and Compose are graph transients.
+    // Nothing registered: Half, Full and Compose are graph transients.
     const uint32_t registered = targets.pool().count();
-    EXPECT_EQ(registered, 1u);
-    EXPECT_EQ(gtao.resource(Dark::GtaoTarget::Compose), nullptr);
-    EXPECT_NE(gtao.aoFullSrvCpu().ptr, 0u);
+    EXPECT_EQ(registered, 0u);
 
     ASSERT_TRUE(targets.resizeAfterDrain(1920, 1080));
     EXPECT_TRUE(gtao.isValid());
     EXPECT_EQ(targets.pool().count(), registered);
-    EXPECT_NE(gtao.aoFullSrvCpu().ptr, 0u);
 
     ASSERT_TRUE(targets.resizeAfterDrain(1920, 1080));
     EXPECT_TRUE(gtao.isValid());
@@ -202,7 +196,6 @@ TEST(Gtao, Resize_RecreatesTargets)
     gtao.release();
     EXPECT_FALSE(gtao.isValid());
     EXPECT_EQ(targets.pool().count(), 0u);
-    EXPECT_EQ(gtao.aoFullSrvCpu().ptr, 0u);
 }
 
 TEST(Gtao, Create_ZeroSize_WithDevice_False)
