@@ -402,6 +402,13 @@ namespace Dark::Rg
                 flush(static_cast<Queue>(q));
             return m_ok;
         }
+        // Submits one queue's list if it holds recorded work; a no-op otherwise. The async compute
+        // queue's last part has no later signal to flush it, so the host ends the frame with this.
+        bool finishQueue(Queue queue)
+        {
+            flush(queue);
+            return m_ok;
+        }
         // Start of a frame: nothing recorded, no list submitted yet. `targetsBound`: the graphics list
         // may already have render targets bound (RgExecutor: Renderer::beginFrame binds the back
         // buffer and depth), so the first barrier batch clears them.

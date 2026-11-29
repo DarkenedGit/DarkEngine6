@@ -110,6 +110,12 @@ void profileCpuEnd();
 void profileAppendCpuRange(const char* name, float cpuMs);
 void profileGpuBegin(ID3D12GraphicsCommandList* cmd, const char* name, uint32_t argb);
 void profileGpuEnd(ID3D12GraphicsCommandList* cmd);
+// A list closed and submitted mid-scope (a cross-queue split): suspend ends the marker events open
+// on `cmd` before its Close; resume begins them again on the list that continues the work (`to`,
+// which may be the same list after its Reset). Timestamps are not re-stamped: a scope's begin and
+// end stamps may sit in different lists of one queue.
+void profileGpuSuspend(ID3D12GraphicsCommandList* cmd);
+void profileGpuResume(ID3D12GraphicsCommandList* from, ID3D12GraphicsCommandList* to);
 
 class CpuScope
 {
@@ -161,6 +167,88 @@ public:
 
 private:
     ID3D12GraphicsCommandList* m_cmd = nullptr;
+};
+
+// The GPU marker scopes (PIX begin/end events) open on each command list, innermost last. A
+// marker event must begin and end on the same list, so when a list is closed and submitted
+// mid-scope (a cross-queue split) its open markers are ended first, innermost first, and begun
+// again on the list that continues the work, outermost first. Names are not copied: they must
+// stay valid until the scope ends (literals, or graph-arena names during execute).
+class GpuMarkerStack
+{
+public:
+    static constexpr uint32_t kMaxDepth = 32;
+
+    struct Marker
+    {
+        ID3D12GraphicsCommandList* cmd  = nullptr;
+        const char*                name = nullptr;
+        uint32_t                   argb = 0;
+    };
+
+    // False when full: the marker still begins and ends, but a split cannot close it.
+    bool push(ID3D12GraphicsCommandList* cmd, const char* name, uint32_t argb)
+    {
+        if (m_depth >= kMaxDepth)
+        {
+            ++m_overflow;
+            return false;
+        }
+        m_markers[m_depth++] = Marker{ cmd, name, argb };
+        return true;
+    }
+    // Drops the innermost marker on `cmd` (scopes on one list nest; other lists are left alone).
+    void pop(ID3D12GraphicsCommandList* cmd)
+    {
+        if (m_overflow > 0)
+        {
+            --m_overflow;
+            return;
+        }
+        for (uint32_t i = m_depth; i-- > 0;)
+        {
+            if (m_markers[i].cmd != cmd)
+                continue;
+            for (uint32_t j = i + 1; j < m_depth; ++j)
+                m_markers[j - 1] = m_markers[j];
+            --m_depth;
+            return;
+        }
+    }
+    // Ends every marker open on `cmd`, innermost first. The markers stay on the stack.
+    template <class End> uint32_t suspend(ID3D12GraphicsCommandList* cmd, End&& end) const
+    {
+        uint32_t n = 0;
+        for (uint32_t i = m_depth; i-- > 0;)
+            if (m_markers[i].cmd == cmd)
+            {
+                end(m_markers[i]);
+                ++n;
+            }
+        return n;
+    }
+    // Begins the markers suspended from `from` again on `to`, outermost first, and moves them there.
+    template <class Begin> uint32_t resume(ID3D12GraphicsCommandList* from, ID3D12GraphicsCommandList* to, Begin&& begin)
+    {
+        uint32_t n = 0;
+        for (uint32_t i = 0; i < m_depth; ++i)
+            if (m_markers[i].cmd == from)
+            {
+                m_markers[i].cmd = to;
+                begin(m_markers[i]);
+                ++n;
+            }
+        return n;
+    }
+    uint32_t depth() const
+    {
+        return m_depth;
+    }
+
+private:
+    Marker   m_markers[kMaxDepth];
+    uint32_t m_depth    = 0;
+    uint32_t m_overflow = 0; // scopes past kMaxDepth; they end first
 };
 
 } // namespace Dark

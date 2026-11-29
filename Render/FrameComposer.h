@@ -22,8 +22,8 @@ namespace Dark
     // begin() imports the back buffer, depth, the scene targets and the host's shadow maps; the host
     // set()s or declare()s each PassId it runs this frame; execute() adds them in feature-list order,
     // compiles, checks the order against the list and runs them on the main list. The directional
-    // shadow map's import ends the frame in its frame-start state (Render/ShadowInputs.h). Async
-    // compute stays off (Phase 10).
+    // shadow map's import ends the frame in its frame-start state (Render/ShadowInputs.h). Passes go
+    // to the async compute queue only with setAsyncCompute (rg.asyncCompute, Phase 10).
     class FrameComposer
     {
     public:
@@ -74,6 +74,16 @@ namespace Dark
         {
             return m_renderer;
         }
+        // rg.asyncCompute (render-graph plan Phase 10), off by default. Takes effect at the next
+        // begin(), and only when the renderer has its compute queue; off keeps every pass on graphics.
+        void setAsyncCompute(bool enabled)
+        {
+            m_asyncCompute = enabled;
+        }
+        bool asyncCompute() const
+        {
+            return m_asyncCompute;
+        }
 
         // Records the frame. False when the graph did not compile (nothing recorded: the host's ImGui
         // and endFrame still run on the cleared back buffer) or the executor failed.
@@ -97,6 +107,7 @@ namespace Dark
         Renderer*            m_renderer = nullptr;
         FrameView            m_view;
         bool                 m_holdNext = false; // the frame after a held one also starts without history
+        bool                 m_asyncCompute = false;
         Rg::HistoryTargetSet m_histories;
         FrameSetupHooks      m_setupHooks;
         bool                 m_setupResolved = false; // resolveSetup() ran; begin() consumes it

@@ -1,31 +1,43 @@
 #pragma once
 
 #include "Render/EnhancedBarrierEmitter.h"
+#include "Render/FrameQueues.h"
 #include "Render/RenderGraph.h"
 
 #include <cstdint>
+#include <vector>
 
 namespace Dark
 {
 
-    class Renderer;
-
-    // The D3D12 frame-graph executor (render-graph plan Phases 4 and 6): runs the compiled passes on
-    // the renderer's main command list, which Renderer::endFrame still closes and submits (after the
-    // shadow worker's list). It follows SplitExecutor's rule of one list per cross-queue segment, but
-    // until the compute queue lands (Phase 10) there is only the graphics queue: a split, a signal
-    // or a wait is an error. Barrier batches go through the EnhancedBarrierEmitter, which takes the
+    // The D3D12 frame-graph executor (render-graph plan Phases 4, 6 and 10): runs the compiled passes
+    // on the frame's queues (FrameQueues, implemented by Renderer). It follows SplitExecutor's rule of
+    // one list per cross-queue segment: before a signal or wait the queue's recorded work is
+    // submitted as a part. Without a pass on the async compute queue there is no signal, wait or
+    // part, and the main list is closed and submitted by Renderer::endFrame (after the shadow
+    // list) as before. Barrier batches go through the EnhancedBarrierEmitter, which takes the
     // before-state of tracked resources from the frame ResourceStateTracker (Phase 6). A pass with a
-    // GPU scope gets a profiler scope around its execute. A converted pass (no OwnBarriers) starts
-    // with the renderer's descriptor ring bound and gets its tables from it (PassContext::srvTable,
-    // Phase 6 part 2); opaque passes keep binding their own heaps. unbindTargets clears the output
-    // merger before a barrier batch that follows a pass which may have bound targets (SplitExecutor).
+    // GPU scope gets a profiler scope around its execute; marker scopes open on a list that is
+    // submitted as a part are ended before it closes and begun again on the list that continues.
+    // A converted pass (no OwnBarriers) starts with the descriptor ring bound and gets its tables
+    // from it; opaque passes keep binding their own heaps. unbindTargets clears the output merger
+    // before a barrier batch that follows a pass which may have bound targets (SplitExecutor).
     class RgExecutor final : public Rg::SplitExecutor
     {
     public:
-        void                       beginFrame(Renderer& renderer, const Rg::RenderGraph& graph);
+        // How open marker scopes cross a part submit (profileGpuSuspend / profileGpuResume).
+        struct MarkerOps
+        {
+            void (*suspend)(ID3D12GraphicsCommandList* cmd)                                = nullptr;
+            void (*resume)(ID3D12GraphicsCommandList* from, ID3D12GraphicsCommandList* to) = nullptr;
+        };
+
+        RgExecutor();
+        explicit RgExecutor(const MarkerOps& markers);
+
+        void                       beginFrame(FrameQueues& queues, const Rg::RenderGraph& graph);
         ID3D12GraphicsCommandList* commandList(Rg::Queue queue) const override;
-        // False when this frame asked for something the Phase 4 executor cannot do (logged once each).
+        // False when this frame asked for something the executor could not do (logged once each).
         bool ok() const
         {
             return m_ok;
@@ -56,11 +68,14 @@ namespace Dark
 
         static ID3D12Resource* resolve(const void* context, uint16_t resource);
 
-        Renderer*              m_renderer = nullptr;
-        const Rg::RenderGraph* m_graph    = nullptr;
+        FrameQueues*           m_queues = nullptr;
+        const Rg::RenderGraph* m_graph  = nullptr;
+        MarkerOps              m_markers;
         EnhancedBarrierEmitter m_emitter;
-        bool      m_ok       = true;
-        uint32_t  m_logged   = 0; // one bit per failure kind
+        // The fence value each graph signal value (1-based, per queue, per frame) was signalled with.
+        std::vector<uint64_t> m_fenceOf[Rg::kQueueCount];
+        bool                  m_ok     = true;
+        uint32_t              m_logged = 0; // one bit per failure kind
     };
 
 } // namespace Dark

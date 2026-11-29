@@ -364,6 +364,7 @@ namespace Dark
             return false;
         nameObject(m_texUpdateFence.Get(), L"DE.TexUpdateFence");
         m_texUpdateFenceValue = 0;
+        createComputeQueue();
         // Match D3D12HelloFrameBuffering: fence starts at 0; the value we will
         // Signal after the first use of this back-buffer slot is 1.
         for (uint32_t i = 0; i < kFrameCount; ++i)
@@ -601,6 +602,19 @@ namespace Dark
         m_commandList->RSSetViewports(1, &m_viewport);
         m_commandList->RSSetScissorRects(1, &m_scissor);
 
+        m_submitOrder.beginFrame();
+        m_compute.beginFrame();
+        // Covered by the same slot wait: the slot's last graphics part waited for its compute work (or a
+        // failed frame drained the GPU). A list left open by a failed Close must close first.
+        if (m_computeList && m_compute.listOpen())
+            m_compute.staleListClosed(SUCCEEDED(m_computeList->Close()));
+        if (m_computeAlloc[m_frameIndex] && !m_compute.disabled() && (m_compute.listOpen() || FAILED(m_computeAlloc[m_frameIndex]->Reset())))
+        {
+            // The queue and fences stay alive: the other slot's frame may still wait on them.
+            DE_LOG_ERROR(LogCategory::Render, "Renderer: the compute allocator could not be reset; async compute is off");
+            m_compute.disable();
+        }
+
         {
             // PRESENT -> RENDER_TARGET and depth back to DEPTH_WRITE, one Barrier() call.
             EnhancedBarrierList barriers(m_commandList.Get());
@@ -684,6 +698,8 @@ namespace Dark
     {
         if (!m_valid || !m_commandList || !m_commandQueue)
         {
+            if (m_compute.listOpen() && m_computeList)
+                m_compute.staleListClosed(SUCCEEDED(m_computeList->Close()));
             if (m_shadowListOpen && m_frameIndex < kFrameCount && m_shadowList[m_frameIndex])
                 checkHr(m_shadowList[m_frameIndex]->Close(), "Shadow list Close (abandoned)");
             m_shadowListOpen     = false;
@@ -711,27 +727,179 @@ namespace Dark
         closeProfileFrame();
         profileTimersResolve(m_commandList.Get());
 
+        // The frame fence signalled after this part must cover the frame's compute work. If it cannot,
+        // the frame fails before Present and the GPU is drained, so no allocator resets under it.
+        if (!joinComputeWork())
+        {
+            DE_LOG_ERROR(LogCategory::Render, "Renderer::endFrame: compute work could not be submitted; the frame fails");
+            m_shadowListRecorded = false;
+            checkHr(m_commandList->Close(), "CommandList Close (failed frame)");
+            waitForGpu();
+            return false;
+        }
+
         if (!checkHr(m_commandList->Close(), "CommandList Close"))
         {
             m_shadowListRecorded = false;
             return false;
         }
 
-        // The shadow worker's list first.
+        // The shadow worker's list first, unless an earlier part took it.
+        ID3D12CommandList* shadow = nullptr;
+        if (m_shadowListRecorded && m_frameIndex < kFrameCount)
+            shadow = m_shadowList[m_frameIndex].Get();
+        m_shadowListRecorded = false;
         ID3D12CommandList* lists[2]{};
-        UINT listCount = 0;
-        if (m_shadowListRecorded)
-        {
-            if (m_frameIndex < kFrameCount && m_shadowList[m_frameIndex])
-                lists[listCount++] = m_shadowList[m_frameIndex].Get();
-            m_shadowListRecorded = false;
-        }
-        lists[listCount++] = m_commandList.Get();
+        const uint32_t     listCount = m_submitOrder.lists(shadow, m_commandList.Get(), lists);
         m_commandQueue->ExecuteCommandLists(listCount, lists);
         m_frameSubmitted = true;
         if (m_captureRecorded)
             writeBackBufferCapture();
         return true;
+    }
+
+    void Renderer::createComputeQueue()
+    {
+        D3D12_COMMAND_QUEUE_DESC desc{};
+        desc.Type  = D3D12_COMMAND_LIST_TYPE_COMPUTE;
+        desc.Flags = D3D12_COMMAND_QUEUE_FLAG_NONE;
+        bool ok    = SUCCEEDED(m_device->CreateCommandQueue(&desc, IID_PPV_ARGS(&m_computeQueue)));
+        for (uint32_t i = 0; ok && i < kFrameCount; ++i)
+            ok = SUCCEEDED(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COMPUTE, IID_PPV_ARGS(&m_computeAlloc[i])));
+        ok = ok && SUCCEEDED(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_COMPUTE, m_computeAlloc[0].Get(), nullptr, IID_PPV_ARGS(&m_computeList)));
+        ok = ok && SUCCEEDED(m_computeList->Close());
+        ok = ok && SUCCEEDED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_computeFence)));
+        ok = ok && SUCCEEDED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_graphicsSyncFence)));
+        if (!ok)
+        {
+            DE_LOG_WARN(LogCategory::Render, "Renderer: the async compute queue could not be created; every pass stays on the graphics queue");
+            resetComputeQueue();
+            return;
+        }
+        nameObject(m_computeQueue.Get(), L"DE.ComputeQueue");
+        nameObject(m_computeList.Get(), L"DE.ComputeCmd");
+        nameObject(m_computeFence.Get(), L"DE.Fence.Compute");
+        nameObject(m_graphicsSyncFence.Get(), L"DE.Fence.Graphics");
+        for (uint32_t i = 0; i < kFrameCount; ++i)
+        {
+            wchar_t name[40];
+            swprintf_s(name, L"DE.ComputeAllocator%u", i);
+            nameObject(m_computeAlloc[i].Get(), name);
+        }
+        m_computeFenceValue = 0;
+        m_graphicsSyncValue = 0;
+    }
+
+    void Renderer::resetComputeQueue()
+    {
+        m_computeList.Reset();
+        for (ComPtr<ID3D12CommandAllocator>& alloc : m_computeAlloc)
+            alloc.Reset();
+        m_computeQueue.Reset();
+        m_computeFence.Reset();
+        m_graphicsSyncFence.Reset();
+        m_compute = ComputeFrameState{};
+    }
+
+    ID3D12GraphicsCommandList* Renderer::computeList()
+    {
+        if (!asyncComputeReady() || m_frameIndex >= kFrameCount || m_compute.frameFailed())
+            return nullptr;
+        if (!m_compute.listOpen())
+        {
+            if (!checkHr(m_computeList->Reset(m_computeAlloc[m_frameIndex].Get(), nullptr), "Compute list Reset"))
+                return nullptr;
+            m_compute.listOpened();
+        }
+        return m_compute.listUsable() ? m_computeList.Get() : nullptr;
+    }
+
+    bool Renderer::submitComputePart()
+    {
+        if (!m_compute.listUsable() || !m_computeList || !m_computeQueue)
+            return false;
+        // The list stays open on failure; endFrame fails the frame and beginFrame closes it again.
+        const bool closed = checkHr(m_computeList->Close(), "Compute list Close");
+        if (closed)
+        {
+            ID3D12CommandList* list = m_computeList.Get();
+            m_computeQueue->ExecuteCommandLists(1, &list);
+        }
+        m_compute.partSubmitted(closed);
+        return closed;
+    }
+
+    bool Renderer::submitGraphicsPart()
+    {
+        if (!m_commandList || !m_commandQueue || m_frameIndex >= kFrameCount)
+            return false;
+        // The shadow list goes in front of the first part, so it must be closed by now.
+        if (m_renderJoin && !m_renderJoin(m_renderJoinUser))
+            DE_LOG_ERROR(LogCategory::Render, "Renderer: the render join failed before a graphics part");
+        if (m_shadowListOpen && !m_splitShadowLogged)
+        {
+            m_splitShadowLogged = true;
+            DE_LOG_ERROR(LogCategory::Render, "Renderer: the shadow list is still recording at a graphics part; it goes with a later part (logs once)");
+        }
+        if (!checkHr(m_commandList->Close(), "CommandList Close (part)"))
+            return false;
+        ID3D12CommandList* shadow = nullptr;
+        if (m_shadowListRecorded)
+            shadow = m_shadowList[m_frameIndex].Get();
+        m_shadowListRecorded = false;
+        ID3D12CommandList* lists[2]{};
+        const uint32_t     count = m_submitOrder.lists(shadow, m_commandList.Get(), lists);
+        m_commandQueue->ExecuteCommandLists(count, lists);
+        // The allocator keeps the submitted part's commands; only the list is reset.
+        if (!checkHr(m_commandList->Reset(m_commandAllocators[m_frameIndex].Get(), nullptr), "CommandList Reset (part)"))
+            return false;
+        m_commandList->RSSetViewports(1, &m_viewport);
+        m_commandList->RSSetScissorRects(1, &m_scissor);
+        return true;
+    }
+
+    uint64_t Renderer::signalQueue(Rg::Queue queue)
+    {
+        if (!asyncComputeReady())
+            return 0;
+        if (queue == Rg::Queue::Graphics)
+        {
+            if (FAILED(m_commandQueue->Signal(m_graphicsSyncFence.Get(), m_graphicsSyncValue + 1)))
+                return 0;
+            return ++m_graphicsSyncValue;
+        }
+        const bool ok = SUCCEEDED(m_computeQueue->Signal(m_computeFence.Get(), m_computeFenceValue + 1));
+        if (ok)
+            ++m_computeFenceValue;
+        m_compute.signalled(ok, m_computeFenceValue);
+        return ok ? m_computeFenceValue : 0;
+    }
+
+    bool Renderer::waitQueue(Rg::Queue waitQueue, Rg::Queue signalQueue, uint64_t value)
+    {
+        if (!asyncComputeReady() || value == 0 || waitQueue == signalQueue)
+            return false;
+        ID3D12Fence*        fence = signalQueue == Rg::Queue::Graphics ? m_graphicsSyncFence.Get() : m_computeFence.Get();
+        ID3D12CommandQueue* queue = waitQueue == Rg::Queue::Graphics ? m_commandQueue.Get() : m_computeQueue.Get();
+        if (FAILED(queue->Wait(fence, value)))
+            return false;
+        if (waitQueue == Rg::Queue::Graphics)
+            m_compute.graphicsWaited(value);
+        return true;
+    }
+
+    bool Renderer::joinComputeWork()
+    {
+        if (!asyncComputeReady())
+            return true;
+        if (m_compute.listUsable())
+            submitComputePart();
+        if (m_compute.needsSignal())
+            signalQueue(Rg::Queue::AsyncCompute);
+        // Every compute value signalled this frame is waited for, even when a later step failed.
+        if (const uint64_t value = m_compute.graphicsWaitNeeded(); value != 0 && !waitQueue(Rg::Queue::Graphics, Rg::Queue::AsyncCompute, value))
+            return false;
+        return !m_compute.frameFailed() && !m_compute.listOpen();
     }
 
     ID3D12GraphicsCommandList* Renderer::shadowCommandList() const
@@ -823,7 +991,12 @@ namespace Dark
         if (!m_commandQueue || !m_fence || !m_fenceEvent)
             return;
 
-        // Drain the queue so teardown can destroy resources safely.
+        // Drain the queue so teardown can destroy resources safely; the compute queue first.
+        if (m_computeQueue && m_computeFence && SUCCEEDED(m_computeQueue->Signal(m_computeFence.Get(), m_computeFenceValue + 1)))
+        {
+            ++m_computeFenceValue;
+            m_commandQueue->Wait(m_computeFence.Get(), m_computeFenceValue);
+        }
         const UINT64 fenceValue = m_fenceValues[m_frameIndex];
         if (FAILED(m_commandQueue->Signal(m_fence.Get(), fenceValue)))
             return;
