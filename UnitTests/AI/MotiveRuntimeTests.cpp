@@ -574,3 +574,97 @@ TEST(MotiveDrift, StoresLastWithoutChangingGuard)
     EXPECT_FLOAT_EQ(motive->horror, 0.4f);
     EXPECT_FLOAT_EQ(motive->needs.hunger, 0.5f);
 }
+
+TEST(MotiveHorror, AlertGuardNotesAWoundedAlly)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(25.0f));
+    const Entity guard = yard.spawn(Vector3f{ 10.0f, 1.0f, 10.0f }, 3, true);
+    const Entity ally  = yard.spawn(Vector3f{ 10.0f, 1.0f, 12.0f }, 3, true);
+    ASSERT_TRUE(guard.valid());
+    wound(yard.world, ally);
+    yard.ai.forceAlert(yard.world, guard, Vector3f{ 12.0f, 1.0f, 10.0f });
+    AiAgentComponent* agent = yard.world.get<AiAgentComponent>(guard);
+    ASSERT_EQ(agent->aware.alertness, AI::Alertness::Alert);
+
+    yard.tick(0.05f);
+
+    EXPECT_FLOAT_EQ(motiveOf(yard.world, guard)->horror, 0.45f);
+    EXPECT_FALSE(yard.world.get<AiAgentComponent>(ally)->bodyFound);
+    EXPECT_EQ(agent->aware.alertness, AI::Alertness::Alert);
+    EXPECT_FLOAT_EQ(agent->aware.meter, 0.0f);
+    EXPECT_FLOAT_EQ(agent->soundInvestigateDelay, 0.0f);
+    EXPECT_FLOAT_EQ(agent->fleeLeft, 0.0f);
+}
+
+TEST(MotiveHorror, SecondWitnessLatchesTheSameCorpse)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(25.0f));
+    const Entity first  = yard.spawn(Vector3f{ 10.0f, 1.0f, 10.0f }, 4, true);
+    const Entity body   = yard.spawn(Vector3f{ 10.0f, 1.0f, 12.0f }, 9, true);
+    const Entity second = yard.spawn(Vector3f{ 10.0f, 1.0f, 30.0f }, 2, true);
+    ASSERT_TRUE(first.valid());
+    ASSERT_TRUE(second.valid());
+    yard.world.get<AiAgentComponent>(second)->forward = Vector3f{ 0.0f, 0.0f, -1.0f };
+    kill(yard.world, body);
+
+    std::vector<std::string> logs;
+    {
+        LogCapture capture(logs);
+        yard.tick(0.05f);
+    }
+
+    EXPECT_FLOAT_EQ(motiveOf(yard.world, first)->horror, 0.65f);
+    EXPECT_FLOAT_EQ(motiveOf(yard.world, second)->horror, 0.65f);
+    EXPECT_TRUE(yard.world.get<AiAgentComponent>(body)->bodyFound);
+    EXPECT_EQ(countLog(logs, "Guard: found a body"), 1);
+
+    const AI::Alertness a = yard.world.get<AiAgentComponent>(first)->aware.alertness;
+    const AI::Alertness b = yard.world.get<AiAgentComponent>(second)->aware.alertness;
+    EXPECT_TRUE((a == AI::Alertness::Searching) != (b == AI::Alertness::Searching));
+    AiAgentComponent* calm = a == AI::Alertness::Searching ? yard.world.get<AiAgentComponent>(second) : yard.world.get<AiAgentComponent>(first);
+    EXPECT_EQ(calm->aware.alertness, AI::Alertness::Calm);
+    EXPECT_FLOAT_EQ(calm->aware.meter, 0.0f);
+    EXPECT_FLOAT_EQ(calm->soundInvestigateDelay, 0.0f);
+    EXPECT_FLOAT_EQ(yard.world.get<AiAgentComponent>(first)->fleeLeft, 0.0f);
+    EXPECT_FLOAT_EQ(yard.world.get<AiAgentComponent>(second)->fleeLeft, 0.0f);
+}
+
+TEST(MotiveDrift, LureTimeoutClearsSquadAndStepsDuty)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(25.0f));
+    const Entity guard = yard.spawn(Vector3f{ 10.0f, 1.0f, 10.0f }, 0, true);
+    BrainComponent* brain = yard.world.get<BrainComponent>(guard);
+    ASSERT_NE(brain, nullptr);
+    ASSERT_NE(brain->brain, nullptr);
+    brain->brain->onAssist();
+    ASSERT_EQ(brain->brain->leaf(), AI::Leaf::Assist);
+
+    AiAgentComponent* agent = yard.world.get<AiAgentComponent>(guard);
+    AI::MotiveComponent* motive = motiveOf(yard.world, guard);
+    ASSERT_NE(agent, nullptr);
+    ASSERT_NE(motive, nullptr);
+    agent->assistLeft            = 5.0f;
+    agent->lureSearch            = true;
+    agent->lureLeft              = 0.02f;
+    agent->aware.alertness       = AI::Alertness::Calm;
+    agent->aware.meter           = 0.0f;
+    agent->soundInvestigateDelay = 0.0f;
+    agent->fleeLeft              = 0.0f;
+    motive->needs.squad          = 0.5f;
+    motive->needs.duty           = 0.5f;
+
+    yard.tick(0.05f);
+
+    EXPECT_FALSE(agent->lureSearch);
+    EXPECT_FLOAT_EQ(agent->assistLeft, 0.0f);
+    EXPECT_NE(brain->brain->leaf(), AI::Leaf::Assist);
+    EXPECT_FLOAT_EQ(motive->needs.squad, 0.0f);
+    EXPECT_NEAR(motive->needs.duty, 0.5f - 0.04f, 1.0e-5f);
+    EXPECT_EQ(agent->aware.alertness, AI::Alertness::Calm);
+    EXPECT_FLOAT_EQ(agent->aware.meter, 0.0f);
+    EXPECT_FLOAT_EQ(agent->soundInvestigateDelay, 0.0f);
+    EXPECT_FLOAT_EQ(agent->fleeLeft, 0.0f);
+}

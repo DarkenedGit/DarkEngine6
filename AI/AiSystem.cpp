@@ -81,11 +81,21 @@ namespace Dark
             static MotiveTables tables;
             if (!tables.ready)
             {
-                tables.ready = true;
-                AI::loadMotiveTuning(tables.tuning);
-                AI::loadPersonalityCatalog(tables.personalities);
+                const bool tuningOk = AI::loadMotiveTuning(tables.tuning);
+                const bool peopleOk = AI::loadPersonalityCatalog(tables.personalities);
+                tables.ready        = tuningOk && peopleOk;
             }
             return tables;
+        }
+
+        void finishAssistNeeds(World& world, Entity e)
+        {
+            AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e);
+            if (!motive)
+                return;
+            const AI::MotiveTuning& tuning = motiveTables().tuning;
+            AI::decaySquad(motive->needs.squad, false, true, 0.0f, tuning);
+            AI::driftDuty(motive->needs.duty, false, false, true, 0.0f, tuning);
         }
 
         SenseQuery authoredSight(const SightComponent* sight)
@@ -583,13 +593,12 @@ namespace Dark
                 break;
             }
         }
-        const bool assistJustFinished = v.ai->assistLeft > 0.0f && v.ai->assistLeft <= dt;
-        AI::decaySquad(motive->needs.squad, alert == AI::Alertness::Calm && !deadMate, assistJustFinished, dt, tuning);
+        AI::decaySquad(motive->needs.squad, alert == AI::Alertness::Calm && !deadMate, false, dt, tuning);
 
         const PatrolComponent* patrol = world.get<PatrolComponent>(v.e);
         const bool calmOnPatrol = alert == AI::Alertness::Calm && patrol && (patrol->waitLeft > 0.0f || (leaf == AI::Leaf::Wander && !patrol->points.empty()));
         const bool offPost      = notCalm && !v.ai->aware.seesNow && leaf != AI::Leaf::Assist;
-        AI::driftDuty(motive->needs.duty, offPost, calmOnPatrol, assistJustFinished, dt, tuning);
+        AI::driftDuty(motive->needs.duty, offPost, calmOnPatrol, false, dt, tuning);
 
         float color[static_cast<int>(AI::AffectId::Count)]{};
         const AI::Appraisal* newest = nullptr;
@@ -1999,8 +2008,6 @@ namespace Dark
                 v.ai->lastAlivePos = v.xf->position;
                 for (Entity other : m_scratch)
                 {
-                    if (v.ai->aware.alertness == AI::Alertness::Alert)
-                        break;
                     if (other.id() == e.id() || entityIsWolf(world, other))
                         continue;
                     AiAgentComponent*         oai = world.get<AiAgentComponent>(other);
@@ -2030,7 +2037,9 @@ namespace Dark
                         }
                         continue;
                     }
-                    if (oai->bodyFound || oai->carried)
+                    if (v.ai->aware.alertness == AI::Alertness::Alert)
+                        continue;
+                    if (oai->carried)
                         continue;
                     if (bodyDist > m_aware.bodyRange)
                         continue;
@@ -2043,7 +2052,6 @@ namespace Dark
                         continue;
                     if (!m_conceal.empty() && sightBlocked(q.eye, bq.target, m_conceal.data(), static_cast<int>(m_conceal.size())))
                         continue;
-                    oai->bodyFound = true;
                     if (AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e))
                     {
                         float add = kHorrorCorpse;
@@ -2051,6 +2059,9 @@ namespace Dark
                             add += kHorrorSquadCorpse;
                         AI::noteHorror(motive->horror, motive->horrorLatch, other.id(), add);
                     }
+                    if (oai->bodyFound)
+                        continue;
+                    oai->bodyFound = true;
                     v.ai->aware.noticePos     = oxf->position;
                     v.ai->aware.heardOnly     = false;
                     v.ai->aware.alertness     = AI::Alertness::Searching;
@@ -2105,7 +2116,12 @@ namespace Dark
             {
                 v.ai->lureLeft -= dt;
                 if (v.ai->lureLeft <= 0.0f)
+                {
+                    const bool assistDone = v.brain->brain->leaf() == AI::Leaf::Assist;
                     clearLureSearch(v, true);
+                    if (assistDone)
+                        finishAssistNeeds(world, e);
+                }
             }
             if (v.ai->fleeLeft > 0.0f)
             {
@@ -2123,6 +2139,7 @@ namespace Dark
                 {
                     v.ai->assistLeft = 0.0f;
                     v.brain->brain->onAssistDone();
+                    finishAssistNeeds(world, e);
                 }
             }
 

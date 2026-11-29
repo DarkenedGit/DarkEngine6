@@ -58,7 +58,6 @@ namespace Dark
 
         Entity spawnHunter(World& world, AssetPinTable& pins, AssetManager& assets, const TransformComponent& xf);
         bool   attachHunter(World& world, Entity e, AssetPinTable& pins, AssetManager& assets);
-        // ai.hunter only. Callers decide. attachHunter does not.
         void   attachMotive(World& world, Entity e);
 
         void setPreySense(const PreySense& sense) { m_prey = sense; }

@@ -218,7 +218,6 @@ namespace Dark::AI
         float    applied = 0.0f;
     };
 
-    // Awareness guards only. Wolves and animals do not get one.
     struct MotiveComponent
     {
         static constexpr const char* kTypeName    = "Motive";

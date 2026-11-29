@@ -5,20 +5,12 @@
 #include "Combat/PoiseComponent.h"
 #include "Combat/StatusEffectComponent.h"
 #include "ECS/World.h"
+#include "Math/MathHelper.h"
 
 namespace Dark::AI
 {
     namespace
     {
-        float clamp01(float value)
-        {
-            if (value < 0.0f)
-                return 0.0f;
-            if (value > 1.0f)
-                return 1.0f;
-            return value;
-        }
-
         bool partDisabled(const Combat::HitVolumesComponent& volumes, Combat::HitPart part)
         {
             const int index = Combat::hitPartIndex(part);
@@ -36,7 +28,7 @@ namespace Dark::AI
         if (!health || !health->health.alive())
             return false;
 
-        out.hpLoss          = clamp01(1.0f - health->health.ratio());
+        out.hpLoss          = Math::Clamp(1.0f - health->health.ratio(), 0.0f, 1.0f);
         out.timeSinceDamage = health->health.timeSinceDamage();
 
         if (const Combat::StatusEffectComponent* status = live.get<Combat::StatusEffectComponent>(e))
