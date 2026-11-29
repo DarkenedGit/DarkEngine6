@@ -30,77 +30,6 @@ namespace Dark
         Entity      debugTarget{};
     };
 
-    inline const char* motiveHudTraitBand(float value)
-    {
-        // Named HUD band from the design (low <= -0.35, high >= 0.35). Not a score weight.
-        if (value >= 0.35f)
-            return "high";
-        if (value <= -0.35f)
-            return "low";
-        return "mid";
-    }
-
-    inline const char* motiveHudTraitName(AI::TraitId id)
-    {
-        switch (id)
-        {
-        case AI::TraitId::Openness:
-            return "Openness";
-        case AI::TraitId::Conscientiousness:
-            return "Conscientiousness";
-        case AI::TraitId::Extraversion:
-            return "Extraversion";
-        case AI::TraitId::Agreeableness:
-            return "Agreeableness";
-        case AI::TraitId::Neuroticism:
-            return "Neuroticism";
-        case AI::TraitId::Count:
-            break;
-        }
-        return "?";
-    }
-
-    inline const char* motiveHudPainBand(uint32_t tags)
-    {
-        if (AI::motiveHasTag(tags, AI::MotiveTag::Crippled))
-            return "crippled";
-        if (AI::motiveHasTag(tags, AI::MotiveTag::Hurt))
-            return "hurt";
-        if (AI::motiveHasTag(tags, AI::MotiveTag::Sore))
-            return "sore";
-        return "none";
-    }
-
-    inline const char* motiveHudAppraisalKind(AI::AppraisalKind kind)
-    {
-        switch (kind)
-        {
-        case AI::AppraisalKind::None:
-            return "none";
-        case AI::AppraisalKind::Damage:
-            return "damage";
-        case AI::AppraisalKind::AllyDown:
-            return "allyDown";
-        case AI::AppraisalKind::BodyFound:
-            return "bodyFound";
-        case AI::AppraisalKind::SoundWeapon:
-            return "soundWeapon";
-        case AI::AppraisalKind::SoundImpact:
-            return "soundImpact";
-        case AI::AppraisalKind::SoundVoice:
-            return "soundVoice";
-        case AI::AppraisalKind::SeePlayer:
-            return "seePlayer";
-        case AI::AppraisalKind::LosePlayer:
-            return "losePlayer";
-        case AI::AppraisalKind::Dialogue:
-            return "dialogue";
-        case AI::AppraisalKind::Count:
-            break;
-        }
-        return "none";
-    }
-
     inline void motiveHudAppendWord(char* buf, int cap, int& used, const char* word)
     {
         if (!buf || !word || word[0] == '\0' || cap <= 1 || used >= cap - 1)
@@ -122,40 +51,6 @@ namespace Dark
         return fallback;
     }
 
-    // Closest motive body along the ray. Hittable half extents, else a standing box.
-    inline Entity motiveHudCursorGuard(World& world, const Math::Ray3f& ray)
-    {
-        Entity best{};
-        float  bestT = 1.0e30f;
-        world.each<AI::MotiveComponent>([&](Entity e, AI::MotiveComponent&) {
-            if (!world.alive(e))
-                return;
-            const TransformComponent* xf = world.get<TransformComponent>(e);
-            if (!xf)
-                return;
-            Math::Vector3f half{ 0.4f, 0.9f, 0.4f };
-            if (const HittableComponent* body = world.get<HittableComponent>(e))
-                half = body->halfExtents;
-            const Math::Vector3f center{ xf->position.x, xf->position.y + half.y, xf->position.z };
-            const Math::AABox3f  box = Math::AABox3f::FromCenterExtents(center, half);
-            float                tMin = 0.0f;
-            float                tMax = 0.0f;
-            if (!ray.IntersectAabb(box, tMin, tMax))
-                return;
-            if (tMin < bestT)
-            {
-                bestT = tMin;
-                best  = e;
-            }
-        });
-        return best;
-    }
-
-    inline bool motiveHudHasMotive(World& world, Entity e)
-    {
-        return e.valid() && world.alive(e) && world.get<AI::MotiveComponent>(e) != nullptr;
-    }
-
     inline void drawMotiveHud(const MotiveHudView& view)
     {
         if (!ImGui::CollapsingHeader("Motive##MotiveHud", ImGuiTreeNodeFlags_DefaultOpen))
@@ -171,11 +66,37 @@ namespace Dark
         const char* picked = nullptr;
         if (view.useCursor)
         {
-            guard = motiveHudCursorGuard(world, view.cursorRay);
-            if (guard.valid())
+            // Closest motive body along the ray. Hittable half extents, else a standing box.
+            Entity best{};
+            float  bestT = 1.0e30f;
+            world.each<AI::MotiveComponent>([&](Entity e, AI::MotiveComponent&) {
+                if (!world.alive(e))
+                    return;
+                const TransformComponent* xf = world.get<TransformComponent>(e);
+                if (!xf)
+                    return;
+                Math::Vector3f half{ 0.4f, 0.9f, 0.4f };
+                if (const HittableComponent* body = world.get<HittableComponent>(e))
+                    half = body->halfExtents;
+                const Math::Vector3f center{ xf->position.x, xf->position.y + half.y, xf->position.z };
+                const Math::AABox3f  box = Math::AABox3f::FromCenterExtents(center, half);
+                float                tMin = 0.0f;
+                float                tMax = 0.0f;
+                if (!view.cursorRay.IntersectAabb(box, tMin, tMax))
+                    return;
+                if (tMin < bestT)
+                {
+                    bestT = tMin;
+                    best  = e;
+                }
+            });
+            if (best.valid())
+            {
+                guard  = best;
                 picked = "cursor";
+            }
         }
-        if (!guard.valid() && motiveHudHasMotive(world, view.debugTarget))
+        if (!guard.valid() && view.debugTarget.valid() && world.alive(view.debugTarget) && world.get<AI::MotiveComponent>(view.debugTarget) != nullptr)
         {
             guard  = view.debugTarget;
             picked = "debug target";
@@ -192,6 +113,70 @@ namespace Dark
         if (!motive)
             return;
 
+        auto traitName = [](AI::TraitId id) -> const char* {
+            switch (id)
+            {
+            case AI::TraitId::Openness:
+                return "Openness";
+            case AI::TraitId::Conscientiousness:
+                return "Conscientiousness";
+            case AI::TraitId::Extraversion:
+                return "Extraversion";
+            case AI::TraitId::Agreeableness:
+                return "Agreeableness";
+            case AI::TraitId::Neuroticism:
+                return "Neuroticism";
+            case AI::TraitId::Count:
+                break;
+            }
+            return "?";
+        };
+        // Named HUD band from the design (low <= -0.35, high >= 0.35). Not a score weight.
+        auto traitBand = [](float value) -> const char* {
+            if (value >= 0.35f)
+                return "high";
+            if (value <= -0.35f)
+                return "low";
+            return "mid";
+        };
+        auto painBand = [](uint32_t tags) -> const char* {
+            if (AI::motiveHasTag(tags, AI::MotiveTag::Crippled))
+                return "crippled";
+            if (AI::motiveHasTag(tags, AI::MotiveTag::Hurt))
+                return "hurt";
+            if (AI::motiveHasTag(tags, AI::MotiveTag::Sore))
+                return "sore";
+            return "none";
+        };
+        auto appraisalKind = [](AI::AppraisalKind kind) -> const char* {
+            switch (kind)
+            {
+            case AI::AppraisalKind::None:
+                return "none";
+            case AI::AppraisalKind::Damage:
+                return "damage";
+            case AI::AppraisalKind::AllyDown:
+                return "allyDown";
+            case AI::AppraisalKind::BodyFound:
+                return "bodyFound";
+            case AI::AppraisalKind::SoundWeapon:
+                return "soundWeapon";
+            case AI::AppraisalKind::SoundImpact:
+                return "soundImpact";
+            case AI::AppraisalKind::SoundVoice:
+                return "soundVoice";
+            case AI::AppraisalKind::SeePlayer:
+                return "seePlayer";
+            case AI::AppraisalKind::LosePlayer:
+                return "losePlayer";
+            case AI::AppraisalKind::Dialogue:
+                return "dialogue";
+            case AI::AppraisalKind::Count:
+                break;
+            }
+            return "none";
+        };
+
         const char* tagName = "guard";
         if (const TagComponent* tag = world.get<TagComponent>(guard))
         {
@@ -204,14 +189,14 @@ namespace Dark
         {
             const auto  id    = static_cast<AI::TraitId>(i);
             const float value = motive->traits.v[i];
-            ImGui::Text("%s  %.2f  %s", motiveHudTraitName(id), static_cast<double>(value), motiveHudTraitBand(value));
+            ImGui::Text("%s  %.2f  %s", traitName(id), static_cast<double>(value), traitBand(value));
         }
 
         const AI::NeedVector& needs = motive->needs;
         const float           pain  = AI::painLevelFromInjury(needs.injury);
         ImGui::Text("Hunger  %.2f", static_cast<double>(needs.hunger));
         ImGui::Text("Fatigue  %.2f", static_cast<double>(needs.fatigue));
-        ImGui::Text("Injury  %.2f   pain %.1f  %s", static_cast<double>(needs.injury), static_cast<double>(pain), motiveHudPainBand(motive->last.tags));
+        ImGui::Text("Injury  %.2f   pain %.1f  %s", static_cast<double>(needs.injury), static_cast<double>(pain), painBand(motive->last.tags));
         ImGui::Text("Safety  %.2f", static_cast<double>(needs.safety));
         ImGui::Text("Squad  %.2f", static_cast<double>(needs.squad));
         ImGui::Text("Duty  %.2f", static_cast<double>(needs.duty));
@@ -240,7 +225,7 @@ namespace Dark
         }
         else
         {
-            ImGui::Text("Appraisal  %s  intensity %.2f  age %.2fs  source %u", motiveHudAppraisalKind(newest->kind), static_cast<double>(newest->intensity),
+            ImGui::Text("Appraisal  %s  intensity %.2f  age %.2fs  source %u", appraisalKind(newest->kind), static_cast<double>(newest->intensity),
                         static_cast<double>(newest->age), static_cast<unsigned>(newest->source));
             ImGui::Text("  color  fear %.2f  anger %.2f  affiliation %.2f  duty %.2f", static_cast<double>(newest->color[static_cast<int>(AI::AffectId::Fear)]),
                         static_cast<double>(newest->color[static_cast<int>(AI::AffectId::Anger)]),
