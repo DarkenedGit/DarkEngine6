@@ -9,7 +9,8 @@
 
 // Output-relative sizes can round up (SizeRounding::Ceil) for reduced-resolution targets that must
 // cover an odd output's last row/column; Floor stays the default. GTAO's half-res produce target is a
-// per-frame transient that keeps the registered target's ceil-half size.
+// per-frame transient that keeps the registered target's ceil-half size, and its compose output a
+// per-frame transient at the output size.
 
 using namespace Dark::Rg;
 using namespace Dark::Rg::Test;
@@ -133,4 +134,63 @@ TEST(GtaoTransient, HalfIsNotARegisteredTarget)
     GtaoPipeline gtao;
     EXPECT_EQ(gtao.resource(GtaoTarget::Half), nullptr);
     EXPECT_FALSE(gtao.isValid());
+}
+
+TEST(GtaoTransient, ComposeDescReproducesTheRegisteredOutputSizeTarget)
+{
+    const TextureDesc compose = GtaoPipeline::composeDesc();
+    EXPECT_EQ(compose.sizeMode, SizeMode::RelativeToOutput);
+    EXPECT_FLOAT_EQ(compose.scale, 1.0f);
+    EXPECT_EQ(compose.rounding, SizeRounding::Floor);
+    EXPECT_EQ(compose.format, static_cast<uint32_t>(DXGI_FORMAT_R8_UNORM));
+    EXPECT_FLOAT_EQ(compose.clear[0], 1.0f); // identity AO
+
+    const float      identity[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+    const TargetDesc registered  = Dark::colorTargetDesc(DXGI_FORMAT_R8_UNORM, TargetSize::OutputFloor, 1, D3D12_RESOURCE_STATE_RENDER_TARGET, identity);
+    const uint32_t   sizes[][2]  = { { 1280, 720 }, { 1281, 721 }, { 1367, 769 }, { 1920, 1080 }, { 3, 3 }, { 1, 1 }, { 2, 1 } };
+    for (const auto& s : sizes)
+    {
+        TargetExtent old{};
+        ASSERT_TRUE(resolveTargetExtent(registered, s[0], s[1], old));
+        RenderGraph g;
+        g.beginFrame(s[0], s[1]);
+        // The shape addGtaoPasses declares: Compose creates and draws it; Lighting and LocalVolumes
+        // read it in the same frame.
+        TextureHandle compose{};
+        pass(g, "Gtao.Compose", [&](PassBuilder& b) { compose = b.write(b.create(GtaoPipeline::name(GtaoTarget::Compose), GtaoPipeline::composeDesc()), Use::RenderTarget); });
+        pass(g, "Lighting",
+             [&](PassBuilder& b)
+             {
+                 b.flags(PassFlags::SideEffect); // stands in for its HDR write
+                 b.read(compose, Use::PixelSrv);
+             });
+        pass(g, "LocalVolumes",
+             [&](PassBuilder& b)
+             {
+                 b.flags(PassFlags::SideEffect);
+                 b.read(compose, Use::PixelSrv);
+             });
+        ASSERT_TRUE(compiles(g)) << s[0] << "x" << s[1];
+        const ResourceInfo info = g.resourceInfo(g.findResource(GtaoPipeline::name(GtaoTarget::Compose)));
+        EXPECT_EQ(info.width, old.width) << s[0] << "x" << s[1];
+        EXPECT_EQ(info.height, old.height) << s[0] << "x" << s[1];
+        EXPECT_EQ(info.lifetime, Lifetime::Transient);
+        const std::vector<BarrierRec> recs = barriersFor(g, GtaoPipeline::name(GtaoTarget::Compose));
+        ASSERT_EQ(recs.size(), 2u);
+        EXPECT_EQ(recs[0].pass, g.findPass("Gtao.Compose"));
+        EXPECT_EQ(recs[0].before.layout, Layout::Undefined); // the compose pass writes every texel
+        EXPECT_TRUE(recs[0].discard);
+        EXPECT_EQ(recs[0].after.layout, Layout::RenderTarget);
+        EXPECT_EQ(recs[1].pass, g.findPass("Lighting"));
+        EXPECT_EQ(recs[1].after.layout, Layout::ShaderResource);
+        EXPECT_EQ(recs[1].after.access, Access::ShaderResource);
+    }
+}
+
+TEST(GtaoTransient, ComposeIsNotARegisteredTarget)
+{
+    // Only AoFull is registered; Compose has no registry storage or views to fall back on.
+    GtaoPipeline gtao;
+    EXPECT_EQ(gtao.resource(GtaoTarget::Compose), nullptr);
+    EXPECT_EQ(gtao.rtv(GtaoTarget::Compose).ptr, 0u);
 }
