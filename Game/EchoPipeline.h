@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Render/GraphTargets.h"
+#include "Render/RenderGraph.h"
 
 #include <cstdint>
 #include <d3d12.h>
@@ -31,6 +32,18 @@ struct EchoCompositeFrame
     float maxRange = 0.0f;
 };
 
+// The declared uses of the two echo passes (shared by the host and tests). Every resource either pass
+// touches is declared, so the graph records all barriers and the passes can share resources with
+// async compute readers.
+struct EchoSnapshotPass
+{
+    Rg::TextureHandle attrib, depth, snapshot; // snapshot: the new version this pass wrote
+};
+struct EchoCompositePass
+{
+    Rg::TextureHandle snapshot, depth, copy, hdr; // hdr: the new version this pass wrote
+};
+
 // Deferred echolocation. A low-resolution G-buffer snapshot once per chirp, then a
 // fullscreen composite that replaces HDR. Not a material, and it does not write RT0.a.
 class EchoPipeline
@@ -53,6 +66,7 @@ public:
     static constexpr uint32_t kSnapshotDivisor   = 8;
 
     static constexpr const char* kBeautyCopyName = "DE.Echo.BeautyCopy";
+    static constexpr const char* kSnapshotName   = "DE.Echo.Snapshot";
 
     static_assert(kSnapshotDivisor >= 1u, "snapshot scale");
 
@@ -63,22 +77,31 @@ public:
 
     bool create(ID3D12Device* device);
     void release();
-    bool capture(ID3D12GraphicsCommandList* cmd, Renderer& renderer, const EchoSnapshotFrame& frame);
-    // Samples the beauty copy: it must already hold this frame's HDR (the core's declared copy,
-    // CoreFrameInputs::beforePostCopy with beautyCopy()). Records no copy; transitions it from the
-    // tracked state to a pixel-shader resource before the draw.
-    void composite(ID3D12GraphicsCommandList* cmd, Renderer& renderer, const EchoCompositeFrame& frame);
-    // The persistent copy target for the core's copy pass (registered on first use), or null.
-    ID3D12Resource* beautyCopy(Renderer& renderer);
+
+    // Snapshot: reads the G-buffer attrib and depth, writes the snapshot (a render target). Composite:
+    // reads the snapshot, depth and the core's HDR copy, rewrites HDR (a render target). Pixel-shader
+    // reads, graphics queue.
+    static EchoSnapshotPass  declareSnapshot(Rg::PassBuilder& pb, Rg::TextureHandle attrib, Rg::TextureHandle depth, Rg::TextureHandle snapshot);
+    static EchoCompositePass declareComposite(Rg::PassBuilder& pb, Rg::TextureHandle snapshot, Rg::TextureHandle depth, Rg::TextureHandle copy, Rg::TextureHandle hdr);
+
+    // The snapshot target imported into `g` for this frame (tracked, no final layout, SRV and RTV),
+    // registered on first use; invalid when it cannot be registered.
+    Rg::TextureHandle importSnapshot(Rg::RenderGraph& g, Renderer& renderer);
+    // The persistent copy target for the core's copy pass (registered on first use), or null, and its SRV.
+    ID3D12Resource*             beautyCopy(Renderer& renderer);
+    D3D12_CPU_DESCRIPTOR_HANDLE beautyCopySrv(Renderer& renderer);
+
+    // Execute inside the declared passes: the tables come from the frame's descriptor ring and the
+    // targets from the graph's views; neither records a barrier. drawSnapshot marks the snapshot held.
+    bool drawSnapshot(Rg::PassContext& c, const EchoSnapshotPass& d, const Renderer& renderer, const EchoSnapshotFrame& frame);
+    void drawComposite(Rg::PassContext& c, const EchoCompositePass& d, const Renderer& renderer, const EchoCompositeFrame& frame) const;
 
     bool isValid() const { return m_snapPso != nullptr && m_compositePso != nullptr; }
     bool hasSnapshot() const;
 
 private:
-    static constexpr UINT kBufferedFrames     = 2;
     static constexpr UINT kCaptureSrvCount    = 2; // attrib + depth
     static constexpr UINT kCompositeSrvCount  = 3; // snapshot + depth + beauty copy
-    static constexpr UINT kSrvStride          = kCaptureSrvCount + kCompositeSrvCount;
     static constexpr UINT kSnapConstantCount  = 24;
     static constexpr UINT kViewConstantCount  = 44;
 
@@ -90,10 +113,6 @@ private:
     ComPtr<ID3D12RootSignature>  m_compositeRoot;
     ComPtr<ID3D12PipelineState>  m_snapPso;
     ComPtr<ID3D12PipelineState>  m_compositePso;
-    ComPtr<ID3D12DescriptorHeap> m_srvHeap;
-    D3D12_CPU_DESCRIPTOR_HANDLE  m_gpuCpu{};
-    D3D12_GPU_DESCRIPTOR_HANDLE  m_gpu{};
-    UINT                         m_srvIncr = 0;
     GraphTargets*                m_targets = nullptr;
     GraphTarget                  m_snap;
     GraphTarget                  m_copy;

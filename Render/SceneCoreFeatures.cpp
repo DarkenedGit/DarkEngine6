@@ -217,16 +217,47 @@ namespace Dark
             }
             tonemap.exposure = exposure;
         }
-        // The hook's pass needs a name; without one only the hook is skipped, never Post.
-        if (const CorePassHook before = in.beforePost; before.fn && in.beforePostName)
+        const auto recordHdrCopy = [](Rg::PassContext& c, const HdrCopyTargets& d)
         {
-            const auto recordHdrCopy = [](Rg::PassContext& c, const HdrCopyTargets& d)
+            ID3D12Resource* const src = c.resource(d.hdr);
+            ID3D12Resource* const dst = c.resource(d.copy);
+            if (c.cmd() && src && dst)
+                c.cmd()->CopyResource(dst, src);
+        };
+        // Optional passes ahead of Post never suppress it: a missing input or copy target skips only them.
+        if (const CorePassDeclare declare = in.beforePostPasses; declare.fn)
+        {
+            CorePostInputs postIn;
+            postIn.hdr    = b.handle(RenderResource::Hdr);
+            postIn.depth  = b.handle(RenderResource::Depth);
+            postIn.attrib = b.handle(RenderResource::Attrib);
+            bool run      = postIn.hdr.valid() && postIn.depth.valid();
+            if (const CoreHdrCopy& copy = in.beforePostCopy; run && copy.passName)
             {
-                ID3D12Resource* const src = c.resource(d.hdr);
-                ID3D12Resource* const dst = c.resource(d.copy);
-                if (src && dst)
-                    c.cmd()->CopyResource(dst, src);
-            };
+                const Rg::TextureHandle target = copy.targetName ? importTracked(b.graph(), copy.targetName, copy.target, textureViews(copy.srv)) : Rg::TextureHandle{};
+                run                            = target.valid();
+                if (run)
+                    b.addPass<HdrCopyTargets>(
+                        copy.passName,
+                        [&](Rg::PassBuilder& pb, HdrCopyTargets& d)
+                        {
+                            d.hdr  = pb.read(postIn.hdr, Rg::Use::CopySrc);
+                            d.copy = postIn.copy = pb.write(target, Rg::Use::CopyDst);
+                        },
+                        recordHdrCopy);
+                else if (!m_loggedCopy)
+                {
+                    m_loggedCopy = true;
+                    DE_LOG_ERROR(LogCategory::Render, "SceneRenderer: Post's beforePost copy has no target; the declared passes are skipped (logs once)");
+                }
+            }
+            if (run)
+                if (const Rg::TextureHandle out = declare(b, postIn); out.valid())
+                    b.set(RenderResource::Hdr, out);
+        }
+        // The hook's pass needs a name; without one only the hook is skipped, never Post.
+        else if (const CorePassHook before = in.beforePost; before.fn && in.beforePostName)
+        {
             bool runHook = true;
             if (const CoreHdrCopy& copy = in.beforePostCopy; copy.passName)
             {

@@ -483,9 +483,9 @@ void SandboxFrame::render()
     // here in recording order and run by frame.execute() below in feature-list order, which is also
     // the order check. A pass body runs after this setup code, so it captures only function-scope
     // state; values that cross passes are declared here and filled in order.
-    // Post.Echo (below) is an opaque pass that reads Depth, and a declared compute-queue reader of a
-    // resource an opaque pass uses does not compile (MixedOpaqueUse), so echolocation frames stay on graphics.
-    frame.setAsyncCompute(app().renderer().debugState().asyncCompute && !(app().m_vision.echo > 0.0f && m_echo.isValid()));
+    // Every pass in the frame declares its uses (the echo passes included), so async compute follows
+    // the debug setting alone.
+    frame.setAsyncCompute(app().renderer().debugState().asyncCompute);
     uint32_t           featureCount = 0;
     const FeaturePass* featureList  = sandboxFeatures(featureCount, frame.asyncComputeActive(app().renderer()));
     frame.begin(app().renderer(), view, featureList, featureCount, m_scene.frameShadows());
@@ -997,7 +997,7 @@ void SandboxFrame::render()
     }
 
     // Post (a core feature): the player's post settings and auto exposure, with the echo image as
-    // the HDR pass ahead of it (game content, Phase 8).
+    // the declared HDR passes ahead of it (game content).
     TonemapSettings postFx = app().playerPostFx();
     postFx.mode            = useAcesTonemap(app().renderer()) ? 1.0f : 0.0f;
     CoreAutoExposure exposure;
@@ -1012,49 +1012,80 @@ void SandboxFrame::render()
     core.post            = &postFx;
     core.viewProj        = &viewProj;
     core.autoExposure    = &exposure;
-    const auto echoImage = [&](Rg::PassContext& pass)
+    // Echolocation as declared passes ahead of Post: a snapshot on chirp frames, then the composite
+    // while a snapshot is held. Both declare every resource they touch, so async compute stays on.
+    // viewProj and camPos are written by the GBuffer pass body, after every pass is declared: the
+    // execute lambdas read them through pointers when they run, never as declare-time copies.
+    const auto echoPasses = [&](FeatureBuilder& b, const CorePostInputs& in) -> Rg::TextureHandle
     {
-        ID3D12GraphicsCommandList* const cmd               = pass.cmd();
-        EchoPipeline&                    echo              = m_echo.pipeline();
-        bool                             capturedThisFrame = false;
-        if (app().m_vision.echoCapture)
+        const Matrix4f* const   frameViewProj = &viewProj;
+        const Vector3f* const   frameCamPos   = &camPos;
+        EchoPipeline&           echo     = m_echo.pipeline();
+        const Rg::TextureHandle snapshot = echo.importSnapshot(b.graph(), app().renderer());
+        if (!snapshot.valid())
+            return in.hdr;
+        Renderer* const   rr      = &app().renderer();
+        const bool        capture = app().m_vision.echoCapture && in.attrib.valid();
+        Rg::TextureHandle snap    = snapshot;
+        if (capture)
         {
-            EchoSnapshotFrame snap{};
-            copyMatrix(snap.invViewProj, viewProj.Inverse());
-            snap.cameraPos[0] = camPos.x;
-            snap.cameraPos[1] = camPos.y;
-            snap.cameraPos[2] = camPos.z;
-            if (echo.capture(cmd, app().renderer(), snap))
+            b.addPass<EchoSnapshotPass>(
+                "Post.Echo.Snapshot",
+                [&](Rg::PassBuilder& pb, EchoSnapshotPass& d)
+                {
+                    d    = EchoPipeline::declareSnapshot(pb, in.attrib, in.depth, snapshot);
+                    snap = d.snapshot;
+                },
+                [this, rr, frameViewProj, frameCamPos](Rg::PassContext& c, const EchoSnapshotPass& d)
+                {
+                    EchoSnapshotFrame snapFrame{};
+                    copyMatrix(snapFrame.invViewProj, frameViewProj->Inverse());
+                    snapFrame.cameraPos[0] = frameCamPos->x;
+                    snapFrame.cameraPos[1] = frameCamPos->y;
+                    snapFrame.cameraPos[2] = frameCamPos->z;
+                    if (!m_echo.pipeline().drawSnapshot(c, d, *rr, snapFrame))
+                        return;
+                    app().m_vision.echoChirpViewProj = *frameViewProj;
+                    app().m_vision.echoChirpPos      = *frameCamPos;
+                    app().m_vision.echoHaveChirp     = true;
+                    app().m_vision.echoCapture       = false;
+                });
+        }
+        if (!in.copy.valid() || !(capture || (app().m_vision.echoHaveChirp && echo.hasSnapshot())))
+            return in.hdr;
+        Rg::TextureHandle out = in.hdr;
+        b.addPass<EchoCompositePass>(
+            "Post.Echo",
+            [&](Rg::PassBuilder& pb, EchoCompositePass& d)
             {
-                app().m_vision.echoChirpViewProj = viewProj;
-                app().m_vision.echoChirpPos      = camPos;
-                app().m_vision.echoHaveChirp     = true;
-                app().m_vision.echoCapture       = false;
-                capturedThisFrame                = true;
-            }
-        }
-        if (app().m_vision.echoHaveChirp && echo.hasSnapshot())
-        {
-            EchoCompositeFrame comp{};
-            copyMatrix(comp.currInvViewProj, viewProj.Inverse());
-            copyMatrix(comp.chirpViewProj, app().m_vision.echoChirpViewProj);
-            comp.chirpCamera[0] = app().m_vision.echoChirpPos.x;
-            comp.chirpCamera[1] = app().m_vision.echoChirpPos.y;
-            comp.chirpCamera[2] = app().m_vision.echoChirpPos.z;
-            float radius        = Math::Min(app().m_vision.echoChirpAge * m_echo.chirp().speedMetersPerSec, m_echo.chirp().rangeMeters);
-            if (capturedThisFrame)
-                radius = Math::Max(radius, EchoPipeline::kEdgeMeters);
-            comp.radius   = radius;
-            comp.strength = app().m_vision.echo;
-            comp.maxRange = m_echo.chirp().rangeMeters;
-            echo.composite(cmd, app().renderer(), comp);
-        }
+                d   = EchoPipeline::declareComposite(pb, snap, in.depth, in.copy, in.hdr);
+                out = d.hdr;
+            },
+            [this, rr, capture, frameViewProj](Rg::PassContext& c, const EchoCompositePass& d)
+            {
+                // The chirp's camera is the one the snapshot pass stored (this frame or an earlier one).
+                if (!app().m_vision.echoHaveChirp)
+                    return;
+                EchoCompositeFrame comp{};
+                copyMatrix(comp.currInvViewProj, frameViewProj->Inverse());
+                copyMatrix(comp.chirpViewProj, app().m_vision.echoChirpViewProj);
+                comp.chirpCamera[0] = app().m_vision.echoChirpPos.x;
+                comp.chirpCamera[1] = app().m_vision.echoChirpPos.y;
+                comp.chirpCamera[2] = app().m_vision.echoChirpPos.z;
+                float radius        = Math::Min(app().m_vision.echoChirpAge * m_echo.chirp().speedMetersPerSec, m_echo.chirp().rangeMeters);
+                if (capture && !app().m_vision.echoCapture)
+                    radius = Math::Max(radius, EchoPipeline::kEdgeMeters);
+                comp.radius   = radius;
+                comp.strength = app().m_vision.echo;
+                comp.maxRange = m_echo.chirp().rangeMeters;
+                m_echo.pipeline().drawComposite(c, d, *rr, comp);
+            });
+        return out;
     };
     if (app().m_vision.echo > 0.0f && m_echo.isValid())
     {
-        core.beforePost     = CorePassHook::of(echoImage);
-        core.beforePostName = "Post.Echo";
-        core.beforePostCopy = { "Post.Echo.Copy", EchoPipeline::kBeautyCopyName, m_echo.pipeline().beautyCopy(app().renderer()) };
+        core.beforePostPasses = CorePassDeclare::of(echoPasses);
+        core.beforePostCopy   = { "Post.Echo.Copy", EchoPipeline::kBeautyCopyName, m_echo.pipeline().beautyCopy(app().renderer()), m_echo.pipeline().beautyCopySrv(app().renderer()) };
     }
 
     const bool       movieBlocks = app().m_movie.blocksWorld();
