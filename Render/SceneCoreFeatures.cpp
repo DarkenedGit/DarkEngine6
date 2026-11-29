@@ -221,7 +221,7 @@ namespace Dark
             bool runHook = true;
             if (const CoreHdrCopy& copy = in.beforePostCopy; copy.passName)
             {
-                const Rg::TextureHandle target = copy.targetName ? importTracked(b.graph(), copy.targetName, copy.target, {}, Rg::Layout::ShaderResource) : Rg::TextureHandle{};
+                const Rg::TextureHandle target = copy.targetName ? importTracked(b.graph(), copy.targetName, copy.target, {}) : Rg::TextureHandle{};
                 runHook                        = addHdrCopyForOpaqueReader(b, copy.passName, target, recordHdrCopy);
                 if (!runHook && !m_loggedCopy)
                 {

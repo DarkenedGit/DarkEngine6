@@ -288,6 +288,7 @@ void EchoPipeline::composite(ID3D12GraphicsCommandList* cmd, Renderer& renderer,
 
     const GpuScope viewScope(cmd, "Echo Composite", kEchoProfileColor);
     renderer.bindHdrColorTarget();
+    m_targets->transition(cmd, m_copy, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     m_targets->transition(cmd, m_snap, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
     const UINT frameSlot = renderer.frameIndex() % kBufferedFrames;

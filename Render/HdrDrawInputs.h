@@ -232,10 +232,11 @@ namespace Dark
     }
 
     // A declared HDR -> `copy` copy for an OwnBarriers pass that samples `copy` right after it. `copy`
-    // must be imported with a ShaderResource final layout: the copy pass is its only declared use, so
-    // the graph moves it to a shader resource straight after the copy and the opaque reader records no
-    // barrier for it. `copyExec(c, HdrCopyTargets)` records the copy of `hdr` into `copy`. `name` must
-    // outlive the frame (a literal). Returns false (adds nothing) when HDR or `copy` is missing.
+    // must be imported with no final layout: a final layout ends its access in this command list, so
+    // the reader could not sample it. The graph leaves it a copy destination (in the frame tracker) and
+    // the reader transitions it to a shader resource before sampling. `copyExec(c, HdrCopyTargets)`
+    // records the copy of `hdr` into `copy`. `name` must outlive the frame (a literal). Returns false
+    // (adds nothing) when HDR or `copy` is missing.
     template <class CopyExec> bool addHdrCopyForOpaqueReader(FeatureBuilder& b, const char* name, Rg::TextureHandle copy, CopyExec&& copyExec)
     {
         const Rg::TextureHandle hdr = b.handle(RenderResource::Hdr);

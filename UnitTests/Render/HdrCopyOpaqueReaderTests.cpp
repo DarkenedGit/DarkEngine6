@@ -8,7 +8,8 @@
 
 // A persistent HDR copy taken by a declared pass for an OwnBarriers pass that samples it right after
 // (the Echo beauty copy ahead of Post.Echo): the copy pass is the copy's only declared use, and the
-// import's ShaderResource final layout leaves it readable before the opaque pass runs.
+// import has no final layout: a final layout would be a no-access barrier ending the copy's access in
+// the frame's command list, before the opaque pass samples it.
 
 using namespace Dark;
 
@@ -44,7 +45,7 @@ namespace
                              [&](FeatureBuilder& b)
                              {
                                  const Rg::TextureHandle copy =
-                                     withCopy ? b.graph().importTexture(kCopy, absDesc(10), nullptr, Rg::Layout::ShaderResource, Rg::Layout::ShaderResource) : Rg::TextureHandle{};
+                                     withCopy ? b.graph().importTexture(kCopy, absDesc(10), nullptr, Rg::Layout::ShaderResource, Rg::Layout::Undefined) : Rg::TextureHandle{};
                                  copyAdded = addHdrCopyForOpaqueReader(b, "Post.Echo.Copy", copy, [](Rg::PassContext&, const HdrCopyTargets&) {});
                                  b.opaque("Post.Echo", { RenderResource::Hdr, RenderResource::Depth }, { RenderResource::Hdr }, [](Rg::PassContext&) {});
                              });
@@ -75,23 +76,22 @@ TEST(HdrCopyOpaqueReader, TheCopyIsADeclaredPassRightBeforeTheOpaqueReader)
     EXPECT_EQ(copyPass + 1u, hook);
 }
 
-TEST(HdrCopyOpaqueReader, TheCopyIsLeftAShaderResourceBeforeTheOpaqueReader)
+TEST(HdrCopyOpaqueReader, TheCopyIsLeftACopyDestinationForTheOpaqueReader)
 {
     PostFrame f;
     ASSERT_TRUE(f.compile(true));
     const uint32_t                    copyPass = f.graph.findPass("Post.Echo.Copy");
     const std::vector<Rg::BarrierRec> recs     = barriersFor(f.graph, kCopy);
-    ASSERT_EQ(recs.size(), 2u);
-    // Into the copy destination before the copy, back to a shader resource straight after it (not at
-    // the end of the frame), so the opaque reader records no barrier for it.
+    // Only into the copy destination before the copy. Nothing after it: a final-layout barrier
+    // (no access) would forbid the opaque reader's own transition and sample in the same list.
+    ASSERT_EQ(recs.size(), 1u);
     EXPECT_EQ(recs[0].placement, Rg::BarrierPlacement::BeforePass);
     EXPECT_EQ(recs[0].pass, copyPass);
     EXPECT_EQ(recs[0].after.layout, Rg::Layout::CopyDest);
-    EXPECT_EQ(recs[1].placement, Rg::BarrierPlacement::AfterPass);
-    EXPECT_EQ(recs[1].pass, copyPass);
-    EXPECT_EQ(recs[1].before.layout, Rg::Layout::CopyDest);
-    EXPECT_EQ(recs[1].after.layout, Rg::Layout::ShaderResource);
-    EXPECT_FALSE(recs[1].tracked);
+    EXPECT_EQ(recs[0].after.access, Rg::Access::CopyDest);
+    EXPECT_EQ(recs[0].after.sync, Rg::Sync::Copy);
+    for (const Rg::BarrierRec& r : recs)
+        EXPECT_NE(r.after.access, Rg::Access::NoAccess);
 }
 
 TEST(HdrCopyOpaqueReader, MissingCopyAddsNothing)

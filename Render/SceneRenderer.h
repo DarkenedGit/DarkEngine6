@@ -188,8 +188,9 @@ struct CoreFrameInputs
     CorePassHook beforePost;
     const char*  beforePostName = nullptr;
     // Optional, with beforePost: a registered HDR-sized target the hook samples. A declared pass named
-    // `passName` copies HDR into `target` (imported as `targetName`; both literals) right before the
-    // hook and leaves it a pixel-shader resource, so the hook records no copy or barrier for it. When
+    // `passName` copies HDR into `target` (imported as `targetName`; both literals, no final layout)
+    // right before the hook and leaves it a copy destination; the hook records no copy and transitions
+    // it to a pixel-shader resource before sampling. When
     // the copy cannot be declared the hook is skipped (logged once): it would read a stale copy. Post
     // still runs.
     CoreHdrCopy beforePostCopy;
