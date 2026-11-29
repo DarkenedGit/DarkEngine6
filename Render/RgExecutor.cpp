@@ -3,24 +3,35 @@
 #include "Core/Log.h"
 #include "Render/DescriptorRingHeap.h"
 #include "Render/Profile.h"
-#include "Render/Renderer.h"
 
 namespace Dark
 {
 
-    void RgExecutor::beginFrame(Renderer& renderer, const Rg::RenderGraph& graph)
+    RgExecutor::RgExecutor() :
+        RgExecutor(MarkerOps{ &profileGpuSuspend, &profileGpuResume })
     {
-        m_renderer = &renderer;
-        m_graph    = &graph;
-        m_ok       = true;
+    }
+
+    RgExecutor::RgExecutor(const MarkerOps& markers) :
+        m_markers(markers)
+    {
+    }
+
+    void RgExecutor::beginFrame(FrameQueues& queues, const Rg::RenderGraph& graph)
+    {
+        m_queues = &queues;
+        m_graph  = &graph;
+        m_ok     = true;
+        for (std::vector<uint64_t>& fences : m_fenceOf)
+            fences.clear();
         resetSplits();
     }
 
     ID3D12GraphicsCommandList* RgExecutor::commandList(Rg::Queue queue) const
     {
-        if (!m_renderer || queue != Rg::Queue::Graphics)
+        if (!m_queues)
             return nullptr;
-        return m_renderer->commandList();
+        return queue == Rg::Queue::Graphics ? m_queues->graphicsList() : m_queues->computeList();
     }
 
     void RgExecutor::fail(uint32_t what, const char* message)
@@ -42,7 +53,7 @@ namespace Dark
         ID3D12GraphicsCommandList* cmd = commandList(batch.queue);
         if (!cmd || !m_graph)
         {
-            fail(0, "a barrier batch without the graphics list (async compute is Phase 10)");
+            fail(0, "a barrier batch without its queue's list");
             return;
         }
         m_emitter.record(cmd, records, batch.count, &RgExecutor::resolve, m_graph, m_graph->options().validate);
@@ -50,14 +61,15 @@ namespace Dark
 
     void RgExecutor::passBegin(const Rg::PassContext& ctx)
     {
-        if (ctx.queue() != Rg::Queue::Graphics)
-            fail(1, "a pass is on the async compute queue, which does not exist until Phase 10");
+        // Compute passes are compiled only when the compute queue exists (FrameComposer).
+        if (ctx.queue() != Rg::Queue::Graphics && !ctx.cmd())
+            fail(1, "a pass on the async compute queue without the compute list");
         if (ctx.scopeName())
             profileGpuBegin(ctx.cmd(), ctx.scopeName(), ctx.scopeColor());
         // Opaque passes may leave any heap bound; a converted pass binds nothing itself.
         if (!ctx.ownBarriers() && ctx.cmd())
         {
-            if (DescriptorRingHeap* ring = m_renderer ? m_renderer->descriptorRing() : nullptr)
+            if (DescriptorRingHeap* ring = m_queues ? m_queues->frameDescriptorRing() : nullptr)
                 ring->bind(ctx.cmd());
             else
                 fail(5, "a converted pass without the descriptor ring");
@@ -66,7 +78,7 @@ namespace Dark
 
     uint64_t RgExecutor::descriptorTable(const uint64_t* cpu, uint32_t count)
     {
-        DescriptorRingHeap* ring = m_renderer ? m_renderer->descriptorRing() : nullptr;
+        DescriptorRingHeap* ring = m_queues ? m_queues->frameDescriptorRing() : nullptr;
         if (!ring || !cpu || count == 0 || count > 32)
             return 0;
         D3D12_CPU_DESCRIPTOR_HANDLE handles[32];
@@ -91,24 +103,55 @@ namespace Dark
 
     bool RgExecutor::submitList(Rg::Queue queue)
     {
-        (void)queue;
-        fail(2, "a cross-queue split needs the compute queue and its fence (Phase 10); Renderer::endFrame submits the main list");
-        return false;
+        if (!m_queues)
+        {
+            fail(2, "a part submit without the frame queues");
+            return false;
+        }
+        if (queue != Rg::Queue::Graphics)
+        {
+            // Pass scopes end in passEnd, before any signal or wait: nothing is open on a compute
+            // part, and its list reopens only when the next compute pass records.
+            const bool ok = m_queues->submitComputePart();
+            if (!ok)
+                fail(2, "a compute part submit failed; the rest of the frame records on");
+            return ok;
+        }
+        // Marker events must begin and end on one list: the frame scope (and any host scope) open on
+        // the main list is closed before it closes and begun again on the list that continues.
+        ID3D12GraphicsCommandList* const before = m_queues->graphicsList();
+        if (before && m_markers.suspend)
+            m_markers.suspend(before);
+        const bool                       ok    = m_queues->submitGraphicsPart();
+        ID3D12GraphicsCommandList* const after = m_queues->graphicsList();
+        if (before && after && m_markers.resume)
+            m_markers.resume(before, after);
+        if (!ok)
+            fail(2, "a graphics part submit failed; the rest of the frame records on");
+        return ok;
     }
 
     void RgExecutor::queueSignal(Rg::Queue queue, uint32_t value)
     {
-        (void)queue;
-        (void)value;
-        fail(3, "cross-queue signal without a compute queue (Phase 10)");
+        const uint64_t fence = m_queues ? m_queues->signalQueue(queue) : 0;
+        if (fence == 0)
+        {
+            fail(3, "a cross-queue signal failed");
+            return;
+        }
+        std::vector<uint64_t>& fences = m_fenceOf[static_cast<uint32_t>(queue)];
+        if (fences.size() <= value)
+            fences.resize(value + 1, 0);
+        fences[value] = fence;
     }
 
     void RgExecutor::queueWait(Rg::Queue waitQueue, Rg::Queue signalQueue, uint32_t value)
     {
-        (void)waitQueue;
-        (void)signalQueue;
-        (void)value;
-        fail(4, "cross-queue wait without a compute queue (Phase 10)");
+        // The compiler orders every wait after the signal it names (the producer runs first).
+        const std::vector<uint64_t>& fences = m_fenceOf[static_cast<uint32_t>(signalQueue)];
+        const uint64_t               fence  = value < fences.size() ? fences[value] : 0;
+        if (fence == 0 || !m_queues || !m_queues->waitQueue(waitQueue, signalQueue, fence))
+            fail(4, "a cross-queue wait without its signal");
     }
 
 } // namespace Dark

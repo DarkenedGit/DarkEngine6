@@ -1,6 +1,7 @@
 #pragma once
 #include "Render/DebugRenderState.h"
 #include "Render/DepthState.h"
+#include "Render/FrameQueues.h"
 #include "Render/LightingViews.h"
 #include "Render/RenderTargetPool.h"
 #include "Render/ResourceStateTracker.h"
@@ -50,7 +51,7 @@ namespace Dark
 
     // Native Direct3D 12 renderer: device, graphics queue, flip-model swap chain,
     // double-buffered RTVs, depth buffer, the main command list, and one shadow list per slot.
-    class Renderer
+    class Renderer : public FrameQueues
     {
     public:
         static constexpr uint32_t kFrameCount = 2;
@@ -78,6 +79,39 @@ namespace Dark
         ID3D12CommandAllocator*    shadowCommandAllocator() const;
         void noteShadowListReset();
         void adoptClosedShadowList();
+        // Waits for the shadow worker of this slot (frameJoinRender). A graphics part submit calls it
+        // first: the shadow list must be closed before it can go in front of the first part.
+        void setRenderJoin(bool (*join)(void* user), void* user)
+        {
+            m_renderJoin     = join;
+            m_renderJoinUser = user;
+        }
+
+        // Frame queues (render-graph plan Phase 10). The compute queue is optional: when it could not
+        // be created the renderer logs once and every pass stays on the graphics queue.
+        bool asyncComputeReady() const
+        {
+            return m_computeQueue && m_computeList && m_computeFence && m_graphicsSyncFence;
+        }
+        ID3D12GraphicsCommandList* graphicsList() override
+        {
+            return m_commandList.Get();
+        }
+        ID3D12GraphicsCommandList* computeList() override;
+        // Closes and submits the main list (after the shadow list, once), then reopens it on the same
+        // allocator with the frame viewport and scissor; nothing else stays bound.
+        bool                submitGraphicsPart() override;
+        bool                submitComputePart() override;
+        uint64_t            signalQueue(Rg::Queue queue) override;
+        bool                waitQueue(Rg::Queue waitQueue, Rg::Queue signalQueue, uint64_t value) override;
+        DescriptorRingHeap* frameDescriptorRing() override
+        {
+            return m_descriptorRing.get();
+        }
+        uint32_t graphicsPartsSubmitted() const
+        {
+            return m_submitOrder.partsSubmitted();
+        }
         // true if SUCCEEDED(hr), including DXGI_STATUS_OCCLUDED.
         bool present();
 
@@ -275,6 +309,10 @@ namespace Dark
         bool moveToNextFrame();
         bool signalTexUpdate(ID3D12CommandQueue* queue, const char* what);
         void closeProfileFrame();
+        void createComputeQueue(); // optional: logs once and leaves async compute off on failure
+        void resetComputeQueue();
+        // Submits the open compute list and has the graphics queue wait for this frame's compute work.
+        void joinComputeWork();
         void ensureIblDummyResources();
         void ensureSsrDummyResources();
         void applyIblSrvs();
@@ -318,6 +356,23 @@ namespace Dark
         ComPtr<ID3D12Fence>               m_texUpdateFence;
         UINT64                            m_texUpdateFenceValue = 0;
         ComPtr<ID3D12Fence>               m_fence;
+        // Async compute (Phase 10). The compute allocator of a slot is reset when the slot's frame fence
+        // has passed: every frame's last graphics part waits for its compute work first.
+        ComPtr<ID3D12CommandQueue>        m_computeQueue;
+        ComPtr<ID3D12CommandAllocator>    m_computeAlloc[kFrameCount];
+        ComPtr<ID3D12GraphicsCommandList> m_computeList;
+        ComPtr<ID3D12Fence>               m_computeFence;
+        ComPtr<ID3D12Fence>               m_graphicsSyncFence;
+        UINT64                            m_computeFenceValue     = 0;
+        UINT64                            m_graphicsSyncValue     = 0;
+        UINT64                            m_computeSignalled      = 0; // last compute fence value of this frame
+        UINT64                            m_graphicsWaitedCompute = 0; // largest compute value the graphics queue waits on
+        bool                              m_computeListOpen       = false;
+        bool                              m_computeUnsignalled    = false; // a compute part after the last compute signal
+        FrameSubmitOrder                  m_submitOrder;
+        bool (*m_renderJoin)(void* user)                       = nullptr;
+        void*                              m_renderJoinUser    = nullptr;
+        bool                               m_splitShadowLogged = false;
         ComPtr<ID3D12Resource>            m_captureReadback;
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT m_captureFootprint{};
         UINT64                             m_captureBytes = 0; // GetCopyableFootprints total; the Map range

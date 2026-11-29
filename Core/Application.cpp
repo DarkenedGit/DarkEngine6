@@ -830,7 +830,17 @@ namespace Dark
     bool Application::createSceneTargets()
     {
         if (m_renderer.createSceneTargets())
+        {
+            // A graphics part submit (async compute) needs this slot's shadow list closed first.
+            m_renderer.setRenderJoin(
+                [](void* user)
+                {
+                    Application& app = *static_cast<Application*>(user);
+                    return frameJoinRender(app.m_jobs, app.m_renderer.frameIndex());
+                },
+                this);
             return true;
+        }
         DE_LOG_FATAL(LogCategory::Render, "Required 3D scene targets could not be created; quitting");
         MessageBoxW(nullptr, L"DarkEngine6 could not create the required 3D scene targets.\nSee DarkEngine6.log for details.",
                     L"DarkEngine6 - renderer initialization failed", MB_OK | MB_ICONERROR);

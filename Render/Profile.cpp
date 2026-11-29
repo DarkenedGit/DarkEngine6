@@ -42,6 +42,9 @@ namespace Dark
 namespace
 {
 
+// Each recording thread keeps the markers open on its own lists (the shadow worker has one).
+thread_local GpuMarkerStack t_markers;
+
 constexpr uint32_t kNoQuery      = 0xFFFFFFFFu;
 constexpr uint32_t kNoSlot       = 0xFFFFFFFFu;
 constexpr uint32_t kMaxDepth     = 16;
@@ -510,13 +513,13 @@ void profileCpuEnd()
 
 void profileGpuBegin(ID3D12GraphicsCommandList* cmd, const char* name, uint32_t argb)
 {
-#if DE_GPU_MARKERS
     if (cmd != nullptr && name != nullptr && name[0] != '\0')
+    {
+#if DE_GPU_MARKERS
         PIXBeginEvent(cmd, static_cast<UINT64>(argb), "%s", name);
-#else
-    (void)name;
-    (void)argb;
 #endif
+        t_markers.push(cmd, name, argb);
+    }
     StoredRange* range = topRange();
     if (range == nullptr || range->gpuBegin != kNoQuery)
         return;
@@ -534,12 +537,43 @@ void profileGpuEnd(ID3D12GraphicsCommandList* cmd)
         if (query != kNoQuery)
             range->gpuEnd = query;
     }
-#if DE_GPU_MARKERS
     if (cmd != nullptr)
+    {
+#if DE_GPU_MARKERS
         PIXEndEvent(cmd);
-#else
-    (void)cmd;
 #endif
+        t_markers.pop(cmd);
+    }
+}
+
+void profileGpuSuspend(ID3D12GraphicsCommandList* cmd)
+{
+    if (cmd == nullptr)
+        return;
+    t_markers.suspend(cmd,
+                      [](const GpuMarkerStack::Marker& m)
+                      {
+#if DE_GPU_MARKERS
+                          PIXEndEvent(m.cmd);
+#else
+                          (void)m;
+#endif
+                      });
+}
+
+void profileGpuResume(ID3D12GraphicsCommandList* from, ID3D12GraphicsCommandList* to)
+{
+    if (from == nullptr || to == nullptr)
+        return;
+    t_markers.resume(from, to,
+                     [](const GpuMarkerStack::Marker& m)
+                     {
+#if DE_GPU_MARKERS
+                         PIXBeginEvent(m.cmd, static_cast<UINT64>(m.argb), "%s", m.name);
+#else
+                         (void)m;
+#endif
+                     });
 }
 
 } // namespace Dark

@@ -44,7 +44,7 @@ namespace Dark
         m_view                 = view;
         m_view.setup           = setup;
         Rg::CompileOptions options = m_graph.options();
-        options.asyncCompute       = false; // one graphics queue until Phase 10
+        options.asyncCompute       = m_asyncCompute && renderer.asyncComputeReady();
         m_graph.setOptions(options);
         // Transients are sized as the device places them (heap offsets and alignment).
         if (GraphTargets* targets = renderer.targets())
@@ -137,12 +137,15 @@ namespace Dark
             return false;
         m_executor.beginFrame(*m_renderer, m_graph);
         const bool ran = m_graph.execute(&m_executor);
+        // The last compute part has no later signal to submit it; nothing without compute work.
+        m_executor.finishQueue(Rg::Queue::AsyncCompute);
         // The executor clears the output merger before barrier batches; the code after the graph
         // (ImGui, HUD, movie) draws into the back buffer it expects bound.
         m_renderer->bindBackBuffer();
         if (!ran)
             return false;
-        // No finish(): the main list is closed and submitted by Renderer::endFrame (after the shadow list).
+        // No graphics finish: the main list's last part is closed and submitted by Renderer::endFrame,
+        // after the profiler resolve and with the shadow list in front unless an earlier part took it.
         return m_executor.ok();
     }
 
