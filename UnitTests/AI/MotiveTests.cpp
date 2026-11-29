@@ -101,7 +101,7 @@ TEST(Motive, AllZerosReproduceNeutralMultipliers)
 
 TEST(Motive, WorkedShotScoresGuardAAndGuardB)
 {
-    const float intensity = appraisalIntensity(4.0f, 8.0f, 48.0f);
+    const float intensity = (4.0f / 4.0f) * (1.0f - 8.0f / 48.0f);
     EXPECT_NEAR(intensity, 0.8333f, 1.0e-4f);
 
     MotiveTuning tuning{};

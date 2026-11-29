@@ -229,31 +229,6 @@ namespace Dark::AI
         int                  count = 0;
     };
 
-    // Heard-cue weight. Not the investigate-delay intensity.
-    inline float appraisalIntensity(float loudness, float distance, float range)
-    {
-        const float span      = range > 1.0e-4f ? range : 1.0e-4f;
-        float       closeness = 1.0f - distance / span;
-        if (closeness < 0.0f)
-        {
-            closeness = 0.0f;
-        }
-        else if (closeness > 1.0f)
-        {
-            closeness = 1.0f;
-        }
-        float loud = loudness / 4.0f;
-        if (loud < 0.0f)
-        {
-            loud = 0.0f;
-        }
-        else if (loud > 1.0f)
-        {
-            loud = 1.0f;
-        }
-        return loud * closeness;
-    }
-
     PersonalityCatalog fallbackPersonalityCatalog();
 
     // False on a missing or bad file. A bad file does not replace inout.

@@ -146,7 +146,7 @@ namespace Dark::AI
             { "duty", AffectId::Duty },
         };
 
-        bool copyArchetypeId(const std::string& src, char (&dst)[kMotiveArchetypeName])
+        bool copyArchetypeId(std::string_view src, char (&dst)[kMotiveArchetypeName])
         {
             if (src.empty() || src.size() >= kMotiveArchetypeName)
                 return false;
@@ -403,13 +403,8 @@ namespace Dark::AI
     PersonalityCatalog fallbackPersonalityCatalog()
     {
         PersonalityCatalog catalog;
-        catalog.count               = 1;
-        catalog.archetypes[0].id[0] = 'g';
-        catalog.archetypes[0].id[1] = 'u';
-        catalog.archetypes[0].id[2] = 'a';
-        catalog.archetypes[0].id[3] = 'r';
-        catalog.archetypes[0].id[4] = 'd';
-        catalog.archetypes[0].id[5] = '\0';
+        catalog.count = 1;
+        copyArchetypeId("guard", catalog.archetypes[0].id);
         return catalog;
     }
 
