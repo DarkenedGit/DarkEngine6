@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Render/GraphTargets.h"
+#include "Render/RenderGraph.h"
 #include "Math/Matrix4f.h"
 
 #include <cstdint>
@@ -50,6 +51,34 @@ namespace Dark
         Compose, // authored MRT3 * AO, read by lighting
     };
 
+    // How Produce and Upsample record this frame. Compute (the CS on the async compute queue, ComputeSrv
+    // reads, Uav writes, one profiler scope per pass) only when the graph compiles with async compute
+    // and the CS PSOs exist; otherwise the pixel-shader path, declared exactly as before async compute.
+    // Compose and the disabled-path clear are graphics passes in both.
+    struct GtaoPassPlan
+    {
+        bool      compute = false;
+        Rg::Queue queue   = Rg::Queue::Graphics;
+        Rg::Use   read    = Rg::Use::PixelSrv;
+        Rg::Use   write   = Rg::Use::RenderTarget;
+    };
+    constexpr GtaoPassPlan gtaoPassPlan(bool asyncCompute, bool computeReady)
+    {
+        if (!asyncCompute || !computeReady)
+            return {};
+        return { true, Rg::Queue::AsyncCompute, Rg::Use::ComputeSrv, Rg::Use::Uav };
+    }
+
+    // The declared uses of Produce and Upsample (one plan for both), shared by SceneRenderer and tests.
+    struct GtaoProduceData
+    {
+        Rg::TextureHandle depth, attrib, half;
+    };
+    struct GtaoUpsampleData
+    {
+        Rg::TextureHandle half, depth, attrib, prev, velocity, full, hist;
+    };
+
     class GtaoPipeline
     {
     public:
@@ -58,6 +87,9 @@ namespace Dark
         static constexpr UINT  kRootSrv       = 1;
         static constexpr UINT  kRootVelocity  = 2;
         static constexpr UINT  kSrvCount      = 5; // every step's ring table: t0..t3, then t4 (velocity root table)
+        static constexpr UINT  kRootUav       = 3; // compute root signature only: u0..u1
+        static constexpr UINT  kUavCount      = 2;
+        static constexpr UINT  kCsGroup       = 8; // CSGtao / CSUpsampleTemporal numthreads(8, 8, 1)
 
         GtaoPipeline() = default;
         ~GtaoPipeline();
@@ -72,7 +104,9 @@ namespace Dark
         // extent). `targets` (its output size) must outlive this.
         bool create(GraphTargets& targets);
         void release();
-        static Rg::TargetDesc  historyDesc();
+        // uav: the compute path's history (ALLOW_UNORDERED_ACCESS and a UAV view). The desc hash changes
+        // with it, so switching paths invalidates the history once.
+        static Rg::TargetDesc  historyDesc(bool uav = false);
         static Rg::TextureDesc halfDesc();
         static Rg::TextureDesc fullDesc();
         static Rg::TextureDesc composeDesc();
@@ -97,13 +131,35 @@ namespace Dark
 
         static const char* name(GtaoTarget target); // the transient's graph name
 
+        // Produce's and Upsample's setup for `plan`: queue, reads, Half / Full writes, and on compute a
+        // GPU scope per pass. `prev` may be invalid (reset: no history read).
+        static GtaoProduceData  declareProduce(Rg::PassBuilder& pb, const GtaoPassPlan& plan, Rg::TextureHandle depth, Rg::TextureHandle attrib);
+        static GtaoUpsampleData declareUpsample(Rg::PassBuilder& pb, const GtaoPassPlan& plan, Rg::TextureHandle half, Rg::TextureHandle depth, Rg::TextureHandle attrib, Rg::TextureHandle prev,
+                                                Rg::TextureHandle velocity, Rg::TextureHandle historyCurr);
+        static uint32_t         groupCount(uint32_t texels) // CS groups covering `texels`
+        {
+            return (texels + kCsGroup - 1) / kCsGroup;
+        }
+
+        // The compute path's steps on a compute list: the same tables as the draws, plus a ring table of
+        // kUavCount UAVs (Produce: Half twice; Upsample: Full, history curr).
+        void dispatchProduce(ID3D12GraphicsCommandList* cmd, D3D12_GPU_VIRTUAL_ADDRESS params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_GPU_DESCRIPTOR_HANDLE uavs, uint32_t halfW,
+                             uint32_t halfH) const;
+        void dispatchUpsample(ID3D12GraphicsCommandList* cmd, D3D12_GPU_VIRTUAL_ADDRESS params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_GPU_DESCRIPTOR_HANDLE uavs, uint32_t fullW,
+                              uint32_t fullH) const;
+
         bool isValid() const;
+        // The CS PSOs exist (isValid() too). A failed CS build logs once and leaves the pixel-shader path.
+        bool computeValid() const;
 
     private:
         static constexpr UINT kFrameCount    = 2;
         static constexpr UINT kCbBytes       = 256;
 
         bool createPsos(ID3D12Device* device);
+        bool createComputePsos(ID3D12Device* device); // false leaves the PS path (logged once)
+        void dispatch(ID3D12GraphicsCommandList* cmd, ID3D12PipelineState* pso, D3D12_GPU_VIRTUAL_ADDRESS params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_GPU_DESCRIPTOR_HANDLE uavs, uint32_t w,
+                      uint32_t h) const;
         bool createCbv(ID3D12Device* device);
         // Full's output-floor extent (what fullDesc resolves to) from the registry's output size, so the
         // constants match the transient before it exists this frame.
@@ -118,6 +174,10 @@ namespace Dark
         ComPtr<ID3D12PipelineState>  m_psoGtao;
         ComPtr<ID3D12PipelineState>  m_psoUpsample;
         ComPtr<ID3D12PipelineState>  m_psoCompose;
+        ComPtr<ID3D12RootSignature>  m_csRootSignature;
+        ComPtr<ID3D12PipelineState>  m_csGtao;
+        ComPtr<ID3D12PipelineState>  m_csUpsample;
+        bool                         m_loggedCompute = false;
         ComPtr<ID3D12Resource>       m_cbUpload;
         uint8_t*                     m_cbMapped = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS    m_cbGpu    = 0;

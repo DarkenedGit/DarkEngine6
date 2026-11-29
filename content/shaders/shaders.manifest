@@ -67,6 +67,8 @@ Gtao.hlsl VSMain vs
 Gtao.hlsl PSGtao ps
 Gtao.hlsl PSUpsampleTemporal ps
 Gtao.hlsl PSCompose ps
+Gtao.hlsl CSGtao cs
+Gtao.hlsl CSUpsampleTemporal cs
 
 IblBake.hlsl VSMain vs IBL_SRC_CUBE=1
 IblBake.hlsl PSEquirect ps IBL_SRC_EQUIRECT=1

@@ -406,8 +406,9 @@ void EditorApp::renderScene3D()
     // here in recording order and run by frame.execute() below in feature-list order, which is also
     // the order check. A pass body runs after this setup code, so it captures only function-scope
     // state; values that cross passes are declared here and filled in order.
+    frame.setAsyncCompute(renderer().debugState().asyncCompute);
     uint32_t           featureCount = 0;
-    const FeaturePass* featureList  = editorFeatures(featureCount);
+    const FeaturePass* featureList  = editorFeatures(featureCount, frame.asyncComputeActive(renderer()));
     frame.begin(renderer(), view, featureList, featureCount, m_scene.frameShadows());
     m_scene.requestHistories(frame, renderer());
 

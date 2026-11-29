@@ -84,6 +84,9 @@ namespace Dark
         {
             return m_asyncCompute;
         }
+        // What begin() gives the graph: the setting, and only with the renderer's compute queue. Pick the
+        // feature list with it (sandboxFeatures / editorFeatures).
+        bool asyncComputeActive(const Renderer& renderer) const;
 
         // Records the frame. False when the graph did not compile (nothing recorded: the host's ImGui
         // and endFrame still run on the cleared back buffer) or the executor failed.
