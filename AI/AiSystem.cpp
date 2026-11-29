@@ -796,6 +796,11 @@ namespace Dark
         };
         if (v.ai->boostLeft > 0.0f)
             v.ai->boostLeft -= dt;
+        const AI::MotiveComponent* moveMotive = world.get<AI::MotiveComponent>(v.e);
+        const bool applyMove = moveMotive && moveMotive->last.apply;
+        const float patrolMul = applyMove ? moveMotive->last.patrolPaceMul : 1.0f;
+        const float investigateMul = applyMove ? moveMotive->last.investigatePaceMul : 1.0f;
+        const float searchRadius = 12.0f * (applyMove ? moveMotive->last.searchRadiusMul : 1.0f);
         auto walkTo = [&](const Vector3f& goal, float pace) {
             const float dx = goal.x - v.xf->position.x;
             const float dz = goal.z - v.xf->position.z;
@@ -868,7 +873,7 @@ namespace Dark
                     patrol->next    = (patrol->next + 1) % static_cast<int>(patrol->points.size());
                 }
             }
-            else if (walkTo(patrol->points[static_cast<size_t>(patrol->next)], 0.32f + 0.08f * hash(1.0f)))
+            else if (walkTo(patrol->points[static_cast<size_t>(patrol->next)], (0.32f + 0.08f * hash(1.0f)) * patrolMul))
             {
                 patrol->waitLeft = (entityCombatProfile(world, v.e).patrolWait + 3.0f * hash(static_cast<float>(patrol->next) + m_time * 0.37f)) * (aw.wary ? 1.8f : 1.0f);
                 patrol->peering  = AI::findWaterBeside(&terrainHeightAt, &terrain, v.xf->position, m_waterLevel, patrol->peerDir);
@@ -881,7 +886,7 @@ namespace Dark
             faceCue(3.0f);
             break;
         case AI::Alertness::Investigating:
-            if (walkTo(aw.noticePos, 0.45f))
+            if (walkTo(aw.noticePos, 0.45f * investigateMul))
                 lookAround();
             break;
         case AI::Alertness::Alert:
@@ -899,7 +904,7 @@ namespace Dark
             else if (walkTo(v.ai->searchDest, 0.6f))
             {
                 v.ai->lookLeft = 1.5f;
-                const int spot = nearestUncheckedHide(m_hideSpots, v.ai->checkedHides, aw.noticePos, 12.0f * 12.0f);
+                const int spot = nearestUncheckedHide(m_hideSpots, v.ai->checkedHides, aw.noticePos, searchRadius * searchRadius);
                 if (spot >= 0)
                 {
                     markHideSpotChecked(v.ai->checkedHides, static_cast<size_t>(spot));
@@ -1942,6 +1947,8 @@ namespace Dark
                 else
                     soundKind = AI::AppraisalKind::None;
                 tickMotive(world, v, dt, soundKind, soundIntensity, heard.source);
+                AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e);
+                const bool applyOut = motive && motive->last.apply;
 
                 AI::AwarenessInput in{};
                 in.sees              = bodyShown >= 0.05f;
@@ -1959,10 +1966,21 @@ namespace Dark
                 in.holdAlertForSound = v.ai->hearingAlert && heard.pointBlank;
                 in.keepNoticePos     = keepNotice;
                 if (v.ai->aware.alertness == AI::Alertness::Suspicious && v.ai->aware.heardOnly && v.ai->soundInvestigateDelay > 0.0f)
+                {
                     in.soundDelay = v.ai->soundInvestigateDelay;
+                    if (applyOut && !heard.pointBlank)
+                        in.soundDelay *= motive->last.soundDelayMul;
+                }
                 const AI::Alertness wasAlertness = v.ai->aware.alertness;
                 const bool          tagged       = heard.kind == Audio::StimulusKind::Weapon || heard.kind == Audio::StimulusKind::Impact || heard.kind == Audio::StimulusKind::Voice;
-                if (AI::stepAwareness(v.ai->aware, m_aware, in, dt))
+                AI::AwarenessSettings aware = m_aware;
+                if (applyOut)
+                {
+                    aware.investigateSeconds *= motive->last.investigateTimeMul;
+                    aware.searchSeconds *= motive->last.searchTimeMul;
+                }
+                // Writing the copy back would change every guard.
+                if (AI::stepAwareness(v.ai->aware, aware, in, dt))
                 {
                     // A sighting waits for the radio. A feel still calls at once. A point-blank sound does not.
                     if (!v.ai->aware.seesNow && in.noisePointBlank)
@@ -2041,11 +2059,8 @@ namespace Dark
                             aq.target         = oxf->position;
                             const bool seen   = aq.heightMap && aq.heightMap->valid() && AI::sees(aq);
                             const bool blocked = sightBlocked(q.eye, aq.target, cubes, cubeCount) || (!m_conceal.empty() && sightBlocked(q.eye, aq.target, m_conceal.data(), static_cast<int>(m_conceal.size())));
-                            if (seen && !blocked)
-                            {
-                                if (AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e))
-                                    AI::noteHorror(motive->horror, motive->horrorLatch, other.id(), kHorrorLivingAlly);
-                            }
+                            if (seen && !blocked && motive)
+                                AI::noteHorror(motive->horror, motive->horrorLatch, other.id(), kHorrorLivingAlly);
                         }
                         continue;
                     }
@@ -2064,7 +2079,7 @@ namespace Dark
                         continue;
                     if (!m_conceal.empty() && sightBlocked(q.eye, bq.target, m_conceal.data(), static_cast<int>(m_conceal.size())))
                         continue;
-                    if (AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e))
+                    if (motive)
                     {
                         const bool sameSquad = v.ai->squad != 0 && oai->squad == v.ai->squad;
                         float      add       = kHorrorCorpse;
@@ -2110,7 +2125,7 @@ namespace Dark
                     break;
                 }
                 sees = v.ai->aware.alertness == AI::Alertness::Alert && v.ai->aware.seesNow;
-                if (AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e))
+                if (motive)
                 {
                     if (sees != motive->sawPlayer)
                     {
@@ -2203,7 +2218,41 @@ namespace Dark
                 }
             }
 
+            const AI::Leaf leafNow = v.brain->brain->leaf();
+            if (AI::MotiveComponent* gate = world.get<AI::MotiveComponent>(e))
+            {
+                if (gate->last.apply)
+                {
+                    v.brain->brain->setMemoryScale(gate->last.memoryMul);
+                    if (guard && leafNow == AI::Leaf::Chase && gate->chaseHold > 0.0f)
+                        gate->chaseHold = gate->chaseHold > dt ? gate->chaseHold - dt : 0.0f;
+                    const float enterNow = AI::motiveTables().tuning.fleeEnterNow;
+                    const bool chaseHeld = leafNow == AI::Leaf::Chase && gate->chaseHold > 0.0f && gate->last.fearScore < enterNow;
+                    if (guard && gate->last.hardFlee && !playerInWater && !(v.ai->fleeLeft > 0.0f) && !chaseHeld)
+                    {
+                        beginFlee(world, v);
+                        if (gate->shoutUnanswered)
+                        {
+                            const float agree = gate->traits.v[static_cast<int>(AI::TraitId::Agreeableness)];
+                            const float consc = gate->traits.v[static_cast<int>(AI::TraitId::Conscientiousness)];
+                            AI::noteShoutFled(gate->needs.squad, gate->needs.duty, agree, consc);
+                            gate->shoutUnanswered = false;
+                        }
+                    }
+                }
+                else
+                    v.brain->brain->setMemoryScale(1.0f);
+            }
+
             v.brain->brain->tick(dt, sees, playerInWater);
+            if (guard)
+            {
+                if (AI::MotiveComponent* gate = world.get<AI::MotiveComponent>(e))
+                {
+                    if (gate->last.apply && leafNow != AI::Leaf::Chase && v.brain->brain->leaf() == AI::Leaf::Chase)
+                        gate->chaseHold = AI::motiveTables().tuning.chaseCommitSeconds;
+                }
+            }
             if (playerInWater)
             {
                 v.ai->assistLeft = 0.0f;
@@ -2264,7 +2313,13 @@ namespace Dark
             const bool duelist = pattern && !entityIsWolf(world, e) && leaf == AI::Leaf::Chase && sees && playerAlive && horiz < duelEngage;
             auto duelPause = [&]() {
                 const float span = agentCombat.duelPauseMax - agentCombat.duelPauseMin;
-                return agentCombat.duelPauseMin + std::fmod(static_cast<float>(e.id()) * 0.618f + m_time * 7.31f, 1.0f) * (span > 0.0f ? span : 0.0f);
+                float pause = agentCombat.duelPauseMin + std::fmod(static_cast<float>(e.id()) * 0.618f + m_time * 7.31f, 1.0f) * (span > 0.0f ? span : 0.0f);
+                if (const AI::MotiveComponent* duelMotive = world.get<AI::MotiveComponent>(e))
+                {
+                    if (duelMotive->last.apply)
+                        pause *= duelMotive->last.attackGapMul;
+                }
+                return pause;
             };
             if (duelist && !v.ai->inDuel)
                 v.ai->circleLeft = duelPause();
@@ -2355,7 +2410,18 @@ namespace Dark
                     }
                     if (started)
                     {
+                        const int chainBefore = v.ai->attackChain;
                         commitAttack(*v.ai, *pattern, attackIndex, v.xf->position, playerPos);
+                        if (const AI::MotiveComponent* attackMotive = world.get<AI::MotiveComponent>(e))
+                        {
+                            if (attackMotive->last.apply)
+                            {
+                                v.ai->attackGap *= attackMotive->last.attackGapMul;
+                                const bool wrapped = v.ai->attackChain == 0 && chainBefore + 1 >= pattern->chainCount;
+                                if (wrapped && pattern->afterChain != AI::AttackAfterChain::Reposition)
+                                    v.ai->attackPause *= attackMotive->last.attackPauseMul;
+                            }
+                        }
                         if (m_duelToken.id() == e.id())
                         {
                             m_duelToken      = {};
@@ -2968,6 +3034,11 @@ namespace Dark
             const float dz = v.xf->position.z - src.z;
             if (dx * dx + dz * dz > r2)
                 continue;
+            if (const AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e))
+            {
+                if (motive->last.apply && !motive->last.assistNow)
+                    continue;
+            }
             beginAssist(v, playerPos);
             DE_LOG_INFO(LogCategory::AI, "Hunter alerted by attack");
         }

@@ -7,7 +7,7 @@ namespace Dark::AI
     {
         HsmNamedActionMap actions;
         actions["armMemory"] = [this](HsmContext&) {
-            m_memoryLeft = m_graph.paramFloat("memorySec", kMemorySec);
+            m_memoryLeft = m_graph.paramFloat("memorySec", kMemorySec) * m_memoryScale;
         };
         return actions;
     }
@@ -98,6 +98,14 @@ namespace Dark::AI
         if (!m_graph.isRunning() || leaf() != Leaf::Flee)
             return;
         fire("FleeDone");
+    }
+
+    void Brain::setMemoryScale(float scale)
+    {
+        // A stable score stays inside 0.01. Skip the write so the scale is not churned every tick.
+        const float delta = scale - m_memoryScale;
+        if (delta > 0.01f || delta < -0.01f)
+            m_memoryScale = scale;
     }
 
     Leaf Brain::leaf() const
