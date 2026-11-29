@@ -247,8 +247,11 @@ TEST(GtaoTransient, TheDisabledPathClearsFullAsATransientAndKeepsTheEntry)
              b.write(b.create(GtaoPipeline::name(GtaoTarget::Full), GtaoPipeline::fullDesc()), Use::RenderTarget);
          });
     ASSERT_TRUE(compiles(g));
-    EXPECT_NE(g.findPass("Gtao"), kNoPass);
+    const uint32_t gtao = g.findPass("Gtao");
+    ASSERT_NE(gtao, kNoPass);
+    EXPECT_FALSE(g.passCulled(gtao)); // findPass also finds a culled pass
     const ResourceInfo info = g.resourceInfo(g.findResource(GtaoPipeline::name(GtaoTarget::Full)));
+    EXPECT_TRUE(info.used); // create() fills size and lifetime even when the writer is culled
     EXPECT_EQ(info.lifetime, Lifetime::Transient);
     EXPECT_EQ(info.width, 1280u);
     EXPECT_EQ(info.height, 720u);
