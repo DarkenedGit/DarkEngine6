@@ -83,8 +83,10 @@ namespace Dark
         RenderResource writes[4];
     };
 
-    const FeaturePass* sandboxFeatures(uint32_t& count);
-    const FeaturePass* editorFeatures(uint32_t& count);
+    // asyncCompute (the frame's graph compiles with it): Shadows and LocalShadows run after Decals, so
+    // GTAO's compute passes, which wait only for Decals, overlap them. Off: the lists as before.
+    const FeaturePass* sandboxFeatures(uint32_t& count, bool asyncCompute = false);
+    const FeaturePass* editorFeatures(uint32_t& count, bool asyncCompute = false);
     const char*        passName(PassId id);
     const char*        renderResourceName(RenderResource resource);
 

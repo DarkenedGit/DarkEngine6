@@ -338,6 +338,8 @@ void SceneRenderer::requestHistories(FrameComposer& frame, Renderer& renderer)
     m_taaHistory  = {};
     m_gtaoHistory = {};
     m_ssrHistory  = {};
+    // One plan per frame: the history's UAV and the passes' queue must agree (begin() set the options).
+    m_gtaoPlan = gtaoPassPlan(frame.graph().options().asyncCompute, m_gtao.computeValid());
     if (!renderer.targets() || !renderer.hasSceneBuffers())
         return;
     if (wantsTaa(renderer))
@@ -348,7 +350,7 @@ void SceneRenderer::requestHistories(FrameComposer& frame, Renderer& renderer)
     }
     // A pass the frame setup turns off requests none, so its history is invalid on its return.
     if (m_gtao.isValid() && renderer.debugState().ssaoEnabled && !m_setup.disabled.has(EnginePass::Gtao))
-        m_gtaoHistory = frame.history(RenderResource::GtaoHistory, "Gtao", GtaoPipeline::historyDesc());
+        m_gtaoHistory = frame.history(RenderResource::GtaoHistory, "Gtao", GtaoPipeline::historyDesc(m_gtaoPlan.compute));
     if (m_ssr.isValid() && renderer.debugState().ssrEnabled && !m_setup.disabled.has(EnginePass::Ssr))
         m_ssrHistory = frame.history(RenderResource::SsrHistory, "Ssr", SsrPipeline::historyDesc());
 }
@@ -464,50 +466,47 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
     TextureHandle    half;
     TextureHandle    full;
     TextureHandle    compose;
+    // The compute path writes the history through its UAV; without one (a desc from before the plan)
+    // this frame stays on the pixel shaders.
+    const GtaoPassPlan plan = m_gtaoPlan.compute && history.currUav.ptr == 0 ? GtaoPassPlan{} : m_gtaoPlan;
+    // The PS path keeps one GTAO scope from Produce to Compose; compute passes get one scope each
+    // (declareProduce/declareUpsample, and Compose below), since a scope cannot span two queues.
+    const bool onePassScope = !plan.compute;
 
-    struct Produce
-    {
-        TextureHandle depth, attrib, half;
-    };
-    b.addPass<Produce>(
-        "Gtao.Produce",
-        [&](PassBuilder& pb, Produce& d)
+    b.addPass<GtaoProduceData>(
+        "Gtao.Produce", [&](PassBuilder& pb, GtaoProduceData& d) { half = (d = GtaoPipeline::declareProduce(pb, plan, depth, attrib)).half; },
+        [gtao, rr, cam, havePrev, prev, drawSettings, resetHistory, plan](PassContext& c, const GtaoProduceData& d)
         {
-            d.depth  = pb.read(depth, Use::PixelSrv);
-            d.attrib = pb.read(attrib, Use::PixelSrv);
-            d.half = half = pb.write(pb.create(GtaoPipeline::name(GtaoTarget::Half), GtaoPipeline::halfDesc()), Use::RenderTarget);
-        },
-        [gtao, rr, cam, havePrev, prev, drawSettings, resetHistory](PassContext& c, const Produce& d)
-        {
-            profileGpuBegin(c.cmd(), "GTAO", ProfileColor::Gtao);
-            const uint32_t                  halfW  = c.width(d.half);
-            const uint32_t                  halfH  = c.height(d.half);
-            const D3D12_GPU_VIRTUAL_ADDRESS params = gtao->uploadParams(*cam, havePrev ? prev : cam->GetViewProj(), drawSettings, resetHistory, static_cast<uint32_t>(rr->frameIndex()), halfW, halfH);
-            gtao->drawProduce(c.cmd(), params, rgSrvTable(c, { d.depth, d.attrib, d.attrib, d.attrib, d.depth }), rgRtv(c, d.half), halfW, halfH);
+            if (!plan.compute)
+                profileGpuBegin(c.cmd(), "GTAO", ProfileColor::Gtao);
+            const uint32_t                  halfW   = c.width(d.half);
+            const uint32_t                  halfH   = c.height(d.half);
+            const D3D12_GPU_VIRTUAL_ADDRESS params  = gtao->uploadParams(*cam, havePrev ? prev : cam->GetViewProj(), drawSettings, resetHistory, static_cast<uint32_t>(rr->frameIndex()), halfW, halfH);
+            const D3D12_GPU_DESCRIPTOR_HANDLE table = rgSrvTable(c, { d.depth, d.attrib, d.attrib, d.attrib, d.depth });
+            if (plan.compute)
+                gtao->dispatchProduce(c.cmd(), params, table, rgUavTable(c, { d.half, d.half }), halfW, halfH);
+            else
+                gtao->drawProduce(c.cmd(), params, table, rgRtv(c, d.half), halfW, halfH);
         });
 
-    struct Upsample
-    {
-        TextureHandle half, depth, attrib, prev, velocity, full, hist;
-    };
     TextureHandle histOut;
-    b.addPass<Upsample>(
+    b.addPass<GtaoUpsampleData>(
         "Gtao.Upsample",
-        [&](PassBuilder& pb, Upsample& d)
+        [&](PassBuilder& pb, GtaoUpsampleData& d)
         {
-            d.half     = pb.read(half, Use::PixelSrv);
-            d.depth    = pb.read(depth, Use::PixelSrv);
-            d.attrib   = pb.read(attrib, Use::PixelSrv);
-            d.prev     = histPrev.valid() ? pb.read(histPrev, Use::PixelSrv) : TextureHandle{};
-            d.velocity = pb.read(velocity, Use::PixelSrv);
-            d.full = full = pb.write(pb.create(GtaoPipeline::name(GtaoTarget::Full), GtaoPipeline::fullDesc()), Use::RenderTarget);
-            d.hist = histOut = pb.write(histCurr, Use::RenderTarget);
+            d       = GtaoPipeline::declareUpsample(pb, plan, half, depth, attrib, histPrev, velocity, histCurr);
+            full    = d.full;
+            histOut = d.hist;
         },
-        [gtao, rr, resetPrev](PassContext& c, const Upsample& d)
+        [gtao, rr, resetPrev, plan](PassContext& c, const GtaoUpsampleData& d)
         {
-            const D3D12_GPU_DESCRIPTOR_HANDLE table = d.prev.valid() ? rgSrvTable(c, { d.half, d.depth, d.attrib, d.prev, d.velocity })
-                                                                     : rgTable(c, { rgSrvCpu(c, d.half), rgSrvCpu(c, d.depth), rgSrvCpu(c, d.attrib), resetPrev, rgSrvCpu(c, d.velocity) });
-            gtao->drawUpsample(c.cmd(), gtao->paramsAddress(static_cast<uint32_t>(rr->frameIndex())), table, rgRtv(c, d.full), rgRtv(c, d.hist), c.width(d.full), c.height(d.full));
+            const D3D12_GPU_DESCRIPTOR_HANDLE table  = d.prev.valid() ? rgSrvTable(c, { d.half, d.depth, d.attrib, d.prev, d.velocity })
+                                                                      : rgTable(c, { rgSrvCpu(c, d.half), rgSrvCpu(c, d.depth), rgSrvCpu(c, d.attrib), resetPrev, rgSrvCpu(c, d.velocity) });
+            const D3D12_GPU_VIRTUAL_ADDRESS   params = gtao->paramsAddress(static_cast<uint32_t>(rr->frameIndex()));
+            if (plan.compute)
+                gtao->dispatchUpsample(c.cmd(), params, table, rgUavTable(c, { d.full, d.hist }), c.width(d.full), c.height(d.full));
+            else
+                gtao->drawUpsample(c.cmd(), params, table, rgRtv(c, d.full), rgRtv(c, d.hist), c.width(d.full), c.height(d.full));
         });
     b.set(R::GtaoHistory, histOut);
 
@@ -519,15 +518,18 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
         "Gtao.Compose",
         [&](PassBuilder& pb, Compose& d)
         {
+            if (!onePassScope)
+                pb.scope("GTAO.Compose", ProfileColor::Gtao);
             d.ao      = pb.read(ao, Use::PixelSrv);
             d.full    = pb.read(full, Use::PixelSrv);
             d.compose = compose = pb.write(pb.create(GtaoPipeline::name(GtaoTarget::Compose), GtaoPipeline::composeDesc()), Use::RenderTarget);
         },
-        [gtao, rr](PassContext& c, const Compose& d)
+        [gtao, rr, onePassScope](PassContext& c, const Compose& d)
         {
             gtao->drawCompose(c.cmd(), gtao->paramsAddress(static_cast<uint32_t>(rr->frameIndex())), rgSrvTable(c, { d.ao, d.full, d.full, d.full, d.full }), rgRtv(c, d.compose), c.width(d.compose),
                               c.height(d.compose));
-            profileGpuEnd(c.cmd()); // GTAO
+            if (onePassScope)
+                profileGpuEnd(c.cmd()); // GTAO
         });
 
     // Lighting and LocalVolumes read it (lightingReads); the graph plans the barrier into them.

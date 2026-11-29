@@ -2058,3 +2058,43 @@ TEST(FrameFeatures, EditorGridAndGizmosDrawOntoHdrBeforeTheOverlays)
     EXPECT_EQ(intoGrid, 1u);
     EXPECT_EQ(intoOthers, 0u);
 }
+
+TEST(FrameFeatures, AsyncComputeListsRunTheShadowsAfterDecalsAndTheDefaultListsAreUnchanged)
+{
+    for (const bool editor : { false, true })
+    {
+        uint32_t           count = 0, asyncCount = 0;
+        const FeaturePass* list  = editor ? editorFeatures(count) : sandboxFeatures(count);
+        const FeaturePass* async = editor ? editorFeatures(asyncCount, true) : sandboxFeatures(asyncCount, true);
+        ASSERT_EQ(count, asyncCount);
+        EXPECT_EQ(list, editor ? editorFeatures(count, false) : sandboxFeatures(count, false));
+        const std::vector<PassId> ids      = listIds(list, count);
+        const std::vector<PassId> asyncIds = listIds(async, count);
+        const auto                at       = [](const std::vector<PassId>& v, PassId id) { return std::find(v.begin(), v.end(), id) - v.begin(); };
+        // Off: the shadows right after the G-buffer, as before.
+        EXPECT_EQ(at(ids, PassId::Shadows), at(ids, PassId::GBuffer) + 1) << editor;
+        EXPECT_LT(at(ids, PassId::LocalShadows), at(ids, PassId::Decals)) << editor;
+        // On: Decals, Shadows, LocalShadows, Gtao; every other entry keeps its place.
+        EXPECT_EQ(at(asyncIds, PassId::Decals), at(asyncIds, PassId::GBuffer) + 1) << editor;
+        EXPECT_EQ(at(asyncIds, PassId::Shadows), at(asyncIds, PassId::Decals) + 1) << editor;
+        EXPECT_EQ(at(asyncIds, PassId::LocalShadows), at(asyncIds, PassId::Shadows) + 1) << editor;
+        EXPECT_EQ(at(asyncIds, PassId::Gtao), at(asyncIds, PassId::LocalShadows) + 1) << editor;
+        EXPECT_EQ(without(asyncIds, { PassId::Shadows, PassId::LocalShadows }), without(ids, { PassId::Shadows, PassId::LocalShadows })) << editor;
+        // The moved entries keep their flags and resources.
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            const FeaturePass& a = async[i];
+            const auto         j = at(ids, a.id);
+            const FeaturePass& b = list[j];
+            EXPECT_EQ(a.optional, b.optional) << passName(a.id);
+            ASSERT_EQ(a.readCount, b.readCount) << passName(a.id);
+            ASSERT_EQ(a.writeCount, b.writeCount) << passName(a.id);
+            EXPECT_TRUE(std::equal(a.reads, a.reads + a.readCount, b.reads)) << passName(a.id);
+            EXPECT_TRUE(std::equal(a.writes, a.writes + a.writeCount, b.writes)) << passName(a.id);
+        }
+        const std::vector<PassId> played = { PassId::GBuffer, PassId::Decals, PassId::Shadows, PassId::LocalShadows, PassId::Gtao };
+        std::vector<PassId>       asyncPrefix(asyncIds.begin(), asyncIds.begin() + at(asyncIds, PassId::Gtao) + 1);
+        asyncPrefix.erase(std::remove(asyncPrefix.begin(), asyncPrefix.end(), PassId::FrameCull), asyncPrefix.end());
+        EXPECT_EQ(asyncPrefix, played) << editor;
+    }
+}

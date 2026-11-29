@@ -483,8 +483,11 @@ void SandboxFrame::render()
     // here in recording order and run by frame.execute() below in feature-list order, which is also
     // the order check. A pass body runs after this setup code, so it captures only function-scope
     // state; values that cross passes are declared here and filled in order.
+    // Post.Echo (below) is an opaque pass that reads Depth, and a declared compute-queue reader of a
+    // resource an opaque pass uses does not compile (MixedOpaqueUse), so echolocation frames stay on graphics.
+    frame.setAsyncCompute(app().renderer().debugState().asyncCompute && !(app().m_vision.echo > 0.0f && m_echo.isValid()));
     uint32_t           featureCount = 0;
-    const FeaturePass* featureList  = sandboxFeatures(featureCount);
+    const FeaturePass* featureList  = sandboxFeatures(featureCount, frame.asyncComputeActive(app().renderer()));
     frame.begin(app().renderer(), view, featureList, featureCount, m_scene.frameShadows());
     m_scene.requestHistories(frame, app().renderer());
 

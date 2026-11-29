@@ -493,6 +493,7 @@ private:
     FrameComposer*     m_frame = nullptr;
     Rg::HistoryTargets m_taaHistory;
     Rg::HistoryTargets m_gtaoHistory;
+    GtaoPassPlan       m_gtaoPlan; // this frame's, from requestHistories
     Rg::HistoryTargets m_ssrHistory;
     bool           m_autoExposureEnabled    = false;
     bool               m_loggedGtaoNoHeap       = false;

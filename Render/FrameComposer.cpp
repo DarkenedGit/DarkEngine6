@@ -36,6 +36,11 @@ namespace Dark
         return m_view.setup;
     }
 
+    bool FrameComposer::asyncComputeActive(const Renderer& renderer) const
+    {
+        return m_asyncCompute && renderer.asyncComputeReady();
+    }
+
     void FrameComposer::begin(Renderer& renderer, const FrameView& view, const FeaturePass* list, uint32_t count, const FrameShadows& shadows)
     {
         const FrameSetup setup = m_setupResolved ? m_view.setup : m_setupHooks.resolve(view, setupClock());
@@ -44,7 +49,7 @@ namespace Dark
         m_view                 = view;
         m_view.setup           = setup;
         Rg::CompileOptions options = m_graph.options();
-        options.asyncCompute       = m_asyncCompute && renderer.asyncComputeReady();
+        options.asyncCompute       = asyncComputeActive(renderer);
         m_graph.setOptions(options);
         // Transients are sized as the device places them (heap offsets and alignment).
         if (GraphTargets* targets = renderer.targets())
