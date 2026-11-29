@@ -275,8 +275,6 @@ TEST(Ssr, Create_NullDevice_False)
     SsrPipeline        ssr;
     EXPECT_FALSE(ssr.create(targets));
     EXPECT_FALSE(ssr.isValid());
-    EXPECT_EQ(ssr.fullSrvCpu().ptr, 0u);
-    EXPECT_EQ(ssr.debugConfSrvCpu().ptr, 0u);
     EXPECT_EQ(ssr.sceneColorSrvCpu().ptr, 0u);
     EXPECT_FALSE(ssr.hasSceneColor());
 }
@@ -287,7 +285,6 @@ TEST(Ssr, Release_WithoutCreate_Safe)
     ssr.release();
     ssr.release();
     EXPECT_FALSE(ssr.isValid());
-    EXPECT_EQ(ssr.fullSrvCpu().ptr, 0u);
     EXPECT_FALSE(ssr.hasSceneColor());
 }
 
@@ -312,7 +309,6 @@ TEST(Ssr, Create_ZeroSize_WithDevice_False)
     SsrPipeline ssr;
     EXPECT_FALSE(ssr.create(targets));
     EXPECT_FALSE(ssr.isValid());
-    EXPECT_EQ(ssr.fullSrvCpu().ptr, 0u);
     EXPECT_FALSE(ssr.hasSceneColor());
 }
 
@@ -320,8 +316,6 @@ TEST(Ssr, Invalid_HandlesAreZero)
 {
     const SsrPipeline ssr;
     EXPECT_FALSE(ssr.isValid());
-    EXPECT_EQ(ssr.fullSrvCpu().ptr, 0u);
-    EXPECT_EQ(ssr.debugConfSrvCpu().ptr, 0u);
     EXPECT_EQ(ssr.sceneColorSrvCpu().ptr, 0u);
     EXPECT_FALSE(ssr.hasSceneColor());
 }
@@ -337,11 +331,13 @@ TEST(Ssr, Create_ReadyHandles)
     SsrPipeline ssr;
     ASSERT_TRUE(ssr.create(targets));
     EXPECT_TRUE(ssr.isValid());
-    EXPECT_NE(ssr.fullSrvCpu().ptr, 0u);
-    EXPECT_NE(ssr.debugConfSrvCpu().ptr, 0u);
     EXPECT_NE(ssr.sceneColorSrvCpu().ptr, 0u);
     EXPECT_FALSE(ssr.hasSceneColor());
+    // The capture ping-pong only: Half, Full and Debug are graph transients.
     const uint32_t registered = targets.pool().count();
+    EXPECT_EQ(registered, 2u);
+    EXPECT_EQ(ssr.resource(Dark::SsrTarget::Full), nullptr);
+    EXPECT_EQ(ssr.resource(Dark::SsrTarget::Debug), nullptr);
     ASSERT_TRUE(targets.resizeAfterDrain(128, 64));
     ASSERT_TRUE(targets.resizeAfterDrain(192, 96)); // recreated in place, still registered
     EXPECT_EQ(targets.pool().count(), registered);

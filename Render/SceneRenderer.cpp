@@ -548,8 +548,9 @@ void SceneRenderer::addSsrPasses(FeatureBuilder& b, Renderer& renderer, const Ca
     const HistoryView   history  = renderer.targets() ? renderer.targets()->historyView(m_ssrHistory) : HistoryView{};
     const bool          run      = drawSettings.enabled && m_ssr.isValid() && renderer.device() != nullptr && renderer.depthSrvCpu().ptr != 0 && renderer.attribSrvCpu().ptr != 0 &&
                      renderer.velocitySrvCpu().ptr != 0 && depth.valid() && attrib.valid() && velocity.valid() && histCurr.valid() && history.valid();
-    // Half is a graph transient: without a transient heap SSR takes the disabled path below (lighting
-    // binds its dummy), never skipping the frame or the other core passes. SsrCapture needs no heap.
+    // Half, Full and Debug are graph transients: without a transient heap SSR takes the disabled path
+    // below (lighting binds its dummy), never skipping the frame or the other core passes. SsrCapture
+    // needs no heap.
     const bool heap = renderer.targets() && renderer.targets()->transientsReady();
     if (run && !heap && !m_loggedSsrNoHeap)
     {
@@ -579,9 +580,9 @@ void SceneRenderer::addSsrPasses(FeatureBuilder& b, Renderer& renderer, const Ca
 
     const auto          importSsr = [&](SsrTarget t) { return importTracked(b.graph(), SsrPipeline::name(t), ssr->resource(t), textureViews(ssr->srv(t), ssr->rtv(t))); };
     TextureHandle       half;
-    TextureHandle       full      = importSsr(SsrTarget::Full);
+    TextureHandle       full;
     const TextureHandle scene     = importSsr(ssr->sceneColorRead()); // last frame's capture
-    TextureHandle       conf      = debug ? importSsr(SsrTarget::Debug) : TextureHandle{};
+    TextureHandle       conf;
 
     struct Trace
     {
@@ -620,7 +621,7 @@ void SceneRenderer::addSsrPasses(FeatureBuilder& b, Renderer& renderer, const Ca
             d.attrib   = pb.read(attrib, Use::PixelSrv);
             d.prev     = histPrev.valid() ? pb.read(histPrev, Use::PixelSrv) : TextureHandle{};
             d.velocity = pb.read(velocity, Use::PixelSrv);
-            d.full = full = pb.write(full, Use::RenderTarget);
+            d.full = full = pb.write(pb.create(SsrPipeline::name(SsrTarget::Full), SsrPipeline::fullDesc()), Use::RenderTarget);
             d.hist = histOut = pb.write(histCurr, Use::RenderTarget);
             d.closeScope     = !debug;
         },
@@ -644,8 +645,11 @@ void SceneRenderer::addSsrPasses(FeatureBuilder& b, Renderer& renderer, const Ca
             "Ssr.Debug",
             [&](PassBuilder& pb, Debug& d)
             {
+                // Never culled, even when no tile reads the confidence: it closes the SSR GPU scope
+                // Ssr.Upsample leaves open.
+                pb.flags(Rg::PassFlags::SideEffect);
                 d.full = pb.read(full, Use::PixelSrv);
-                d.conf = conf = pb.write(conf, Use::RenderTarget);
+                d.conf = conf = pb.write(pb.create(SsrPipeline::name(SsrTarget::Debug), SsrPipeline::debugDesc()), Use::RenderTarget);
             },
             [ssr, rr](PassContext& c, const Debug& d)
             {
