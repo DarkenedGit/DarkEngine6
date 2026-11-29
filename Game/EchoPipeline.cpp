@@ -199,8 +199,13 @@ bool EchoPipeline::ensureTargets(Renderer& renderer)
                                                                              D3D12_RESOURCE_STATE_RENDER_TARGET, zero4));
     }
     if (!m_copy.id.valid())
-        m_copy = targets->registerTarget("DE.Echo.BeautyCopy", copyTargetDesc(DXGI_FORMAT_R16G16B16A16_FLOAT, D3D12_RESOURCE_STATE_COMMON));
+        m_copy = targets->registerTarget(kBeautyCopyName, copyTargetDesc(DXGI_FORMAT_R16G16B16A16_FLOAT, D3D12_RESOURCE_STATE_COMMON));
     return m_snap.id.valid() && m_copy.id.valid();
+}
+
+ID3D12Resource* EchoPipeline::beautyCopy(Renderer& renderer)
+{
+    return ensureTargets(renderer) ? m_targets->resource(m_copy.id) : nullptr;
 }
 
 bool EchoPipeline::capture(ID3D12GraphicsCommandList* cmd, Renderer& renderer, const EchoSnapshotFrame& frame)
@@ -282,13 +287,8 @@ void EchoPipeline::composite(ID3D12GraphicsCommandList* cmd, Renderer& renderer,
     const uint32_t snapH = m_targets->height(m_snap.id);
 
     const GpuScope viewScope(cmd, "Echo Composite", kEchoProfileColor);
-    cmd->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
-    renderer.transitionHdr(cmd, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    m_targets->transition(cmd, m_copy, D3D12_RESOURCE_STATE_COPY_DEST);
-    cmd->CopyResource(m_targets->resource(m_copy.id), hdr);
-    m_targets->transition(cmd, m_copy, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-
     renderer.bindHdrColorTarget();
+    m_targets->transition(cmd, m_copy, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     m_targets->transition(cmd, m_snap, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
     const UINT frameSlot = renderer.frameIndex() % kBufferedFrames;

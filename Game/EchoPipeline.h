@@ -52,6 +52,8 @@ public:
     static constexpr float    kRangeTolerance    = 0.75f;
     static constexpr uint32_t kSnapshotDivisor   = 8;
 
+    static constexpr const char* kBeautyCopyName = "DE.Echo.BeautyCopy";
+
     static_assert(kSnapshotDivisor >= 1u, "snapshot scale");
 
     EchoPipeline() = default;
@@ -62,7 +64,12 @@ public:
     bool create(ID3D12Device* device);
     void release();
     bool capture(ID3D12GraphicsCommandList* cmd, Renderer& renderer, const EchoSnapshotFrame& frame);
+    // Samples the beauty copy: it must already hold this frame's HDR (the core's declared copy,
+    // CoreFrameInputs::beforePostCopy with beautyCopy()). Records no copy; transitions it from the
+    // tracked state to a pixel-shader resource before the draw.
     void composite(ID3D12GraphicsCommandList* cmd, Renderer& renderer, const EchoCompositeFrame& frame);
+    // The persistent copy target for the core's copy pass (registered on first use), or null.
+    ID3D12Resource* beautyCopy(Renderer& renderer);
 
     bool isValid() const { return m_snapPso != nullptr && m_compositePso != nullptr; }
     bool hasSnapshot() const;
