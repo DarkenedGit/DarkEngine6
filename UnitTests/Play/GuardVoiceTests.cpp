@@ -1,11 +1,14 @@
 #include "AI/AiComponents.h"
+#include "AI/Motive.h"
 #include "Assets/AssetManager.h"
 #include "Audio/AudioSystem.h"
+#include "Audio/SoundComponents.h"
 #include "Audio/SpeechSynth.h"
 #include "Character/HealthComponent.h"
 #include "Core/ContentRoots.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
+#include "Play/CharacterAudio.h"
 #include "Play/GuardVoice.h"
 #include "Play/Interaction.h"
 
@@ -24,7 +27,7 @@ TEST(GuardBarks, ParsesLinesAndChats)
                                 barks));
     EXPECT_FLOAT_EQ(barks.volume, 0.8f);
     ASSERT_EQ(barks.alert.size(), 1u);
-    EXPECT_EQ(barks.alert[0], "There!");
+    EXPECT_EQ(barks.alert[0].text, "There!");
     ASSERT_EQ(barks.chats.size(), 1u);
     EXPECT_EQ(barks.chats[0].second, "Too quiet.");
 }
@@ -48,6 +51,13 @@ TEST(GuardBarks, ShippedFileLoads)
         loaded = true;
         EXPECT_FALSE(barks.alert.empty());
         EXPECT_FALSE(barks.chats.empty());
+        bool sawDuty = false;
+        for (const BarkLine& line : barks.alert)
+        {
+            if (line.text == "Contact! I need backup!")
+                sawDuty = (line.tags & static_cast<uint32_t>(AI::MotiveTag::Duty)) != 0u;
+        }
+        EXPECT_TRUE(sawDuty);
         break;
     }
     EXPECT_TRUE(loaded);
@@ -63,7 +73,7 @@ TEST(GuardVoice, SuppressClearsQueuedSpeechWithoutAnotherTick)
     setInteractable(world, guard, InteractKind::Guard, kInteractBodyRange);
 
     GuardBarks barks;
-    barks.alert = { "There!" };
+    barks.alert = { BarkLine{ "There!" } };
     GuardVoice voice;
     voice.start(barks);
     voice.say(guard, "Hold there.");
@@ -162,4 +172,372 @@ TEST(SpeechSynth, CancelDropsAQueuedJobAndLeavesAStartedOne)
     EXPECT_TRUE(sawStarted);
     EXPECT_FALSE(sawQueued);
     synth.stop();
+}
+
+namespace
+{
+    Entity makeVoiceGuard(World& world, AI::Alertness alert = AI::Alertness::Calm)
+    {
+        Entity guard = world.createEntity();
+        world.emplace<TransformComponent>(guard);
+        world.emplace<HealthComponent>(guard);
+        world.emplace<AiAgentComponent>(guard).aware.alertness = alert;
+        setInteractable(world, guard, InteractKind::Guard, kInteractBodyRange);
+        return guard;
+    }
+
+    AI::MotiveComponent& motiveOn(World& world, Entity guard)
+    {
+        return world.emplace<AI::MotiveComponent>(guard);
+    }
+
+    void setAlert(World& world, Entity guard, AI::Alertness alert)
+    {
+        world.get<AiAgentComponent>(guard)->aware.alertness = alert;
+    }
+
+    bool subtitleIs(const GuardVoice& voice, const char* text)
+    {
+        for (const GuardSubtitle& subtitle : voice.subtitles())
+        {
+            if (subtitle.text == text)
+                return true;
+        }
+        return false;
+    }
+
+    // Subtitles last 2.5s with no clip, and the same tick subtracts dt. Steps stay under that.
+    // SAPI can hold the line until waited reaches 4s; those extra steps run only while nothing is showing.
+    // Vector3f() leaves xyz unset. Idle and chat cull against the listener, so the origin has to be explicit.
+    const Math::Vector3f kAtOrigin{ 0.0f, 0.0f, 0.0f };
+
+    void advance(GuardVoice& voice, World& world, Audio::AudioSystem& audio, AssetManager& assets, float seconds)
+    {
+        while (seconds > 0.001f)
+        {
+            const float dt = seconds > 1.0f ? 1.0f : seconds;
+            voice.tick(world, audio, assets, kAtOrigin, dt);
+            seconds -= dt;
+        }
+    }
+
+    void settleSpeech(GuardVoice& voice, World& world, Audio::AudioSystem& audio, AssetManager& assets)
+    {
+        for (int i = 0; i < 4 && voice.subtitles().empty(); ++i)
+            voice.tick(world, audio, assets, kAtOrigin, 1.0f);
+    }
+}
+
+TEST(GuardBarks, ObjectTagsParseAndUnknownNameDoesNotFail)
+{
+    GuardBarks barks;
+    ASSERT_TRUE(parseGuardBarks(R"({ "lines": { "idle": [ {"text":"Ow","tags":["tired","nope"]}, "Plain", {"tags":["tired"]}, 4 ] } })", barks));
+    ASSERT_EQ(barks.idle.size(), 2u);
+    EXPECT_EQ(barks.idle[0].text, "Ow");
+    EXPECT_EQ(barks.idle[0].tags, static_cast<uint32_t>(AI::MotiveTag::Tired));
+    EXPECT_EQ(barks.idle[1].text, "Plain");
+    EXPECT_EQ(barks.idle[1].tags, 0u);
+}
+
+TEST(GuardVoice, ApplyOffIgnoresQuietBark)
+{
+    World world;
+    Entity guard = makeVoiceGuard(world);
+    AI::MotiveComponent& motive = motiveOn(world, guard);
+    motive.last.apply = false;
+    motive.last.quietBark = true;
+    GuardBarks barks;
+    barks.suspicious = { BarkLine{ "Heard it." } };
+    GuardVoice voice;
+    voice.start(barks);
+    Audio::AudioSystem audio;
+    AssetManager assets;
+    voice.tick(world, audio, assets, {}, 0.0f);
+    setAlert(world, guard, AI::Alertness::Suspicious);
+    advance(voice, world, audio, assets, 1.0f);
+    settleSpeech(voice, world, audio, assets);
+    EXPECT_TRUE(subtitleIs(voice, "Heard it."));
+}
+
+TEST(GuardVoice, TagFilterPrefersMatchThenUntaggedThenFullPool)
+{
+    World world;
+    Entity guard = makeVoiceGuard(world);
+    AI::MotiveComponent& motive = motiveOn(world, guard);
+    motive.last.apply = true;
+    motive.last.tags = static_cast<uint32_t>(AI::MotiveTag::Shaken);
+    GuardBarks barks;
+    barks.suspicious = { BarkLine{ "Plain." }, BarkLine{ "Shaken.", static_cast<uint32_t>(AI::MotiveTag::Shaken) } };
+    GuardVoice voice;
+    voice.start(barks);
+    Audio::AudioSystem audio;
+    AssetManager assets;
+    voice.tick(world, audio, assets, {}, 0.0f);
+    setAlert(world, guard, AI::Alertness::Suspicious);
+    advance(voice, world, audio, assets, 1.0f);
+    settleSpeech(voice, world, audio, assets);
+    EXPECT_TRUE(subtitleIs(voice, "Shaken."));
+
+    World plainWorld;
+    Entity plainGuard = makeVoiceGuard(plainWorld);
+    AI::MotiveComponent& hungry = motiveOn(plainWorld, plainGuard);
+    hungry.last.apply = true;
+    hungry.last.tags = static_cast<uint32_t>(AI::MotiveTag::Hungry);
+    GuardBarks plainBarks;
+    plainBarks.suspicious = { BarkLine{ "Plain." }, BarkLine{ "Shaken.", static_cast<uint32_t>(AI::MotiveTag::Shaken) } };
+    GuardVoice plainVoice;
+    plainVoice.start(plainBarks);
+    plainVoice.tick(plainWorld, audio, assets, {}, 0.0f);
+    setAlert(plainWorld, plainGuard, AI::Alertness::Suspicious);
+    advance(plainVoice, plainWorld, audio, assets, 1.0f);
+    settleSpeech(plainVoice, plainWorld, audio, assets);
+    EXPECT_TRUE(subtitleIs(plainVoice, "Plain."));
+
+    World fullWorld;
+    Entity fullGuard = makeVoiceGuard(fullWorld);
+    AI::MotiveComponent& none = motiveOn(fullWorld, fullGuard);
+    none.last.apply = true;
+    none.last.tags = static_cast<uint32_t>(AI::MotiveTag::Hungry);
+    GuardBarks fullBarks;
+    fullBarks.suspicious = { BarkLine{ "On duty.", static_cast<uint32_t>(AI::MotiveTag::Duty) } };
+    GuardVoice fullVoice;
+    fullVoice.start(fullBarks);
+    fullVoice.tick(fullWorld, audio, assets, {}, 0.0f);
+    setAlert(fullWorld, fullGuard, AI::Alertness::Suspicious);
+    advance(fullVoice, fullWorld, audio, assets, 1.0f);
+    settleSpeech(fullVoice, fullWorld, audio, assets);
+    EXPECT_TRUE(subtitleIs(fullVoice, "On duty."));
+}
+
+TEST(GuardVoice, QuietAndLowExtraversionSuppressTheSoftPoolsOnly)
+{
+    Audio::AudioSystem audio;
+    AssetManager assets;
+
+    auto hushSuspicious = [&](bool quiet, float extraversion, bool expectLine) {
+        World world;
+        Entity guard = makeVoiceGuard(world);
+        AI::MotiveComponent& motive = motiveOn(world, guard);
+        motive.last.apply = true;
+        motive.last.quietBark = quiet;
+        motive.traits.v[static_cast<int>(AI::TraitId::Extraversion)] = extraversion;
+        GuardBarks barks;
+        barks.suspicious = { BarkLine{ "Heard it." } };
+        GuardVoice voice;
+        voice.start(barks);
+        voice.tick(world, audio, assets, {}, 0.0f);
+        setAlert(world, guard, AI::Alertness::Suspicious);
+        advance(voice, world, audio, assets, 1.0f);
+        settleSpeech(voice, world, audio, assets);
+        EXPECT_EQ(subtitleIs(voice, "Heard it."), expectLine);
+    };
+    hushSuspicious(true, 0.0f, false);
+    hushSuspicious(false, -0.40f, false);
+    hushSuspicious(false, -0.39f, true);
+
+    World alertWorld;
+    Entity alertGuard = makeVoiceGuard(alertWorld);
+    AI::MotiveComponent& alertMotive = motiveOn(alertWorld, alertGuard);
+    alertMotive.last.apply = true;
+    alertMotive.traits.v[static_cast<int>(AI::TraitId::Extraversion)] = -0.40f;
+    GuardBarks alertBarks;
+    alertBarks.alert = { BarkLine{ "ALERT" } };
+    GuardVoice alertVoice;
+    alertVoice.start(alertBarks);
+    alertVoice.tick(alertWorld, audio, assets, {}, 0.0f);
+    setAlert(alertWorld, alertGuard, AI::Alertness::Alert);
+    advance(alertVoice, alertWorld, audio, assets, 1.0f);
+    settleSpeech(alertVoice, alertWorld, audio, assets);
+    EXPECT_TRUE(subtitleIs(alertVoice, "ALERT"));
+
+    World quietAlert;
+    Entity quietGuard = makeVoiceGuard(quietAlert);
+    Entity answerGuard = makeVoiceGuard(quietAlert);
+    AI::MotiveComponent& quietMotive = motiveOn(quietAlert, quietGuard);
+    quietMotive.last.apply = true;
+    quietMotive.last.quietBark = true;
+    motiveOn(quietAlert, answerGuard).last.apply = true;
+    GuardBarks answerBarks;
+    answerBarks.alert = { BarkLine{ "ALERT" } };
+    answerBarks.answer = { BarkLine{ "ANSWER" } };
+    GuardVoice answerVoice;
+    answerVoice.start(answerBarks);
+    answerVoice.tick(quietAlert, audio, assets, {}, 0.1f);
+    setAlert(quietAlert, quietGuard, AI::Alertness::Alert);
+    answerVoice.tick(quietAlert, audio, assets, {}, 0.1f);
+    EXPECT_TRUE(answerVoice.subtitles().empty());
+    setAlert(quietAlert, answerGuard, AI::Alertness::Alert);
+    // Clock advanced 0.2s on the hush tick. One more second stays inside the 4s alert window, so this is an answer.
+    advance(answerVoice, quietAlert, audio, assets, 1.0f);
+    settleSpeech(answerVoice, quietAlert, audio, assets);
+    EXPECT_TRUE(subtitleIs(answerVoice, "ANSWER"));
+    EXPECT_FALSE(subtitleIs(answerVoice, "ALERT"));
+}
+
+TEST(GuardVoice, FoundBodyUsesFearScoreAndMissingStillSpeaks)
+{
+    Audio::AudioSystem audio;
+    AssetManager assets;
+
+    auto body = [&](float fear, bool expectLine) {
+        World world;
+        Entity guard = makeVoiceGuard(world);
+        AI::MotiveComponent& motive = motiveOn(world, guard);
+        motive.last.apply = true;
+        motive.last.fearScore = fear;
+        motive.last.quietBark = true;
+        GuardBarks barks;
+        barks.foundBody = { BarkLine{ "Body." } };
+        GuardVoice voice;
+        voice.start(barks);
+        voice.tick(world, audio, assets, {}, 0.0f);
+        setAlert(world, guard, AI::Alertness::Searching);
+        advance(voice, world, audio, assets, 1.0f);
+        settleSpeech(voice, world, audio, assets);
+        EXPECT_EQ(subtitleIs(voice, "Body."), expectLine);
+    };
+    body(0.89f, true);
+    body(0.90f, false);
+
+    World world;
+    Entity guard = makeVoiceGuard(world, AI::Alertness::Investigating);
+    AI::MotiveComponent& motive = motiveOn(world, guard);
+    motive.last.apply = true;
+    motive.last.quietBark = true;
+    motive.last.fearScore = 1.0f;
+    motive.traits.v[static_cast<int>(AI::TraitId::Extraversion)] = -1.0f;
+    world.get<AiAgentComponent>(guard)->reportMissing = true;
+    GuardBarks barks;
+    barks.missing = { BarkLine{ "Where is Mike?" } };
+    GuardVoice voice;
+    voice.start(barks);
+    advance(voice, world, audio, assets, 1.0f);
+    settleSpeech(voice, world, audio, assets);
+    EXPECT_TRUE(subtitleIs(voice, "Where is Mike?"));
+}
+
+TEST(GuardVoice, ChatIsSuppressedNotFiltered)
+{
+    World world;
+    Entity a = makeVoiceGuard(world);
+    Entity b = makeVoiceGuard(world);
+    AI::MotiveComponent& motiveA = motiveOn(world, a);
+    motiveA.last.apply = true;
+    motiveA.last.quietBark = true;
+    motiveOn(world, b).last.apply = true;
+    GuardBarks barks;
+    barks.chats.emplace_back("Quiet tonight.", "Too quiet.");
+    GuardVoice voice;
+    voice.start(std::move(barks));
+    Audio::AudioSystem audio;
+    AssetManager assets;
+    advance(voice, world, audio, assets, 20.0f);
+    settleSpeech(voice, world, audio, assets);
+    EXPECT_TRUE(voice.subtitles().empty());
+
+    World talk;
+    Entity c = makeVoiceGuard(talk);
+    Entity d = makeVoiceGuard(talk);
+    AI::MotiveComponent& motiveC = motiveOn(talk, c);
+    motiveC.last.apply = true;
+    motiveC.last.tags = static_cast<uint32_t>(AI::MotiveTag::Hungry);
+    motiveOn(talk, d).last.apply = true;
+    GuardBarks openBarks;
+    openBarks.chats.emplace_back("Quiet tonight.", "Too quiet.");
+    GuardVoice open;
+    open.start(std::move(openBarks));
+    advance(open, talk, audio, assets, 20.0f);
+    settleSpeech(open, talk, audio, assets);
+    EXPECT_TRUE(subtitleIs(open, "Quiet tonight."));
+    EXPECT_TRUE(subtitleIs(open, "Too quiet."));
+}
+
+TEST(GuardVoice, IdleGapScalesOnlyWhenApplyIsOn)
+{
+    Audio::AudioSystem audio;
+    AssetManager assets;
+
+    auto run = [&](bool apply, float fatigue, bool speakAtTen) {
+        World world;
+        Entity guard = makeVoiceGuard(world);
+        AI::MotiveComponent& motive = motiveOn(world, guard);
+        motive.last.apply = apply;
+        motive.needs.fatigue = fatigue;
+        GuardBarks barks;
+        barks.idleMin = 10.0f;
+        barks.idleMax = 10.0f;
+        barks.idle = { BarkLine{ "Feet." } };
+        GuardVoice voice;
+        voice.start(barks);
+        voice.tick(world, audio, assets, {}, 0.0f);
+        advance(voice, world, audio, assets, 10.0f);
+        if (speakAtTen)
+            settleSpeech(voice, world, audio, assets);
+        EXPECT_EQ(subtitleIs(voice, "Feet."), speakAtTen);
+        if (!speakAtTen)
+        {
+            // Gap was 14s (1.40 fatigue scale). Four more seconds crosses it; settle only clears the SAPI hold.
+            advance(voice, world, audio, assets, 4.0f);
+            settleSpeech(voice, world, audio, assets);
+            EXPECT_TRUE(subtitleIs(voice, "Feet."));
+        }
+    };
+    run(false, 1.0f, true);
+    run(true, 1.0f, false);
+}
+
+TEST(GuardVoice, BarkPlayDescStimulusStaysEmpty)
+{
+    Audio::PlayDesc desc = makeGuardBarkPlayDesc(1.0f, 0.5f, 40.0f, Math::Vector3f{ 1.0f, 2.0f, 3.0f }, 9u);
+    EXPECT_EQ(desc.stimulus.kind, Audio::StimulusKind::None);
+    EXPECT_FLOAT_EQ(desc.stimulus.loudness, 0.0f);
+    EXPECT_FLOAT_EQ(desc.stimulus.radius, 0.0f);
+    EXPECT_FLOAT_EQ(desc.volume, 0.5f);
+    EXPECT_TRUE(desc.spatial);
+    EXPECT_FALSE(desc.doppler);
+
+    Audio::AudioSystem audio;
+    int count = 0;
+    audio.setStimulusReport([](void* user, const Math::Vector3f&, uint32_t, const Audio::SoundStimulus&) { *static_cast<int*>(user) += 1; }, &count);
+    EXPECT_EQ(audio.play({}, desc), 0u);
+    EXPECT_EQ(count, 0);
+}
+
+TEST(GuardVoice, CuePitchDoesNotChangeStimulusRow)
+{
+    const Audio::SoundStimulus before = stimulusForCue(CueOwner::Player, "pain");
+    Audio::AudioSystem audio;
+    AssetManager assets;
+    World world;
+    const auto clip = audio.createTone(assets, 440.0f, 0.05f, 0.2f);
+    ASSERT_TRUE(clip);
+    Entity e = world.createEntity();
+    world.emplace<TransformComponent>(e);
+    Audio::SoundStimulus stim;
+    stim.radius = 12.0f;
+    stim.loudness = 5.0f;
+    stim.kind = Audio::StimulusKind::Impact;
+    stim.positional = true;
+    SoundBankComponent bank;
+    addSoundCue(bank, "pain", clip->id, 1.0f, true, stim);
+    world.emplace<SoundBankComponent>(e, std::move(bank));
+    EXPECT_TRUE(playSoundCue(world, audio, assets, e, "pain", false, 1.12f));
+    const Audio::SoundStimulus after = stimulusForCue(CueOwner::Player, "pain");
+    EXPECT_FLOAT_EQ(before.loudness, after.loudness);
+    EXPECT_FLOAT_EQ(before.radius, after.radius);
+    const SoundCueDesc* cue = findSoundCue(*world.get<SoundBankComponent>(e), "pain");
+    ASSERT_NE(cue, nullptr);
+    EXPECT_FLOAT_EQ(cue->stimulus.loudness, 5.0f);
+    EXPECT_FLOAT_EQ(cue->stimulus.radius, 12.0f);
+
+    EXPECT_EQ(AI::offsetSapi(8, 5), 10);
+    EXPECT_EQ(AI::offsetSapi(-8, -5), -10);
+    EXPECT_EQ(AI::offsetSapi(1, 2), 3);
+    EXPECT_FLOAT_EQ(AI::appliedCuePitch(nullptr), 1.0f);
+    AI::MotiveComponent motive;
+    motive.last.cuePitchMul = 1.12f;
+    motive.last.apply = false;
+    EXPECT_FLOAT_EQ(AI::appliedCuePitch(&motive), 1.0f);
+    motive.last.apply = true;
+    EXPECT_FLOAT_EQ(AI::appliedCuePitch(&motive), 1.12f);
 }

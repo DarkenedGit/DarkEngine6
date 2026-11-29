@@ -401,8 +401,9 @@ namespace Dark
                 runtime.hitStop  = heavy ? playerCombat.hitStopHeavy : playerCombat.hitStopLight;
                 playSoundCueAt(*world, *host.audio, *host.assets, victim, "impact", hit.point);
             }
-            playSoundCueAt(*world, *host.audio, *host.assets, victim, "pain", hit.point);
-            playSoundCueAt(*world, *host.audio, *host.assets, victim, "grunt", hit.point);
+            const float cuePitch = AI::appliedCuePitch(world->get<AI::MotiveComponent>(victim));
+            playSoundCueAt(*world, *host.audio, *host.assets, victim, "pain", hit.point, cuePitch);
+            playSoundCueAt(*world, *host.audio, *host.assets, victim, "grunt", hit.point, cuePitch);
             host.ai->onHunterAttacked(*world, victim, playerPos);
             if (host.onBloodBurst)
                 host.onBloodBurst(playHookUser(host), hit.point);
@@ -425,7 +426,7 @@ namespace Dark
             return;
         if (HitReactionComponent* hr = world->get<HitReactionComponent>(victim))
             hr->hit.apply(knock);
-        playSoundCueAt(*world, *host.audio, *host.assets, victim, "pain", hit.point);
+        playSoundCueAt(*world, *host.audio, *host.assets, victim, "pain", hit.point, AI::appliedCuePitch(world->get<AI::MotiveComponent>(victim)));
     }
 
     void resolvePlayerJumpHits(PlayHost& host, PlayRuntime& runtime, Combat::CombatSystem& combat, const Combat::DamageEvent* events, int count)
@@ -489,7 +490,7 @@ namespace Dark
             if (!snaps[i].hunter)
             {
                 if (snaps[i].e.id() == player.id())
-                    playSoundCue(*world, *host.audio, *host.assets, snaps[i].e, "pain");
+                    playSoundCue(*world, *host.audio, *host.assets, snaps[i].e, "pain", false, AI::appliedCuePitch(world->get<AI::MotiveComponent>(snaps[i].e)));
                 continue;
             }
             // A frontal block still chips. The appraisal is the landed hit, not that chip.
@@ -505,8 +506,9 @@ namespace Dark
                     }
                 }
             }
-            playSoundCueAt(*world, *host.audio, *host.assets, snaps[i].e, "pain", events[i].hitPoint);
-            playSoundCueAt(*world, *host.audio, *host.assets, snaps[i].e, "grunt", events[i].hitPoint);
+            const float cuePitch = AI::appliedCuePitch(world->get<AI::MotiveComponent>(snaps[i].e));
+            playSoundCueAt(*world, *host.audio, *host.assets, snaps[i].e, "pain", events[i].hitPoint, cuePitch);
+            playSoundCueAt(*world, *host.audio, *host.assets, snaps[i].e, "grunt", events[i].hitPoint, cuePitch);
             if (host.ai && player.valid() && events[i].source.valid() && events[i].source.id() == player.id())
                 host.ai->onHunterAttacked(*world, snaps[i].e, playerPos);
             if (host.onBloodBurst)

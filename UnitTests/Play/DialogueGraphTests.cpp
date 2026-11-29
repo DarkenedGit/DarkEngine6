@@ -1,3 +1,4 @@
+#include "AI/Motive.h"
 #include "Assets/AssetManager.h"
 #include "Play/DialogueGraphJson.h"
 
@@ -190,4 +191,42 @@ TEST(DialogueGraph, BadFileIsAnEmptyRef)
     EXPECT_FALSE(assets.loadDialogueGraphFile(path));
     std::error_code ec;
     std::filesystem::remove(path, ec);
+}
+
+TEST(DialogueGraph, MotiveConditionRequiresCmpAndTagsRoundTrip)
+{
+    EXPECT_FALSE(loadChoice(R"([{"op":"motive","key":"pain","value":4}])", "[]"));
+    DialogueGraphDef pain;
+    ASSERT_TRUE(loadChoice(R"([{"op":"motive","key":"pain","cmp":">=","value":4}])", "[]", &pain));
+    EXPECT_EQ(pain.nodes[0].choices[0].conditions[0].op, DialogueConditionOp::Motive);
+    EXPECT_EQ(pain.nodes[0].choices[0].conditions[0].key, "pain");
+    EXPECT_EQ(pain.nodes[0].choices[0].conditions[0].cmp, DialogueCmp::GreaterEqual);
+    EXPECT_EQ(pain.nodes[0].choices[0].conditions[0].value, 4);
+
+    DialogueGraphDef kept;
+    kept.id = "keep";
+    EXPECT_FALSE(parseDialogueGraph(R"({"version":1,"id":"g","entry":"n","nodes":[{"id":"n","lines":[{"id":"l","text":"Hi.","tags":"shaken"}]}]})", kept));
+    EXPECT_EQ(kept.id, "keep");
+
+    DialogueGraphDef graph;
+    ASSERT_TRUE(parseDialogueGraph(R"({
+        "version": 1,
+        "id": "g",
+        "entry": "n",
+        "nodes": [{
+            "id": "n",
+            "lines": [{ "id": "l", "text": "Hi.", "tags": ["shaken", "nope"] }],
+            "choices": [{ "id": "c", "text": "Go", "tags": ["duty"] }]
+        }]
+    })", graph));
+    EXPECT_TRUE(AI::motiveHasTag(graph.nodes[0].lines[0].tags, AI::MotiveTag::Shaken));
+    EXPECT_EQ(graph.nodes[0].lines[0].tags, static_cast<uint32_t>(AI::MotiveTag::Shaken));
+    EXPECT_TRUE(AI::motiveHasTag(graph.nodes[0].choices[0].tags, AI::MotiveTag::Duty));
+    std::string text;
+    ASSERT_TRUE(writeDialogueGraphJson(graph, text));
+    DialogueGraphDef again;
+    ASSERT_TRUE(parseDialogueGraph(text, again));
+    EXPECT_EQ(again.nodes[0].lines[0].tags, graph.nodes[0].lines[0].tags);
+    EXPECT_EQ(again.nodes[0].choices[0].tags, graph.nodes[0].choices[0].tags);
+    EXPECT_EQ(again.nodes[0].lines[0].text, "Hi.");
 }

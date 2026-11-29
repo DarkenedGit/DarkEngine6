@@ -97,7 +97,15 @@ namespace Dark
             view.npcHealth    = world.get<HealthComponent>(npc);
             view.npc          = world.get<AiAgentComponent>(npc);
             view.quest        = quest;
+            view.motive       = world.get<AI::MotiveComponent>(npc);
             return view;
+        }
+
+        const DialogueLine* pickNpcLine(DialogueLineMemory& memory, const std::vector<DialogueLine>& bank, const AI::MotiveComponent* motive, std::string_view graphId)
+        {
+            if (!motive || !motive->last.apply)
+                return pickDialogueLine(memory, bank);
+            return pickDialogueLine(memory, bank, motive->last.tags, motive->last.preferDuty, graphId);
         }
 
         bool choiceLegal(const DialogueGraphDef& graph, const DialogueChoice& choice, const DialogueLineMemory& heard, const DialogueQueryView& view)
@@ -209,7 +217,8 @@ namespace Dark
         m_selected = 0;
         DialogueMemoryComponent* memory = world.get<DialogueMemoryComponent>(m_npc);
         const DialogueNode* node = m_graph ? m_graph->findNode(m_nodeId) : nullptr;
-        const DialogueLine* line = (memory && node) ? pickDialogueLine(memory->lines, node->lines) : nullptr;
+        const AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(m_npc);
+        const DialogueLine* line = (memory && node) ? pickNpcLine(memory->lines, node->lines, motive, m_graph->id) : nullptr;
         if (line)
         {
             m_line = *line;
@@ -271,7 +280,7 @@ namespace Dark
         m_shownLeft = 0.0f;
         m_waited = 0.0f;
         m_subtitle.clear();
-        const DialogueLine* line = pickDialogueLine(memory->lines, m_graph->resume);
+        const DialogueLine* line = pickNpcLine(memory->lines, m_graph->resume, world.get<AI::MotiveComponent>(m_npc), m_graph->id);
         m_hasLine = line != nullptr;
         if (line)
             m_line = *line;
@@ -295,7 +304,7 @@ namespace Dark
             return;
         }
         DialogueMemoryComponent* memory = world.get<DialogueMemoryComponent>(m_npc);
-        const DialogueLine* line = memory ? pickDialogueLine(memory->lines, m_graph->refusal) : nullptr;
+        const DialogueLine* line = memory ? pickNpcLine(memory->lines, m_graph->refusal, world.get<AI::MotiveComponent>(m_npc), m_graph->id) : nullptr;
         if (!line)
         {
             DE_LOG_WARN(LogCategory::AI, "Dialogue: refusal bank is empty");

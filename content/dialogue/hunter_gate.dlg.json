@@ -7,7 +7,7 @@
   "speaker": "Hunter",
   "entry": "gate",
   "refusal": [
-    { "id": "refuse_busy", "text": "Not now. Eyes up.", "once": false },
+    { "id": "refuse_busy", "text": "Not now. Eyes up.", "once": false, "tags": ["shaken"] },
     { "id": "refuse_later", "text": "Back off. This is not the time.", "once": false }
   ],
   "resume": [

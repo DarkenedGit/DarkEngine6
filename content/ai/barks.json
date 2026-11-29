@@ -25,7 +25,7 @@
     "alert": [
       "There! Intruder!",
       "Got you! Over here!",
-      "Contact! I need backup!",
+      { "text": "Contact! I need backup!", "tags": ["duty"] },
       "Stop right there!",
       "Someone's in the facility!"
     ],
@@ -44,11 +44,11 @@
     "giveUp": [
       "Must have been nothing.",
       "Probably just a rat.",
-      "I'm getting jumpy.",
+      { "text": "I'm getting jumpy.", "tags": ["shaken"] },
       "All clear. Back to it."
     ],
     "foundBody": [
-      "Man down! We've got a man down!",
+      { "text": "Man down! We've got a man down!", "tags": ["horror", "squad"] },
       "Oh no. Somebody did this.",
       "He's out cold. Someone's here!",
       "Body! Search the area!"
@@ -58,7 +58,7 @@
       "Another twelve hours of this.",
       "I hate the night shift.",
       "Why do they even need us out here?",
-      "My feet are killing me."
+      { "text": "My feet are killing me.", "tags": ["tired"] }
     ],
     "missing": [
       "Hey, where's Mike? Mike, come in.",

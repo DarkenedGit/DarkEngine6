@@ -91,6 +91,21 @@ namespace Dark::AI
         return (tags & static_cast<uint32_t>(tag)) != 0u;
     }
 
+    const char* motiveTagName(MotiveTag tag);
+    // Unknown names warn once and return false. out is unchanged.
+    bool motiveTagFromName(std::string_view name, MotiveTag& out);
+
+    // SAPI pitch and rate. The entity hash is the base. Consumers add the motive offset only when apply is set.
+    inline int offsetSapi(int hashed, int add)
+    {
+        const int sum = hashed + add;
+        if (sum > 10)
+            return 10;
+        if (sum < -10)
+            return -10;
+        return sum;
+    }
+
     inline constexpr int kAppraisalSlots = 4;
     // Four witnesses. A fifth distinct source drops the oldest.
     inline constexpr int kHorrorLatchSlots = 4;
@@ -242,6 +257,14 @@ namespace Dark::AI
         bool         shoutUnanswered = false;
         MotiveOutput last{};
     };
+
+    // Pain and grunt PlayDesc.pitch. 1 while apply is false, including a missing component.
+    inline float appliedCuePitch(const MotiveComponent* motive)
+    {
+        if (!motive || !motive->last.apply)
+            return 1.0f;
+        return motive->last.cuePitchMul;
+    }
 
     struct PersonalityArchetype
     {

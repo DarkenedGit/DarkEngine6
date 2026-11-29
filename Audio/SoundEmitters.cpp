@@ -51,7 +51,7 @@ namespace Dark
         }
     } // namespace
 
-    bool playSoundCue(World& world, Audio::AudioSystem& audio, AssetManager& assets, Entity e, const char* name, bool ui)
+    bool playSoundCue(World& world, Audio::AudioSystem& audio, AssetManager& assets, Entity e, const char* name, bool ui, float pitch)
     {
         const SoundBankComponent* bank = e.valid() ? world.get<SoundBankComponent>(e) : nullptr;
         const SoundCueDesc*       cue  = bank ? findSoundCue(*bank, name) : nullptr;
@@ -60,6 +60,7 @@ namespace Dark
             return false;
         Audio::PlayDesc desc{};
         desc.volume   = cue->volume;
+        desc.pitch    = pitch;
         desc.ui       = ui;
         desc.stimulus = cue->stimulus;
         if (cue->spatial)
@@ -73,7 +74,7 @@ namespace Dark
         return true;
     }
 
-    bool playSoundCueAt(World& world, Audio::AudioSystem& audio, AssetManager& assets, Entity e, const char* name, const Math::Vector3f& position)
+    bool playSoundCueAt(World& world, Audio::AudioSystem& audio, AssetManager& assets, Entity e, const char* name, const Math::Vector3f& position, float pitch)
     {
         const SoundBankComponent* bank = e.valid() ? world.get<SoundBankComponent>(e) : nullptr;
         const SoundCueDesc*       cue  = bank ? findSoundCue(*bank, name) : nullptr;
@@ -82,6 +83,7 @@ namespace Dark
             return false;
         Audio::PlayDesc desc{};
         desc.volume   = cue->volume;
+        desc.pitch    = pitch;
         desc.spatial  = true;
         desc.position = position;
         desc.sourceId = e.id();

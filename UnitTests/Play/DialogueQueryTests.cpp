@@ -1,4 +1,5 @@
 #include "AI/AiComponents.h"
+#include "AI/Motive.h"
 #include "Character/HealthComponent.h"
 #include "ECS/World.h"
 #include "Gameplay/Inventory.h"
@@ -211,4 +212,32 @@ TEST(DialogueQuery, FailedTakeAppliesNothing)
     EXPECT_EQ(facts.get("paid"), 1);
     EXPECT_EQ(countBagItem(inv, "medkit"), 0);
     EXPECT_EQ(countBagItem(inv, "helmet"), 1);
+}
+
+TEST(DialogueQuery, MotivePainIsNotInjuryPercent)
+{
+    DialogueGraphDef graph;
+    DialogueQueryView view;
+    EXPECT_FALSE(dialogueConditionPasses(graph, cond(DialogueConditionOp::Motive, "pain", DialogueCmp::GreaterEqual, 1), view));
+    ASSERT_EQ(graph.loggedOps.size(), 1u);
+    EXPECT_EQ(graph.loggedOps[0], "motive");
+    EXPECT_FALSE(dialogueConditionPasses(graph, cond(DialogueConditionOp::Motive, "pain", DialogueCmp::GreaterEqual, 1), view));
+    EXPECT_EQ(graph.loggedOps.size(), 1u);
+
+    AI::MotiveComponent motive;
+    motive.last.apply = false;
+    motive.needs.injury = 0.05f;
+    view.motive = &motive;
+    EXPECT_FALSE(dialogueConditionPasses(graph, cond(DialogueConditionOp::Motive, "pain", DialogueCmp::GreaterEqual, 1), view));
+    EXPECT_TRUE(dialogueConditionPasses(graph, cond(DialogueConditionOp::Motive, "injury", DialogueCmp::GreaterEqual, 1), view));
+    EXPECT_FALSE(dialogueConditionPasses(graph, cond(DialogueConditionOp::Motive, "injury", DialogueCmp::GreaterEqual, 40), view));
+    motive.horror = 0.50f;
+    EXPECT_TRUE(dialogueConditionPasses(graph, cond(DialogueConditionOp::Motive, "horror", DialogueCmp::GreaterEqual, 50), view));
+    motive.traits.v[static_cast<int>(AI::TraitId::Openness)] = 0.85f;
+    EXPECT_TRUE(dialogueConditionPasses(graph, cond(DialogueConditionOp::Motive, "trait.openness", DialogueCmp::GreaterEqual, 80), view));
+    motive.horror = 0.0f;
+    motive.last.tags = static_cast<uint32_t>(AI::MotiveTag::Feared);
+    EXPECT_FALSE(dialogueConditionPasses(graph, cond(DialogueConditionOp::Motive, "horror", DialogueCmp::GreaterEqual, 50), view));
+    EXPECT_FALSE(dialogueConditionPasses(graph, cond(DialogueConditionOp::Motive, "nope", DialogueCmp::GreaterEqual, 1), view));
+    EXPECT_EQ(graph.loggedOps.back(), "motive nope");
 }

@@ -830,4 +830,63 @@ namespace Dark::AI
         return out;
     }
 
+    const char* motiveTagName(MotiveTag tag)
+    {
+        switch (tag)
+        {
+        case MotiveTag::Open:      return "open";
+        case MotiveTag::Closed:    return "closed";
+        case MotiveTag::Duty:      return "duty";
+        case MotiveTag::Slack:     return "slack";
+        case MotiveTag::Talkative: return "talkative";
+        case MotiveTag::Terse:     return "terse";
+        case MotiveTag::Kind:      return "kind";
+        case MotiveTag::Harsh:     return "harsh";
+        case MotiveTag::Shaken:    return "shaken";
+        case MotiveTag::Steady:    return "steady";
+        case MotiveTag::Sore:      return "sore";
+        case MotiveTag::Hurt:      return "hurt";
+        case MotiveTag::Crippled:  return "crippled";
+        case MotiveTag::Bleeding:  return "bleeding";
+        case MotiveTag::Poisoned:  return "poisoned";
+        case MotiveTag::Burning:   return "burning";
+        case MotiveTag::Limb:      return "limb";
+        case MotiveTag::Feared:    return "feared";
+        case MotiveTag::Shocked:   return "shocked";
+        case MotiveTag::Hungry:    return "hungry";
+        case MotiveTag::Tired:     return "tired";
+        case MotiveTag::Horror:    return "horror";
+        case MotiveTag::Afraid:    return "afraid";
+        case MotiveTag::Squad:     return "squad";
+        case MotiveTag::Acute:     return "acute";
+        }
+        return "";
+    }
+
+    bool motiveTagFromName(std::string_view name, MotiveTag& out)
+    {
+        for (uint32_t bit = 0; bit <= 24; ++bit)
+        {
+            const auto tag = static_cast<MotiveTag>(1u << bit);
+            const char* text = motiveTagName(tag);
+            if (text[0] != '\0' && name == text)
+            {
+                out = tag;
+                return true;
+            }
+        }
+        // One warning per unknown spelling. A bad name must not fail the bark or graph file.
+        static std::string seen[32];
+        static int         seenCount = 0;
+        for (int i = 0; i < seenCount; ++i)
+        {
+            if (seen[i] == name)
+                return false;
+        }
+        if (seenCount < 32)
+            seen[seenCount++] = std::string(name);
+        DE_LOG_WARN(LogCategory::AI, "Motive: unknown tag \"{}\"", name);
+        return false;
+    }
+
 } // namespace Dark::AI

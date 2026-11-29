@@ -18,7 +18,8 @@ namespace Dark
         Objective,
         Item,
         Alertness,
-        Health
+        Health,
+        Motive
     };
 
     enum class DialogueEffectOp : uint8_t
@@ -41,7 +42,7 @@ namespace Dark
         GreaterEqual
     };
 
-    inline constexpr int kDialogueConditionOpCount = static_cast<int>(DialogueConditionOp::Health) + 1;
+    inline constexpr int kDialogueConditionOpCount = static_cast<int>(DialogueConditionOp::Motive) + 1;
     inline constexpr int kDialogueEffectOpCount    = static_cast<int>(DialogueEffectOp::TakeItem) + 1;
     inline constexpr int kDialogueCmpCount         = static_cast<int>(DialogueCmp::GreaterEqual) + 1;
 
@@ -56,6 +57,7 @@ namespace Dark
         case DialogueConditionOp::Item:          return "item";
         case DialogueConditionOp::Alertness:     return "alertness";
         case DialogueConditionOp::Health:        return "health";
+        case DialogueConditionOp::Motive:        return "motive";
         }
         return "";
     }
@@ -142,6 +144,7 @@ namespace Dark
         bool        once = false;
         std::string clip;
         std::string speaker; // Empty uses the graph speaker.
+        uint32_t    tags = 0;
     };
 
     struct DialogueCondition
@@ -177,6 +180,7 @@ namespace Dark
         bool                           once = false;
         std::vector<DialogueCondition> conditions;
         std::vector<DialogueEffect>    effects;
+        uint32_t                       tags = 0;
     };
 
     struct DialogueNode
