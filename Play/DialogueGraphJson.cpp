@@ -5,6 +5,7 @@
 #include "Core/Log.h"
 
 #include <fstream>
+#include <string>
 #include <unordered_set>
 
 namespace Dark
@@ -96,8 +97,8 @@ namespace Dark
         {
             if (!list.is_array())
                 return fail(error, "line bank is not a list");
-            if (list.size() > 12)
-                return fail(error, "line bank is longer than 12");
+            if (list.size() > static_cast<size_t>(AI::kMotiveSpeechCandidates))
+                return fail(error, "line bank is longer than " + std::to_string(AI::kMotiveSpeechCandidates));
             for (const json& item : list)
             {
                 DialogueLine line;

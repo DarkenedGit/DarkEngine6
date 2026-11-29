@@ -1,11 +1,13 @@
 #include "AI/Motive.h"
 #include "Assets/AssetManager.h"
+#include "Core/ContentRoots.h"
 #include "Play/DialogueGraphJson.h"
 
 #include <gtest/gtest.h>
 
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <utility>
 
@@ -229,4 +231,41 @@ TEST(DialogueGraph, MotiveConditionRequiresCmpAndTagsRoundTrip)
     EXPECT_EQ(again.nodes[0].lines[0].tags, graph.nodes[0].lines[0].tags);
     EXPECT_EQ(again.nodes[0].choices[0].tags, graph.nodes[0].choices[0].tags);
     EXPECT_EQ(again.nodes[0].lines[0].text, "Hi.");
+}
+
+TEST(DialogueGraph, ShippedGateCoversMotiveTags)
+{
+    bool loaded = false;
+    for (const std::filesystem::path& root : contentRootCandidates())
+    {
+        std::ifstream in(root / "dialogue" / "hunter_gate.dlg.json", std::ios::binary);
+        if (!in)
+            continue;
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        DialogueGraphDef graph;
+        std::string error;
+        ASSERT_TRUE(parseDialogueGraph(ss.str(), graph, &error)) << error;
+        loaded = true;
+        auto covers = [](const std::vector<DialogueLine>& bank, const char* name) {
+            EXPECT_LE(bank.size(), static_cast<size_t>(AI::kMotiveSpeechCandidates)) << name;
+            uint32_t mask = 0;
+            for (const DialogueLine& line : bank)
+                mask |= line.tags;
+            for (uint32_t bit = 0; bit <= 24; ++bit)
+            {
+                const auto tag = static_cast<AI::MotiveTag>(1u << bit);
+                const char* tagName = AI::motiveTagName(tag);
+                if (tagName[0] == '\0')
+                    continue;
+                EXPECT_TRUE(AI::motiveHasTag(mask, tag)) << name << " " << tagName;
+            }
+        };
+        covers(graph.refusal, "refusal");
+        covers(graph.resume, "resume");
+        for (const DialogueNode& node : graph.nodes)
+            covers(node.lines, node.id.c_str());
+        break;
+    }
+    EXPECT_TRUE(loaded);
 }

@@ -201,13 +201,13 @@ namespace Dark
             return pool[i].text;
         }
 
-        int tagged[16];
-        int plain[16];
-        int all[16];
+        int tagged[AI::kMotiveSpeechCandidates];
+        int plain[AI::kMotiveSpeechCandidates];
+        int all[AI::kMotiveSpeechCandidates];
         int nTagged = 0;
         int nPlain  = 0;
         int nAll    = 0;
-        const int   limit = static_cast<int>(pool.size() < 16 ? pool.size() : 16);
+        const int   limit = static_cast<int>(std::min(pool.size(), static_cast<size_t>(AI::kMotiveSpeechCandidates)));
         for (int i = 0; i < limit; ++i)
         {
             all[nAll++] = i;

@@ -58,6 +58,25 @@ TEST(GuardBarks, ShippedFileLoads)
                 sawDuty = (line.tags & static_cast<uint32_t>(AI::MotiveTag::Duty)) != 0u;
         }
         EXPECT_TRUE(sawDuty);
+        const std::vector<BarkLine>* pools[] = {
+            &barks.suspicious, &barks.investigate, &barks.alert, &barks.answer, &barks.lost,
+            &barks.giveUp, &barks.foundBody, &barks.idle, &barks.missing,
+        };
+        for (const std::vector<BarkLine>* pool : pools)
+        {
+            EXPECT_LE(pool->size(), static_cast<size_t>(AI::kMotiveSpeechCandidates));
+            uint32_t mask = 0;
+            for (const BarkLine& line : *pool)
+                mask |= line.tags;
+            for (uint32_t bit = 0; bit <= 24; ++bit)
+            {
+                const auto tag = static_cast<AI::MotiveTag>(1u << bit);
+                const char* name = AI::motiveTagName(tag);
+                if (name[0] == '\0')
+                    continue;
+                EXPECT_TRUE(AI::motiveHasTag(mask, tag)) << name;
+            }
+        }
         break;
     }
     EXPECT_TRUE(loaded);

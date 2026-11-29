@@ -123,25 +123,25 @@ namespace Dark
         if (open.empty())
             return nullptr;
 
-        const DialogueLine* filtered[16];
+        const DialogueLine* filtered[AI::kMotiveSpeechCandidates];
         int                 filteredCount = 0;
         bool                useOpen       = tagMask == 0;
         if (tagMask != 0)
         {
-            const DialogueLine* tagged[16];
-            const DialogueLine* plain[16];
+            const DialogueLine* tagged[AI::kMotiveSpeechCandidates];
+            const DialogueLine* plain[AI::kMotiveSpeechCandidates];
             int                 nTagged = 0;
             int                 nPlain  = 0;
             for (const DialogueLine* line : open)
             {
                 if ((line->tags & tagMask) != 0u)
                 {
-                    if (nTagged < 16)
+                    if (nTagged < AI::kMotiveSpeechCandidates)
                         tagged[nTagged++] = line;
                 }
                 else if (line->tags == 0)
                 {
-                    if (nPlain < 16)
+                    if (nPlain < AI::kMotiveSpeechCandidates)
                         plain[nPlain++] = line;
                 }
             }

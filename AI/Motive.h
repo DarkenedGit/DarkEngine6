@@ -108,6 +108,8 @@ namespace Dark::AI
     // Fixed table. A larger personalities file fails the parse instead of dropping names.
     inline constexpr int         kMotiveArchetypeCap  = 16;
     inline constexpr std::size_t kMotiveArchetypeName = 32;
+    // Bark pools and dialogue banks. A longer list drops the tail while a motive mask is set.
+    inline constexpr int kMotiveSpeechCandidates = 32;
 
     struct TraitVector
     {
