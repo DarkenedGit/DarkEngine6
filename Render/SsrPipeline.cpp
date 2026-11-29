@@ -136,10 +136,20 @@ namespace Dark
         return colorTargetDesc(DXGI_FORMAT_R16G16B16A16_FLOAT, Rg::TargetSize::OutputFloor, 1, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, zero4);
     }
 
+    Rg::TextureDesc SsrPipeline::halfDesc()
+    {
+        Rg::TextureDesc desc;
+        desc.sizeMode = Rg::SizeMode::RelativeToOutput;
+        desc.scale    = 0.5f;
+        desc.rounding = Rg::SizeRounding::Ceil;
+        desc.format   = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        return desc;
+    }
+
     bool SsrPipeline::isValid() const
     {
-        return m_psoTrace && m_psoUpsample && m_psoDownsample && m_psoDebug && m_targets && m_targets->resource(m_half.id) && m_targets->resource(m_full.id) &&
-               m_targets->resource(m_sceneColor[0].id) && m_targets->resource(m_sceneColor[1].id) && m_targets->resource(m_debug.id) && m_cbUpload && m_cbMapped;
+        return m_psoTrace && m_psoUpsample && m_psoDownsample && m_psoDebug && m_targets && m_targets->resource(m_full.id) && m_targets->resource(m_sceneColor[0].id) &&
+               m_targets->resource(m_sceneColor[1].id) && m_targets->resource(m_debug.id) && m_cbUpload && m_cbMapped;
     }
 
     bool SsrPipeline::hasSceneColor() const
@@ -170,7 +180,10 @@ namespace Dark
         switch (which)
         {
         case SsrTarget::Half:
-            return m_half;
+        {
+            static const GraphTarget kTransient{};
+            return kTransient;
+        }
         case SsrTarget::Full:
             return m_full;
         case SsrTarget::SceneColor0:
@@ -236,13 +249,11 @@ namespace Dark
     {
         if (m_targets)
         {
-            m_targets->unregisterTarget(m_half);
             m_targets->unregisterTarget(m_full);
             m_targets->unregisterTarget(m_sceneColor[0]);
             m_targets->unregisterTarget(m_sceneColor[1]);
             m_targets->unregisterTarget(m_debug);
         }
-        m_half          = {};
         m_full          = {};
         m_sceneColor[0] = {};
         m_sceneColor[1] = {};
@@ -425,17 +436,17 @@ namespace Dark
     bool SsrPipeline::createTargets()
     {
         resetTargets();
-        // Half-res targets round up (ceil(w/2)). SceneColor0/1 is SSR's own capture ping-pong (read by
-        // water too), not a graph history: it is written mid-frame and read later in the same frame.
+        // SceneColor0/1 round up (ceil(w/2)) like the Half transient. They are SSR's own capture ping-pong
+        // (read by water too and by the next frame's trace), not a graph history: written mid-frame, read
+        // later in the same frame and in the next.
         const float                 zero4[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
         const DXGI_FORMAT           rgba16   = DXGI_FORMAT_R16G16B16A16_FLOAT;
         const D3D12_RESOURCE_STATES rt       = D3D12_RESOURCE_STATE_RENDER_TARGET;
-        m_half                               = m_targets->registerTarget(name(SsrTarget::Half), colorTargetDesc(rgba16, Rg::TargetSize::OutputCeil, 2, rt, zero4));
         m_full                               = m_targets->registerTarget(name(SsrTarget::Full), colorTargetDesc(rgba16, Rg::TargetSize::OutputFloor, 1, rt, zero4));
         m_sceneColor[0]                      = m_targets->registerTarget(name(SsrTarget::SceneColor0), colorTargetDesc(rgba16, Rg::TargetSize::OutputCeil, 2, rt, zero4));
         m_sceneColor[1]                      = m_targets->registerTarget(name(SsrTarget::SceneColor1), colorTargetDesc(rgba16, Rg::TargetSize::OutputCeil, 2, rt, zero4));
         m_debug                              = m_targets->registerTarget(name(SsrTarget::Debug), colorTargetDesc(DXGI_FORMAT_R8_UNORM, Rg::TargetSize::OutputFloor, 1, rt, zero4));
-        if (!m_half.id.valid() || !m_full.id.valid() || !m_sceneColor[0].id.valid() || !m_sceneColor[1].id.valid() || !m_debug.id.valid())
+        if (!m_full.id.valid() || !m_sceneColor[0].id.valid() || !m_sceneColor[1].id.valid() || !m_debug.id.valid())
         {
             resetTargets();
             return false;
@@ -468,17 +479,16 @@ namespace Dark
         if (!createTargets())
             return false;
 
-        DE_LOG_INFO(LogCategory::Render, "SsrPipeline: ready {}x{} (half {}x{}, graph targets)", targets.width(m_full.id), targets.height(m_full.id), targets.width(m_half.id),
-                    targets.height(m_half.id));
+        DE_LOG_INFO(LogCategory::Render, "SsrPipeline: ready {}x{} (half: graph transient)", targets.width(m_full.id), targets.height(m_full.id));
         return true;
     }
 
-    void SsrPipeline::fillParams(SsrGpuParams& out, const Camera3D& camera, const Math::Matrix4f& prevViewProj, const SsrSettings& settings, bool resetHistory,
-                                 uint32_t frameIndex) const
+    void SsrPipeline::fillParams(SsrGpuParams& out, const Camera3D& camera, const Math::Matrix4f& prevViewProj, const SsrSettings& settings, bool resetHistory, uint32_t frameIndex, uint32_t halfW,
+                                 uint32_t halfH) const
     {
         out                = {};
-        out.invSizeHalf[0] = 1.0f / static_cast<float>(Math::Max(m_targets->width(m_half.id), 1u));
-        out.invSizeHalf[1] = 1.0f / static_cast<float>(Math::Max(m_targets->height(m_half.id), 1u));
+        out.invSizeHalf[0]            = 1.0f / static_cast<float>(Math::Max(halfW, 1u));
+        out.invSizeHalf[1]            = 1.0f / static_cast<float>(Math::Max(halfH, 1u));
         out.invSizeFull[0] = 1.0f / static_cast<float>(Math::Max(m_targets->width(m_full.id), 1u));
         out.invSizeFull[1] = 1.0f / static_cast<float>(Math::Max(m_targets->height(m_full.id), 1u));
         const Math::Matrix4f viewProj = camera.GetViewProj();
@@ -499,12 +509,12 @@ namespace Dark
     }
 
     SsrFrameParams SsrPipeline::uploadParams(const Camera3D& camera, const Math::Matrix4f& prevViewProj, const IEnvironmentProvider* env, const SsrSettings& settings, bool resetHistory,
-                                             uint32_t frameIndex)
+                                             uint32_t frameIndex, uint32_t halfW, uint32_t halfH)
     {
         if (!isValid())
             return {};
         SsrGpuParams params{};
-        fillParams(params, camera, prevViewProj, settings, resetHistory, frameIndex);
+        fillParams(params, camera, prevViewProj, settings, resetHistory, frameIndex, halfW, halfH);
         params.hasSkyEval = env ? 1.0f : 0.0f;
         const UINT cbOff  = cbvByteOffset(frameIndex, false);
         std::memcpy(m_cbMapped + cbOff, &params, sizeof(params));
@@ -529,8 +539,9 @@ namespace Dark
         if (!isValid())
             return {};
         SsrGpuParams   params{};
-        const uint32_t halfW  = m_targets->width(m_half.id);
-        const uint32_t halfH  = m_targets->height(m_half.id);
+        // The captures are ceil half res, the same size as the Half transient.
+        const uint32_t halfW  = m_targets->width(m_sceneColor[0].id);
+        const uint32_t halfH  = m_targets->height(m_sceneColor[0].id);
         params.invSizeHalf[0] = 1.0f / static_cast<float>(Math::Max(halfW, 1u));
         params.invSizeHalf[1] = 1.0f / static_cast<float>(Math::Max(halfH, 1u));
         params.invSizeFull[0] = 1.0f / static_cast<float>(Math::Max(m_targets->width(m_full.id), 1u));
@@ -539,6 +550,35 @@ namespace Dark
         std::memcpy(m_cbMapped + cbOff, &params, sizeof(params));
         // The capture binds whatever sky constants this frame index holds (the root signature needs one).
         return { m_cbGpu + cbOff, m_cbGpu + skyEvalCbvByteOffset(frameIndex) };
+    }
+
+    void SsrPipeline::drawFullscreen(ID3D12GraphicsCommandList* cmd, ID3D12PipelineState* pso, UINT nRtv, const D3D12_CPU_DESCRIPTOR_HANDLE* rtvs, uint32_t w, uint32_t h, const SsrFrameParams& params,
+                                     D3D12_GPU_DESCRIPTOR_HANDLE table) const
+    {
+        D3D12_VIEWPORT vp{};
+        vp.Width    = static_cast<float>(w);
+        vp.Height   = static_cast<float>(h);
+        vp.MaxDepth = 1.0f;
+        D3D12_RECT sc{ 0, 0, static_cast<LONG>(w), static_cast<LONG>(h) };
+        cmd->RSSetViewports(1, &vp);
+        cmd->RSSetScissorRects(1, &sc);
+        cmd->OMSetRenderTargets(nRtv, rtvs, FALSE, nullptr);
+        cmd->SetGraphicsRootSignature(m_rootSignature.Get());
+        cmd->SetPipelineState(pso);
+        cmd->SetGraphicsRootConstantBufferView(kRootCbv, params.params);
+        cmd->SetGraphicsRootConstantBufferView(kRootSkyCbv, params.sky);
+        cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        cmd->SetGraphicsRootDescriptorTable(kRootSrv, table);
+        cmd->DrawInstanced(3, 1, 0, 0);
+    }
+
+    void SsrPipeline::drawTrace(ID3D12GraphicsCommandList* cmd, const SsrFrameParams& params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_CPU_DESCRIPTOR_HANDLE halfRtv, uint32_t halfW,
+                                uint32_t halfH) const
+    {
+        if (!cmd || !isValid() || params.params == 0 || params.sky == 0 || table.ptr == 0 || halfRtv.ptr == 0)
+            return;
+        const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[1] = { halfRtv };
+        drawFullscreen(cmd, m_psoTrace.Get(), 1, rtvs, halfW, halfH, params, table);
     }
 
     void SsrPipeline::drawStep(ID3D12GraphicsCommandList* cmd, SsrStep step, const SsrFrameParams& params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
@@ -551,10 +591,6 @@ namespace Dark
         GraphTarget          size = m_full;
         switch (step)
         {
-        case SsrStep::Trace:
-            pso  = m_psoTrace.Get();
-            size = m_half;
-            break;
         case SsrStep::Upsample:
             if (historyRtv.ptr == 0)
                 return;
@@ -566,27 +602,11 @@ namespace Dark
             break;
         case SsrStep::Capture:
             pso  = m_psoDownsample.Get();
-            size = m_half; // the captures are half res like Half
+            size = m_sceneColor[0]; // the captures are ceil half res
             break;
         }
-        const uint32_t w = m_targets->width(size.id);
-        const uint32_t h = m_targets->height(size.id);
-        D3D12_VIEWPORT vp{};
-        vp.Width    = static_cast<float>(w);
-        vp.Height   = static_cast<float>(h);
-        vp.MaxDepth = 1.0f;
-        D3D12_RECT                        sc{ 0, 0, static_cast<LONG>(w), static_cast<LONG>(h) };
         const D3D12_CPU_DESCRIPTOR_HANDLE rtvs[2] = { rtv, historyRtv };
-        cmd->RSSetViewports(1, &vp);
-        cmd->RSSetScissorRects(1, &sc);
-        cmd->OMSetRenderTargets(nRtv, rtvs, FALSE, nullptr);
-        cmd->SetGraphicsRootSignature(m_rootSignature.Get());
-        cmd->SetPipelineState(pso);
-        cmd->SetGraphicsRootConstantBufferView(kRootCbv, params.params);
-        cmd->SetGraphicsRootConstantBufferView(kRootSkyCbv, params.sky);
-        cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        cmd->SetGraphicsRootDescriptorTable(kRootSrv, table);
-        cmd->DrawInstanced(3, 1, 0, 0);
+        drawFullscreen(cmd, pso, nRtv, rtvs, m_targets->width(size.id), m_targets->height(size.id), params, table);
     }
 
 } // namespace Dark

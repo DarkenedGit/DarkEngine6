@@ -273,6 +273,29 @@ TEST(SceneRendererCoreFeatures, SkippedAutoExposureMeterLogsOnceWhenMeteringIsRe
     EXPECT_FLOAT_EQ(bundle.exposureResult.finalExposure, bundle.exposure.envExposure);
 }
 
+TEST(SceneRendererCoreFeatures, BeforePostCopyWithoutATargetSkipsOnlyTheHook)
+{
+    ErrorCapture errors;
+    Bundle       bundle;
+    ASSERT_TRUE(bundle.created);
+    bundle.exposureSettings.mode = ExposureMode::Manual; // the test device cannot meter
+    CoreFrameInputs in           = bundle.inputs();
+    in.beforePostCopy            = { "Post.Echo.Copy", "DE.Echo.BeautyCopy", nullptr };
+    bundle.scene.setCoreFrame(in);
+
+    // The hook would sample a copy nobody wrote this frame: it is skipped (logged once), Post is not.
+    Rg::RenderGraph graph;
+    FeatureFrame    features;
+    for (int frame = 0; frame < 2; ++frame)
+    {
+        const std::vector<PassId> order = coreOrder(bundle.registry, graph, features);
+        EXPECT_NE(std::find(order.begin(), order.end(), PassId::Post), order.end());
+        EXPECT_FALSE(hasPass(graph, "Post.Echo.Copy"));
+        EXPECT_FALSE(hasPass(graph, "Post.Test"));
+    }
+    EXPECT_EQ(std::count_if(g_errors.begin(), g_errors.end(), [](const std::string& e) { return e.find("beforePost copy") != std::string::npos; }), 1);
+}
+
 TEST(SceneRendererCoreFeatures, HooksRunAtExecute)
 {
     ErrorCapture errors;

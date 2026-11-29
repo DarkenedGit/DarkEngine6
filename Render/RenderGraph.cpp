@@ -38,10 +38,15 @@ namespace Dark::Rg
             return kind == ResourceKind::Texture ? "texture" : "buffer";
         }
 
-        uint32_t resolveDim(uint32_t output, float scale)
+        uint32_t resolveDim(uint32_t output, float scale, SizeRounding rounding)
         {
             const float v = static_cast<float>(output) * scale;
-            return v < 1.0f ? 1u : static_cast<uint32_t>(v);
+            if (v < 1.0f)
+                return 1u;
+            uint32_t dim = static_cast<uint32_t>(v);
+            if (rounding == SizeRounding::Ceil && static_cast<float>(dim) < v)
+                ++dim;
+            return dim;
         }
     } // namespace
 
@@ -519,8 +524,8 @@ namespace Dark::Rg
         }
         else
         {
-            node.width  = resolveDim(m_outputWidth, node.tex.scale);
-            node.height = resolveDim(m_outputHeight, node.tex.scale);
+            node.width  = resolveDim(m_outputWidth, node.tex.scale, node.tex.rounding);
+            node.height = resolveDim(m_outputHeight, node.tex.scale, node.tex.rounding);
         }
     }
 

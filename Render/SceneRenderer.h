@@ -145,6 +145,14 @@ struct CoreAutoExposure
     bool                        hold        = false;
 };
 
+// A host-owned copy of HDR taken by a declared core pass (see CoreFrameInputs::beforePostCopy).
+struct CoreHdrCopy
+{
+    const char*     passName   = nullptr;
+    const char*     targetName = nullptr;
+    ID3D12Resource* target     = nullptr;
+};
+
 // What the core features (registerCoreFeatures) read this frame. Non-owning: the host fills it
 // before the frame executes (the entries read it when the passes are added), and everything it
 // points to must outlive execute(). The settings and the tile request are read when the passes
@@ -179,6 +187,13 @@ struct CoreFrameInputs
     // `beforePostName` (a literal). A hook without a name is skipped (logged once); Post still runs.
     CorePassHook beforePost;
     const char*  beforePostName = nullptr;
+    // Optional, with beforePost: a registered HDR-sized target the hook samples. A declared pass named
+    // `passName` copies HDR into `target` (imported as `targetName`; both literals, no final layout)
+    // right before the hook and leaves it a copy destination; the hook records no copy and transitions
+    // it to a pixel-shader resource before sampling. When
+    // the copy cannot be declared the hook is skipped (logged once): it would read a stale copy. Post
+    // still runs.
+    CoreHdrCopy beforePostCopy;
 };
 
 class SceneRenderer
@@ -341,6 +356,7 @@ private:
         CoreEntryKind  m_kind     = CoreEntryKind::Decals;
         Renderer*      m_renderer      = nullptr;
         bool           m_loggedMissing = false;
+        bool           m_loggedCopy    = false;
     };
 
     // The decal pass is only added when decals are on and some are alive, so a frame without them
@@ -478,6 +494,8 @@ private:
     Rg::HistoryTargets m_gtaoHistory;
     Rg::HistoryTargets m_ssrHistory;
     bool           m_autoExposureEnabled    = false;
+    bool               m_loggedGtaoNoHeap       = false;
+    bool               m_loggedSsrNoHeap        = false;
     bool           m_initialized            = false;
     CoreFrameInputs m_coreFrame{};
     CoreEntry          m_coreEntries[kCoreEntryCount]{

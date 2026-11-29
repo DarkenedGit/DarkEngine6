@@ -406,9 +406,17 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
     const HistoryView   history  = renderer.targets() ? renderer.targets()->historyView(m_gtaoHistory) : HistoryView{};
     const bool          run      = drawSettings.enabled && m_gtao.isValid() && renderer.device() != nullptr && renderer.depthSrvCpu().ptr != 0 && renderer.attribSrvCpu().ptr != 0 &&
                      renderer.velocitySrvCpu().ptr != 0 && renderer.aoSrvCpu().ptr != 0 && depth.valid() && attrib.valid() && velocity.valid() && ao.valid() && histCurr.valid() && history.valid();
+    // Half and Compose are graph transients: without a transient heap GTAO takes the disabled path below
+    // (lighting reads the authored MRT3), never skipping the frame or the other core passes.
+    const bool heap = renderer.targets() && renderer.targets()->transientsReady();
+    if (run && !heap && !m_loggedGtaoNoHeap)
+    {
+        m_loggedGtaoNoHeap = true;
+        DE_LOG_ERROR(LogCategory::Render, "SceneRenderer: no transient heap — GTAO skipped (logs once)");
+    }
     Renderer* const     rr   = &renderer;
     GtaoPipeline* const gtao = &m_gtao;
-    if (!run)
+    if (!run || !heap)
     {
         // No GtaoOutput: lighting reads the authored MRT3. Never a white SSAO tex (compose cleared to 1
         // would wipe ORM cavities).
@@ -450,10 +458,9 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
     const Math::Matrix4f  prev     = m_prevViewProj;
 
     Rg::RenderGraph& g    = b.graph();
-    TextureHandle    half = importTracked(g, GtaoPipeline::name(GtaoTarget::Half), gtao->resource(GtaoTarget::Half), textureViews(gtao->srv(GtaoTarget::Half), gtao->rtv(GtaoTarget::Half)));
+    TextureHandle    half;
     TextureHandle    full = importTracked(g, GtaoPipeline::name(GtaoTarget::Full), gtao->resource(GtaoTarget::Full), textureViews(gtao->srv(GtaoTarget::Full), gtao->rtv(GtaoTarget::Full)));
-    TextureHandle    compose =
-        importTracked(g, GtaoPipeline::name(GtaoTarget::Compose), gtao->resource(GtaoTarget::Compose), textureViews(gtao->srv(GtaoTarget::Compose), gtao->rtv(GtaoTarget::Compose)));
+    TextureHandle    compose;
 
     struct Produce
     {
@@ -465,13 +472,15 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
         {
             d.depth  = pb.read(depth, Use::PixelSrv);
             d.attrib = pb.read(attrib, Use::PixelSrv);
-            d.half = half = pb.write(half, Use::RenderTarget);
+            d.half = half = pb.write(pb.create(GtaoPipeline::name(GtaoTarget::Half), GtaoPipeline::halfDesc()), Use::RenderTarget);
         },
         [gtao, rr, cam, havePrev, prev, drawSettings, resetHistory](PassContext& c, const Produce& d)
         {
             profileGpuBegin(c.cmd(), "GTAO", ProfileColor::Gtao);
-            const D3D12_GPU_VIRTUAL_ADDRESS params = gtao->uploadParams(*cam, havePrev ? prev : cam->GetViewProj(), drawSettings, resetHistory, static_cast<uint32_t>(rr->frameIndex()));
-            gtao->drawProduce(c.cmd(), params, rgSrvTable(c, { d.depth, d.attrib, d.attrib, d.attrib, d.depth }));
+            const uint32_t                  halfW  = c.width(d.half);
+            const uint32_t                  halfH  = c.height(d.half);
+            const D3D12_GPU_VIRTUAL_ADDRESS params = gtao->uploadParams(*cam, havePrev ? prev : cam->GetViewProj(), drawSettings, resetHistory, static_cast<uint32_t>(rr->frameIndex()), halfW, halfH);
+            gtao->drawProduce(c.cmd(), params, rgSrvTable(c, { d.depth, d.attrib, d.attrib, d.attrib, d.depth }), rgRtv(c, d.half), halfW, halfH);
         });
 
     struct Upsample
@@ -509,11 +518,12 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
         {
             d.ao      = pb.read(ao, Use::PixelSrv);
             d.full    = pb.read(full, Use::PixelSrv);
-            d.compose = compose = pb.write(compose, Use::RenderTarget);
+            d.compose = compose = pb.write(pb.create(GtaoPipeline::name(GtaoTarget::Compose), GtaoPipeline::composeDesc()), Use::RenderTarget);
         },
         [gtao, rr](PassContext& c, const Compose& d)
         {
-            gtao->drawCompose(c.cmd(), gtao->paramsAddress(static_cast<uint32_t>(rr->frameIndex())), rgSrvTable(c, { d.ao, d.full, d.full, d.full, d.full }));
+            gtao->drawCompose(c.cmd(), gtao->paramsAddress(static_cast<uint32_t>(rr->frameIndex())), rgSrvTable(c, { d.ao, d.full, d.full, d.full, d.full }), rgRtv(c, d.compose), c.width(d.compose),
+                              c.height(d.compose));
             profileGpuEnd(c.cmd()); // GTAO
         });
 
@@ -538,9 +548,17 @@ void SceneRenderer::addSsrPasses(FeatureBuilder& b, Renderer& renderer, const Ca
     const HistoryView   history  = renderer.targets() ? renderer.targets()->historyView(m_ssrHistory) : HistoryView{};
     const bool          run      = drawSettings.enabled && m_ssr.isValid() && renderer.device() != nullptr && renderer.depthSrvCpu().ptr != 0 && renderer.attribSrvCpu().ptr != 0 &&
                      renderer.velocitySrvCpu().ptr != 0 && depth.valid() && attrib.valid() && velocity.valid() && histCurr.valid() && history.valid();
+    // Half is a graph transient: without a transient heap SSR takes the disabled path below (lighting
+    // binds its dummy), never skipping the frame or the other core passes. SsrCapture needs no heap.
+    const bool heap = renderer.targets() && renderer.targets()->transientsReady();
+    if (run && !heap && !m_loggedSsrNoHeap)
+    {
+        m_loggedSsrNoHeap = true;
+        DE_LOG_ERROR(LogCategory::Render, "SceneRenderer: no transient heap — SSR skipped (logs once)");
+    }
     Renderer* const    rr  = &renderer;
     SsrPipeline* const ssr = &m_ssr;
-    if (!run)
+    if (!run || !heap)
     {
         markHistoryUnwritten(m_ssrHistory, "Ssr");
         // Disabled outputs: lighting binds the dummy. The pass keeps the list entry (the order check
@@ -560,7 +578,7 @@ void SceneRenderer::addSsrPasses(FeatureBuilder& b, Renderer& renderer, const Ca
     const bool                        debug     = renderer.debugState().ssrDebug == 2;
 
     const auto          importSsr = [&](SsrTarget t) { return importTracked(b.graph(), SsrPipeline::name(t), ssr->resource(t), textureViews(ssr->srv(t), ssr->rtv(t))); };
-    TextureHandle       half      = importSsr(SsrTarget::Half);
+    TextureHandle       half;
     TextureHandle       full      = importSsr(SsrTarget::Full);
     const TextureHandle scene     = importSsr(ssr->sceneColorRead()); // last frame's capture
     TextureHandle       conf      = debug ? importSsr(SsrTarget::Debug) : TextureHandle{};
@@ -576,13 +594,15 @@ void SceneRenderer::addSsrPasses(FeatureBuilder& b, Renderer& renderer, const Ca
             d.depth  = pb.read(depth, Use::PixelSrv);
             d.attrib = pb.read(attrib, Use::PixelSrv);
             d.scene  = pb.read(scene, Use::PixelSrv);
-            d.half = half = pb.write(half, Use::RenderTarget);
+            d.half = half = pb.write(pb.create(SsrPipeline::name(SsrTarget::Half), SsrPipeline::halfDesc()), Use::RenderTarget);
         },
         [ssr, rr, cam, havePrev, prev, env, drawSettings, resetHistory](PassContext& c, const Trace& d)
         {
             profileGpuBegin(c.cmd(), "SSR", ProfileColor::Ssr);
-            const SsrFrameParams params = ssr->uploadParams(*cam, havePrev ? prev : cam->GetViewProj(), env, drawSettings, resetHistory, static_cast<uint32_t>(rr->frameIndex()));
-            ssr->drawStep(c.cmd(), SsrStep::Trace, params, rgSrvTable(c, { d.depth, d.attrib, d.scene, d.scene, d.scene }), rgRtv(c, d.half));
+            const uint32_t       halfW  = c.width(d.half);
+            const uint32_t       halfH  = c.height(d.half);
+            const SsrFrameParams params = ssr->uploadParams(*cam, havePrev ? prev : cam->GetViewProj(), env, drawSettings, resetHistory, static_cast<uint32_t>(rr->frameIndex()), halfW, halfH);
+            ssr->drawTrace(c.cmd(), params, rgSrvTable(c, { d.depth, d.attrib, d.scene, d.scene, d.scene }), rgRtv(c, d.half), halfW, halfH);
         });
 
     struct Upsample

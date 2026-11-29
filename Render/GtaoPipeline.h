@@ -42,7 +42,8 @@ namespace Dark
     };
     static_assert(sizeof(GtaoGpuParams) == 64 * sizeof(float), "GtaoGpuParams is 64 floats (256-byte CBV)");
 
-    // GTAO's own targets, imported into the frame graph each frame (render-graph plan Phase 6 part 3).
+    // GTAO's targets. Full is registered and imported each frame; Half and Compose are per-frame graph
+    // transients (halfDesc, composeDesc), so only name() applies to them.
     enum class GtaoTarget : uint8_t
     {
         Half,    // produce output (ceil half res)
@@ -64,12 +65,17 @@ namespace Dark
         GtaoPipeline(const GtaoPipeline&)            = delete;
         GtaoPipeline& operator=(const GtaoPipeline&) = delete;
 
-        // Graph targets (render-graph plan Phase 5): AoHalf (ceil half), AoFull and AoCompose are
-        // registered output-relative; Renderer::resize recreates them. The temporal history is the
-        // graph's GtaoHistory pair (historyDesc), passed to draw. `targets` must outlive this.
+        // AoFull is registered output-relative (Renderer::resize recreates it): the SSAO tile and the
+        // disabled-path identity clear use it without the GTAO passes. AoHalf (Produce -> Upsample) and
+        // AoCompose (Compose -> Lighting, LocalVolumes) are written and read in one frame by declared
+        // passes, so they are graph transients: halfDesc (ceil half res, matching the produce pass's 2x2
+        // footprint) and composeDesc (output size). The temporal history is the graph's GtaoHistory
+        // pair (historyDesc), passed to draw. `targets` must outlive this.
         bool create(GraphTargets& targets);
         void release();
-        static Rg::TargetDesc historyDesc();
+        static Rg::TargetDesc  historyDesc();
+        static Rg::TextureDesc halfDesc();
+        static Rg::TextureDesc composeDesc();
 
         // The three steps as declared graph passes (render-graph plan Phase 6 part 3): each binds one
         // descriptor-ring table of kSrvCount SRVs and records no barrier.
@@ -77,12 +83,16 @@ namespace Dark
         //   upsample: Half, depth, attrib, history prev, velocity   -> Full + history curr (MRT)
         //   compose:  authored MRT3, Full, Full, Full, Full         -> Compose
         // uploadParams writes this frame's constants (call it from the first step's execute: the
-        // camera is jittered by then) and returns their address for every step.
-        D3D12_GPU_VIRTUAL_ADDRESS uploadParams(const Camera3D& camera, const Math::Matrix4f& prevViewProj, const GtaoSettings& settings, bool resetHistory, uint32_t frameIndex);
+        // camera is jittered by then) and returns their address for every step. halfW/halfH and
+        // composeW/composeH are the graph-resolved extents of this frame's Half and Compose transients.
+        D3D12_GPU_VIRTUAL_ADDRESS uploadParams(const Camera3D& camera, const Math::Matrix4f& prevViewProj, const GtaoSettings& settings, bool resetHistory, uint32_t frameIndex, uint32_t halfW,
+                                               uint32_t halfH);
         D3D12_GPU_VIRTUAL_ADDRESS paramsAddress(uint32_t frameIndex) const; // what uploadParams returned this frame
-        void                      drawProduce(ID3D12GraphicsCommandList* cmd, D3D12_GPU_VIRTUAL_ADDRESS params, D3D12_GPU_DESCRIPTOR_HANDLE table) const;
+        void                      drawProduce(ID3D12GraphicsCommandList* cmd, D3D12_GPU_VIRTUAL_ADDRESS params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_CPU_DESCRIPTOR_HANDLE halfRtv, uint32_t halfW,
+                                              uint32_t halfH) const;
         void                      drawUpsample(ID3D12GraphicsCommandList* cmd, D3D12_GPU_VIRTUAL_ADDRESS params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_CPU_DESCRIPTOR_HANDLE historyRtv) const;
-        void                      drawCompose(ID3D12GraphicsCommandList* cmd, D3D12_GPU_VIRTUAL_ADDRESS params, D3D12_GPU_DESCRIPTOR_HANDLE table) const;
+        void drawCompose(ID3D12GraphicsCommandList* cmd, D3D12_GPU_VIRTUAL_ADDRESS params, D3D12_GPU_DESCRIPTOR_HANDLE table, D3D12_CPU_DESCRIPTOR_HANDLE composeRtv, uint32_t composeW,
+                         uint32_t composeH) const;
 
         ID3D12Resource*             resource(GtaoTarget target) const;
         D3D12_CPU_DESCRIPTOR_HANDLE srv(GtaoTarget target) const;
@@ -90,7 +100,6 @@ namespace Dark
         static const char*          name(GtaoTarget target); // the registered target's name
 
         bool isValid() const;
-        D3D12_CPU_DESCRIPTOR_HANDLE composeSrvCpu() const;
         D3D12_CPU_DESCRIPTOR_HANDLE aoFullSrvCpu() const; // FLAG_NONE
 
     private:
@@ -102,8 +111,8 @@ namespace Dark
         bool               createTargets();
         void resetTargets();
         const GraphTarget& target(GtaoTarget which) const;
-        void fillParams(GtaoGpuParams& out, const Camera3D& camera, const Math::Matrix4f& prevViewProj, const GtaoSettings& settings, bool resetHistory,
-                        uint32_t frameIndex) const;
+        void fillParams(GtaoGpuParams& out, const Camera3D& camera, const Math::Matrix4f& prevViewProj, const GtaoSettings& settings, bool resetHistory, uint32_t frameIndex, uint32_t halfW,
+                        uint32_t halfH) const;
         void drawFullscreen(ID3D12GraphicsCommandList* cmd, ID3D12PipelineState* pso, UINT nRtv, const D3D12_CPU_DESCRIPTOR_HANDLE* rtvs, uint32_t w, uint32_t h, D3D12_GPU_VIRTUAL_ADDRESS params,
                             D3D12_GPU_DESCRIPTOR_HANDLE tableGpu) const;
 
@@ -116,9 +125,7 @@ namespace Dark
         uint8_t*                     m_cbMapped = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS    m_cbGpu    = 0;
         UINT                         m_srvIncr  = 0; // the ring's (CBV/SRV/UAV) increment: t4 is table + 4
-        GraphTarget                  m_aoHalf;
         GraphTarget                  m_aoFull;
-        GraphTarget                  m_aoCompose;
     };
 
 } // namespace Dark

@@ -1050,6 +1050,7 @@ void SandboxFrame::render()
     {
         core.beforePost     = CorePassHook::of(echoImage);
         core.beforePostName = "Post.Echo";
+        core.beforePostCopy = { "Post.Echo.Copy", EchoPipeline::kBeautyCopyName, m_echo.pipeline().beautyCopy(app().renderer()) };
     }
 
     const bool       movieBlocks = app().m_movie.blocksWorld();
