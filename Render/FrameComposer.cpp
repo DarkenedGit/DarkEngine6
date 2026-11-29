@@ -111,11 +111,11 @@ namespace Dark
             // Phase 6 part 2: the slots' allocations and views, so graph barriers reach them and
             // converted passes can bind them (a graph-invalid prev stays out of the graph).
             m_graph.setNative(h.pair.curr, targets->resource(h.curr));
-            m_graph.setViews(h.pair.curr, textureViews(targets->srv(h.curr), targets->rtv(h.curr)));
+            m_graph.setViews(h.pair.curr, textureViews(targets->srv(h.curr), targets->rtv(h.curr), {}, {}, targets->uav(h.curr)));
             if (h.pair.prev.valid())
             {
                 m_graph.setNative(h.pair.prev, targets->resource(h.prev));
-                m_graph.setViews(h.pair.prev, textureViews(targets->srv(h.prev), targets->rtv(h.prev)));
+                m_graph.setViews(h.pair.prev, textureViews(targets->srv(h.prev), targets->rtv(h.prev), {}, {}, targets->uav(h.prev)));
             }
             m_features.setHistory(resource, h.pair);
         }

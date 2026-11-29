@@ -17,7 +17,7 @@ namespace Dark
     inline constexpr uint64_t kTransientGrowth            = 64ull << 20;
     inline constexpr uint64_t kTransientCap               = 768ull << 20;
     inline constexpr uint32_t kTransientBudgetWarnPercent = 85;
-    // Placed transients per plan (one RTV, two DSVs and one SRV slot each).
+    // Placed transients per plan (one RTV, two DSVs, one SRV and one UAV slot each).
     inline constexpr uint32_t kMaxTransients = 64;
 
     // Heap capacity for a plan needing `needed` bytes when `current` is allocated: unchanged while it
@@ -55,6 +55,10 @@ namespace Dark
     // format behind a typeless one. DXGI_FORMAT_UNKNOWN when there is none.
     DXGI_FORMAT transientSrvFormat(const Rg::TextureDesc& desc);
     DXGI_FORMAT transientDsvFormat(const Rg::TextureDesc& desc);
+    // The UAV of a transient with a Uav use (its resource has UNORDERED_ACCESS): mip 0 of every slice in
+    // viewFormat (else the format), which must be a typed format the device can write. Format
+    // DXGI_FORMAT_UNKNOWN for a depth format (no UAV).
+    D3D12_UNORDERED_ACCESS_VIEW_DESC transientUavDesc(const Rg::TextureDesc& desc);
 
     // Places the graph's transient textures (render-graph plan Phase 9, §3.8). After every compile it
     // gives each live transient of the plan a resource placed at the plan's heap offset in one block

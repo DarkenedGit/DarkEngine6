@@ -67,6 +67,8 @@ namespace Dark::Rg
             addFloat(component);
         addFloat(desc.depth);
         add(desc.stencil);
+        if (desc.uav) // only when set: every existing desc keeps its hash
+            add(0x55415600u);
         return hash;
     }
 

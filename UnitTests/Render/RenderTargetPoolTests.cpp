@@ -394,3 +394,20 @@ TEST(RenderTargetPool, ClearAndDestructionRetireEverythingAndOldIdsStayStale)
     backend.clearRetired();
     EXPECT_EQ(backend.live, 0);
 }
+
+TEST(RenderTargetPool, UavIsOffByDefaultAndOnlyThenAddsUavAccessAndChangesTheHash)
+{
+    TargetDesc plain;
+    plain.format = kR8;
+    plain.flags  = 0x1; // ALLOW_RENDER_TARGET
+    plain.rtv    = true;
+    EXPECT_FALSE(plain.uav);
+    EXPECT_EQ(targetResourceFlags(plain), 0x1u); // existing targets keep their flags
+    TargetDesc withUav = plain;
+    withUav.uav        = true;
+    EXPECT_EQ(targetResourceFlags(withUav), 0x1u | kTargetFlagAllowUav);
+    EXPECT_FALSE(withUav == plain);
+    EXPECT_NE(hashTargetDesc(withUav), hashTargetDesc(plain)); // a re-describe recreates the target
+    TargetDesc same = plain;
+    EXPECT_EQ(hashTargetDesc(same), hashTargetDesc(plain));
+}
