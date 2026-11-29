@@ -1151,20 +1151,6 @@ namespace
         agent->wanderDest = Vector3f{ goal.x, 0.0f, goal.z };
     }
 
-    void setLegDisabled(World& world, Entity e)
-    {
-        Combat::HitVolumesComponent* volumes = world.get<Combat::HitVolumesComponent>(e);
-        ASSERT_NE(volumes, nullptr);
-        volumes->disableTimer[Combat::hitPartIndex(Combat::HitPart::RightLeg)] = 10.0f;
-    }
-
-    void setChestDisabled(World& world, Entity e)
-    {
-        Combat::HitVolumesComponent* volumes = world.get<Combat::HitVolumesComponent>(e);
-        ASSERT_NE(volumes, nullptr);
-        volumes->disableTimer[Combat::hitPartIndex(Combat::HitPart::Chest)] = 10.0f;
-    }
-
     int g_cueCount = 0;
 
     void countCue(void*, Entity, const char*)
@@ -1310,8 +1296,12 @@ TEST(MotiveApply, PatrolIgnoresInjuryAndLegDoesNotStackOnHitVolumes)
     hurt->health.restore(hurt->health.maxHp() * 0.4f, 0.0f);
     dutyHp->health.restore(dutyHp->health.maxHp() * 0.4f, 0.0f);
     motiveOf(yard.world, duty)->traits.v[static_cast<int>(AI::TraitId::Conscientiousness)] = 0.85f;
-    setLegDisabled(yard.world, leg);
-    setChestDisabled(yard.world, chest);
+    Combat::HitVolumesComponent* legVolumes   = yard.world.get<Combat::HitVolumesComponent>(leg);
+    Combat::HitVolumesComponent* chestVolumes = yard.world.get<Combat::HitVolumesComponent>(chest);
+    ASSERT_NE(legVolumes, nullptr);
+    ASSERT_NE(chestVolumes, nullptr);
+    legVolumes->disableTimer[Combat::hitPartIndex(Combat::HitPart::RightLeg)] = 10.0f;
+    chestVolumes->disableTimer[Combat::hitPartIndex(Combat::HitPart::Chest)]  = 10.0f;
 
     const Vector3f healthyFrom = yard.world.get<TransformComponent>(healthy)->position;
     const Vector3f injuredFrom = yard.world.get<TransformComponent>(injured)->position;
@@ -1543,4 +1533,114 @@ TEST(MotiveApply, SearchRadiusUsesTheSquaredMul)
     EXPECT_NEAR(openAgent->searchDest.x, openHide.x, 1.0e-3f);
     EXPECT_NEAR(openAgent->searchDest.z, openHide.z, 1.0e-3f);
     EXPECT_GT(std::fabs(shutAgent->searchDest.z - shutHide.z), 1.0f);
+}
+
+TEST(MotiveApply, ShoutClearsOnChaseAssistOrAnswerSeconds)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(25.0f));
+
+    const Entity chasing = yard.spawn(Vector3f{ 10.0f, 1.0f, 10.0f }, 2, true);
+    AI::MotiveComponent* chaseMotive = motiveOf(yard.world, chasing);
+    BrainComponent* chaseBrain = yard.world.get<BrainComponent>(chasing);
+    ASSERT_NE(chaseMotive, nullptr);
+    ASSERT_NE(chaseBrain, nullptr);
+    zeroTraits(*chaseMotive);
+    chaseMotive->needs.squad = 0.0f;
+    chaseMotive->needs.duty  = 0.0f;
+    chaseBrain->brain->tick(0.0f, true, false);
+    ASSERT_EQ(chaseBrain->brain->leaf(), AI::Leaf::Chase);
+    chaseMotive->shoutUnanswered = true;
+    chaseMotive->shoutAge        = 1.0f;
+    yard.tick(0.0f);
+    EXPECT_FALSE(chaseMotive->shoutUnanswered);
+    EXPECT_FLOAT_EQ(chaseMotive->shoutAge, 0.0f);
+    EXPECT_FLOAT_EQ(chaseMotive->needs.squad, 0.0f);
+    EXPECT_FLOAT_EQ(chaseMotive->needs.duty, 0.0f);
+
+    const Entity assisting = yard.spawn(Vector3f{ 24.0f, 1.0f, 10.0f }, 2, true);
+    AI::MotiveComponent* assistMotive = motiveOf(yard.world, assisting);
+    BrainComponent* assistBrain = yard.world.get<BrainComponent>(assisting);
+    ASSERT_NE(assistMotive, nullptr);
+    ASSERT_NE(assistBrain, nullptr);
+    zeroTraits(*assistMotive);
+    assistBrain->brain->onAssist();
+    ASSERT_EQ(assistBrain->brain->leaf(), AI::Leaf::Assist);
+    assistMotive->shoutUnanswered = true;
+    assistMotive->shoutAge        = 1.0f;
+    yard.tick(0.0f);
+    EXPECT_FALSE(assistMotive->shoutUnanswered);
+    EXPECT_FLOAT_EQ(assistMotive->shoutAge, 0.0f);
+    EXPECT_FLOAT_EQ(assistMotive->needs.squad, 0.0f);
+    EXPECT_FLOAT_EQ(assistMotive->needs.duty, 0.0f);
+
+    const Entity waiting = yard.spawn(Vector3f{ 40.0f, 1.0f, 10.0f }, 2, true);
+    AI::MotiveComponent* waitMotive = motiveOf(yard.world, waiting);
+    ASSERT_NE(waitMotive, nullptr);
+    zeroTraits(*waitMotive);
+    waitMotive->shoutUnanswered = true;
+    waitMotive->shoutAge        = 1.0f;
+    yard.tick(0.2f);
+    EXPECT_TRUE(waitMotive->shoutUnanswered);
+    EXPECT_NEAR(waitMotive->shoutAge, 1.2f, 1.0e-4f);
+    EXPECT_FLOAT_EQ(waitMotive->needs.squad, 0.0f);
+    EXPECT_FLOAT_EQ(waitMotive->needs.duty, 0.0f);
+
+    waitMotive->shoutAge = 8.0f;
+    yard.tick(0.0f);
+    EXPECT_FALSE(waitMotive->shoutUnanswered);
+    EXPECT_FLOAT_EQ(waitMotive->shoutAge, 0.0f);
+    EXPECT_FLOAT_EQ(waitMotive->needs.squad, 0.0f);
+    EXPECT_FLOAT_EQ(waitMotive->needs.duty, 0.0f);
+
+    ApplyFlag off(false);
+    const Entity plain = yard.spawn(Vector3f{ 52.0f, 1.0f, 10.0f }, 2, true);
+    AI::MotiveComponent* plainMotive = motiveOf(yard.world, plain);
+    ASSERT_NE(plainMotive, nullptr);
+    zeroTraits(*plainMotive);
+    plainMotive->shoutUnanswered = true;
+    plainMotive->shoutAge        = 8.0f;
+    yard.tick(0.0f);
+    EXPECT_FALSE(plainMotive->last.apply);
+    EXPECT_TRUE(plainMotive->shoutUnanswered);
+    EXPECT_FLOAT_EQ(plainMotive->shoutAge, 8.0f);
+}
+
+TEST(MotiveApply, DuelCircleUsesAttackPauseMul)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(25.0f));
+    const Entity guard = yard.spawn(Vector3f{ 10.0f, 1.0f, 10.0f }, 1, true);
+    const Entity player = yard.world.createEntity();
+    TransformComponent pxf{};
+    pxf.position = Vector3f{ 10.0f, 1.0f, 12.0f };
+    yard.world.emplace<TransformComponent>(player, pxf);
+    yard.world.emplace<HealthComponent>(player);
+
+    AI::MotiveComponent* motive = motiveOf(yard.world, guard);
+    AiAgentComponent* agent = yard.world.get<AiAgentComponent>(guard);
+    BrainComponent* brain = yard.world.get<BrainComponent>(guard);
+    ASSERT_NE(motive, nullptr);
+    ASSERT_NE(agent, nullptr);
+    ASSERT_NE(brain, nullptr);
+    zeroTraits(*motive);
+    motive->traits.v[static_cast<int>(AI::TraitId::Agreeableness)] = -1.0f;
+    motive->needs.fatigue = 1.0f;
+    motive->needs.hunger  = 1.0f;
+    agent->aware.alertness = AI::Alertness::Alert;
+    agent->aware.seesNow   = true;
+    agent->inDuel          = false;
+    agent->forward         = Vector3f{ 0.0f, 0.0f, 1.0f };
+
+    const float dt = 0.05f;
+    yard.ai.tickHunters(yard.world, yard.terrain, false, dt, player);
+
+    EXPECT_NEAR(motive->last.attackPauseMul, 1.30f, 1.0e-3f);
+    EXPECT_NEAR(motive->last.attackGapMul, 1.15f, 1.0e-3f);
+    EXPECT_EQ(brain->brain->leaf(), AI::Leaf::Chase);
+    const float span = 1.5f;
+    const float frac = std::fmod(static_cast<float>(guard.id()) * 0.618f + dt * 7.31f, 1.0f);
+    const float base = 1.5f + frac * span;
+    EXPECT_NEAR(agent->circleLeft, base * motive->last.attackPauseMul - dt, 1.0e-3f);
+    EXPECT_GT(std::fabs(agent->circleLeft - (base * motive->last.attackGapMul - dt)), 0.05f);
 }

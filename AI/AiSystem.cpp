@@ -2219,6 +2219,7 @@ namespace Dark
             }
 
             const AI::Leaf leafNow = v.brain->brain->leaf();
+            bool fledGate = false;
             if (AI::MotiveComponent* gate = world.get<AI::MotiveComponent>(e))
             {
                 if (gate->last.apply)
@@ -2231,12 +2232,14 @@ namespace Dark
                     if (guard && gate->last.hardFlee && !playerInWater && !(v.ai->fleeLeft > 0.0f) && !chaseHeld)
                     {
                         beginFlee(world, v);
+                        fledGate = true;
                         if (gate->shoutUnanswered)
                         {
                             const float agree = gate->traits.v[static_cast<int>(AI::TraitId::Agreeableness)];
                             const float consc = gate->traits.v[static_cast<int>(AI::TraitId::Conscientiousness)];
                             AI::noteShoutFled(gate->needs.squad, gate->needs.duty, agree, consc);
                             gate->shoutUnanswered = false;
+                            gate->shoutAge        = 0.0f;
                         }
                     }
                 }
@@ -2251,6 +2254,26 @@ namespace Dark
                 {
                     if (gate->last.apply && leafNow != AI::Leaf::Chase && v.brain->brain->leaf() == AI::Leaf::Chase)
                         gate->chaseHold = AI::motiveTables().tuning.chaseCommitSeconds;
+                    if (gate->last.apply && !fledGate && gate->shoutUnanswered)
+                    {
+                        const AI::Leaf after     = v.brain->brain->leaf();
+                        const bool     wasChase  = leafNow == AI::Leaf::Chase;
+                        const bool     wasAssist = leafNow == AI::Leaf::Assist;
+                        if (wasChase || wasAssist || (!wasChase && after == AI::Leaf::Chase) || (!wasAssist && after == AI::Leaf::Assist))
+                        {
+                            gate->shoutUnanswered = false;
+                            gate->shoutAge        = 0.0f;
+                        }
+                        else
+                        {
+                            gate->shoutAge += dt;
+                            if (gate->shoutAge >= AI::motiveTables().tuning.shoutAnswerSeconds)
+                            {
+                                gate->shoutUnanswered = false;
+                                gate->shoutAge        = 0.0f;
+                            }
+                        }
+                    }
                 }
             }
             if (playerInWater)
@@ -2317,7 +2340,7 @@ namespace Dark
                 if (const AI::MotiveComponent* duelMotive = world.get<AI::MotiveComponent>(e))
                 {
                     if (duelMotive->last.apply)
-                        pause *= duelMotive->last.attackGapMul;
+                        pause *= duelMotive->last.attackPauseMul;
                 }
                 return pause;
             };
@@ -2924,7 +2947,11 @@ namespace Dark
             if (oai->aware.alertness != AI::Alertness::Alert)
             {
                 if (AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(other))
+                {
+                    if (!motive->shoutUnanswered)
+                        motive->shoutAge = 0.0f;
                     motive->shoutUnanswered = true;
+                }
                 AI::forceAlert(oai->aware, playerPos);
                 oai->aware.seesNow = false;
                 ++called;

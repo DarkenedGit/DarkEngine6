@@ -251,6 +251,8 @@ namespace Dark::AI
         // Sees bool after this tick's awareness step. See and Lose note only when it changes.
         bool         sawPlayer       = false;
         bool         shoutUnanswered = false;
+        // Unsaved. shoutUnanswered is not in the Motive blob, so its age is not either.
+        float        shoutAge        = 0.0f;
         MotiveOutput last{};
     };
 
