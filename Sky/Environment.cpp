@@ -277,6 +277,88 @@ void Environment::sunMoonDirections(
     outMoonDir.Normalize();
 }
 
+namespace
+{
+
+// log-linear between points; the kept points are sorted and positive.
+float sampleSorted(const ExposureCurvePoint* p, int n, float hour)
+{
+    if (n == 1)
+        return p[0].metered;
+    const float h = WrapHours(hour);
+    int         hi = 0;
+    while (hi < n && p[hi].hour <= h)
+        ++hi;
+    // Before the first point or after the last: interpolate across midnight.
+    const ExposureCurvePoint& a  = hi == 0 ? p[n - 1] : p[hi - 1];
+    const ExposureCurvePoint& b  = hi == n ? p[0] : p[hi];
+    float                     ha = a.hour;
+    float                     hb = b.hour;
+    if (hi == 0)
+        ha -= 24.0f;
+    if (hi == n)
+        hb += 24.0f;
+    const float span = hb - ha;
+    const float t    = span > 1.0e-5f ? Clamp((h - ha) / span, 0.0f, 1.0f) : 0.0f;
+    return exp2f(Lerp(log2f(a.metered), log2f(b.metered), t));
+}
+
+} // namespace
+
+const ExposureCurve& defaultExposureCurve()
+{
+    // Metered luminance of a view of albedo-0.5 surfaces (two thirds lit, a third in shadow, half facing up,
+    // half vertical) under this file's sun/moon, studio IBL by day and sky ambient by night, times exposure().
+    // Partly cloudy (0.35), day 172, 47.6 N. Symmetric about noon; sunrise near 4 h, sunset near 20 h.
+    static const ExposureCurve curve = []
+    {
+        static constexpr ExposureCurvePoint kPoints[] = {
+            { 0.0f, 0.0016f },  { 3.0f, 0.0015f },  { 3.5f, 0.0028f },  { 4.0f, 0.025f },   { 4.5f, 0.083f },
+            { 5.0f, 0.157f },   { 5.5f, 0.185f },   { 6.0f, 0.200f },   { 7.0f, 0.220f },   { 8.0f, 0.234f },
+            { 9.0f, 0.241f },   { 10.0f, 0.243f },  { 14.0f, 0.243f },  { 15.0f, 0.241f },  { 16.0f, 0.234f },
+            { 17.0f, 0.220f },  { 18.0f, 0.200f },  { 18.5f, 0.185f },  { 19.0f, 0.157f },  { 19.5f, 0.083f },
+            { 20.0f, 0.025f },  { 20.5f, 0.0028f }, { 21.0f, 0.0015f }, { 24.0f, 0.0016f },
+        };
+        ExposureCurve c;
+        for (const ExposureCurvePoint& p : kPoints)
+            c.points[c.count++] = p;
+        return c;
+    }();
+    return curve;
+}
+
+float sampleExposureCurve(const ExposureCurve& curve, float hour)
+{
+    const ExposureCurve& c = curve.count > 0 ? curve : defaultExposureCurve();
+    return sampleSorted(c.points, c.count, hour);
+}
+
+int sanitizeExposureCurve(ExposureCurve& curve)
+{
+    const int n    = curve.count < 0 ? 0 : (curve.count > kMaxExposureCurvePoints ? kMaxExposureCurvePoints : curve.count);
+    int       kept = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        const ExposureCurvePoint p = curve.points[i];
+        if (p.hour >= 0.0f && p.hour <= 24.0f && p.metered > 0.0f)
+            curve.points[kept++] = p;
+    }
+    // Insertion sort: at most 32 points.
+    for (int i = 1; i < kept; ++i)
+    {
+        const ExposureCurvePoint p = curve.points[i];
+        int                      j = i - 1;
+        while (j >= 0 && curve.points[j].hour > p.hour)
+        {
+            curve.points[j + 1] = curve.points[j];
+            --j;
+        }
+        curve.points[j + 1] = p;
+    }
+    curve.count = kept;
+    return kept;
+}
+
 float Environment::dayFactor() const
 {
     return SmoothStep(-0.10f, 0.18f, m_sunElevation);
@@ -371,6 +453,7 @@ void Environment::evaluate()
         m_volumetricFogDensity = (0.020f + 0.018f * cover + 0.024f * rain) * (0.88f + 0.12f * (1.0f - dayF)) * Max(volumetricFogScale, 0.0f);
     }
     m_exposure = Lerp(0.55f, 1.05f, dayF) * (1.0f - 0.15f * cover);
+    m_expectedMetered = sampleExposureCurve(exposureCurve, timeOfDay);
 
     // Deck sees the sun a little earlier than the ground. No coverage dim on that direct color.
     const float dip   = sqrtf(2.0f * cloudLayer.altitude / kCloudPlanetRadius);

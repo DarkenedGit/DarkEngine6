@@ -202,7 +202,7 @@ namespace Dark
                     if (s.syncAutoExposureSize(*m_renderer))
                         resetAutoExposure(*ae->state);
                     const float measured = meter ? s.m_autoExposure.readMeasuredLuma(m_renderer->frameIndex()) : 0.0f;
-                    *ae->result          = adaptExposure(*ae->state, measured, exposure, ae->dt, *ae->settings);
+                    *ae->result          = adaptExposure(*ae->state, measured, exposure, ae->expected, ae->dt, *ae->settings);
                     exposure             = ae->result->finalExposure;
                 }
             }

@@ -113,7 +113,7 @@ float logAverageLuma(const LumaSample* samples, int count)
     return measuredLumaFromSums(logSum, weight);
 }
 
-AutoExposureResult adaptExposure(AutoExposureState& state, float measuredLuma, float envExposure, float dt, const AutoExposureSettings& settings)
+AutoExposureResult adaptExposure(AutoExposureState& state, float measuredLuma, float envExposure, float expectedMetered, float dt, const AutoExposureSettings& settings)
 {
     AutoExposureResult result;
     result.measuredLuma = measuredLuma > 0.0f ? measuredLuma : 0.0f;
@@ -125,16 +125,17 @@ AutoExposureResult adaptExposure(AutoExposureState& state, float measuredLuma, f
         return result;
     }
 
-    if (!(measuredLuma > 0.0f))
+    if (!(measuredLuma > 0.0f) || !(expectedMetered > 0.0f))
     {
         result.evCorrection  = state.ev;
         result.finalExposure = envExposure * std::exp2(state.ev);
         return result;
     }
 
-    const float grey     = settings.targetGrey > 1.0e-4f ? settings.targetGrey : 1.0e-4f;
     const float measured = measuredLuma > 1.0e-4f ? measuredLuma : 1.0e-4f;
-    const float evTarget = std::log2(grey / measured) + settings.evBias;
+    const float env      = envExposure > 1.0e-4f ? envExposure : 1.0e-4f;
+    const float metered  = measured * env;
+    const float evTarget = std::log2(expectedMetered / metered) + settings.evBias;
     const float rawSpeed = evTarget < state.ev ? settings.adaptBright : settings.adaptDark;
     const float speed    = rawSpeed > 0.0f ? rawSpeed : 0.0f;
     const float stepDt   = dt > 0.0f ? dt : 0.0f;

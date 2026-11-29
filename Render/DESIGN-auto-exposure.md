@@ -48,6 +48,18 @@ The frame has no compute pass. Terrain erosion is `cs_5_0` on a private command 
 - Manual holds the correction at 0. The artistic exposure is the manual control.
 - Sandbox dev tools show measured luminance, the correction, and the final exposure.
 
+## Time-of-day expected value
+
+The game runs a dynamic clock. A single key (taken once or fixed) would hold noon brightness as the sun sets and push toward +maxEv, flattening day into night. The meter instead targets `Environment::expectedMetered()`: the scene's `exposure.expected` curve, `[[hour, metered], ...]`, sampled at `timeOfDay` in `evaluate()`. Points are sorted, hours in [0, 24], values > 0, at most 32; interpolation is linear in log2 and wraps through midnight. No curve uses `Sky::defaultExposureCurve()`.
+
+The default is this file's lighting at the default sky (day 172, 47.6 N, partly cloudy 0.35) seen on albedo-0.5 surfaces, two thirds lit and a third in shadow, half facing up and half vertical, studio IBL by day and sky ambient at night, times `exposure()`:
+
+| Hour | 0–3 | 4 | 4.5 | 5 | 6 | 8 | 10–14 | 16 | 18 | 19 | 19.5 | 20 | 21–24 |
+|------|-----|---|-----|---|---|---|-------|----|----|----|------|----|-------|
+| Expected | 0.0016 | 0.025 | 0.083 | 0.157 | 0.200 | 0.234 | 0.243 | 0.234 | 0.200 | 0.157 | 0.083 | 0.025 | 0.0016 |
+
+It ignores weather, fog and local lights. A scene whose content or lamps differ authors its own points: read `metered` on the Sandbox Exposure panel at a few hours with Auto off and use those values.
+
 ## Non-goals (v1)
 
 - A luminance histogram, a percentile, or a compute UAV on the frame list.
@@ -62,7 +74,7 @@ The frame has no compute pass. Terrain erosion is `cs_5_0` on a private command 
 
 ## Key decisions
 
-1. **Meter scene-referred HDR this frame**, the image bloom already samples. Bloom’s own glow is not in the meter, so the glow cannot chase itself. The formula `log2(0.18 / measured)` is valid only on that unexposed luminance.
+1. **Meter scene-referred HDR this frame**, the image bloom already samples. Bloom’s own glow is not in the meter, so the glow cannot chase itself. The target `log2(expected / (measured * envExposure))` multiplies the artistic exposure in once, because `measured` is that unexposed luminance. `expected` is the time-of-day value from `Environment::expectedMetered()`, so the clock still sets overall darkness and the meter corrects only local deviations.
 2. **Geometric mean, not a mean of linear luma and not a median.** `exp2(mean(log2(luma)))` is the standard outdoor meter. A few fireflies barely move it. A 50th percentile of the whole frame, sky included, meters the sky.
 3. **Drop sky, weight the center.** Sky weight is 0 via `IsSkyDepth`. Remaining pixels use a radial weight, 1 at the center and 0.15 at the mid-edge (the formula below). The ground under the crosshair leads. The horizon still counts.
 4. **Quarter resolution is enough.** The first pass writes `max(width/4, 1)` by `max(height/4, 1)`. The eye cannot see a meter difference against full resolution, and the pyramid stays small.
@@ -102,14 +114,15 @@ measured = (weight > 1e-6) ? exp2(logSum / weight) : 0
 ### CPU
 
 ```text
-evTarget = log2(targetGrey / max(measured, 1e-4)) + evBias
+expected = Environment::expectedMetered()   // exposure curve sampled at timeOfDay; <= 0 holds ev
+evTarget = log2(expected / (max(measured, 1e-4) * envExposure)) + evBias
 speed    = (evTarget < ev) ? adaptBright : adaptDark
 ev       = lerp(ev, evTarget, 1 - exp(-dt * speed))
 ev       = clamp(ev, -maxEv, maxEv)
 final    = envExposure * exp2(ev)
 ```
 
-Defaults: `targetGrey = 0.18`, `evBias = 0`, `adaptBright = 6`, `adaptDark = 1`, `maxEv = 1.5`. Manual forces the applied correction to 0 for the frame and does not change the stored `ev`. A zero measurement keeps the stored `ev` and still applies it. The host zeros `ev` when Auto is turned on and when the view resizes.
+Defaults: `expected` from `Sky::defaultExposureCurve()` unless the scene's exposure block has `"expected": [[hour, metered], ...]`, `evBias = 0`, `adaptBright = 6`, `adaptDark = 1`, `maxEv = 1.5`. Manual forces the applied correction to 0 for the frame and does not change the stored `ev`. A zero measurement keeps the stored `ev` and still applies it. The host zeros `ev` on scene load, when Auto is turned on, and when the view resizes.
 
 `final` is `TonemapSettings::exposure` and the value passed into bloom.
 
@@ -152,7 +165,6 @@ enum class ExposureMode : uint8_t { Manual, Auto };
 struct AutoExposureSettings
 {
     ExposureMode mode         = ExposureMode::Auto;
-    float        targetGrey   = 0.18f;
     float        evBias       = 0.0f;
     float        maxEv        = 1.5f;   // clamp of the correction, not of the artistic exposure
     float        adaptBright  = 6.0f;   // 1/s, view got brighter, exposure falls
@@ -188,10 +200,10 @@ struct AutoExposureState { float ev = 0.0f; };
 // Decision 7, frozen here: a missing sample applies the previous evCorrection
 // (0 until the first good sample). It does not reset toward 0.
 AutoExposureResult adaptExposure(AutoExposureState& state, float measuredLuma, float envExposure,
-                                 float dt, const AutoExposureSettings& settings);
+                                 float expectedMetered, float dt, const AutoExposureSettings& settings);
 ```
 
-`adaptExposure` is the only place the clamp, the speeds, and Manual live. `SceneRenderer::applyPost` calls `meter`, then the host (Sandbox) calls `adaptExposure` with `m_env.exposure()` and `dt` and writes `TonemapSettings::exposure` plus the bloom scale. Keeping the tick on the host matches the dev-tools readout and avoids `SceneRenderer` reaching into `Environment`.
+`adaptExposure` is the only place the clamp, the speeds, and Manual live. `SceneRenderer::applyPost` calls `meter`, then the host (Sandbox) calls `adaptExposure` with `m_env.exposure()`, `m_env.expectedMetered()` (through `CoreAutoExposure::expected`) and `dt` and writes `TonemapSettings::exposure` plus the bloom scale. Keeping the tick on the host matches the dev-tools readout and avoids `SceneRenderer` reaching into `Environment`.
 
 Sandbox stores `AutoExposureSettings` and `AutoExposureState` next to `m_env`. Default mode is **Auto**. The sky panel’s exposure figure stays the artistic base. Dev Tools → a short **Exposure** block:
 
@@ -214,7 +226,10 @@ CPU, on `adaptExposure` and a shared log-average helper the shader’s 1×1 math
 | Test | Expected |
 |------|----------|
 | `AutoExp_ManualIsArtistic` | Mode Manual, any measured luma → correction 0, final == env exposure. |
-| `AutoExp_MidGreyIsZero` | Measured 0.18, bias 0, dt large → correction ~0, final == env exposure. |
+| `AutoExp_TargetIsTheExpectedMeteredValue` | Expected 0.09: measured 0.18 at env 0.5 → correction 0; measured 0.36 → −1 EV. |
+| `AutoExp_SunsetFollowsTheExpectedCurveInsteadOfHoldingNoon` | Noon to dusk with metered tracking the curve → correction stays 0; a cave at noon → +maxEv. |
+| `AutoExp_MissingExpectedValueHolds` | Expected 0 → ev held. |
+| `Environment_DefaultExposureCurveFollowsTheClock`, `…IsLogLinearAndWrapsMidnight`, `Sanitize…` | Default values, `evaluate()` sampling, log-linear interpolation, midnight wrap, sorting and dropping bad points. |
 | `AutoExp_EvClamp` | Measured far below grey → correction == +maxEv. Far above → −maxEv. Final is env exposure times `exp2` of that. |
 | `AutoExp_DtZero_NoChange` | `dt = 0` leaves the stored EV where it was. |
 | `AutoExp_DarkerRaisesOverTime` | A steady dark measurement increases EV across frames and stays under the target until it arrives. |

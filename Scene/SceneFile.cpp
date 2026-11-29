@@ -207,6 +207,13 @@ json exposureToJson(const ExposureSceneDesc& exposure)
 {
     json e;
     e["auto"]        = exposure.autoExposure;
+    if (exposure.curve.count > 0)
+    {
+        json curve = json::array();
+        for (int i = 0; i < exposure.curve.count; ++i)
+            curve.push_back(json::array({ exposure.curve.points[i].hour, exposure.curve.points[i].metered }));
+        e["expected"] = std::move(curve);
+    }
     e["evBias"]      = exposure.evBias;
     e["maxEv"]       = exposure.maxEv;
     e["adaptBright"] = exposure.adaptBright;
@@ -1098,6 +1105,23 @@ bool loadSceneFromJson(const std::filesystem::path& path, SceneFileData& outScen
             ExposureSceneDesc exposure{};
             exposure.present      = true;
             exposure.autoExposure = jsonB(e, "auto", false);
+            if (e.contains("expected") && e["expected"].is_array())
+            {
+                const json& curve = e["expected"];
+                if (curve.size() > static_cast<size_t>(Sky::kMaxExposureCurvePoints))
+                    DE_LOG_WARN("SceneFile: exposure.expected has {} points > {}; using the first {}", curve.size(), Sky::kMaxExposureCurvePoints, Sky::kMaxExposureCurvePoints);
+                for (const json& p : curve)
+                {
+                    if (exposure.curve.count >= Sky::kMaxExposureCurvePoints)
+                        break;
+                    if (!p.is_array() || p.size() != 2 || !p[0].is_number() || !p[1].is_number())
+                        continue;
+                    exposure.curve.points[exposure.curve.count++] = { p[0].get<float>(), p[1].get<float>() };
+                }
+                const int read = exposure.curve.count;
+                if (Sky::sanitizeExposureCurve(exposure.curve) != read || read != static_cast<int>(curve.size()))
+                    DE_LOG_WARN("SceneFile: exposure.expected kept {} of {} points (hour in [0, 24], value > 0)", exposure.curve.count, curve.size());
+            }
             exposure.evBias       = jsonF(e, "evBias", 0.0f);
             exposure.maxEv        = jsonF(e, "maxEv", 1.5f);
             exposure.adaptBright  = jsonF(e, "adaptBright", 6.0f);
@@ -1401,6 +1425,9 @@ void applySceneAtmosphere(Sky::Environment& env, const SceneFileData& scene)
         env.cloudLayer = fresh.cloudLayer;
         env.resetCloudWind();
     }
+
+    // An absent block or curve uses the built-in default.
+    env.exposureCurve = scene.exposure.present ? scene.exposure.curve : Sky::ExposureCurve{};
 
     if (scene.fog.present)
     {

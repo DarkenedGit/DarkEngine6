@@ -2230,6 +2230,10 @@ TEST_F(SceneFile, AtmosphereAndTerrainSourceRoundTrip)
 
     in.exposure.present      = true;
     in.exposure.autoExposure = false;
+    in.exposure.curve.count  = 3;
+    in.exposure.curve.points[0] = { 0.0f, 0.002f };
+    in.exposure.curve.points[1] = { 12.0f, 0.3f };
+    in.exposure.curve.points[2] = { 20.0f, 0.02f };
     in.exposure.evBias       = -0.25f;
     in.exposure.maxEv        = 1.5f;
     in.exposure.adaptBright  = 6.0f;
@@ -2274,8 +2278,16 @@ TEST_F(SceneFile, AtmosphereAndTerrainSourceRoundTrip)
     EXPECT_NEAR(env.weather.cloudCoverage, 0.35f, 1.0e-4f);
     EXPECT_FALSE(env.fogAuto);
     EXPECT_NEAR(env.fogDensity(), 0.02f, 1.0e-5f);
+    EXPECT_EQ(env.exposureCurve.count, 3);
+    env.timeOfDay = 12.0f;
+    env.evaluate();
+    EXPECT_NEAR(env.expectedMetered(), 0.3f, 1.0e-5f);
     EXPECT_TRUE(out.exposure.present);
     EXPECT_FALSE(out.exposure.autoExposure);
+    ASSERT_EQ(out.exposure.curve.count, 3);
+    EXPECT_NEAR(out.exposure.curve.points[1].hour, 12.0f, 1.0e-5f);
+    EXPECT_NEAR(out.exposure.curve.points[1].metered, 0.3f, 1.0e-5f);
+    EXPECT_EQ(ExposureSceneDesc{}.curve.count, 0);
     EXPECT_NEAR(out.exposure.evBias, -0.25f, 1.0e-4f);
     EXPECT_NEAR(out.exposure.maxEv, 1.5f, 1.0e-4f);
     EXPECT_NEAR(out.exposure.adaptBright, 6.0f, 1.0e-4f);

@@ -259,3 +259,49 @@ TEST(Environment, MidnightSkyIsNotSunset)
     EXPECT_NEAR(night.dayFactor(), 0.0f, 1.0e-4f);
     EXPECT_GT(dusk.dayFactor(), 0.4f);
 }
+
+TEST(Environment, DefaultExposureCurveFollowsTheClock)
+{
+    const ExposureCurve empty{};
+    EXPECT_NEAR(sampleExposureCurve(empty, 12.0f), 0.243f, 1.0e-4f);
+    EXPECT_NEAR(sampleExposureCurve(empty, 0.0f), 0.0016f, 1.0e-5f);
+    // Noon is brighter than dusk, dusk brighter than night.
+    EXPECT_GT(sampleExposureCurve(empty, 12.0f), sampleExposureCurve(empty, 19.5f));
+    EXPECT_GT(sampleExposureCurve(empty, 19.5f), sampleExposureCurve(empty, 22.0f));
+
+    // evaluate() samples the curve at timeOfDay.
+    Environment env;
+    env.timeOfDay = 19.5f;
+    env.evaluate();
+    EXPECT_NEAR(env.expectedMetered(), 0.083f, 1.0e-4f);
+    env.timeOfDay = 12.0f;
+    env.evaluate();
+    EXPECT_NEAR(env.expectedMetered(), 0.243f, 1.0e-4f);
+}
+
+TEST(Environment, ExposureCurveIsLogLinearAndWrapsMidnight)
+{
+    ExposureCurve c;
+    c.count     = 2;
+    c.points[0] = { 6.0f, 0.01f };
+    c.points[1] = { 18.0f, 0.16f };
+    // Halfway in hours is halfway in EV: the geometric mean.
+    EXPECT_NEAR(sampleExposureCurve(c, 12.0f), 0.04f, 1.0e-5f);
+    // 18 h to 6 h runs through midnight: midnight is halfway back.
+    EXPECT_NEAR(sampleExposureCurve(c, 0.0f), 0.04f, 1.0e-5f);
+    EXPECT_NEAR(sampleExposureCurve(c, 24.0f), sampleExposureCurve(c, 0.0f), 1.0e-6f);
+    EXPECT_NEAR(sampleExposureCurve(c, 18.0f), 0.16f, 1.0e-5f);
+}
+
+TEST(Environment, SanitizeExposureCurveSortsAndDropsBadPoints)
+{
+    ExposureCurve c;
+    c.count     = 4;
+    c.points[0] = { 18.0f, 0.1f };
+    c.points[1] = { 30.0f, 0.1f }; // hour out of range
+    c.points[2] = { 6.0f, 0.2f };
+    c.points[3] = { 12.0f, 0.0f }; // not positive
+    EXPECT_EQ(sanitizeExposureCurve(c), 2);
+    EXPECT_FLOAT_EQ(c.points[0].hour, 6.0f);
+    EXPECT_FLOAT_EQ(c.points[1].hour, 18.0f);
+}

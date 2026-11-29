@@ -579,8 +579,10 @@ bool SandboxApp::advanceBootSlice()
                 m_frame.autoExposure().maxEv       = exposure.maxEv;
                 m_frame.autoExposure().adaptBright = exposure.adaptBright;
                 m_frame.autoExposure().adaptDark   = exposure.adaptDark;
+                // A sample left from the previous scene must not steer this one.
                 resetAutoExposure(m_frame.autoExposureState());
-                DE_LOG_INFO(LogCategory::Render, "SandboxApp: exposure auto={}", exposure.autoExposure);
+                m_frame.scene().invalidateAutoExposureSamples();
+                DE_LOG_INFO(LogCategory::Render, "SandboxApp: exposure auto={} curve points={}", exposure.autoExposure, exposure.curve.count);
             }
             m_sceneWorld.foliageDensity.dirtTreesPerM2    = boot.scene.terrain.foliage.dirtTreesPerM2;
             m_sceneWorld.foliageDensity.dirtFlowersPerM2  = boot.scene.terrain.foliage.dirtFlowersPerM2;

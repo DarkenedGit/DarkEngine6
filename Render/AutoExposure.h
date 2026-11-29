@@ -23,7 +23,6 @@ enum class ExposureMode : uint8_t
 struct AutoExposureSettings
 {
     ExposureMode mode        = ExposureMode::Auto;
-    float        targetGrey  = 0.18f;
     float        evBias      = 0.0f;
     float        maxEv       = 1.5f; // clamp of the correction, not of the artistic exposure
     float        adaptBright = 6.0f; // 1/s, view got brighter, exposure falls
@@ -55,15 +54,17 @@ float measuredLumaFromSums(float logSum, float weight);
 // Geometric mean of the samples. A zero-weight sample does not move the result.
 float logAverageLuma(const LumaSample* samples, int count);
 
-// Host calls this when Auto is turned on and when the view resizes.
+// Host calls this on scene load, when Auto is turned on, and when the view resizes.
 inline void resetAutoExposure(AutoExposureState& state)
 {
     state.ev = 0.0f;
 }
 
-// measured <= 0 keeps state.ev. Manual applies correction 0 and does not adapt.
-// Auto with a missing sample still applies the held ev (0 until the first good sample).
-AutoExposureResult adaptExposure(AutoExposureState& state, float measuredLuma, float envExposure, float dt, const AutoExposureSettings& settings);
+// evTarget = log2(expectedMetered / (measured * envExposure)) + evBias. expectedMetered is the time-of-day
+// value (Sky::Environment::expectedMetered), so only deviations from the clock's brightness are corrected and
+// the artistic exposure is applied once. Manual applies correction 0 and does not adapt.
+// measured <= 0 or expectedMetered <= 0 keeps state.ev and still applies it (0 until the first good sample).
+AutoExposureResult adaptExposure(AutoExposureState& state, float measuredLuma, float envExposure, float expectedMetered, float dt, const AutoExposureSettings& settings);
 
 // Quarter-res log/weight pyramid plus a double-buffered 1×1 readback.
 // Read the frame-index slot before meter(); that slot was written the last time this

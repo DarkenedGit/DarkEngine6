@@ -27,6 +27,33 @@ struct WeatherState
     static WeatherState Storm();
 };
 
+// Expected metered luminance (measured scene luminance x the artistic exposure) through the day.
+// Auto exposure corrects only the deviation from it, so the clock still sets how dark the scene is.
+struct ExposureCurvePoint
+{
+    float hour    = 0.0f; // [0, 24]
+    float metered = 0.0f; // > 0
+};
+
+inline constexpr int kMaxExposureCurvePoints = 32;
+
+// Points sorted by hour. count 0 means the built-in default.
+struct ExposureCurve
+{
+    ExposureCurvePoint points[kMaxExposureCurvePoints]{};
+    int                count = 0;
+};
+
+// The built-in curve, derived from this file's lighting at the default sky (day 172, 47.6 N, partly cloudy).
+const ExposureCurve& defaultExposureCurve();
+
+// Interpolates log2(metered) linearly between points and wraps through midnight (hour 24 meets hour 0).
+// An empty curve samples the default.
+float sampleExposureCurve(const ExposureCurve& curve, float hour);
+
+// Sorts by hour and drops points outside [0, 24] or with metered <= 0. Returns the kept count.
+int sanitizeExposureCurve(ExposureCurve& curve);
+
 // Preset from env/weather.json. An unknown name uses "partly", then the first row.
 WeatherState weatherPresetNamed(const char* name);
 // The one preset whose numbers match. "custom" when none match or several match.
@@ -50,6 +77,9 @@ public:
     float fogDistanceScale    = 1.0f;
     float heightFogScale      = 1.0f;
     float volumetricFogScale  = 1.0f;
+
+    // Expected metered luminance by hour; count 0 uses defaultExposureCurve().
+    ExposureCurve exposureCurve{};
 
     void tick(float dt);
     void evaluate();
@@ -82,6 +112,7 @@ public:
     float volumetricFogDensity() const { return m_volumetricFogDensity; }
     float volumetricFogHeight() const { return m_volumetricFogHeight; }
     float exposure() const { return m_exposure; }
+    float expectedMetered() const { return m_expectedMetered; } // exposureCurve at timeOfDay
 
     void setFogColor(const Math::Vector3f& c) { m_fogColor = c; }
     void setFogDensity(float v) { m_fogDensity = v; }
@@ -128,6 +159,7 @@ private:
     float          m_volumetricFogDensity  = 0.012f;
     float          m_volumetricFogHeight   = 14.0f;
     float          m_exposure              = 1.0f;
+    float          m_expectedMetered       = 0.0f;
 
     Math::Vector3f m_cloudLightDir{ 0.35f, 0.85f, -0.35f };
     Math::Vector3f m_cloudLightColor{ 1.0f, 0.96f, 0.88f };
