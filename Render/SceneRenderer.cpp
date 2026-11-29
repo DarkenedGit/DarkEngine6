@@ -406,8 +406,8 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
     const HistoryView   history  = renderer.targets() ? renderer.targets()->historyView(m_gtaoHistory) : HistoryView{};
     const bool          run      = drawSettings.enabled && m_gtao.isValid() && renderer.device() != nullptr && renderer.depthSrvCpu().ptr != 0 && renderer.attribSrvCpu().ptr != 0 &&
                      renderer.velocitySrvCpu().ptr != 0 && renderer.aoSrvCpu().ptr != 0 && depth.valid() && attrib.valid() && velocity.valid() && ao.valid() && histCurr.valid() && history.valid();
-    // Half is a graph transient: without a transient heap GTAO takes the disabled path below (lighting
-    // reads the authored MRT3), never skipping the frame or the other core passes.
+    // Half and Compose are graph transients: without a transient heap GTAO takes the disabled path below
+    // (lighting reads the authored MRT3), never skipping the frame or the other core passes.
     const bool heap = renderer.targets() && renderer.targets()->transientsReady();
     if (run && !heap && !m_loggedGtaoNoHeap)
     {
@@ -460,8 +460,7 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
     Rg::RenderGraph& g    = b.graph();
     TextureHandle    half;
     TextureHandle    full = importTracked(g, GtaoPipeline::name(GtaoTarget::Full), gtao->resource(GtaoTarget::Full), textureViews(gtao->srv(GtaoTarget::Full), gtao->rtv(GtaoTarget::Full)));
-    TextureHandle    compose =
-        importTracked(g, GtaoPipeline::name(GtaoTarget::Compose), gtao->resource(GtaoTarget::Compose), textureViews(gtao->srv(GtaoTarget::Compose), gtao->rtv(GtaoTarget::Compose)));
+    TextureHandle    compose;
 
     struct Produce
     {
@@ -519,11 +518,12 @@ void SceneRenderer::addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const C
         {
             d.ao      = pb.read(ao, Use::PixelSrv);
             d.full    = pb.read(full, Use::PixelSrv);
-            d.compose = compose = pb.write(compose, Use::RenderTarget);
+            d.compose = compose = pb.write(pb.create(GtaoPipeline::name(GtaoTarget::Compose), GtaoPipeline::composeDesc()), Use::RenderTarget);
         },
         [gtao, rr](PassContext& c, const Compose& d)
         {
-            gtao->drawCompose(c.cmd(), gtao->paramsAddress(static_cast<uint32_t>(rr->frameIndex())), rgSrvTable(c, { d.ao, d.full, d.full, d.full, d.full }));
+            gtao->drawCompose(c.cmd(), gtao->paramsAddress(static_cast<uint32_t>(rr->frameIndex())), rgSrvTable(c, { d.ao, d.full, d.full, d.full, d.full }), rgRtv(c, d.compose), c.width(d.compose),
+                              c.height(d.compose));
             profileGpuEnd(c.cmd()); // GTAO
         });
 
