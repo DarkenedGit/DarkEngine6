@@ -1076,7 +1076,6 @@ void SceneRenderer::addPostPasses(FeatureBuilder& b, Renderer& renderer, const M
     if (m_autoExposureEnabled)
         syncAutoExposureSize(renderer);
 
-    Rg::RenderGraph& g      = b.graph();
     Renderer*        rr     = &renderer;
     const uint32_t   width  = renderer.width();
     const uint32_t   height = renderer.height();

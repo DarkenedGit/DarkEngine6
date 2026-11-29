@@ -1,0 +1,26 @@
+/* Pause button colors. Saving this file restyles the open card. A new button belongs in pause.rml. */
+button.row {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	margin: 0px;
+	margin-top: 12dp;
+	padding: 6dp 12dp;
+	background-color: transparent;
+	color: #f4f6f8;
+	border-width: 0px;
+	font-size: 22dp;
+	font-weight: normal;
+	letter-spacing: 3dp;
+	text-align: left;
+	white-space: nowrap;
+	tab-index: auto;
+	nav: auto;
+	pointer-events: auto;
+	transition: background-color color 0.15s cubic-out;
+}
+button.row:hover,
+button.row:focus-visible {
+	color: #9ceee8;
+	background-color: #12363a;
+}

@@ -103,6 +103,13 @@ ParticleSimulate.hlsl CSConsume cs
 
 RmlUi.hlsl VSMain vs
 RmlUi.hlsl PSMain ps
+RmlUi.hlsl VSFull vs
+RmlUi.hlsl PSCopy ps
+RmlUi.hlsl PSBlur ps
+RmlUi.hlsl PSMask ps
+RmlUi.hlsl PSColor ps
+RmlUi.hlsl PSDrop ps
+RmlUi.hlsl PSGradient ps
 
 ShadowDepth.hlsl VSMain vs
 

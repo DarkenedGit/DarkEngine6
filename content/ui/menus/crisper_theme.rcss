@@ -1,0 +1,25 @@
+/* Shared Crisper tokens. Linked by the main menu and the dev level list. */
+
+@font-face { font-family: "Barlow"; font-weight: 400; src: fonts/Barlow-Regular.ttf; }
+@font-face { font-family: "Barlow"; font-weight: 500; src: fonts/Barlow-Medium.ttf; }
+@font-face { font-family: "Barlow"; font-weight: 600; src: fonts/Barlow-SemiBold.ttf; }
+@font-face { font-family: "Barlow Condensed"; font-weight: 500; src: fonts/BarlowCondensed-Medium.ttf; }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; src: fonts/BarlowCondensed-SemiBold.ttf; }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; src: fonts/BarlowCondensed-Bold.ttf; }
+
+/* RmlUi's default display is inline. An inline box ignores width and height. */
+body, div, button, p, h1 {
+	display: block;
+}
+
+body {
+	--void: #0B1220;
+	--void-card: #0F192B;
+	--ink: #E8EEF6;
+	--steel-300: #AEBCCF;
+	--steel-400: #8799B0;
+	--steel-500: #62758E;
+	--steel-700: #33445B;
+	--cyan: #3FD0EB;
+	--beacon: #FF6B1F;
+}

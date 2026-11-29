@@ -1,0 +1,395 @@
+/* ==========================================================================
+   main_menu.rcss  -  Crisper main menu  (RmlUi 6.3)
+
+   Reference: 1920x1080 at dp-ratio 1.0. The engine should call
+     context->SetDensityIndependentPixelRatio(height / 1080.f);
+   so every dp value scales. Safe-area margins and the scrim use vw/vh so the
+   layout stays anchored to the TV-safe edges at any aspect ratio.
+
+   Grid (dp @1080p, 8dp base unit):
+     safe area    : x = 9vh (~97)  y = 5vh (54)      [5vw on aspect < 3:2]
+     menu column  : x = safe-x, width 520
+     wordmark     : 104 type, rule 3, menu starts ~56 below the rule
+     menu items   : primary 44 type / secondary 32 type, rows >= 56 tall
+     hint bar     : 48 tall, pinned to the bottom safe edge
+
+   Renderer needs: geometry, textures, scissor, transform. No shaders, layers
+   or filters: gradients are horizontal-/vertical-gradient (vertex colour only).
+   Text: every visible string is a [token] for SystemInterface::TranslateString
+   or a {{ data binding }}. Only the CRISPER wordmark is literal (brand mark).
+   ========================================================================== */
+
+body {
+	width: 100%;
+	height: 100%;
+	position: relative;
+	overflow: hidden;
+	background-color: var(--void);
+	font-family: "Barlow";
+	font-weight: 400;
+	font-size: 16dp;
+	color: var(--steel-300);
+
+	--safe-x: 9vh;
+	--safe-y: 5vh;
+
+	/* From the RmlUi docs: keeps D-pad/arrow navigation alive even if focus is
+	   lost (e.g. after a mouse click on empty space). */
+	nav: auto;
+
+	/* Fade-in on load */
+	animation: 0.7s cubic-out fade-in;
+}
+@media (max-aspect-ratio: 3 / 2) {
+	body { --safe-x: 5vw; }
+}
+
+@keyframes fade-in {
+	from { opacity: 0; }
+	to   { opacity: 1; }
+}
+/* RmlUi renders the plain (visible) style during an animation *delay*, which would
+   flash each item before it starts. So staggering is baked into the keyframes: the
+   first N% hold the hidden state, and no animation-delay is used. */
+@keyframes rise-in-a { 0%, 37%  { opacity: 0; transform: translateX(-20dp); } 100% { opacity: 1; transform: translateX(0dp); } }
+@keyframes rise-in-b { 0%, 43%  { opacity: 0; transform: translateX(-20dp); } 100% { opacity: 1; transform: translateX(0dp); } }
+@keyframes rise-in-c { 0%, 47%  { opacity: 0; transform: translateX(-20dp); } 100% { opacity: 1; transform: translateX(0dp); } }
+@keyframes rise-in-d { 0%, 50%  { opacity: 0; transform: translateX(-20dp); } 100% { opacity: 1; transform: translateX(0dp); } }
+@keyframes rise-in-e { 0%, 53%  { opacity: 0; transform: translateX(-20dp); } 100% { opacity: 1; transform: translateX(0dp); } }
+@keyframes hint-in   { 0%, 38%  { opacity: 0; } 100% { opacity: 1; } }
+
+@keyframes art-drift {
+	from { transform: scale(1.0); }
+	to   { transform: scale(1.035); }
+}
+
+/* ---- Layer 0: key art ---------------------------------------------------- */
+#art {
+	position: absolute;
+	left: 0; top: 0; right: 0; bottom: 0;
+	overflow: hidden;
+}
+#art-image {
+	position: absolute;
+	left: 0; top: 0; right: 0; bottom: 0;
+	/* "cover" + right alignment keeps the protagonist in frame on ultrawide
+	   and 16:10; the crop eats into the left side, which the scrim covers. */
+	decorator: image( "main_menu_bg.png" none cover right center );
+	transform-origin: 80% 60%;
+	/* 18 s slow push. Delete this line for a static image. */
+	animation: 18s sine-in-out infinite alternate art-drift;
+}
+
+/* ---- Layer 1: scrims (no hard panel edge) --------------------------------- */
+/* Stepped gradients approximate an ease-out falloff with vertex-colour-only
+   decorators (a single linear-gradient would need renderer shader support). */
+#scrim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+#scrim .s { position: absolute; top: 0; bottom: 0; }
+#scrim .s0 { left: 0;     width: 39vh; background-color: #0B1220F2; }
+#scrim .s1 { left: 39vh;  width: 18vh; decorator: horizontal-gradient( #0B1220F2 #0B1220C8 ); }
+#scrim .s2 { left: 57vh;  width: 21vh; decorator: horizontal-gradient( #0B1220C8 #0B122070 ); }
+#scrim .s3 { left: 78vh;  width: 25vh; decorator: horizontal-gradient( #0B122070 #0B122000 ); }
+
+#scrim-bottom {
+	position: absolute; left: 0; right: 0; bottom: 0; height: 24vh;
+	decorator: vertical-gradient( #0B122000 #0B1220D9 );
+}
+#scrim-top {
+	position: absolute; left: 0; right: 0; top: 0; height: 14vh;
+	decorator: vertical-gradient( #0B122099 #0B122000 );
+}
+
+/* Registration marks on two safe-area corners: quiet, technical. */
+.reg { position: absolute; width: 18dp; height: 18dp; }
+.reg-tl {
+	left: var(--safe-x); top: var(--safe-y);
+	margin-left: -28dp; margin-top: -28dp;
+	border-left: 1dp #62758E99; border-top: 1dp #62758E99;
+}
+.reg-br {
+	right: var(--safe-x); bottom: var(--safe-y);
+	margin-right: -28dp; margin-bottom: -28dp;
+	border-right: 1dp #62758E99; border-bottom: 1dp #62758E99;
+}
+
+/* ---- Layer 2: menu column ------------------------------------------------- */
+#menu-column {
+	position: absolute;
+	left: var(--safe-x);
+	top: var(--safe-y);
+	bottom: 14vh;
+	width: 520dp;
+	display: flex;
+	flex-direction: column;
+}
+
+/* Brand block */
+#brand { margin-top: 28dp; }
+#wordmark {
+	font-family: "Barlow Condensed";
+	font-weight: 700;
+	font-size: 104dp;
+	line-height: 1;
+	letter-spacing: 12dp;
+	color: var(--ink);
+}
+#tagline {
+	margin-top: 12dp;
+	font-weight: 500;
+	font-size: 15dp;
+	letter-spacing: 5dp;
+	text-transform: uppercase;
+	color: var(--steel-400);
+}
+#brand-rule { position: relative; height: 3dp; margin-top: 28dp; }
+#rule-accent { position: absolute; left: 0; top: 0; width: 56dp; height: 3dp; background-color: var(--cyan); }
+#rule-line {
+	position: absolute; left: 64dp; top: 1dp; width: 280dp; height: 1dp;
+	decorator: horizontal-gradient( #62758E99 #62758E00 );
+}
+
+/* Menu list */
+#menu { margin-top: 64dp; }
+#menu-sep {
+	height: 1dp; margin: 12dp 24dp 12dp 24dp;
+	decorator: horizontal-gradient( #62758E66 #62758E00 );
+}
+#menu-gap { height: 12dp; }
+
+.menu-item {
+	display: block;
+	position: relative;
+	box-sizing: border-box;
+	width: 100%;
+	padding: 10dp 24dp 10dp 24dp;
+	margin: 0;
+	border-width: 0;
+
+	/* Gamepad / keyboard navigation: up & down only */
+	tab-index: auto;
+	nav-up: auto;
+	nav-down: auto;
+	nav-left: none;
+	nav-right: none;
+	focus: auto;
+
+	font-family: "Barlow Condensed";
+	font-weight: 600;
+	font-size: 32dp;
+	line-height: 1.15;
+	letter-spacing: 3dp;
+	text-transform: uppercase;
+	color: var(--steel-300);
+
+	/* A transparent gradient is the idle state so focus can transition to a
+	   visible one (same decorator type => interpolable). */
+	decorator: horizontal-gradient( #3FD0EB00 #3FD0EB00 );
+	transition: padding-left color decorator 0.18s cubic-out;
+}
+.menu-item.primary {
+	font-size: 44dp;
+	letter-spacing: 4dp;
+	padding-top: 14dp;
+	padding-bottom: 16dp;
+	color: var(--ink);
+}
+
+/* Entry stagger (see keyframes above) */
+.menu-item    { animation: 0.80s cubic-out rise-in-a; }
+.menu-item.d1 { animation: 0.88s cubic-out rise-in-b; }
+.menu-item.d2 { animation: 0.94s cubic-out rise-in-c; }
+.menu-item.d3 { animation: 1.00s cubic-out rise-in-d; }
+.menu-item.d4 { animation: 1.06s cubic-out rise-in-e; }
+
+/* Accent bar (thin, cyan, left edge) */
+.mi-bar {
+	position: absolute;
+	left: 0; top: 8dp; bottom: 8dp;
+	width: 3dp;
+	background-color: var(--cyan);
+	opacity: 0;
+	transform: scaleY(0.4);
+	transition: opacity transform 0.18s cubic-out;
+}
+
+.mi-label { display: block; }
+
+/* Hover and focus share one look. :focus covers mouse click + gamepad/keyboard
+   (nav sets :focus-visible as well). The engine focuses on mouse-over so only
+   one item ever looks active (see README, "Input routing"). */
+.menu-item:hover,
+.menu-item:focus {
+	padding-left: 40dp;
+	color: var(--ink);
+	decorator: horizontal-gradient( #3FD0EB2E #3FD0EB00 );
+}
+.menu-item:hover .mi-bar,
+.menu-item:focus .mi-bar {
+	opacity: 1;
+	transform: scaleY(1);
+}
+.menu-item:active {
+	decorator: horizontal-gradient( #3FD0EB47 #3FD0EB00 );
+}
+
+/* Disabled (e.g. Continue with no save). NOTE: <button> is a plain element in
+   RmlUi (only <input> is a form control), so the :disabled pseudo-class and the
+   `disabled` attribute do nothing here. We use a .disabled class, bound from the
+   data model, and `focus: none`, which removes the item from keyboard/gamepad
+   navigation AND blocks click events from user input (RCSS docs, 'focus').
+   Declared AFTER hover/focus so it wins ties. */
+.menu-item.disabled,
+.menu-item.disabled:hover {
+	focus: none;
+	padding-left: 24dp;
+	color: #4A5B72;
+	decorator: horizontal-gradient( #3FD0EB00 #3FD0EB00 );
+}
+.menu-item.disabled .mi-bar,
+.menu-item.disabled:hover .mi-bar { opacity: 0; }
+
+/* ---- Save card (inside the Continue button, on its own lines) ------------- */
+.save-card {
+	margin: 14dp 40dp 2dp 0;
+	padding: 14dp 18dp 14dp 18dp;
+	background-color: #0F192BCC;
+	border: 1dp #33445B;
+	border-radius: 2dp;
+	font-family: "Barlow";
+	font-weight: 500;
+	font-size: 14dp;
+	letter-spacing: 0;
+	text-transform: none;
+	transition: border-color background-color 0.18s cubic-out;
+}
+.menu-item:hover .save-card,
+.menu-item:focus .save-card {
+	border-color: #3FD0EB66;
+	background-color: #0F192BE6;
+}
+.sc-eyebrow {
+	font-size: 13dp;
+	font-weight: 600;
+	letter-spacing: 3dp;
+	text-transform: uppercase;
+	color: var(--cyan);
+}
+.beacon {
+	display: inline-block;
+	width: 6dp; height: 6dp;
+	margin-right: 10dp;
+	border-radius: 3dp;
+	background-color: var(--beacon);
+	vertical-align: middle;
+}
+.sc-title {
+	margin-top: 6dp;
+	font-size: 21dp;
+	font-weight: 600;
+	line-height: 1.2;
+	letter-spacing: 1.5dp;
+	text-transform: uppercase;
+	color: var(--ink);
+}
+.sc-rows {
+	margin-top: 12dp;
+	padding-top: 10dp;
+	border-top: 1dp #33445B;
+}
+.sc-row {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	margin-top: 4dp;
+}
+.sc-k {
+	width: 140dp;
+	font-size: 12dp;
+	font-weight: 600;
+	letter-spacing: 2.5dp;
+	text-transform: uppercase;
+	color: var(--steel-500);
+}
+.sc-v {
+	flex: 1;
+	font-size: 15dp;
+	font-weight: 500;
+	letter-spacing: 0.5dp;
+	color: var(--steel-300);
+}
+
+/* Empty / disabled save card */
+.save-card.empty { background-color: #0F192B66; border-color: #33445B99; }
+.save-card.empty .sc-title { margin-top: 0; font-size: 16dp; color: var(--steel-500); }
+.save-card.empty .sc-hint {
+	margin-top: 4dp;
+	font-size: 14dp;
+	color: #62758Ecc;
+}
+
+/* ---- Layer 3: hint bar + build text --------------------------------------- */
+#hint-bar {
+	position: absolute;
+	left: var(--safe-x);
+	right: var(--safe-x);
+	bottom: var(--safe-y);
+	height: 48dp;
+	display: flex;
+	flex-direction: row;
+	justify-content: space-between;
+	align-items: center;
+	animation: 1.3s cubic-out hint-in;
+}
+#hint-rule {
+	position: absolute;
+	left: 0; right: 0; top: 0; height: 1dp;
+	decorator: horizontal-gradient( #62758E99 #62758E1A );
+}
+#hints { display: flex; flex-direction: row; align-items: center; }
+.hint { display: flex; flex-direction: row; align-items: center; margin-right: 36dp; }
+.hint-label {
+	margin-left: 12dp;
+	font-size: 14dp;
+	font-weight: 500;
+	letter-spacing: 2.5dp;
+	text-transform: uppercase;
+	color: var(--steel-300);
+}
+
+/* Glyph slots. Keyboard keycap by default; the body class `input-gamepad`
+   (set from the data model) swaps in the round gamepad glyph. Replace the text
+   with <img sprite="..."> per platform when you have real button art. */
+.glyph { display: block; }
+.g-kb, .g-pad {
+	height: 26dp;
+	line-height: 26dp;
+	text-align: center;
+	font-size: 13dp;
+	font-weight: 600;
+	letter-spacing: 1dp;
+	text-transform: uppercase;
+	color: var(--ink);
+	border: 1dp #8799B0;
+}
+.g-kb  { display: block; min-width: 30dp; padding: 0 9dp; border-radius: 4dp; }
+.g-pad { display: none;  width: 26dp; padding: 0; border-radius: 13dp; }
+.input-gamepad .g-kb  { display: none; }
+.input-gamepad .g-pad { display: block; }
+
+#build { display: flex; flex-direction: row; align-items: center; }
+.build-text {
+	font-size: 14dp;
+	font-weight: 500;
+	letter-spacing: 1.5dp;
+	color: var(--steel-400);
+}
+.dev-tag {
+	margin-right: 12dp;
+	padding: 1dp 8dp;
+	font-size: 12dp;
+	font-weight: 600;
+	letter-spacing: 2.5dp;
+	color: var(--beacon);
+	border: 1dp #FF6B1F88;
+	border-radius: 2dp;
+}

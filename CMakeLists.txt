@@ -357,7 +357,7 @@ unset(_de_rml_target)
 
 # Sandbox Dev Tools uses the same ImGui + Ui bootstrap as Editor.
 target_sources(Sandbox PRIVATE ${DE_UI_SOURCES})
-target_link_libraries(Sandbox PRIVATE imgui_editor RmlUi::Core)
+target_link_libraries(Sandbox PRIVATE imgui_editor RmlUi::Core RmlUi::Debugger)
 target_include_directories(Sandbox PRIVATE
     ${imgui_SOURCE_DIR}
     ${imgui_SOURCE_DIR}/backends
@@ -368,7 +368,7 @@ add_executable(Editor WIN32 ${DE_EDITOR_SOURCES})
 
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_EDITOR_SOURCES})
 
-target_link_libraries(Editor PRIVATE DarkEngine imgui_editor RmlUi::Core comdlg32)
+target_link_libraries(Editor PRIVATE DarkEngine imgui_editor RmlUi::Core RmlUi::Debugger comdlg32)
 
 target_include_directories(Editor PRIVATE
     "${CMAKE_SOURCE_DIR}/third_party"
@@ -392,7 +392,7 @@ add_executable(VisualDebugger WIN32 ${DE_VISUALDEBUGGER_SOURCES})
 
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_VISUALDEBUGGER_SOURCES})
 
-target_link_libraries(VisualDebugger PRIVATE DarkEngine imgui_editor RmlUi::Core)
+target_link_libraries(VisualDebugger PRIVATE DarkEngine imgui_editor RmlUi::Core RmlUi::Debugger)
 
 target_include_directories(VisualDebugger PRIVATE
     "${CMAKE_SOURCE_DIR}/third_party"

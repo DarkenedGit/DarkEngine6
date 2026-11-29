@@ -1940,7 +1940,8 @@ void SandboxApp::syncRmlFront()
     menu.loading       = m_hud.m_menu.loading();
     menu.loadingLabel  = m_hud.m_menu.loadingLabel();
     menu.title         = m_hud.m_menu.title();
-    const float dpi    = window().dpiScale();
+    const float viewH  = static_cast<float>(renderer().height());
+    const float dpi    = viewH > 1.0f ? viewH / 1080.0f : 1.0f;
     menu.dpi           = dpi > 0.1f ? dpi : 1.0f;
     if (const MainMenuEntry* selected = m_hud.m_menu.selected())
         menu.selectedId = selected->id;

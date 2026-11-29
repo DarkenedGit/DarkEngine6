@@ -1,0 +1,115 @@
+<rml>
+<head>
+	<title>[menu.title]</title>
+	<link type="text/rcss" href="crisper_theme.rcss"/>
+	<link type="text/rcss" href="main_menu.rcss"/>
+</head>
+
+<!--
+	Crisper main menu. Data model name: "main_menu" (see README for the C++ side).
+	  save.exists / save.sector_code / save.sector_name / save.playtime / save.saved_at
+	  build.label / build.dev
+	  input.gamepad            (true after the last input came from a gamepad)
+	Callbacks bound from C++: menu_action(name) menu_hover() menu_key(key_identifier)
+
+	Text: every visible string is a [token] sent through
+	SystemInterface::TranslateString (whole text node = lookup key, so keep tokens
+	tight against their tags, no extra whitespace). {{ }} values come from the
+	game and are already localized. Layout tolerates ~40% longer strings.
+-->
+<body id="main-menu"
+	data-model="main_menu"
+	data-class-input-gamepad="input.gamepad"
+	data-event-keydown="menu_key(ev.key_identifier)">
+
+	<!-- Layer 0: full-bleed key art -->
+	<div id="art"><div id="art-image"></div></div>
+
+	<!-- Layer 1: scrims -->
+	<div id="scrim">
+		<div class="s s0"></div>
+		<div class="s s1"></div>
+		<div class="s s2"></div>
+		<div class="s s3"></div>
+	</div>
+	<div id="scrim-top"></div>
+	<div id="scrim-bottom"></div>
+	<div class="reg reg-tl"></div>
+	<div class="reg reg-br"></div>
+
+	<!-- Layer 2: brand + menu -->
+	<div id="menu-column">
+		<div id="brand">
+			<!-- Brand mark: intentionally not a translation key. Swap for a logo sprite later. -->
+			<div id="wordmark">CRISPER</div>
+			<div id="tagline">[menu.tagline]</div>
+			<div id="brand-rule"><div id="rule-accent"></div><div id="rule-line"></div></div>
+		</div>
+
+		<div id="menu">
+			<!-- PRIMARY: Continue. Gets class .disabled (not focusable, dimmed) when there is no save. -->
+			<button id="mi-continue" class="menu-item primary" data-id="continue"
+				data-class-disabled="!save.exists"
+				data-event-click="menu_action('continue')"
+				data-event-mouseover="menu_hover()">
+				<div class="mi-bar"></div>
+				<div class="mi-label">[menu.continue]</div>
+
+				<div class="save-card" data-if="save.exists">
+					<div class="sc-eyebrow"><span class="beacon"></span>{{ save.sector_code }}</div>
+					<div class="sc-title">{{ save.sector_name }}</div>
+					<div class="sc-rows">
+						<div class="sc-row"><div class="sc-k">[menu.save.playtime]</div><div class="sc-v">{{ save.playtime }}</div></div>
+						<div class="sc-row"><div class="sc-k">[menu.save.saved]</div><div class="sc-v">{{ save.saved_at }}</div></div>
+					</div>
+				</div>
+				<div class="save-card empty" data-if="!save.exists">
+					<div class="sc-title">[menu.save.none]</div>
+					<div class="sc-hint">[menu.save.none_hint]</div>
+				</div>
+			</button>
+
+			<div id="menu-sep"></div>
+
+			<button id="mi-new" class="menu-item d1" data-id="new_game"
+				data-event-click="menu_action('new_game')" data-event-mouseover="menu_hover()">
+				<div class="mi-bar"></div><div class="mi-label">[menu.new_game]</div>
+			</button>
+			<button id="mi-settings" class="menu-item d2" data-id="settings"
+				data-event-click="menu_action('settings')" data-event-mouseover="menu_hover()">
+				<div class="mi-bar"></div><div class="mi-label">[menu.settings]</div>
+			</button>
+			<button id="mi-credits" class="menu-item d3" data-id="credits"
+				data-event-click="menu_action('credits')" data-event-mouseover="menu_hover()">
+				<div class="mi-bar"></div><div class="mi-label">[menu.credits]</div>
+			</button>
+
+			<div id="menu-gap"></div>
+
+			<button id="mi-quit" class="menu-item d4" data-id="quit"
+				data-event-click="menu_action('quit')" data-event-mouseover="menu_hover()">
+				<div class="mi-bar"></div><div class="mi-label">[menu.quit]</div>
+			</button>
+		</div>
+	</div>
+
+	<!-- Layer 3: input hints (left) + build text (right corner) -->
+	<div id="hint-bar">
+		<div id="hint-rule"></div>
+		<div id="hints">
+			<div class="hint">
+				<div class="glyph"><div class="g-kb">[input.key.confirm]</div><div class="g-pad">[input.pad.confirm]</div></div>
+				<div class="hint-label">[hint.select]</div>
+			</div>
+			<div class="hint">
+				<div class="glyph"><div class="g-kb">[input.key.back]</div><div class="g-pad">[input.pad.back]</div></div>
+				<div class="hint-label">[hint.back]</div>
+			</div>
+		</div>
+		<div id="build">
+			<div class="dev-tag" data-if="build.dev">DEV</div>
+			<div class="build-text">{{ build.label }}</div>
+		</div>
+	</div>
+</body>
+</rml>

@@ -1,6 +1,7 @@
 <rml>
 <head>
 <title>PAUSED</title>
+<link type="text/rcss" href="pause.rcss"/>
 <style>
 body {
 	width: 100%;
@@ -53,9 +54,11 @@ body {
 h1 {
 	margin: 0px;
 	font-size: 36dp;
-	letter-spacing: 4dp;
+	letter-spacing: 1dp;
 	font-weight: normal;
 	color: #f4f6f8;
+	white-space: normal;
+	word-break: break-word;
 	pointer-events: none;
 }
 .hint {
@@ -70,38 +73,13 @@ h1 {
 	margin-top: 6dp;
 	color: #8c9ca8;
 }
-button.row {
-	display: block;
-	box-sizing: border-box;
-	width: 100%;
-	margin: 0px;
-	margin-top: 12dp;
-	padding: 6dp 12dp;
-	background-color: transparent;
-	color: #f4f6f8;
-	border-width: 0px;
-	font-size: 22dp;
-	font-weight: normal;
-	letter-spacing: 3dp;
-	text-align: left;
-	white-space: nowrap;
-	tab-index: auto;
-	nav: auto;
-	pointer-events: auto;
-	transition: background-color color 0.15s cubic-out;
-}
-button.row:hover,
-button.row:focus-visible {
-	color: #9ceee8;
-	background-color: #12363a;
-}
 </style>
 </head>
 <body>
 <div id="stage">
 	<div id="dim"></div>
 	<div id="card">
-		<h1>PAUSED</h1>
+		<h1>[PAUSE_TITLE]</h1>
 		<div class="hint">Fly cam   WASD move   Q/Space up   Z/Ctrl down   Shift sprint   mouse look</div>
 		<div class="hint quiet">O step    F3 resume</div>
 		<button id="resume" class="row" data-id="resume">RESUME</button>

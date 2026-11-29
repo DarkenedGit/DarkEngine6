@@ -107,8 +107,8 @@ public:
     bool init(Dark::Renderer& renderer);
     void shutdown(Dark::Renderer& renderer);
 
-    // Loads ui/menus/front.rml on the first show. The open class is added after the
-    // closed style has been committed, so the slide and fade come from RCSS.
+    // Loads ui/menus/main_menu.rml on the first show. The fade is the document animation.
+    // Falls back to ui/menus/front.rml if the main_menu data model cannot be bound.
     void presentFront(const RmlFrontMenu& menu);
 
     // Loads ui/menus/settings.rml on the first show. Same open transition as the front page.
@@ -139,8 +139,9 @@ public:
     bool settingsActive() const;
     bool pauseActive() const;
     bool stealthActive() const;
-    // Front page and settings only. The pause card and the stealth HUD leave this false.
-    bool capturesInput() const { return m_nav || m_mouseOver; }
+    // Front page, settings, and an open Rml debugger. The pause card and the stealth HUD leave
+    // this false while the debugger is closed. Grave (`) toggles the debugger menu.
+    bool capturesInput() const { return m_nav || m_mouseOver || m_debugOpen; }
     bool ateCancel() const { return m_ateCancel; }
     // One frame. Gamepad A on the pause card confirms the focused button. Sandbox ORs this
     // into uiKeys so that press does not also jump.
@@ -152,6 +153,13 @@ private:
     void focusFrontSelection();
     void setFrontOpen(bool open);
     void rebuildFront(const RmlFrontMenu& menu);
+    void dirtyMenuVariable(const char* name);
+    void fillMainMenuModel(const RmlFrontMenu& menu);
+    bool bindMainMenuModel();
+    void hideLevelList();
+    void ensureLevelList();
+    void focusFirstLevel();
+    void noteMenuDevice(const Dark::Input& input, bool mouseMoved);
     void loadSettings();
     void loadPause();
     void loadStealth();
@@ -162,15 +170,29 @@ private:
     void rebuildSettings(const RmlSettingsMenu& menu);
     void updateSettingsInput(Dark::Input& input, float dt);
     void stepSettingsVolume(float deltaPercent);
-    // Rml nav:auto will not enter #level-list (it is a scroll container). Left and
-    // right move to the remembered row in the other column instead. key is an
+    // The main menu has no level column. Right opens the dev level list and Left
+    // closes it. The old front document still switches columns. key is an
     // Rml::Input::KeyIdentifier value; the header does not include RmlUi.
     void switchFrontColumn(int key);
     void rememberFrontFocus();
+    // Polls the authoring content/ui tree on this thread. RCSS edits call ReloadStyleSheet.
+    // RML edits close and load that document again. UnloadDocument destroys on the next
+    // Context::Update, so the old pointer is dropped before that Update.
+    void startUiWatch();
+    void pollUiFiles(bool emit, std::vector<std::string>& rml, std::vector<std::string>& rcss);
+    void applyUiWatch();
+    bool reloadFrontDocument();
+    bool reloadSettingsDocument();
+    bool reloadPauseDocument();
+    bool reloadStealthDocument();
+    void reloadUiStyles(bool skipFront, bool skipSettings, bool skipPause, bool skipStealth);
+    // True when the debugger menu or one of its panels is visible. The hook document does not count.
+    bool debuggerOpen() const;
 
     Impl* m_impl       = nullptr;
     bool  m_ready      = false;
     bool  m_nav        = false;
+    bool  m_debugOpen  = false;
     bool  m_mouseOver  = false;
     bool  m_ateCancel  = false;
     bool  m_ateAction  = false;

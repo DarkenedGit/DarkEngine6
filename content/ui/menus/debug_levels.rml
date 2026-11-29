@@ -1,0 +1,14 @@
+<rml>
+<head>
+	<title>Jump to level</title>
+	<link type="text/rcss" href="crisper_theme.rcss"/>
+	<link type="text/rcss" href="debug_levels.rcss"/>
+</head>
+<body id="debug-levels">
+	<div id="debug-panel">
+		<div id="debug-kicker">DEBUG</div>
+		<div id="debug-title">JUMP TO LEVEL</div>
+		<div id="level-list"></div>
+	</div>
+</body>
+</rml>

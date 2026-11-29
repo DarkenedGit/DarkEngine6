@@ -61,6 +61,15 @@ h1 {
 	font-weight: normal;
 	color: #f4f6f8;
 }
+/* Cyan on the left, pale on the right. display is inline by default, and an inline box ignores width and height. */
+#accent {
+	display: block;
+	width: 240dp;
+	height: 10dp;
+	margin-top: 8dp;
+	decorator: linear-gradient(to right, #9ceee8, #f4f6f8);
+	pointer-events: none;
+}
 #actions {
 	margin-top: 28dp;
 }
@@ -94,11 +103,16 @@ button.row:focus-visible {
 	letter-spacing: 1dp;
 	color: #a8b2bc;
 }
+/* The photo behind this column is blurred and the corners are round. A sharp photo means the backdrop was not sampled. */
 #levels {
 	position: absolute;
 	right: 4%;
 	top: 18%;
 	width: 24%;
+	padding: 16dp 18dp;
+	border-radius: 18dp;
+	background-color: #06101880;
+	backdrop-filter: blur(16dp);
 	pointer-events: auto;
 }
 #levels.hidden {
@@ -130,6 +144,42 @@ button.level {
 	padding-top: 5dp;
 	padding-bottom: 5dp;
 }
+/* Pale square, red shadow down and to the right. No red shadow means the drop shadow missed. */
+#drop {
+	position: absolute;
+	right: 14%;
+	bottom: 18%;
+	width: 56dp;
+	height: 56dp;
+	display: block;
+	background-color: #f4f6f8;
+	filter: drop-shadow(#e07060 22dp 26dp 5dp);
+	pointer-events: none;
+}
+/* Cyan painted, shown gray. Cyan means the color matrix missed. */
+#gray {
+	position: absolute;
+	left: 5.5%;
+	bottom: 16%;
+	width: 64dp;
+	height: 64dp;
+	display: block;
+	background-color: #9ceee8;
+	filter: grayscale(1);
+	pointer-events: none;
+}
+/* Pale on the left, gone on the right. A solid bar means the mask was skipped. */
+#fade {
+	position: absolute;
+	left: 5.5%;
+	bottom: 8%;
+	width: 360dp;
+	height: 18dp;
+	display: block;
+	background-color: #f4f6f8;
+	mask-image: horizontal-gradient(black transparent);
+	pointer-events: none;
+}
 #status {
 	display: none;
 	position: absolute;
@@ -142,6 +192,28 @@ button.level {
 }
 #status.on {
 	display: block;
+}
+/* Soft cyan disc, plus a pale disc down and to the right. No pale disc means the box shadow was not saved. */
+#mark {
+	position: absolute;
+	right: 4%;
+	bottom: 8%;
+	width: 96dp;
+	height: 96dp;
+	border-radius: 48dp;
+	overflow: hidden;
+	filter: blur(8dp);
+	box-shadow: 36dp 40dp 6dp #f4f6f8;
+	pointer-events: none;
+}
+#mark-fill {
+	position: absolute;
+	left: -28dp;
+	top: -28dp;
+	width: 152dp;
+	height: 152dp;
+	background-color: #9ceee8;
+	pointer-events: none;
 }
 #status-name {
 	color: #f4f6f8;
@@ -161,6 +233,7 @@ body.loading button.row:focus-visible {
 <div id="stage">
 	<div id="panel">
 		<h1 id="title">CRISPER</h1>
+		<div id="accent"></div>
 		<div id="actions"></div>
 	</div>
 	<div id="levels">
@@ -172,6 +245,10 @@ body.loading button.row:focus-visible {
 		<div id="status-name"></div>
 		<div id="status-word">LOADING</div>
 	</div>
+	<div id="mark"><div id="mark-fill"></div></div>
+	<div id="gray"></div>
+	<div id="drop"></div>
+	<div id="fade"></div>
 </div>
 </body>
 </rml>
