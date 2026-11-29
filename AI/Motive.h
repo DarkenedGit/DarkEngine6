@@ -139,6 +139,8 @@ namespace Dark::AI
         float         intensity = 0.0f;
         float         age       = 0.0f;
         EntityID      source    = 0;
+        // Unsaved note order. Same-age slots break the color tie by the greater stamp.
+        uint32_t      stamp = 0;
         float         color[static_cast<int>(AffectId::Count)]{};
     };
 
@@ -235,7 +237,7 @@ namespace Dark::AI
         Appraisal    ring[kAppraisalSlots]{};
         uint32_t     rollSalt        = 1;
         float        chaseHold       = 0.0f;
-        // Last sees bool passed to Brain::tick. Brain fires Lose every frame that is not seeing.
+        // Sees bool after this tick's awareness step. See and Lose note only when it changes.
         bool         sawPlayer       = false;
         bool         shoutUnanswered = false;
         MotiveOutput last{};
@@ -253,12 +255,21 @@ namespace Dark::AI
         int                  count = 0;
     };
 
+    // Hunter tick and notes taken outside it share this load. A miss leaves ready false and the next call tries again.
+    struct MotiveTables
+    {
+        bool               ready = false;
+        MotiveTuning       tuning{};
+        PersonalityCatalog personalities{};
+    };
+
     PersonalityCatalog fallbackPersonalityCatalog();
 
     // False on a missing or bad file. A bad file does not replace inout.
     // A missing personalities file installs the zero guard when the catalog is still empty.
     bool loadMotiveTuning(MotiveTuning& inout);
     bool loadPersonalityCatalog(PersonalityCatalog& inout);
+    MotiveTables& motiveTables();
     bool parseMotiveTuning(std::string_view json, MotiveTuning& out, std::string* error);
     bool parsePersonalityCatalog(std::string_view json, PersonalityCatalog& out, std::string* error);
 

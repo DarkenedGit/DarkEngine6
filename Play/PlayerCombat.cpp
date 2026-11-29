@@ -380,14 +380,13 @@ namespace Dark
             const bool damaged = hp && hp->health.hp() < beforeHp;
             if (!damaged && !resolved.killed)
                 return;
-            // Blocked returned before resolve. This is the landed amount, not the alert.
             if (AI::MotiveComponent* motive = world->get<AI::MotiveComponent>(victim))
             {
                 const float maxHp = hp ? hp->health.maxHp() : 0.0f;
                 if (maxHp > 0.0f)
                 {
                     const EntityID source = host.player.valid() ? host.player.id() : 0u;
-                    AI::noteAppraisal(motive->ring, motive->traits, motive->needs, AI::AppraisalKind::Damage, Math::Clamp(resolved.finalDamage / maxHp, 0.15f, 1.0f), source);
+                    AI::noteAppraisal(motive->ring, motive->traits, motive->needs, AI::AppraisalKind::Damage, Math::Clamp(resolved.finalDamage / maxHp, 0.15f, 1.0f), source, false, AI::motiveTables().tuning);
                 }
             }
             if (response == MeleeResponse::Stagger)
@@ -502,7 +501,7 @@ namespace Dark
                     if (maxHp > 0.0f)
                     {
                         const EntityID source = player.valid() ? player.id() : 0u;
-                        AI::noteAppraisal(motive->ring, motive->traits, motive->needs, AI::AppraisalKind::Damage, Math::Clamp(results[i].finalDamage / maxHp, 0.15f, 1.0f), source);
+                        AI::noteAppraisal(motive->ring, motive->traits, motive->needs, AI::AppraisalKind::Damage, Math::Clamp(results[i].finalDamage / maxHp, 0.15f, 1.0f), source, false, AI::motiveTables().tuning);
                     }
                 }
             }

@@ -134,7 +134,7 @@ namespace Dark
 
         bool bind(World& world, Entity e, View& v);
         // soundKind None ages and scores only. A heard cue is noted after the drift and before the one score.
-        void tickMotive(World& world, View& v, float dt, AI::AppraisalKind soundKind = AI::AppraisalKind::None, float soundIntensity = 0.0f, EntityID soundSource = 0);
+        void tickMotive(World& world, View& v, float dt, AI::AppraisalKind soundKind, float soundIntensity, EntityID soundSource);
         void collectHunters(World& world);
         void tickHealthAndRespawn(World& world, float dt);
         void integrateHitReaction(World& world, View& v, float dt, Terrain::TerrainGrid& terrain);

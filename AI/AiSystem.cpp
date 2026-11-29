@@ -70,38 +70,9 @@ namespace Dark
         constexpr float kHorrorKill        = 0.80f;
         constexpr float kMissingSquadPulse = 0.10f;
 
-        bool ringHas(const AI::MotiveComponent& motive, AI::AppraisalKind kind, EntityID source)
-        {
-            for (const AI::Appraisal& slot : motive.ring)
-            {
-                if (slot.kind == kind && slot.source == source)
-                    return true;
-            }
-            return false;
-        }
-
-        struct MotiveTables
-        {
-            bool                   ready = false;
-            AI::MotiveTuning       tuning{};
-            AI::PersonalityCatalog personalities{};
-        };
-
-        MotiveTables& motiveTables()
-        {
-            static MotiveTables tables;
-            if (!tables.ready)
-            {
-                const bool tuningOk = AI::loadMotiveTuning(tables.tuning);
-                const bool peopleOk = AI::loadPersonalityCatalog(tables.personalities);
-                tables.ready        = tuningOk && peopleOk;
-            }
-            return tables;
-        }
-
         void noteMotive(AI::MotiveComponent& motive, AI::AppraisalKind kind, float intensity, EntityID source, bool sameSquad)
         {
-            AI::noteAppraisal(motive.ring, motive.traits, motive.needs, kind, intensity, source, sameSquad, motiveTables().tuning);
+            AI::noteAppraisal(motive.ring, motive.traits, motive.needs, kind, intensity, source, sameSquad, AI::motiveTables().tuning);
         }
 
         void finishAssistNeeds(World& world, Entity e)
@@ -109,7 +80,7 @@ namespace Dark
             AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e);
             if (!motive)
                 return;
-            const AI::MotiveTuning& tuning = motiveTables().tuning;
+            const AI::MotiveTuning& tuning = AI::motiveTables().tuning;
             AI::decaySquad(motive->needs.squad, false, true, 0.0f, tuning);
             AI::driftDuty(motive->needs.duty, false, false, true, 0.0f, tuning);
         }
@@ -398,7 +369,7 @@ namespace Dark
             return;
         AI::MotiveComponent motive;
         motive.archetype = "guard";
-        AI::traitsForArchetype(motiveTables().personalities, motive.archetype, motive.traits);
+        AI::traitsForArchetype(AI::motiveTables().personalities, motive.archetype, motive.traits);
         world.emplace<AI::MotiveComponent>(e, std::move(motive));
     }
 
@@ -571,7 +542,7 @@ namespace Dark
         if (!motive)
             return;
 
-        const AI::MotiveTuning& tuning = motiveTables().tuning;
+        const AI::MotiveTuning& tuning = AI::motiveTables().tuning;
         AI::MotiveBodySample    sample{};
         if (!AI::fillMotiveBodySample(world, v.e, sample))
             sample = {};
@@ -626,7 +597,10 @@ namespace Dark
         {
             if (slot.kind == AI::AppraisalKind::None)
                 continue;
+            // A same-frame pair shares an age. The later note carries the greater stamp.
             if (!newest || slot.age < newest->age)
+                newest = &slot;
+            else if (slot.age == newest->age && slot.stamp > newest->stamp)
                 newest = &slot;
         }
         if (newest)
@@ -2098,7 +2072,16 @@ namespace Dark
                             add += kHorrorSquadCorpse;
                         AI::noteHorror(motive->horror, motive->horrorLatch, other.id(), add);
                         // bodyFound marks the first finder. A later witness still records this corpse once.
-                        if (!ringHas(*motive, AI::AppraisalKind::BodyFound, other.id()))
+                        bool haveBody = false;
+                        for (const AI::Appraisal& slot : motive->ring)
+                        {
+                            if (slot.kind == AI::AppraisalKind::BodyFound && slot.source == other.id())
+                            {
+                                haveBody = true;
+                                break;
+                            }
+                        }
+                        if (!haveBody)
                             noteMotive(*motive, AI::AppraisalKind::BodyFound, sameSquad ? 1.0f : 0.35f, other.id(), sameSquad);
                     }
                     if (oai->bodyFound)

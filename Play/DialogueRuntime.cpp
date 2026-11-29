@@ -356,7 +356,7 @@ namespace Dark
             if (!motive)
                 return;
             const EntityID source = player.valid() ? player.id() : 0u;
-            AI::noteAppraisal(motive->ring, motive->traits, motive->needs, AI::AppraisalKind::Dialogue, 0.3f, source);
+            AI::noteAppraisal(motive->ring, motive->traits, motive->needs, AI::AppraisalKind::Dialogue, 0.3f, source, false, AI::motiveTables().tuning);
         };
 
         const DialogueEntryKind kind = chooseDialogueEntry(true, dead, alert, combat, bookmarkOk);

@@ -513,6 +513,18 @@ namespace Dark::AI
         return true;
     }
 
+    MotiveTables& motiveTables()
+    {
+        static MotiveTables tables;
+        if (!tables.ready)
+        {
+            const bool tuningOk = loadMotiveTuning(tables.tuning);
+            const bool peopleOk = loadPersonalityCatalog(tables.personalities);
+            tables.ready        = tuningOk && peopleOk;
+        }
+        return tables;
+    }
+
     bool traitsForArchetype(const PersonalityCatalog& catalog, std::string_view name, TraitVector& out)
     {
         if (const PersonalityArchetype* found = findArchetype(catalog, name))
@@ -679,6 +691,11 @@ namespace Dark::AI
         slot.kind            = kind;
         slot.intensity       = weight;
         slot.source          = source;
+        // 0 is the unsaved default, so a noted slot stays ahead of a loaded one that shares its age.
+        static uint32_t nextStamp = 0;
+        if (++nextStamp == 0)
+            ++nextStamp;
+        slot.stamp = nextStamp;
 
         const float N                                        = traits.v[static_cast<int>(TraitId::Neuroticism)];
         const float C                                        = traits.v[static_cast<int>(TraitId::Conscientiousness)];

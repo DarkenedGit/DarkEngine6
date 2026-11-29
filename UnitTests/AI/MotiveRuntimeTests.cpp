@@ -1042,3 +1042,47 @@ TEST(MotiveAppraisal, BodyFoundSetsTheRingAndDoesNotRelatchHorror)
     EXPECT_NEAR(witnessBody->intensity, 1.0f, 1.0e-4f);
     EXPECT_EQ(witnessBody->source, body.id());
 }
+
+TEST(MotiveAppraisal, SameFrameLaterNoteWinsTheColorTie)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(25.0f));
+    const Entity guard = yard.spawn(Vector3f{ 10.0f, 1.0f, 10.0f }, 1, true);
+    AI::MotiveComponent* motive = motiveOf(yard.world, guard);
+    ASSERT_NE(motive, nullptr);
+    motive->traits = {};
+    motive->needs  = {};
+    motive->horror = 0.0f;
+
+    const AI::MotiveTuning& tuning = AI::motiveTables().tuning;
+    AI::noteAppraisal(motive->ring, motive->traits, motive->needs, AI::AppraisalKind::SoundWeapon, 1.0f, 7, false, tuning);
+    AI::noteAppraisal(motive->ring, motive->traits, motive->needs, AI::AppraisalKind::Dialogue, 0.3f, 7, false, tuning);
+    AI::noteAppraisal(motive->ring, motive->traits, motive->needs, AI::AppraisalKind::LosePlayer, 0.5f, 7, false, tuning);
+    // A full ring can drop the later note into an earlier slot. Park it between the other two.
+    AI::Appraisal weapon   = motive->ring[0];
+    AI::Appraisal talk     = motive->ring[1];
+    AI::Appraisal lose     = motive->ring[2];
+    motive->ring[0]        = weapon;
+    motive->ring[1]        = lose;
+    motive->ring[2]        = talk;
+    motive->needs          = {};
+
+    yard.tick(0.0f);
+
+    const AI::Appraisal* earlier = findKind(*motive, AI::AppraisalKind::SoundWeapon);
+    const AI::Appraisal* later   = findKind(*motive, AI::AppraisalKind::LosePlayer);
+    const AI::Appraisal* last    = findKind(*motive, AI::AppraisalKind::Dialogue);
+    ASSERT_NE(earlier, nullptr);
+    ASSERT_NE(later, nullptr);
+    ASSERT_NE(last, nullptr);
+    EXPECT_FLOAT_EQ(earlier->age, later->age);
+    EXPECT_FLOAT_EQ(later->age, last->age);
+    EXPECT_GT(later->stamp, earlier->stamp);
+    EXPECT_GT(later->stamp, last->stamp);
+    const int fear = static_cast<int>(AI::AffectId::Fear);
+    EXPECT_GT(earlier->color[fear], later->color[fear]);
+    EXPECT_GT(later->color[fear], last->color[fear]);
+    EXPECT_NEAR(motive->last.fearScore, 0.15f * later->color[fear], 1.0e-4f);
+    EXPECT_FLOAT_EQ(motive->needs.safety, 0.0f);
+    EXPECT_FLOAT_EQ(yard.world.get<AiAgentComponent>(guard)->fleeLeft, 0.0f);
+}
