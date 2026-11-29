@@ -6,6 +6,7 @@
 #include "Play/DialogueBinding.h"
 #include "Play/CombatHud.h"
 #include "Play/DialogueHud.h"
+#include "Play/MotiveHud.h"
 #include "Play/LootHud.h"
 #include "Ui/SimTimeHud.h"
 #include "Ui/ImGuiGameChrome.h"
@@ -1292,6 +1293,24 @@ void EditorApp::drawPlayHud()
     {
         const QuestBanner& banner = m_questBanners.front();
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(banner.color), "%s  %s", banner.label.c_str(), banner.text.c_str());
+    }
+    ImGui::Separator();
+    {
+        MotiveHudView motive;
+        motive.world       = &world();
+        motive.debugTarget = m_selected;
+        const float motiveW = static_cast<float>(renderer().width());
+        const float motiveH = static_cast<float>(renderer().height());
+        if (motiveW > 1.0f && motiveH > 1.0f)
+        {
+            motive.cursorRay = m_camera.ScreenPointToRay(
+                static_cast<float>(input().mouseX()),
+                static_cast<float>(input().mouseY()),
+                motiveW,
+                motiveH);
+            motive.useCursor = true;
+        }
+        drawMotiveHud(motive);
     }
     ImGui::Separator();
     drawSimTimeControls(m_play, "Pause sim", nullptr, nullptr);
