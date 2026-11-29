@@ -383,7 +383,8 @@ private:
     // and Ssr publish their outputs for the lighting passes (GtaoOutput / SsrOutput,
     // Render/LightingInputs.h).
     // Gtao: compose authored*ssao for the lighting AO when enabled; on skip lighting reads MRT3
-    // (never a white SSAO tex) and AoFull is cleared to identity.
+    // (never a white SSAO tex) and AoFull is cleared to identity; without a transient heap there is no
+    // AoFull and the SSAO tile is hidden.
     void addGtaoPasses(FeatureBuilder& b, Renderer& renderer, const Camera3D& camera, const GtaoSettings& settings);
     // Ssr: trace -> upsample (-> confidence debug), Full for Lighting's t9; on skip Lighting binds
     // the dummy. env may be null.

@@ -10,7 +10,7 @@
 // Output-relative sizes can round up (SizeRounding::Ceil) for reduced-resolution targets that must
 // cover an odd output's last row/column; Floor stays the default. GTAO's half-res produce target is a
 // per-frame transient that keeps the registered target's ceil-half size, and its compose output a
-// per-frame transient at the output size.
+// per-frame transient at the output size, like its full-resolution AO.
 
 using namespace Dark::Rg;
 using namespace Dark::Rg::Test;
@@ -128,11 +128,11 @@ TEST(GtaoTransient, HalfDescReproducesTheRegisteredCeilHalfTarget)
     }
 }
 
-TEST(GtaoTransient, HalfIsNotARegisteredTarget)
+TEST(GtaoTransient, NothingIsRegistered)
 {
-    // Only the full-res targets are registered; Half has no registry storage to fall back on.
+    // Half, Full and Compose are all graph transients: the pipeline has no target API left, only names.
+    EXPECT_STREQ(GtaoPipeline::name(GtaoTarget::Full), "DE.Gtao.AoFull");
     GtaoPipeline gtao;
-    EXPECT_EQ(gtao.resource(GtaoTarget::Half), nullptr);
     EXPECT_FALSE(gtao.isValid());
 }
 
@@ -187,10 +187,69 @@ TEST(GtaoTransient, ComposeDescReproducesTheRegisteredOutputSizeTarget)
     }
 }
 
-TEST(GtaoTransient, ComposeIsNotARegisteredTarget)
+TEST(GtaoTransient, FullDescReproducesTheRegisteredOutputSizeTarget)
 {
-    // Only AoFull is registered; Compose has no registry storage or views to fall back on.
-    GtaoPipeline gtao;
-    EXPECT_EQ(gtao.resource(GtaoTarget::Compose), nullptr);
-    EXPECT_EQ(gtao.rtv(GtaoTarget::Compose).ptr, 0u);
+    const TextureDesc full = GtaoPipeline::fullDesc();
+    EXPECT_EQ(full.sizeMode, SizeMode::RelativeToOutput);
+    EXPECT_FLOAT_EQ(full.scale, 1.0f);
+    EXPECT_EQ(full.rounding, SizeRounding::Floor);
+    EXPECT_EQ(full.format, static_cast<uint32_t>(DXGI_FORMAT_R8_UNORM));
+    EXPECT_FLOAT_EQ(full.clear[0], 1.0f); // identity AO
+
+    const float      identity[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+    const TargetDesc registered  = Dark::colorTargetDesc(DXGI_FORMAT_R8_UNORM, TargetSize::OutputFloor, 1, D3D12_RESOURCE_STATE_RENDER_TARGET, identity);
+    const uint32_t   sizes[][2]  = { { 1280, 720 }, { 1281, 721 }, { 1367, 769 }, { 1920, 1080 }, { 3, 3 }, { 1, 1 }, { 2, 1 } };
+    for (const auto& s : sizes)
+    {
+        TargetExtent old{};
+        ASSERT_TRUE(resolveTargetExtent(registered, s[0], s[1], old));
+        RenderGraph g;
+        g.beginFrame(s[0], s[1]);
+        // The shape addGtaoPasses declares when GTAO runs: Upsample creates Full (and writes the
+        // history, a sink), Compose reads it, and the SSAO tile reads it.
+        TextureHandle f{};
+        pass(g, "Gtao.Upsample",
+             [&](PassBuilder& b)
+             {
+                 b.flags(PassFlags::SideEffect); // stands in for its history write
+                 f = b.write(b.create(GtaoPipeline::name(GtaoTarget::Full), GtaoPipeline::fullDesc()), Use::RenderTarget);
+             });
+        pass(g, "Gtao.Compose",
+             [&](PassBuilder& b)
+             {
+                 b.flags(PassFlags::SideEffect); // stands in for its compose write
+                 b.read(f, Use::PixelSrv);
+             });
+        ASSERT_TRUE(compiles(g)) << s[0] << "x" << s[1];
+        const ResourceInfo info = g.resourceInfo(g.findResource(GtaoPipeline::name(GtaoTarget::Full)));
+        EXPECT_EQ(info.width, old.width) << s[0] << "x" << s[1];
+        EXPECT_EQ(info.height, old.height) << s[0] << "x" << s[1];
+        EXPECT_EQ(info.lifetime, Lifetime::Transient);
+        const std::vector<BarrierRec> recs = barriersFor(g, GtaoPipeline::name(GtaoTarget::Full));
+        ASSERT_EQ(recs.size(), 2u);
+        EXPECT_EQ(recs[0].before.layout, Layout::Undefined); // Upsample writes every texel
+        EXPECT_TRUE(recs[0].discard);
+        EXPECT_EQ(recs[1].pass, g.findPass("Gtao.Compose"));
+        EXPECT_EQ(recs[1].after.layout, Layout::ShaderResource);
+    }
+}
+
+TEST(GtaoTransient, TheDisabledPathClearsFullAsATransientAndKeepsTheEntry)
+{
+    // GTAO off with a heap: the Gtao entry clears Full to identity for the SSAO tile. With no tile
+    // reading it the pass is still compiled (a side effect), as when Full was an imported sink.
+    RenderGraph g;
+    g.beginFrame(1280, 720);
+    pass(g, "Gtao",
+         [&](PassBuilder& b)
+         {
+             b.flags(PassFlags::SideEffect);
+             b.write(b.create(GtaoPipeline::name(GtaoTarget::Full), GtaoPipeline::fullDesc()), Use::RenderTarget);
+         });
+    ASSERT_TRUE(compiles(g));
+    EXPECT_NE(g.findPass("Gtao"), kNoPass);
+    const ResourceInfo info = g.resourceInfo(g.findResource(GtaoPipeline::name(GtaoTarget::Full)));
+    EXPECT_EQ(info.lifetime, Lifetime::Transient);
+    EXPECT_EQ(info.width, 1280u);
+    EXPECT_EQ(info.height, 720u);
 }

@@ -34,6 +34,7 @@ namespace
         bool             gtaoOut = true; // GTAO published its full-resolution AO
         bool             ssrOut  = true; // SSR published Full
         bool             ssrConf = true; // and ran its confidence debug
+        bool             gtaoNoHeap = false; // GTAO's no-heap path: a disabled compose and no Full
 
         Rg::RenderGraph   graph;
         FeatureFrame      features;
@@ -68,7 +69,9 @@ namespace
                              {
                                  Rg::TextureHandle full = b.graph().importTexture("DE.Gtao.Full", Rg::Test::absTex(1280, 720), fakeResource(70), Rg::Layout::ShaderResource, Rg::Layout::Undefined);
                                  Rg::Test::pass(b.graph(), "Gtao", [&](Rg::PassBuilder& pb) { full = pb.write(full, Rg::Use::RenderTarget); });
-                                 if (gtaoOut)
+                                 if (gtaoNoHeap)
+                                     b.graph().blackboard().set(GtaoOutput{ b.graph().disabledOutput("Gtao.Compose"), {} });
+                                 else if (gtaoOut)
                                      b.graph().blackboard().set(GtaoOutput{ {}, full });
                                  ao = full;
                              });
@@ -212,6 +215,34 @@ TEST(DebugTiles, WithoutPublishedOutputsTheirTilesAreSkipped)
     ASSERT_TRUE(f.added) << "the pass still draws onto the back buffer (nothing to show)";
     EXPECT_FALSE(f.tile.ao.valid());
     EXPECT_FALSE(f.tile.ssr.valid());
+}
+
+TEST(DebugTiles, WithoutTheTransientHeapTheSsaoTileIsHidden)
+{
+    // GTAO without a transient heap publishes no Full: the SSAO tile takes no slot, so the SSR tile
+    // moves into its place. With the heap the tile and its slot are unchanged.
+    TileFrame f;
+    f.tiles.ssao    = true;
+    f.tiles.ssrFull = true;
+    ASSERT_TRUE(f.run());
+    ASSERT_TRUE(f.tile.ao.valid());
+    const DebugTileRequest withHeap = shownDebugTiles(f.tiles, f.tile);
+    EXPECT_TRUE(withHeap.ssao);
+    const DebugTileLayout heapLayout = layoutDebugTiles(withHeap, 1280, 720, 100, 0, 0);
+    EXPECT_EQ(heapLayout.ao.x, 12);
+    EXPECT_EQ(heapLayout.ao.w, 100);
+    EXPECT_EQ(heapLayout.ssr.x, 12 + 100 + 8);
+
+    f.gtaoNoHeap = true;
+    ASSERT_TRUE(f.run());
+    EXPECT_FALSE(f.tile.ao.valid());
+    EXPECT_TRUE(f.tile.ssr.valid());
+    const DebugTileRequest noHeap = shownDebugTiles(f.tiles, f.tile);
+    EXPECT_FALSE(noHeap.ssao);
+    EXPECT_TRUE(noHeap.ssrFull);
+    const DebugTileLayout l = layoutDebugTiles(noHeap, 1280, 720, 100, 0, 0);
+    EXPECT_EQ(l.ao.w, 0);
+    EXPECT_EQ(l.ssr.x, 12);
 }
 
 TEST(DebugTileLayout, TheTileIsAFifthOfTheHeightWithinLimits)
