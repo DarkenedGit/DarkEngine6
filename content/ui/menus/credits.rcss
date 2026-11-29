@@ -1,0 +1,303 @@
+/* ==========================================================================
+   credits.rcss - Crisper credits screen (RmlUi 6.3)
+
+   Concept: a personnel/sequence dossier. A fixed left rail carries the file tag,
+   title, a section index (the active "locus" follows the scroll) and a base-pair
+   ladder with a DNA cutter that follows the active index item. The credits themselves scroll slowly
+   in a quiet column to its right, each section opened by a locus tag (L01..).
+   The key art sits far behind, heavily darkened and drifting.
+
+   Grid (dp @1080p, 8 dp unit; same safe area as the main menu):
+     safe area : x = 9vh (5vw below 3:2), y = 5vh
+     rail      : 480 wide  (ladder 56 + 32 gap + 392 text)
+     gutter    : 40
+     viewport  : up to 760 wide, top of screen to 14vh above the bottom
+   Scroll is driven from C++ (see README) through the data model:
+     #credits-content { top: <scroll.top>dp }  (negative = scrolled)
+   Renderer needs: same subset as the main menu (geometry, textures, scissor,
+   transform). Text fades at the viewport edges use vertical-gradient overlays.
+   ========================================================================== */
+
+body {
+	width: 100%;
+	height: 100%;
+	position: relative;
+	overflow: hidden;
+	background-color: var(--void);
+	font-family: "Barlow";
+	font-weight: 400;
+	font-size: 16dp;
+	color: var(--steel-300);
+	--safe-x: 9vh;
+	--safe-y: 5vh;
+	animation: 0.7s cubic-out fade-in;
+}
+@media (max-aspect-ratio: 3 / 2) {
+	body { --safe-x: 5vw; }
+}
+
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rise-in-a { 0%, 25% { opacity: 0; transform: translateX(-20dp); } 100% { opacity: 1; transform: translateX(0dp); } }
+@keyframes art-drift { from { transform: scale(1.0); } to { transform: scale(1.04); } }
+
+/* ---- Layers 0-1: art, dim, scrims --------------------------------------- */
+#art { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow: hidden; }
+#art-image {
+	position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+	decorator: image( "main_menu_bg.png" none cover right center );
+	transform-origin: 80% 60%;
+	animation: 24s sine-in-out infinite alternate art-drift;
+}
+/* Uniform darkening (no blur: RmlUi blur needs filter support from the renderer) */
+#dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-color: #0B1220A3; }
+
+/* Left scrim: wider and heavier than the menu's so text always sits on near-void */
+#scrim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+#scrim .s { position: absolute; top: 0; bottom: 0; }
+#scrim .s0 { left: 0;      width: 72vh;  background-color: #0B1220F2; }
+#scrim .s1 { left: 72vh;   width: 24vh;  decorator: horizontal-gradient( #0B1220F2 #0B1220D4 ); }
+#scrim .s2 { left: 96vh;   width: 28vh;  decorator: horizontal-gradient( #0B1220D4 #0B122094 ); }
+#scrim .s3 { left: 124vh;  width: 30vh;  decorator: horizontal-gradient( #0B122094 #0B122000 ); }
+#scrim-top    { position: absolute; left: 0; right: 0; top: 0;    height: 12vh; decorator: vertical-gradient( #0B1220A0 #0B122000 ); }
+#scrim-bottom { position: absolute; left: 0; right: 0; bottom: 0; height: 24vh; decorator: vertical-gradient( #0B122000 #0B1220D9 ); }
+
+.reg { position: absolute; width: 18dp; height: 18dp; }
+.reg-tl { left: var(--safe-x); top: var(--safe-y); margin-left: -28dp; margin-top: -28dp; border-left: 1dp #62758E99; border-top: 1dp #62758E99; }
+.reg-br { right: var(--safe-x); bottom: var(--safe-y); margin-right: -28dp; margin-bottom: -28dp; border-right: 1dp #62758E99; border-bottom: 1dp #62758E99; }
+
+/* ---- Layout: rail + viewport ---------------------------------------------- */
+#layout {
+	position: absolute;
+	left: var(--safe-x);
+	right: var(--safe-x);
+	top: 0;
+	bottom: 14vh;
+	display: flex;
+	flex-direction: row;
+}
+
+/* ---- Rail ------------------------------------------------------------------ */
+#rail {
+	position: relative;
+	width: 480dp;
+	height: 100%;
+	box-sizing: border-box;
+	padding-top: var(--safe-y);
+}
+
+/* Base-pair ladder: a twisting stack of rungs. Shapes only. The width classes
+   w0..w7 trace |cos| so the stack reads as a helix seen from the side. */
+#ladder {
+	position: absolute;
+	left: 0; top: var(--safe-y); bottom: 0;
+	width: 56dp;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	animation: 1.2s cubic-out fade-in;
+}
+#spine { position: absolute; left: 27dp; top: 0; bottom: 0; width: 1dp; background-color: #33445B99; }
+#spine-fill { position: absolute; left: 0; top: 0; width: 1dp; height: 0%; background-color: var(--cyan); }
+.rung {
+	box-sizing: content-box;
+	height: 3dp;
+	margin: 0 auto;
+	background-color: #33445BAA;
+	border-left: 3dp #62758E;
+	border-right: 3dp #62758E;
+}
+.rung.b { border-left-color: #8799B0; border-right-color: #8799B0; }
+.rung.c { border-left-color: #3FD0EB99; border-right-color: #3FD0EB99; }
+.rung.w0 { width: 0dp; }   .rung.w1 { width: 6dp; }  .rung.w2 { width: 12dp; } .rung.w3 { width: 18dp; }
+.rung.w4 { width: 24dp; }  .rung.w5 { width: 30dp; } .rung.w6 { width: 36dp; } .rung.w7 { width: 40dp; }
+/* ---- DNA cutter ------------------------------------------------------------------
+   A small Cas9-style clamp that straddles the ladder: two angled blades (border
+   triangles) either side of a gap, a C-shaped arm joining them, and a "slot" that
+   masks the middle of whichever rung it sits on, so the rung reads as cut. The
+   scroller moves #cutter's `top` (animated with RmlUi's own tween) so its centre
+   lines up with the active index item; .conn draws the line out to that item.
+   Orange is the single accent here. Idle: a restrained snip every 3.6 s with a
+   tiny spark. Shapes only, no text.                                              */
+@keyframes snip-top {
+	0%, 72%  { transform: translateY(0dp); }
+	80%      { transform: translateY(5dp); }
+	90%,100% { transform: translateY(0dp); }
+}
+@keyframes snip-bot {
+	0%, 72%  { transform: translateY(0dp); }
+	80%      { transform: translateY(-5dp); }
+	90%,100% { transform: translateY(0dp); }
+}
+@keyframes spark-a {
+	0%, 76%  { opacity: 0; transform: translate(0dp, 0dp); }
+	80%      { opacity: 1; transform: translate(0dp, 0dp); }
+	94%,100% { opacity: 0; transform: translate(-9dp, -7dp); }
+}
+@keyframes spark-b {
+	0%, 76%  { opacity: 0; transform: translate(0dp, 0dp); }
+	80%      { opacity: 1; transform: translate(0dp, 0dp); }
+	94%,100% { opacity: 0; transform: translate(9dp, 6dp); }
+}
+#cutter {
+	position: absolute;
+	left: 0; top: 0dp;                 /* animated from C++ */
+	width: 56dp; height: 40dp;
+	margin-top: -20dp;                 /* centre on `top` */
+	animation: 0.9s cubic-out fade-in;
+}
+#cutter .arm { position: absolute; left: 5dp; top: 7dp; width: 2dp; height: 26dp; background-color: #FF6B1FCC; }
+#cutter .jaw {
+	position: absolute; left: 16dp; width: 0dp; height: 0dp;
+	border-left: 12dp #FF6B1F00; border-right: 12dp #FF6B1F00;
+}
+#cutter .jaw-top { top: 0dp;  border-top: 13dp var(--beacon);    animation: 3.6s linear infinite snip-top; }
+#cutter .jaw-bot { bottom: 0dp; border-bottom: 13dp var(--beacon); animation: 3.6s linear infinite snip-bot; }
+/* the cut rung: a void-coloured slot over the rung's middle, with lit cut faces */
+#cutter .slot  { position: absolute; left: 17dp; top: 17dp; width: 22dp; height: 6dp; background-color: var(--void); }
+#cutter .cut   { position: absolute; top: 16dp; width: 2dp; height: 8dp; background-color: var(--beacon); }
+#cutter .cut-l { left: 15dp; }
+#cutter .cut-r { left: 39dp; }
+#cutter .spark { position: absolute; left: 27dp; top: 19dp; width: 3dp; height: 3dp; background-color: #FFB27A; opacity: 0; }
+#cutter .spark-a { animation: 3.6s linear infinite spark-a; }
+#cutter .spark-b { animation: 3.6s linear infinite spark-b; }
+/* connector from the cutter to the (slid-out) active index item, ends at its edge */
+#cutter .conn {
+	position: absolute; left: 44dp; top: 20dp; width: 64dp; height: 1dp;
+	decorator: horizontal-gradient( #FF6B1FCC #FF6B1F2E );
+}
+
+#rail-body { margin-left: 88dp; animation: 1.0s cubic-out rise-in-a; }
+#eyebrow {
+	font-size: 13dp; font-weight: 600; letter-spacing: 3dp;
+	text-transform: uppercase; color: var(--cyan);
+}
+.beacon {
+	display: inline-block; width: 6dp; height: 6dp; margin-right: 10dp;
+	border-radius: 3dp; background-color: var(--beacon); vertical-align: middle;
+}
+#title {
+	margin-top: 16dp;
+	font-family: "Barlow Condensed"; font-weight: 700;
+	font-size: 60dp; line-height: 1; letter-spacing: 5dp;
+	text-transform: uppercase; color: var(--ink);
+}
+#subtitle { margin-top: 14dp; font-size: 16dp; font-weight: 500; line-height: 1.35; color: var(--steel-400); }
+#rail-rule { position: relative; height: 3dp; margin-top: 28dp; }
+#rail-accent { position: absolute; left: 0; top: 0; width: 56dp; height: 3dp; background-color: var(--cyan); }
+#rail-line { position: absolute; left: 64dp; top: 1dp; width: 200dp; height: 1dp; decorator: horizontal-gradient( #62758E99 #62758E00 ); }
+
+/* Section index */
+#index { margin-top: 44dp; }
+.ix {
+	position: relative;
+	display: flex; flex-direction: row; align-items: center;
+	padding: 7dp 0 7dp 16dp;
+	color: #4A5B72;
+	decorator: horizontal-gradient( #3FD0EB00 #3FD0EB00 );
+	border-left: 2dp #3FD0EB00;
+	margin-left: 0dp;
+	transition: color decorator margin-left border-left-color 0.34s cubic-out;
+}
+.ix-code { width: 48dp; font-size: 13dp; font-weight: 600; letter-spacing: 2dp; }
+.ix-title {
+	flex: 1;
+	font-family: "Barlow Condensed"; font-weight: 600; font-size: 20dp;
+	letter-spacing: 2dp; text-transform: uppercase; line-height: 1.15;
+}
+.ix.active {
+	margin-left: 20dp;          /* slides out to make room for the cutter + connector */
+	color: var(--ink);
+	decorator: horizontal-gradient( #3FD0EB26 #3FD0EB00 );
+}
+.ix.active .ix-code { color: var(--cyan); }
+/* active marker: the left border colour transitions with the rest */
+.ix.active { border-left-color: var(--cyan); }
+
+/* ---- Viewport and scrolling content ----------------------------------------- */
+#viewport {
+	position: relative;
+	height: 100%;
+	flex: 1;
+	max-width: 760dp;
+	margin-left: 40dp;
+	overflow: hidden;
+	transition: opacity 0.9s cubic-out;
+}
+#credits-content { position: relative; top: 0dp; }
+#lead { height: 36vh; }
+
+#vp-fade-top    { position: absolute; left: 0; right: 0; top: 0;    height: 16vh; decorator: vertical-gradient( #0B1220FF #0B122000 ); }
+#vp-fade-bottom { position: absolute; left: 0; right: 0; bottom: 0; height: 14vh; decorator: vertical-gradient( #0B122000 #0B1220FF ); }
+
+/* Section = locus tag + track */
+.sec { margin-bottom: 104dp; }
+.sec-head { display: flex; flex-direction: row; align-items: center; margin-bottom: 30dp; }
+.sec-code {
+	padding: 2dp 10dp;
+	font-size: 13dp; font-weight: 600; letter-spacing: 2.5dp;
+	color: var(--cyan);
+	border: 1dp #3FD0EB77;
+	border-radius: 2dp;
+}
+.sec-title {
+	margin-left: 18dp;
+	font-family: "Barlow Condensed"; font-weight: 600;
+	font-size: 36dp; line-height: 1.1; letter-spacing: 4dp;
+	text-transform: uppercase; color: var(--ink);
+}
+.sec-rule { flex: 1; min-width: 24dp; height: 1dp; margin-left: 20dp; decorator: horizontal-gradient( #62758E99 #62758E00 ); }
+.sec-body { margin-left: 4dp; padding-left: 28dp; border-left: 1dp #33445B99; }
+
+.entry { display: flex; flex-direction: row; margin-bottom: 24dp; }
+.role {
+	width: 250dp; padding-right: 24dp; padding-top: 9dp;
+	font-size: 13dp; font-weight: 600; letter-spacing: 2.5dp; line-height: 1.5;
+	text-transform: uppercase; color: var(--steel-400);
+}
+.names { flex: 1; }
+.name { font-size: 28dp; font-weight: 500; line-height: 1.3; margin-bottom: 4dp; color: var(--ink); }
+
+/* Third-party notices: quieter, denser */
+.sec.compact .entry { margin-bottom: 18dp; }
+.sec.compact .role { padding-top: 3dp; font-size: 16dp; letter-spacing: 0.5dp; text-transform: none; color: var(--ink); }
+.sec.compact .name { font-size: 16dp; line-height: 1.4; margin-bottom: 2dp; color: var(--steel-300); }
+
+/* ---- End card ----------------------------------------------------------------- */
+#end-card {
+	position: absolute;
+	left: var(--safe-x); margin-left: 520dp;
+	top: 0; bottom: 14vh;
+	width: 700dp;
+	display: flex; flex-direction: column; justify-content: center;
+	opacity: 0;
+	transition: opacity 1.4s 0.5s cubic-out;
+}
+#end-mark {
+	font-family: "Barlow Condensed"; font-weight: 700;
+	font-size: 72dp; line-height: 1; letter-spacing: 10dp; color: var(--ink);
+}
+#end-rule { width: 56dp; height: 3dp; margin: 28dp 0 32dp 0; background-color: var(--cyan); }
+#end-thanks {
+	font-family: "Barlow Condensed"; font-weight: 600;
+	font-size: 44dp; line-height: 1.15; letter-spacing: 4dp;
+	text-transform: uppercase; color: var(--ink);
+}
+#end-sub { margin-top: 14dp; font-size: 20dp; font-weight: 500; line-height: 1.4; color: var(--steel-400); }
+
+.finished #end-card { opacity: 1; }
+.finished #viewport { opacity: 0; }
+
+/* ---- State chips (right side of the hint bar) ------------------------------------ */
+#state { display: flex; flex-direction: row; align-items: center; }
+.chip {
+	display: none;
+	margin-left: 12dp;
+	padding: 3dp 12dp;
+	font-size: 13dp; font-weight: 600; letter-spacing: 2.5dp;
+	text-transform: uppercase;
+	color: var(--cyan);
+	border: 1dp #3FD0EB77;
+	border-radius: 2dp;
+}
+.paused .chip-paused { display: block; }
+.fast .chip-fast { display: block; }

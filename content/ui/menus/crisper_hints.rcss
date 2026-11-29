@@ -1,0 +1,48 @@
+/* Hint bar shared by the credits page. The main menu keeps its own copy. */
+
+@keyframes hint-in { 0%, 38% { opacity: 0; } 100% { opacity: 1; } }
+
+#hint-bar {
+	position: absolute;
+	left: var(--safe-x);
+	right: var(--safe-x);
+	bottom: var(--safe-y);
+	height: 48dp;
+	display: flex;
+	flex-direction: row;
+	justify-content: space-between;
+	align-items: center;
+	animation: 1.3s cubic-out hint-in;
+}
+#hint-rule {
+	position: absolute;
+	left: 0; right: 0; top: 0; height: 1dp;
+	decorator: horizontal-gradient( #62758E99 #62758E1A );
+}
+#hints { display: flex; flex-direction: row; align-items: center; }
+.hint { display: flex; flex-direction: row; align-items: center; margin-right: 36dp; }
+.hint-label {
+	margin-left: 12dp;
+	font-size: 14dp;
+	font-weight: 500;
+	letter-spacing: 2.5dp;
+	text-transform: uppercase;
+	color: var(--steel-300);
+}
+
+.glyph { display: block; }
+.g-kb, .g-pad {
+	height: 26dp;
+	line-height: 26dp;
+	text-align: center;
+	font-size: 13dp;
+	font-weight: 600;
+	letter-spacing: 1dp;
+	text-transform: uppercase;
+	color: var(--ink);
+	border: 1dp #8799B0;
+}
+.g-kb  { display: block; min-width: 30dp; padding: 0 9dp; border-radius: 4dp; }
+.g-pad { display: none;  width: 26dp; padding: 0; border-radius: 13dp; }
+.input-gamepad .g-kb  { display: none; }
+.input-gamepad .g-pad { display: block; }

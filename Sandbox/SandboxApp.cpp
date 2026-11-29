@@ -618,10 +618,11 @@ void SandboxApp::handleRuntimeCommands(float wallDt, bool allowScale)
     if (m_hud.m_menu.visible())
     {
         window().setCursorCaptured(false);
-        if (!m_hud.m_imgui.isReady() && !m_hud.m_rml.frontActive() && !m_hud.m_rml.settingsActive())
+        if (!m_hud.m_imgui.isReady() && !m_hud.m_rml.frontActive() && !m_hud.m_rml.settingsActive() && !m_hud.m_rml.creditsActive())
             m_hud.m_menu.update(input(), renderer().width(), renderer().height());
         applyRmlFrontInput();
         applyRmlSettingsInput();
+        applyRmlCreditsInput();
         switch (m_hud.m_menu.pollResult())
         {
         case MainMenuResult::Confirm:
@@ -1982,6 +1983,7 @@ void SandboxApp::syncRmlFront()
     if (settings.show)
         fillRmlSettings(settings);
     m_hud.m_rml.presentSettings(settings);
+    m_hud.m_rml.presentCredits(m_hud.m_menu.visible() && m_hud.m_menuPage == MainMenuPage::Credits, menu.dpi);
 
     RmlPauseMenu pause;
     pause.show = m_sceneStarted && m_play.simPaused() && !m_hud.m_menu.visible() && !m_movie.blocksWorld();
@@ -2083,6 +2085,17 @@ void SandboxApp::applyRmlSettingsInput()
             savedVolume = audio().masterVolume();
     }
     if (event.back || event.cancel)
+        m_hud.m_menuPage = MainMenuPage::Front;
+}
+
+void SandboxApp::applyRmlCreditsInput()
+{
+    if (!m_hud.m_rml.creditsActive())
+        return;
+    const RmlCreditsEvent event = m_hud.m_rml.pollCredits();
+    if (m_hud.m_menu.loading())
+        return;
+    if (event.cancel)
         m_hud.m_menuPage = MainMenuPage::Front;
 }
 

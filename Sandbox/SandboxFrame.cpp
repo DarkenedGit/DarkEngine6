@@ -244,7 +244,7 @@ void SandboxFrame::render()
             app().m_hud.m_imgui.beginFrame();
         if (app().m_hud.m_imgui.isReady())
             app().m_hud.drawMainMenu();
-        else if (!app().m_hud.m_rml.frontActive() && !app().m_hud.m_rml.settingsActive())
+        else if (!app().m_hud.m_rml.frontActive() && !app().m_hud.m_rml.settingsActive() && !app().m_hud.m_rml.creditsActive())
             app().m_hud.m_menu.draw(app().renderer());
         app().m_hud.m_rml.render(app().renderer());
         if (app().m_hud.m_imgui.isReady())

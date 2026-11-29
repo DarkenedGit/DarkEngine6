@@ -154,6 +154,8 @@ void SandboxHud::drawMainMenu()
         return;
     if (m_menuPage == Dark::MainMenuPage::Settings && m_rml.settingsActive())
         return;
+    if (m_menuPage == Dark::MainMenuPage::Credits && m_rml.creditsActive())
+        return;
     float volume = app().audio().masterVolume();
     Dark::MainMenuChrome chrome;
     chrome.background   = m_menuBackgroundId;

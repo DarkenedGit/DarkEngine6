@@ -68,6 +68,12 @@ struct RmlSettingsEvent
     float masterVolume  = 1.0f;
 };
 
+// pollCredits clears cancel. Esc, B, and Back return to the front page.
+struct RmlCreditsEvent
+{
+    bool cancel = false;
+};
+
 // Sandbox pause card. show is gameplay paused with the main menu and movies out of the way.
 struct RmlPauseMenu
 {
@@ -116,6 +122,10 @@ public:
     // return to the front page; they do not quit.
     void presentSettings(const RmlSettingsMenu& menu);
 
+    // Loads ui/menus/credits.rml on init. Hold Space or RB to speed the scroll. Enter or X pauses it.
+    // Esc, B, and Back return to the front page. They do not quit.
+    void presentCredits(bool show, float dpi);
+
     // Loads ui/menus/pause.rml on init. Modal, with the same open transition as the other pages.
     // This card does not capture keys or the pointer: fly cam, mouse look, and F3 stay live.
     // Up and down arrows and the D-pad move between Resume and Step. Enter and A activate.
@@ -125,21 +135,23 @@ public:
     // The document stays pointer-events: none and does not capture input.
     void presentStealth(const RmlStealthHud& hud);
 
-    // Esc, B, and Back while the front page or settings page is up set cancel and ateCancel for this
-    // frame so that key does not also quit or pause. A, Enter, and a click set activate.
+    // Esc, B, and Back while the front page, settings page, or credits page is up set cancel and
+    // ateCancel for this frame so that key does not also quit or pause. A, Enter, and a click set activate.
     void update(Dark::Renderer& renderer, Dark::Input& input, bool imguiMouse, bool imguiKeyboard, float dt);
     void render(Dark::Renderer& renderer);
 
     RmlFrontEvent pollFront();
     RmlSettingsEvent pollSettings();
+    RmlCreditsEvent pollCredits();
     RmlPauseEvent pollPause();
 
     bool ready() const { return m_ready; }
     bool frontActive() const;
     bool settingsActive() const;
+    bool creditsActive() const;
     bool pauseActive() const;
     bool stealthActive() const;
-    // Front page, settings, and an open Rml debugger. The pause card and the stealth HUD leave
+    // Front page, settings, credits, and an open Rml debugger. The pause card and the stealth HUD leave
     // this false while the debugger is closed. Grave (`) toggles the debugger menu.
     bool capturesInput() const { return m_nav || m_mouseOver || m_debugOpen; }
     bool ateCancel() const { return m_ateCancel; }
@@ -161,6 +173,13 @@ private:
     void focusFirstLevel();
     void noteMenuDevice(const Dark::Input& input, bool mouseMoved);
     void loadSettings();
+    void loadCredits();
+    bool bindCreditsModel();
+    void dirtyCreditsVariable(const char* name);
+    void tickCredits(const Dark::Input& input, float dt, bool allowWheel);
+    void measureCredits();
+    void placeCreditsCutter();
+    void resetCreditsScroll();
     void loadPause();
     void loadStealth();
     void dirtyStealth();
@@ -183,9 +202,10 @@ private:
     void applyUiWatch();
     bool reloadFrontDocument();
     bool reloadSettingsDocument();
+    bool reloadCreditsDocument();
     bool reloadPauseDocument();
     bool reloadStealthDocument();
-    void reloadUiStyles(bool skipFront, bool skipSettings, bool skipPause, bool skipStealth);
+    void reloadUiStyles(bool skipFront, bool skipSettings, bool skipPause, bool skipStealth, bool skipCredits);
     // True when the debugger menu or one of its panels is visible. The hook document does not count.
     bool debuggerOpen() const;
 

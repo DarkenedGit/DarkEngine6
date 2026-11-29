@@ -54,6 +54,7 @@ private:
     void syncRmlFront();
     void applyRmlFrontInput();
     void applyRmlSettingsInput();
+    void applyRmlCreditsInput();
     void applyRmlPauseInput();
     // Terrain, pawns, and the save baseline. From onInit when the menu is skipped,
     // or from a menu confirm. After the splash, confirm returns and onUpdate

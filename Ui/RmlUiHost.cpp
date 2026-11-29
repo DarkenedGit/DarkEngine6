@@ -34,6 +34,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -2570,6 +2571,46 @@ namespace
             return "Settings";
         if (input == "[menu.credits]")
             return "Credits";
+        if (input == "[credits.file_tag]")
+            return "SEQ 01";
+        if (input == "[credits.title]")
+            return "Credits";
+        if (input == "[credits.subtitle]")
+            return "DarkEngine6";
+        if (input == "[credits.thanks]")
+            return "Thank you";
+        if (input == "[credits.thanks_sub]")
+            return "Edited to survive";
+        if (input == "[credits.paused]")
+            return "Paused";
+        if (input == "[credits.fast]")
+            return "Fast";
+        if (input == "[credits.sec.engine]")
+            return "Engine";
+        if (input == "[credits.sec.type]")
+            return "Type";
+        if (input == "[credits.sec.libraries]")
+            return "Libraries";
+        if (input == "[credits.role.project]")
+            return "Project";
+        if (input == "[credits.role.shell]")
+            return "Play shell";
+        if (input == "[credits.role.type]")
+            return "Typefaces";
+        if (input == "[credits.role.license]")
+            return "License";
+        if (input == "[hint.speed_up]")
+            return "Speed up";
+        if (input == "[hint.pause]")
+            return "Pause";
+        if (input == "[input.key.fast]")
+            return "Space";
+        if (input == "[input.key.pause]")
+            return "Enter";
+        if (input == "[input.pad.fast]")
+            return "RB";
+        if (input == "[input.pad.pause]")
+            return "X";
         if (input == "[menu.quit]")
             return "Quit";
         if (input == "[menu.save.playtime]")
@@ -2913,6 +2954,40 @@ namespace
         bool gamepad = false;
     };
 
+    struct CreditEntry
+    {
+        Rml::String              role;
+        Rml::Vector<Rml::String> names;
+    };
+
+    struct CreditSection
+    {
+        Rml::String                code;
+        Rml::String                title;
+        bool                       compact = false;
+        Rml::Vector<CreditEntry>   entries;
+    };
+
+    struct CreditScroll
+    {
+        float top      = 0.0f;
+        float progress = 0.0f;
+        int   section  = 0;
+        bool  paused   = false;
+        bool  fast     = false;
+        bool  finished = false;
+    };
+
+    CreditEntry creditLine(const char* role, std::initializer_list<const char*> names)
+    {
+        CreditEntry entry;
+        entry.role = role;
+        entry.names.reserve(names.size());
+        for (const char* name : names)
+            entry.names.emplace_back(name);
+        return entry;
+    }
+
 } // namespace
 
 struct RmlUiHost::Impl
@@ -2937,9 +3012,17 @@ struct RmlUiHost::Impl
     MenuSave              menuSave;
     MenuBuild             menuBuild;
     MenuInput             menuInput;
+    MenuInput             creditInput;
+    CreditScroll          creditScroll;
+    Rml::Vector<CreditSection> creditSections;
+    bool                  creditsCancel = false;
+    float                 creditsMaxScroll = 0.0f;
+    float                 creditsCutterY   = 0.0f;
+    bool                  creditsCutterPlaced = false;
     Rml::Context*         context     = nullptr;
     Rml::ElementDocument* document    = nullptr;
     Rml::ElementDocument* settings    = nullptr;
+    Rml::ElementDocument* credits     = nullptr;
     Rml::ElementDocument* pause       = nullptr;
     Rml::ElementDocument* stealth     = nullptr;
     Rml::ElementDocument* levels      = nullptr;
@@ -2947,6 +3030,8 @@ struct RmlUiHost::Impl
     bool                  initialised     = false;
     bool                  frontFailed     = false;
     bool                  settingsFailed  = false;
+    bool                  creditsFailed   = false;
+    bool                  creditsModel    = false;
     bool                  pauseFailed     = false;
     bool                  stealthFailed   = false;
     bool                  armOpen         = false;
@@ -3273,7 +3358,7 @@ void RmlUiHost::focusFirstLevel()
 
 void RmlUiHost::noteMenuDevice(const Dark::Input& input, bool mouseMoved)
     {
-        if (!m_impl->menuModel)
+        if (!m_impl->menuModel && !m_impl->creditsModel)
             return;
         const Dark::GamepadButton pads[] = {
             Dark::GamepadButton::A,     Dark::GamepadButton::B,          Dark::GamepadButton::X,           Dark::GamepadButton::Y,
@@ -3310,10 +3395,20 @@ void RmlUiHost::noteMenuDevice(const Dark::Input& input, bool mouseMoved)
             next = false;
         else if (pad && desk)
             next = padEdge || !mouseMoved;
-        if (next == m_impl->menuInput.gamepad)
+        const bool sameMenu = !m_impl->menuModel || next == m_impl->menuInput.gamepad;
+        const bool sameCredit = !m_impl->creditsModel || next == m_impl->creditInput.gamepad;
+        if (sameMenu && sameCredit)
             return;
-        m_impl->menuInput.gamepad = next;
-        dirtyMenuVariable("input");
+        if (m_impl->menuModel && m_impl->menuInput.gamepad != next)
+        {
+            m_impl->menuInput.gamepad = next;
+            dirtyMenuVariable("input");
+        }
+        if (m_impl->creditsModel && m_impl->creditInput.gamepad != next)
+        {
+            m_impl->creditInput.gamepad = next;
+            dirtyCreditsVariable("input");
+        }
 }
 
 void RmlUiHost::focusFrontSelection()
@@ -3530,6 +3625,265 @@ void RmlUiHost::loadSettings()
     m_impl->settings->AddEventListener("click", &m_impl->settingsListener);
     m_impl->settings->AddEventListener("change", &m_impl->settingsListener);
     DE_LOG_INFO("RmlUi settings menu ready");
+}
+
+void RmlUiHost::dirtyCreditsVariable(const char* name)
+{
+    if (!m_impl || !m_impl->context || !m_impl->creditsModel || !name)
+        return;
+    Rml::DataModelConstructor ctor = m_impl->context->GetDataModel("credits");
+    if (!ctor)
+        return;
+    ctor.GetModelHandle().DirtyVariable(name);
+}
+
+void RmlUiHost::resetCreditsScroll()
+{
+    m_impl->creditScroll.top      = 0.0f;
+    m_impl->creditScroll.progress = 0.0f;
+    m_impl->creditScroll.section  = 0;
+    m_impl->creditScroll.paused   = false;
+    m_impl->creditScroll.fast     = false;
+    m_impl->creditScroll.finished = false;
+    m_impl->creditsMaxScroll      = 0.0f;
+    m_impl->creditsCutterY        = 0.0f;
+    m_impl->creditsCutterPlaced   = false;
+    dirtyCreditsVariable("scroll");
+}
+
+bool RmlUiHost::bindCreditsModel()
+{
+    if (!m_impl || !m_impl->context || m_impl->creditsModel)
+        return m_impl && m_impl->creditsModel;
+    Rml::DataModelConstructor ctor = m_impl->context->CreateDataModel("credits");
+    if (!ctor)
+    {
+        DE_LOG_WARN("RmlUi: credits data model failed");
+        return false;
+    }
+
+    bool ok = ctor.RegisterArray<Rml::Vector<Rml::String>>();
+    if (auto entry = ctor.RegisterStruct<CreditEntry>())
+    {
+        ok = entry.RegisterMember("role", &CreditEntry::role) && entry.RegisterMember("names", &CreditEntry::names) && ok;
+    }
+    else
+        ok = false;
+    ok = ctor.RegisterArray<Rml::Vector<CreditEntry>>() && ok;
+    if (auto section = ctor.RegisterStruct<CreditSection>())
+    {
+        ok = section.RegisterMember("code", &CreditSection::code) && section.RegisterMember("title", &CreditSection::title)
+            && section.RegisterMember("compact", &CreditSection::compact) && section.RegisterMember("entries", &CreditSection::entries) && ok;
+    }
+    else
+        ok = false;
+    ok = ctor.RegisterArray<Rml::Vector<CreditSection>>() && ok;
+    if (auto scroll = ctor.RegisterStruct<CreditScroll>())
+    {
+        ok = scroll.RegisterMember("top", &CreditScroll::top) && scroll.RegisterMember("progress", &CreditScroll::progress)
+            && scroll.RegisterMember("section", &CreditScroll::section) && scroll.RegisterMember("paused", &CreditScroll::paused)
+            && scroll.RegisterMember("fast", &CreditScroll::fast) && scroll.RegisterMember("finished", &CreditScroll::finished) && ok;
+    }
+    else
+        ok = false;
+
+    // MenuInput is already registered on the main menu model. Types are context-wide.
+    ok = ctor.Bind("sections", &m_impl->creditSections) && ctor.Bind("scroll", &m_impl->creditScroll) && ctor.Bind("input", &m_impl->creditInput) && ok;
+    ok = ctor.BindEventCallback("credits_keydown", [](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&) {}) && ok;
+    ok = ctor.BindEventCallback("credits_keyup", [](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&) {}) && ok;
+    if (!ok)
+    {
+        DE_LOG_WARN("RmlUi: credits data bind failed");
+        return false;
+    }
+
+    m_impl->creditSections.clear();
+    CreditSection engine;
+    engine.code  = "L01";
+    engine.title = "[credits.sec.engine]";
+    engine.entries.push_back(creditLine("[credits.role.project]", { "DarkEngine6" }));
+    engine.entries.push_back(creditLine("[credits.role.shell]", { "Sandbox" }));
+    m_impl->creditSections.push_back(std::move(engine));
+
+    CreditSection type;
+    type.code  = "L02";
+    type.title = "[credits.sec.type]";
+    type.entries.push_back(creditLine("[credits.role.type]", { "Barlow", "Barlow Condensed", "Roboto" }));
+    type.entries.push_back(creditLine("[credits.role.license]", { "SIL Open Font License 1.1", "Apache License 2.0" }));
+    m_impl->creditSections.push_back(std::move(type));
+
+    CreditSection libraries;
+    libraries.code    = "L03";
+    libraries.title   = "[credits.sec.libraries]";
+    libraries.compact = true;
+    libraries.entries.push_back(creditLine("RmlUi", { "6.3", "MIT" }));
+    libraries.entries.push_back(creditLine("Dear ImGui", { "1.91.8 docking", "MIT" }));
+    libraries.entries.push_back(creditLine("FreeType", { "2.13.3", "FreeType License" }));
+    libraries.entries.push_back(creditLine("Box3D", { "0.1.0", "MIT" }));
+    libraries.entries.push_back(creditLine("Box2D", { "3.2.0", "MIT" }));
+    libraries.entries.push_back(creditLine("cgltf", { "1.14", "MIT" }));
+    libraries.entries.push_back(creditLine("nlohmann/json", { "3.12.0", "MIT" }));
+    libraries.entries.push_back(creditLine("D3D12 Memory Allocator", { "3.3.0", "MIT" }));
+    libraries.entries.push_back(creditLine("DirectX 12 Agility SDK", { "1.620.2" }));
+    libraries.entries.push_back(creditLine("DXC", { "1.9.2609.5" }));
+    m_impl->creditSections.push_back(std::move(libraries));
+
+    m_impl->creditsModel = true;
+    dirtyCreditsVariable("sections");
+    dirtyCreditsVariable("scroll");
+    dirtyCreditsVariable("input");
+    return true;
+}
+
+void RmlUiHost::loadCredits()
+{
+    if (!m_impl || !m_impl->context || m_impl->credits || m_impl->creditsFailed)
+        return;
+    if (!m_impl->creditsModel && !bindCreditsModel())
+    {
+        m_impl->creditsFailed = true;
+        return;
+    }
+    m_impl->credits = m_impl->context->LoadDocument("ui/menus/credits.rml");
+    if (!m_impl->credits)
+    {
+        m_impl->creditsFailed = true;
+        DE_LOG_WARN("RmlUi: credits document failed to load (ui/menus/credits.rml)");
+        return;
+    }
+    DE_LOG_INFO("RmlUi credits ready");
+}
+
+void RmlUiHost::tickCredits(const Dark::Input& input, float dt, bool allowWheel)
+{
+    if (!m_impl->credits || !m_impl->credits->IsVisible() || !m_impl->creditsModel)
+        return;
+
+    CreditScroll& scroll    = m_impl->creditScroll;
+    const bool    wasPaused = scroll.paused;
+    const bool    fast      = input.keyDown(Dark::Key::Space) || input.buttonDown(Dark::GamepadButton::RightShoulder);
+    if (input.keyPressed(Dark::Key::Enter) || input.buttonPressed(Dark::GamepadButton::X))
+        scroll.paused = !scroll.paused;
+
+    float top = scroll.top;
+    if (!scroll.paused && !scroll.finished)
+        top -= (fast ? 160.0f : 36.0f) * dt;
+    if (allowWheel)
+        top += input.mouseWheel() * 70.0f;
+
+    const float maxScroll = m_impl->creditsMaxScroll;
+    if (top > 0.0f)
+        top = 0.0f;
+    if (maxScroll > 0.0f && top < -maxScroll)
+        top = -maxScroll;
+
+    bool finished = scroll.finished;
+    if (maxScroll <= 1.0f)
+        finished = false;
+    else if (top <= -maxScroll + 0.5f)
+        finished = true;
+    else if (top > -maxScroll + 1.0f)
+        finished = false;
+
+    float progress = 0.0f;
+    if (maxScroll > 1.0f)
+        progress = -top / maxScroll;
+    if (progress < 0.0f)
+        progress = 0.0f;
+    if (progress > 1.0f)
+        progress = 1.0f;
+
+    const bool changed = fast != scroll.fast || finished != scroll.finished || top != scroll.top || progress != scroll.progress || scroll.paused != wasPaused;
+    scroll.fast      = fast;
+    scroll.finished  = finished;
+    scroll.top       = top;
+    scroll.progress  = progress;
+    if (changed)
+        dirtyCreditsVariable("scroll");
+}
+
+void RmlUiHost::placeCreditsCutter()
+{
+    if (!m_impl->credits)
+        return;
+    Rml::Element* ladder = m_impl->credits->GetElementById("ladder");
+    Rml::Element* index  = m_impl->credits->GetElementById("index");
+    Rml::Element* cutter = m_impl->credits->GetElementById("cutter");
+    if (!ladder || !index || !cutter)
+        return;
+
+    const float ladderY = ladder->GetAbsoluteOffset(Rml::BoxArea::Border).y;
+    int         seen    = 0;
+    Rml::Element* item  = nullptr;
+    const int count = index->GetNumChildren();
+    for (int i = 0; i < count; ++i)
+    {
+        Rml::Element* child = index->GetChild(i);
+        if (!child || !child->IsClassSet("ix") || child->GetAttribute("data-for"))
+            continue;
+        if (seen == m_impl->creditScroll.section)
+        {
+            item = child;
+            break;
+        }
+        ++seen;
+    }
+    if (!item)
+        return;
+
+    const float center = item->GetAbsoluteOffset(Rml::BoxArea::Border).y - ladderY + item->GetOffsetHeight() * 0.5f;
+    if (!m_impl->creditsCutterPlaced)
+    {
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%.2fpx", static_cast<double>(center));
+        cutter->SetProperty("top", buf);
+        m_impl->creditsCutterPlaced = true;
+        m_impl->creditsCutterY      = center;
+        return;
+    }
+    const float delta = center - m_impl->creditsCutterY;
+    if ((delta < 0.0f ? -delta : delta) <= 0.5f)
+        return;
+    cutter->Animate("top", Rml::Property(center, Rml::Unit::PX), 0.34f, Rml::Tween(Rml::Tween::Cubic, Rml::Tween::Out), 1, false);
+    m_impl->creditsCutterY = center;
+}
+
+void RmlUiHost::measureCredits()
+{
+    if (!m_impl->credits || !m_impl->credits->IsVisible())
+        return;
+    Rml::Element* content  = m_impl->credits->GetElementById("credits-content");
+    Rml::Element* viewport = m_impl->credits->GetElementById("viewport");
+    if (!content || !viewport)
+        return;
+
+    const float dpi = m_impl->dpi > 0.1f ? m_impl->dpi : 1.0f;
+    float       span = (content->GetOffsetHeight() - viewport->GetOffsetHeight()) / dpi;
+    if (span < 0.0f)
+        span = 0.0f;
+    m_impl->creditsMaxScroll = span;
+
+    const float mark = viewport->GetAbsoluteOffset(Rml::BoxArea::Border).y + viewport->GetOffsetHeight() * 0.42f;
+    int         section = 0;
+    int         seen    = 0;
+    const int   count   = content->GetNumChildren();
+    for (int i = 0; i < count; ++i)
+    {
+        Rml::Element* child = content->GetChild(i);
+        if (!child || !child->IsClassSet("sec") || child->GetAttribute("data-for"))
+            continue;
+        if (child->GetAbsoluteOffset(Rml::BoxArea::Border).y <= mark)
+            section = seen;
+        ++seen;
+    }
+    if (seen > 0 && section >= seen)
+        section = seen - 1;
+    if (section != m_impl->creditScroll.section)
+    {
+        m_impl->creditScroll.section = section;
+        dirtyCreditsVariable("scroll");
+    }
+    placeCreditsCutter();
 }
 
 void RmlUiHost::loadPause()
@@ -3767,6 +4121,7 @@ bool RmlUiHost::init(Dark::Renderer& renderer)
     loadFace("fonts/BarlowCondensed-SemiBold.ttf", "Barlow Condensed", 600);
     loadFace("fonts/BarlowCondensed-Bold.ttf", "Barlow Condensed", 700);
     bindMainMenuModel();
+    loadCredits();
 
     loadSettings();
     loadPause();
@@ -3801,6 +4156,7 @@ void RmlUiHost::shutdown(Dark::Renderer& renderer)
         m_impl->context  = nullptr;
         m_impl->document = nullptr;
         m_impl->settings = nullptr;
+        m_impl->credits  = nullptr;
         m_impl->pause    = nullptr;
         m_impl->stealth  = nullptr;
         m_impl->levels   = nullptr;
@@ -3831,7 +4187,9 @@ void RmlUiHost::presentFront(const RmlFrontMenu& menu)
     m_impl->events.selectedId = menu.selectedId;
     if (!menu.show)
     {
-        if (!(m_impl->settings && m_impl->settings->IsVisible()))
+        const bool settingsUp = m_impl->settings && m_impl->settings->IsVisible();
+        const bool creditsUp  = m_impl->credits && m_impl->credits->IsVisible();
+        if (!settingsUp && !creditsUp)
             m_nav = false;
         hideLevelList();
         if (m_impl->document && m_impl->document->IsVisible())
@@ -3947,7 +4305,9 @@ void RmlUiHost::presentSettings(const RmlSettingsMenu& menu)
             m_impl->settings->Hide();
         }
         m_impl->armSettings = false;
-        if (!(m_impl->document && m_impl->document->IsVisible()))
+        const bool frontUp   = m_impl->document && m_impl->document->IsVisible();
+        const bool creditsUp = m_impl->credits && m_impl->credits->IsVisible();
+        if (!frontUp && !creditsUp)
             m_nav = false;
         return;
     }
@@ -4011,6 +4371,58 @@ void RmlUiHost::presentSettings(const RmlSettingsMenu& menu)
 bool RmlUiHost::settingsActive() const
 {
     return m_ready && m_impl && m_impl->settings && m_impl->settings->IsVisible();
+}
+
+void RmlUiHost::presentCredits(bool show, float dpi)
+{
+    if (!m_ready || !m_impl || !m_impl->context)
+        return;
+    if (!show)
+    {
+        if (m_impl->credits && m_impl->credits->IsVisible())
+            m_impl->credits->Hide();
+        const bool frontUp    = m_impl->document && m_impl->document->IsVisible();
+        const bool settingsUp = m_impl->settings && m_impl->settings->IsVisible();
+        if (!frontUp && !settingsUp)
+            m_nav = false;
+        return;
+    }
+
+    loadCredits();
+    if (!m_impl->credits)
+        return;
+
+    const float scale = dpi > 0.1f ? dpi : 1.0f;
+    const float delta = scale - m_impl->dpi;
+    if (delta > 0.01f || delta < -0.01f)
+    {
+        m_impl->context->SetDensityIndependentPixelRatio(scale);
+        m_impl->dpi = scale;
+    }
+    if (!m_impl->credits->IsVisible())
+    {
+        resetCreditsScroll();
+        m_impl->creditsCutterPlaced = false;
+        m_impl->credits->Show(Rml::ModalFlag::None, Rml::FocusFlag::None, Rml::ScrollFlag::None);
+        m_impl->context->Update();
+        m_impl->suppressCancel = true;
+    }
+    m_nav = true;
+}
+
+bool RmlUiHost::creditsActive() const
+{
+    return m_ready && m_impl && m_impl->credits && m_impl->credits->IsVisible();
+}
+
+RmlCreditsEvent RmlUiHost::pollCredits()
+{
+    RmlCreditsEvent event;
+    if (!m_impl)
+        return event;
+    event.cancel = m_impl->creditsCancel;
+    m_impl->creditsCancel = false;
+    return event;
 }
 
 RmlSettingsEvent RmlUiHost::pollSettings()
@@ -4300,6 +4712,7 @@ void RmlUiHost::applyUiWatch()
     bool skipSettings = false;
     bool skipPause = false;
     bool skipStealth = false;
+    bool skipCredits = false;
     for (const std::string& path : rml)
     {
         if (equalsIgnoreCase(path, "ui/menus/main_menu.rml") || (!m_impl->frontPath.empty() && equalsIgnoreCase(path, m_impl->frontPath)))
@@ -4326,6 +4739,8 @@ void RmlUiHost::applyUiWatch()
         }
         else if (equalsIgnoreCase(path, "ui/menus/settings.rml"))
             skipSettings = reloadSettingsDocument();
+        else if (equalsIgnoreCase(path, "ui/menus/credits.rml"))
+            skipCredits = reloadCreditsDocument();
         else if (equalsIgnoreCase(path, "ui/menus/pause.rml"))
             skipPause = reloadPauseDocument();
         else if (equalsIgnoreCase(path, "ui/hud/stealth.rml"))
@@ -4333,7 +4748,7 @@ void RmlUiHost::applyUiWatch()
     }
     if (rcss.empty())
         return;
-    reloadUiStyles(skipFront, skipSettings, skipPause, skipStealth);
+    reloadUiStyles(skipFront, skipSettings, skipPause, skipStealth, skipCredits);
     for (const std::string& path : rcss)
         DE_LOG_INFO("RmlUi reload style: {}", path);
 }
@@ -4473,6 +4888,37 @@ bool RmlUiHost::reloadSettingsDocument()
     return true;
 }
 
+bool RmlUiHost::reloadCreditsDocument()
+{
+    if (!m_impl || !m_impl->context)
+        return false;
+    if (!m_impl->credits && !m_impl->creditsFailed)
+        return false;
+
+    const bool visible = m_impl->credits && m_impl->credits->IsVisible();
+    if (m_impl->credits)
+    {
+        m_impl->credits->Show(Rml::ModalFlag::None, Rml::FocusFlag::None, Rml::ScrollFlag::None);
+        m_impl->credits->Close();
+        m_impl->credits = nullptr;
+    }
+    m_impl->creditsFailed       = false;
+    m_impl->creditsCutterPlaced = false;
+    loadCredits();
+    if (!m_impl->credits)
+    {
+        DE_LOG_WARN("RmlUi reload document failed: ui/menus/credits.rml");
+        return true;
+    }
+    DE_LOG_INFO("RmlUi reload document: ui/menus/credits.rml");
+    if (visible)
+    {
+        m_impl->credits->Show(Rml::ModalFlag::None, Rml::FocusFlag::None, Rml::ScrollFlag::None);
+        m_impl->suppressCancel = true;
+    }
+    return true;
+}
+
 bool RmlUiHost::reloadPauseDocument()
 {
     if (!m_impl || !m_impl->context)
@@ -4577,7 +5023,7 @@ bool RmlUiHost::reloadStealthDocument()
     return true;
 }
 
-void RmlUiHost::reloadUiStyles(bool skipFront, bool skipSettings, bool skipPause, bool skipStealth)
+void RmlUiHost::reloadUiStyles(bool skipFront, bool skipSettings, bool skipPause, bool skipStealth, bool skipCredits)
 {
     if (!m_impl)
         return;
@@ -4589,6 +5035,8 @@ void RmlUiHost::reloadUiStyles(bool skipFront, bool skipSettings, bool skipPause
         m_impl->pause->ReloadStyleSheet();
     if (!skipStealth && m_impl->stealth)
         m_impl->stealth->ReloadStyleSheet();
+    if (!skipCredits && m_impl->credits)
+        m_impl->credits->ReloadStyleSheet();
     if (m_impl->levels)
         m_impl->levels->ReloadStyleSheet();
 }
@@ -4643,13 +5091,14 @@ void RmlUiHost::update(Dark::Renderer& renderer, Dark::Input& input, bool imguiM
 
     const bool front    = m_impl->document && m_impl->document->IsVisible();
     const bool settings = m_impl->settings && m_impl->settings->IsVisible();
+    const bool credits  = m_impl->credits && m_impl->credits->IsVisible();
     const bool pause    = m_impl->pause && m_impl->pause->IsVisible();
     const bool stealth  = m_impl->stealth && m_impl->stealth->IsVisible();
     const bool loading  = settings ? m_impl->settingsEvents.loading : m_impl->events.loading;
     const int  mods     = keyModifiers(input);
     m_impl->events.hoverId.clear();
     m_impl->pauseEvents.hoverId.clear();
-    m_nav = front || settings;
+    m_nav = front || settings || credits;
 
     if (imguiMouse)
     {
@@ -4660,7 +5109,7 @@ void RmlUiHost::update(Dark::Renderer& renderer, Dark::Input& input, bool imguiM
     else
     {
         const bool outside = m_impl->context->ProcessMouseMove(input.mouseX(), input.mouseY(), mods);
-        const bool menu    = front || settings;
+        const bool menu    = front || settings || credits;
         m_mouseOver        = menu && !outside;
         if ((menu && !loading) || pause || m_debugOpen)
         {
@@ -4673,7 +5122,7 @@ void RmlUiHost::update(Dark::Renderer& renderer, Dark::Input& input, bool imguiM
                     m_impl->context->ProcessMouseButtonUp(i, mods);
             }
             const float wheel = input.mouseWheel();
-            if (wheel != 0.0f)
+            if (wheel != 0.0f && !credits)
                 m_impl->context->ProcessMouseWheel(Rml::Vector2f(0.0f, -wheel), mods);
             const bool mouseMoved = input.mouseDeltaX() != 0.0 || input.mouseDeltaY() != 0.0;
             if (front && mouseMoved && !m_impl->events.hoverId.empty())
@@ -4697,7 +5146,7 @@ void RmlUiHost::update(Dark::Renderer& renderer, Dark::Input& input, bool imguiM
 
     const bool suppress = m_impl->suppressCancel;
     m_impl->suppressCancel = false;
-    const bool cancel = (front || settings) && !loading && !suppress && !imguiKeyboard
+    const bool cancel = (front || settings || credits) && !loading && !suppress && !imguiKeyboard
         && (input.keyPressed(Dark::Key::Escape) || input.buttonPressed(Dark::GamepadButton::B) || input.buttonPressed(Dark::GamepadButton::Back));
     if (m_impl->armOpen && front)
     {
@@ -4732,6 +5181,8 @@ void RmlUiHost::update(Dark::Renderer& renderer, Dark::Input& input, bool imguiM
         m_impl->scrollAxis.clear();
         if (settings)
             m_impl->settingsEvents.cancel = true;
+        else if (credits)
+            m_impl->creditsCancel = true;
         else
             m_impl->events.cancel = true;
         m_ateCancel = true;
@@ -4751,6 +5202,13 @@ void RmlUiHost::update(Dark::Renderer& renderer, Dark::Input& input, bool imguiM
         forwardMenuKeys(m_impl->context, input, mods);
         m_impl->direction.tick(m_impl->context, mods, desired, dt);
     }
+    else if (credits && !loading && !imguiKeyboard)
+    {
+        m_impl->direction.clear(m_impl->context, mods);
+        m_impl->volumeAxis.clear();
+        m_impl->scrollAxis.clear();
+        tickCredits(input, dt, !imguiMouse);
+    }
     else if (pause && !imguiKeyboard)
     {
         m_impl->volumeAxis.clear();
@@ -4766,7 +5224,7 @@ void RmlUiHost::update(Dark::Renderer& renderer, Dark::Input& input, bool imguiM
         m_impl->scrollAxis.clear();
     }
 
-    if (front)
+    if (front || credits)
         noteMenuDevice(input, input.mouseDeltaX() != 0.0 || input.mouseDeltaY() != 0.0);
     m_impl->context->Update();
     if (m_impl->armLevels)
@@ -4781,6 +5239,8 @@ void RmlUiHost::update(Dark::Renderer& renderer, Dark::Input& input, bool imguiM
     }
     else
         m_impl->events.focusId.clear();
+    if (credits)
+        measureCredits();
 }
 
 void RmlUiHost::render(Dark::Renderer& renderer)
@@ -4789,9 +5249,10 @@ void RmlUiHost::render(Dark::Renderer& renderer)
         return;
     const bool frontOn    = m_impl->document && m_impl->document->IsVisible();
     const bool settingsOn = m_impl->settings && m_impl->settings->IsVisible();
+    const bool creditsOn  = m_impl->credits && m_impl->credits->IsVisible();
     const bool pauseOn    = m_impl->pause && m_impl->pause->IsVisible();
     const bool stealthOn  = m_impl->stealth && m_impl->stealth->IsVisible();
-    if (!frontOn && !settingsOn && !pauseOn && !stealthOn && !m_debugOpen)
+    if (!frontOn && !settingsOn && !creditsOn && !pauseOn && !stealthOn && !m_debugOpen)
         return;
     m_impl->render.setRenderer(&renderer);
     m_impl->render.begin(renderer);
