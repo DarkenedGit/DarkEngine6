@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "archetypes": {
+    "guard": {
+      "openness": 0,
+      "conscientiousness": 0.15,
+      "extraversion": 0,
+      "agreeableness": 0.1,
+      "neuroticism": 0
+    },
+    "guard_nervous": {
+      "openness": 0.1,
+      "conscientiousness": -0.1,
+      "extraversion": -0.2,
+      "agreeableness": 0,
+      "neuroticism": 0.85
+    },
+    "guard_baton": {
+      "openness": -0.1,
+      "conscientiousness": 0.85,
+      "extraversion": 0.35,
+      "agreeableness": 0.2,
+      "neuroticism": -0.45
+    }
+  }
+}
