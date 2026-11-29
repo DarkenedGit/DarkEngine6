@@ -141,6 +141,7 @@ struct CoreAutoExposure
     AutoExposureResult*         result      = nullptr;
     const AutoExposureSettings* settings    = nullptr;
     float                       envExposure = 1.0f;
+    float                       expected    = 0.0f; // expected metered luminance at this time of day; <= 0 holds the correction
     float                       dt          = 0.0f;
     bool                        hold        = false;
 };

@@ -234,12 +234,12 @@ namespace Dark
     };
 
     // Meter on top of the artistic exposure. autoExposure defaults off.
-    // key > 0 is the target for metered luminance times the artistic exposure; 0 keys on the first sample.
+    // curve: expected metered luminance by hour (count 0 = Sky::defaultExposureCurve()).
     struct ExposureSceneDesc
     {
-        bool  present      = false;
-        bool  autoExposure = false;
-        float key          = 0.0f;
+        bool               present      = false;
+        bool               autoExposure = false;
+        Sky::ExposureCurve curve{};
         float evBias       = 0.0f;
         float maxEv        = 1.5f;
         float adaptBright  = 6.0f; // 1/s, view got brighter, exposure falls

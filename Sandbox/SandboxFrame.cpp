@@ -1005,6 +1005,7 @@ void SandboxFrame::render()
     exposure.result      = &app().m_frame.autoExposureResult();
     exposure.settings    = &app().m_frame.autoExposure();
     exposure.envExposure = app().m_sceneWorld.env.exposure();
+    exposure.expected    = app().m_sceneWorld.env.expectedMetered();
     exposure.dt          = app().m_frameDt;
     // A vision picture, echolocation, and the underwater column swing the meter. Hold the correction while any is on.
     exposure.hold        = visionPictureActive(m_visionModes.decision(), app().m_vision.echo) || app().m_play.runtime().underAmount > 0.0f;

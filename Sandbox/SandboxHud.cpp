@@ -1582,14 +1582,13 @@ void SandboxHud::drawDevTools()
             const ExposureMode next = autoOn ? ExposureMode::Auto : ExposureMode::Manual;
             if (next == ExposureMode::Auto && app().m_frame.autoExposure().mode != ExposureMode::Auto)
             {
-                restartAutoExposure(app().m_frame.autoExposureState());
+                resetAutoExposure(app().m_frame.autoExposureState());
                 app().m_frame.scene().invalidateAutoExposureSamples();
             }
             app().m_frame.autoExposure().mode = next;
             DE_LOG_INFO(LogCategory::Render, "Exposure: auto={}", autoOn);
         }
         ImGui::BeginDisabled(!autoOn);
-        Dark::PropSlider("Key", &app().m_frame.autoExposure().key, 0.0f, 1.0f, "%.3f");
         Dark::PropSlider("EV bias", &app().m_frame.autoExposure().evBias, -2.0f, 2.0f, "%.2f");
         Dark::PropSlider("Max EV", &app().m_frame.autoExposure().maxEv, 0.0f, 3.0f, "%.2f");
         Dark::PropSlider("Bright speed", &app().m_frame.autoExposure().adaptBright, 0.0f, 20.0f, "%.2f /s");
@@ -1597,9 +1596,9 @@ void SandboxHud::drawDevTools()
         ImGui::EndDisabled();
         ImGui::Text("measured %.3f   EV %+.2f", static_cast<double>(app().m_frame.autoExposureResult().measuredLuma), static_cast<double>(app().m_frame.autoExposureResult().evCorrection));
         ImGui::Text("artistic %.2f   final %.2f", static_cast<double>(app().m_sceneWorld.env.exposure()), static_cast<double>(app().m_frame.autoExposureResult().finalExposure));
-        ImGui::Text("metered %.3f   taken key %.3f", static_cast<double>(app().m_frame.autoExposureResult().measuredLuma * app().m_sceneWorld.env.exposure()), static_cast<double>(app().m_frame.autoExposureState().key));
+        ImGui::Text("metered %.4f   expected %.4f", static_cast<double>(app().m_frame.autoExposureResult().measuredLuma * app().m_sceneWorld.env.exposure()), static_cast<double>(app().m_sceneWorld.env.expectedMetered()));
         ImGui::TextDisabled("Auto adds a small correction on the artistic exposure. Bright views fall faster than dark views rise.");
-        ImGui::TextDisabled("Key 0 keys on the view when Auto turns on. Metered is measured x artistic; a scene's key is that value.");
+        ImGui::TextDisabled("Expected follows the clock (scene exposure.expected). Auto corrects metered toward it.");
         ImGui::PopID();
     }
 

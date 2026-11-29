@@ -575,15 +575,14 @@ bool SandboxApp::advanceBootSlice()
             {
                 const ExposureSceneDesc exposure = boot.scene.exposure.present ? boot.scene.exposure : ExposureSceneDesc{};
                 m_frame.autoExposure().mode        = exposure.autoExposure ? ExposureMode::Auto : ExposureMode::Manual;
-                m_frame.autoExposure().key         = exposure.key;
                 m_frame.autoExposure().evBias      = exposure.evBias;
                 m_frame.autoExposure().maxEv       = exposure.maxEv;
                 m_frame.autoExposure().adaptBright = exposure.adaptBright;
                 m_frame.autoExposure().adaptDark   = exposure.adaptDark;
-                // A new scene keys again; a sample left from the previous scene must not become its key.
-                restartAutoExposure(m_frame.autoExposureState());
+                // A sample left from the previous scene must not steer this one.
+                resetAutoExposure(m_frame.autoExposureState());
                 m_frame.scene().invalidateAutoExposureSamples();
-                DE_LOG_INFO(LogCategory::Render, "SandboxApp: exposure auto={} key={}", exposure.autoExposure, exposure.key);
+                DE_LOG_INFO(LogCategory::Render, "SandboxApp: exposure auto={} curve points={}", exposure.autoExposure, exposure.curve.count);
             }
             m_sceneWorld.foliageDensity.dirtTreesPerM2    = boot.scene.terrain.foliage.dirtTreesPerM2;
             m_sceneWorld.foliageDensity.dirtFlowersPerM2  = boot.scene.terrain.foliage.dirtFlowersPerM2;
