@@ -4,6 +4,7 @@
 #include "Render/RenderTargetPool.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace Dark::Rg
@@ -50,10 +51,18 @@ namespace Dark::Rg
             uint32_t id = kNoPass;
             TargetId target;
         };
+        // The TargetDesc hash each history was last requested with. A change the graph's TextureDesc
+        // cannot see (a UAV, flags, clear) re-describes the graph history, so both targets are new.
+        struct Described
+        {
+            std::string name;
+            uint64_t    hash = 0;
+        };
 
         TargetId slotTarget(RenderTargetPool& pool, const char* name, uint32_t id, const TargetDesc& desc);
 
-        std::vector<Slot>     m_slots;
+        std::vector<Slot>      m_slots;
+        std::vector<Described> m_described;
         std::vector<uint32_t> m_live; // scratch for collect()
     };
 

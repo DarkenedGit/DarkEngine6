@@ -25,9 +25,10 @@ namespace
     class CountingBackend : public TargetBackend
     {
     public:
-        std::unique_ptr<TargetStorage> create(const TargetDesc&, TargetExtent extent, const char* name) override
+        std::unique_ptr<TargetStorage> create(const TargetDesc& desc, TargetExtent extent, const char* name) override
         {
             ++creates;
+            uavs.push_back(desc.uav);
             auto s     = std::make_unique<NamedStorage>();
             s->name    = name;
             s->native  = reinterpret_cast<ID3D12Resource*>(static_cast<uintptr_t>(0x1000 + creates * 0x10));
@@ -44,6 +45,7 @@ namespace
         int                      retires = 0;
         TargetExtent             lastExtent;
         std::vector<std::string> names;
+        std::vector<bool>        uavs; // desc.uav per create
     };
 
     TargetDesc historyDesc(uint32_t format = kRgba16F)
@@ -63,7 +65,7 @@ namespace
         RenderTargetPool pool{ backend };
         HistoryTargetSet set;
 
-        HistoryTargets run(uint32_t w, uint32_t h, bool request = true, bool write = true, uint32_t format = kRgba16F, bool invalidate = false)
+        HistoryTargets run(uint32_t w, uint32_t h, bool request = true, bool write = true, uint32_t format = kRgba16F, bool invalidate = false, bool uav = false)
         {
             if (pool.outputWidth() != w || pool.outputHeight() != h)
             {
@@ -75,7 +77,11 @@ namespace
                 graph.invalidateHistory();
             HistoryTargets out;
             if (request)
-                out = set.request(graph, pool, "Taa", historyDesc(format));
+            {
+                TargetDesc desc = historyDesc(format);
+                desc.uav        = uav;
+                out             = set.request(graph, pool, "Taa", desc);
+            }
             pass(graph, "Post",
                  [&](PassBuilder& b)
                  {
@@ -207,4 +213,26 @@ TEST(TemporalHistory, ClearUnregistersEverything)
     EXPECT_EQ(f.set.count(), 0u);
     EXPECT_EQ(f.pool.count(), 0u);
     EXPECT_EQ(f.backend.retires, 2);
+}
+
+TEST(TemporalHistory, AUavSwitchOnAnExistingPairIsANewHistoryEachWay)
+{
+    // The UAV is not in the graph's TextureDesc, so only the TargetDesc shows the change. Both ways
+    // need new targets (a resource cannot gain or drop ALLOW_UNORDERED_ACCESS) and no prev.
+    Frame f;
+    f.run(640, 360);
+    ASSERT_TRUE(f.run(640, 360).prevValid);
+    const HistoryTargets on = f.run(640, 360, true, true, kRgba16F, false, true);
+    ASSERT_TRUE(on.valid());
+    EXPECT_FALSE(on.prevValid);
+    EXPECT_EQ(f.backend.creates, 4);
+    EXPECT_EQ(f.backend.uavs, (std::vector<bool>{ false, false, true, true }));
+    EXPECT_EQ(f.backend.retires, 2); // the non-UAV pair, in the same frame's collect
+    EXPECT_TRUE(f.run(640, 360, true, true, kRgba16F, false, true).prevValid);
+    const HistoryTargets off = f.run(640, 360);
+    EXPECT_FALSE(off.prevValid);
+    EXPECT_EQ(f.backend.creates, 6);
+    EXPECT_EQ(f.backend.uavs, (std::vector<bool>{ false, false, true, true, false, false }));
+    EXPECT_EQ(f.pool.count(), 2u);
+    EXPECT_TRUE(f.run(640, 360).prevValid);
 }
