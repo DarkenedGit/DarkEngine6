@@ -121,3 +121,25 @@ TEST(SceneBuffers, UnsetLightingViewsAreNullSrvsWithDevice)
     EXPECT_TRUE(buffers.lightingAlbedoRaw());
     EXPECT_NE(buffers.lightingViews().albedo.ptr, 0u);
 }
+
+TEST(SceneBuffers, WithTheTransientHeapPostIsNotRegisteredWithDevice)
+{
+    ComPtr<ID3D12Device> device = Dark::createWarpTestDevice();
+    if (!device)
+        GTEST_SKIP() << "no D3D12 device (WARP or hardware)";
+    Dark::GraphTargets targets; // declared first: owners unregister before it goes away
+    ASSERT_TRUE(targets.init(device.Get(), 64, 64));
+    if (!targets.transientsReady())
+        GTEST_SKIP() << "no transient heap: Post stays registered";
+    SceneBuffers buffers;
+    const float  hdrClear[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+    ASSERT_TRUE(buffers.create(targets, hdrClear));
+    EXPECT_TRUE(buffers.valid());
+    EXPECT_EQ(buffers.post(), nullptr); // addPostPasses creates it per frame
+    EXPECT_EQ(buffers.postRtv().ptr, 0u);
+    EXPECT_EQ(buffers.postSrvCpu().ptr, 0u);
+    EXPECT_EQ(targets.pool().count(), 6u); // HDR, albedo, attrib, velocity, AO, SurfaceTag
+    ASSERT_TRUE(targets.resizeAfterDrain(128, 128));
+    ASSERT_TRUE(buffers.rebuildViews());
+    EXPECT_EQ(buffers.post(), nullptr);
+}

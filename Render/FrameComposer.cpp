@@ -71,7 +71,9 @@ namespace Dark
         if (renderer.surfaceTagResource())
             importResource(RenderResource::SurfaceTag, renderer.surfaceTagResource(), textureViews(renderer.surfaceTagSrvCpu(), renderer.surfaceTagRtv()));
         importResource(RenderResource::Hdr, renderer.hdr(), textureViews(renderer.hdrSrvCpu(), renderer.hdrRtv()));
-        importResource(RenderResource::Post, renderer.postResource(), textureViews(renderer.postHdrSrvCpu(), renderer.postRtv()));
+        // Registered only without a transient heap; otherwise no import, and addPostPasses creates Post.
+        if (renderer.postResource())
+            importResource(RenderResource::Post, renderer.postResource(), textureViews(renderer.postHdrSrvCpu(), renderer.postRtv()));
     }
 
     void FrameComposer::importResource(RenderResource resource, ID3D12Resource* native, const Rg::TextureViews& views, Rg::Layout finalLayout)

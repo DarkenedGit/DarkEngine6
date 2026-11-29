@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Render/LightingViews.h"
+#include "Render/RenderGraphTypes.h"
 #include "Render/RenderTargetPool.h"
 
 #include <cstdint>
@@ -51,8 +52,31 @@ namespace Dark
         static constexpr float kAoClear[4]         = { 1.0f, 0.0f, 0.0f, 0.0f };
         static constexpr float kSurfaceTagClear[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 
+        // Post (TAA / motion blur output, read by Tonemap). The transient heap is known before create()
+        // and never appears later, so the choice is made once: without a heap Post is a registered
+        // target imported each frame; with one, addPostPasses' first Post writer creates it per frame.
+        static constexpr const char* kPostName = "DE.HdrPost";
+        static constexpr bool        registersPost(bool transientsReady)
+        {
+            return !transientsReady;
+        }
+        // The per-frame Post: the registered target's output size (Floor), format and clear. Its
+        // writers (TAA, or motion blur without TAA) cover every texel, so the first use discards.
+        static Rg::TextureDesc postDesc()
+        {
+            Rg::TextureDesc desc;
+            desc.sizeMode = Rg::SizeMode::RelativeToOutput;
+            desc.scale    = 1.0f;
+            desc.rounding = Rg::SizeRounding::Floor;
+            desc.format   = static_cast<uint32_t>(DXGI_FORMAT_R16G16B16A16_FLOAT);
+            for (int i = 0; i < 4; ++i)
+                desc.clear[i] = kPostClear[i];
+            return desc;
+        }
+
         // hdrClear is display-referred (same space as Renderer::setClearColor / swapchain). RGB is converted to linear for the HDR target.
-        // HDR, G-buffer, velocity, post and AO at the output size of `targets`. The TAA history is a
+        // HDR, G-buffer, velocity and AO (and Post without a transient heap) at the output size of
+        // `targets`. The TAA history is a
         // graph history pair (FrameComposer::history), not a scene buffer.
         bool create(GraphTargets& targets, const float hdrClear[4]);
         // After GraphTargets::resizeAfterDrain: the lighting CPU views for the new resources.
@@ -96,7 +120,6 @@ namespace Dark
         void transitionAlbedo(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES after) { transition(cmd, kAlbedo, after); }
         void transitionAttrib(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES after) { transition(cmd, kAttrib, after); }
         void transitionVelocity(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES after) { transition(cmd, kVelocity, after); }
-        void transitionPost(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES after) { transition(cmd, kPost, after); }
         void transitionAo(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES after) { transition(cmd, kAo, after); }
         void transitionSurfaceTag(ID3D12GraphicsCommandList* cmd, D3D12_RESOURCE_STATES after) { transition(cmd, kSurfaceTag, after); }
 
