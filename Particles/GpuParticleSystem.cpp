@@ -1370,6 +1370,9 @@ namespace Dark
             if (!asyncSim)
                 transitionResource(cmd, resource, state, after);
             else if (resource)
+                // No transition on the compute list: the graph's declared uses and the cross-queue fence
+                // order the access, buffers decay between submissions, and legacy-state transitions would
+                // emit syncs a compute list cannot use (kComputeSyncs).
                 state = after;
         };
 
