@@ -274,6 +274,59 @@ TEST(RenderGraphHistory, CurrWrittenOnComputeIsJoinedBeforeTheEpilogue)
     EXPECT_TRUE(joined);
 }
 
+namespace
+{
+    // A history written on graphics and, from the second frame, its prev read by a compute pass.
+    uint32_t prevReadOnCompute(RenderGraph& g, bool asyncOn)
+    {
+        CompileOptions o;
+        o.asyncCompute = asyncOn;
+        g.setOptions(o);
+        g.beginFrame(128, 128);
+        const HistoryPair  pair = g.history("Depth", absTex(128, 128, kR32F));
+        const BufferHandle sink = g.importBuffer("Sink", buf(64), nullptr);
+        if (pair.prev.valid())
+        {
+            pass(g, "Sim",
+                 [&](PassBuilder& b)
+                 {
+                     b.queue(Queue::AsyncCompute);
+                     b.read(pair.prev, Use::ComputeSrv);
+                     b.write(sink, Use::Uav);
+                 });
+        }
+        pass(g, "Copy", [&](PassBuilder& b) { b.write(pair.curr, Use::CopyDst); });
+        EXPECT_TRUE(compiles(g));
+        EXPECT_TRUE(g.execute());
+        return pair.prev.valid() ? g.findPass("Sim") : kNoPass;
+    }
+} // namespace
+
+TEST(RenderGraphHistory, PrevReadOnComputeWaitsForTheGraphicsPrologue)
+{
+    // Last frame's graphics passes wrote prev; nothing else orders this frame's compute queue after
+    // them, so the first compute access waits for this frame's graphics prologue.
+    RenderGraph g;
+    EXPECT_EQ(prevReadOnCompute(g, true), kNoPass);
+    const uint32_t sim = prevReadOnCompute(g, true);
+    ASSERT_NE(sim, kNoPass);
+    ASSERT_EQ(g.passQueue(sim), Queue::AsyncCompute);
+    bool waits = false;
+    for (const SyncPoint& s : g.syncPoints())
+        waits = waits || (s.signalQueue == Queue::Graphics && s.afterPass == kPrologue && s.waitQueue == Queue::AsyncCompute && s.beforePass == sim);
+    EXPECT_TRUE(waits);
+}
+
+TEST(RenderGraphHistory, PrevReadWithAsyncComputeOffAddsNoSync)
+{
+    RenderGraph g;
+    prevReadOnCompute(g, false);
+    const uint32_t sim = prevReadOnCompute(g, false);
+    ASSERT_NE(sim, kNoPass);
+    EXPECT_EQ(g.passQueue(sim), Queue::Graphics);
+    EXPECT_TRUE(g.syncPoints().empty());
+}
+
 // ---------------------------------------------------------------- aliasing
 
 namespace

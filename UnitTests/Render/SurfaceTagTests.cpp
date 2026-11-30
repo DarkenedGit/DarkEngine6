@@ -42,7 +42,7 @@ TEST(SurfaceTag, EngineCategoriesAreStable)
     EXPECT_EQ(static_cast<uint8_t>(SurfaceCategory::Foliage), 4u);
     EXPECT_EQ(kSurfaceTagLutSize, 256u);
     EXPECT_STREQ(renderResourceName(RenderResource::SurfaceTag), "SurfaceTag");
-    EXPECT_EQ(static_cast<uint32_t>(RenderResource::SurfaceTag) + 1u, kRenderResourceCount);
+    EXPECT_EQ(static_cast<uint32_t>(RenderResource::SurfaceTag) + 1u, static_cast<uint32_t>(RenderResource::ParticleDepthHistory));
 }
 
 TEST(SurfaceTag, PackOverrideUsesBitEight)

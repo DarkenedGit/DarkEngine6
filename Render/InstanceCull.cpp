@@ -161,6 +161,7 @@ namespace Dark
             return view.batchCount > 0 && view.batchCount <= batchStride && view.viewIndex < kMaxStaticViews;
         }
 
+        // No legacy transitions: the graph's declared uses and fence order these, and their syncs are illegal on compute (kComputeSyncs).
         bool recordDeclaredCull(ID3D12GraphicsCommandList* cmd, const DeclaredCull& r, const CullViewDesc* views, uint32_t viewCount)
         {
             if (!cmd || !r.root || !r.clear || !r.compact || !r.argsPso || !r.indices || !r.counters || !r.args || !views)

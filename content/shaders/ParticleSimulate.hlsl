@@ -2,7 +2,8 @@
 // Birth hash stream matches particleBirthSample (xorshift32). The seed mix is
 // hash(emitterSeed, head, slot); the header stores that mix and starts the
 // stream at 1 when the mix is 0.
-// Depth is this frame's R32_FLOAT scene depth, point Load. No groupshared.
+// Depth is R32_FLOAT scene depth drawn by the CB's collision camera (this frame's,
+// or last frame's copy when the sim runs on async compute), point Load. No groupshared.
 #pragma pack_matrix(row_major)
 
 #include "ParticleGpu.hlsli"
@@ -169,7 +170,7 @@ void applyCollision(inout GpuParticle p)
         return;
     float3 pos = float3(p.position0, p.position1, p.position2);
     float3 vel = float3(p.velocity0, p.velocity1, p.velocity2);
-    ParticleUv uv = particleProjectUv(pos, viewProj);
+    ParticleUv uv = particleProjectUv(pos, collideViewProj);
     if (!uv.inside)
         return;
     int width = (int)collide0.y;
