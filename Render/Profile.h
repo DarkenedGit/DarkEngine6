@@ -56,21 +56,24 @@ constexpr uint32_t Skeleton         = 0xFFAED581;
 constexpr uint32_t Collision        = 0xFFFFA726;
 } // namespace ProfileColor
 
-// One graphics-queue slot per swap-chain frame. Timestamp heaps are not reused
-// until Renderer has waited for that slot, which is when the previous submission's
-// resolves are safe to map.
+// One slot per swap-chain frame, with a graphics and a compute timestamp heap. Neither is reused
+// until Renderer has waited for that slot (the slot's graphics work waits for its compute work),
+// which is when the previous submission's resolves are safe to map.
 constexpr uint32_t kProfileGpuSlots   = 2;
 constexpr uint32_t kProfileMaxRanges  = 192;
 constexpr uint32_t kProfileNameBytes  = 48;
 
-// gpuMs is negative when the range had no GPU timestamp (CPU-only PIX scope).
+// gpuMs is negative when the range had no GPU timestamp (CPU-only PIX scope, or a compute range
+// on a device whose compute queue has no timestamps). compute: its GPU scope was on the compute
+// list; gpuMs then comes from the compute queue's clock.
 struct ProfileRange
 {
     char     name[kProfileNameBytes]{};
-    uint32_t color = 0;
-    float    cpuMs = 0.0f;
-    float    gpuMs = -1.0f;
-    uint16_t depth = 0;
+    uint32_t color   = 0;
+    float    cpuMs   = 0.0f;
+    float    gpuMs   = -1.0f;
+    uint16_t depth   = 0;
+    bool     compute = false;
 };
 
 // The in-game panel reads this. GPU columns match the CPU ranges, so the snapshot
@@ -81,8 +84,10 @@ struct ProfileSnapshot
     float        fps        = 0.0f;
     float        frameMs    = 0.0f;
     float        cpuMs      = 0.0f;
-    float        gpuMs      = 0.0f;
+    float        gpuMs      = 0.0f; // graphics wall time (the "Frame" scope)
     bool         gpuValid   = false;
+    float        computeMs  = 0.0f; // compute-queue busy time: the outermost timed compute ranges
+    bool         computeValid = false;
     uint32_t     rangeCount = 0;
     ProfileRange ranges[kProfileMaxRanges]{};
 };
@@ -97,10 +102,66 @@ void profileFrameEnd(float dtSeconds);
 // Timestamp queries for GpuScope. Safe to call again; a failed init leaves CPU timings working.
 bool profileTimersInit(ID3D12Device* device, ID3D12CommandQueue* queue);
 void profileTimersShutdown();
-// Read the slot's previous resolve, then start a new query cursor. cmd is the graphics list.
-void profileTimersBeginFrame(uint32_t frameSlot, ID3D12GraphicsCommandList* cmd);
+// Compute-queue timestamps, after profileTimersInit. Without support (RhiCaps::computeTimestamps)
+// compute ranges keep no GPU time and this logs once; graphics timing is unaffected.
+bool profileComputeTimersInit(ID3D12Device* device, ID3D12CommandQueue* computeQueue, bool timestampsSupported);
+// Read the slot's previous resolves, then start new query cursors. cmd is the graphics list;
+// computeCmd the compute list when this frame may record on it.
+void profileTimersBeginFrame(uint32_t frameSlot, ID3D12GraphicsCommandList* cmd, ID3D12GraphicsCommandList* computeCmd = nullptr);
 // Resolve this frame's timestamps. Call after the last GpuScope and before Close.
 void profileTimersResolve(ID3D12GraphicsCommandList* cmd);
+// Resolve the compute queries stamped since the last call. Call before every Close of the
+// compute list: each submitted part resolves its own queries.
+void profileTimersResolveCompute(ID3D12GraphicsCommandList* computeCmd);
+
+enum class ProfileQueue : uint8_t
+{
+    Graphics,
+    Compute,
+};
+
+// Test seam: replaces the D3D12 query calls (EndQuery, ResolveQueryData, the readback map) and
+// the PIX command-list events, so the slot and range bookkeeping runs without a device.
+struct ProfileGpuTestOps
+{
+    void* user = nullptr;
+    void (*stamp)(void* user, ProfileQueue queue, uint32_t slot, uint32_t query)                    = nullptr;
+    void (*resolve)(void* user, ProfileQueue queue, uint32_t slot, uint32_t first, uint32_t count)   = nullptr;
+    const uint64_t* (*read)(void* user, ProfileQueue queue, uint32_t slot, uint32_t count)          = nullptr;
+};
+// computeFrequency 0: the compute queue has no timestamps. profileTimersShutdown removes the ops.
+void profileTimersInitForTest(const ProfileGpuTestOps* ops, uint64_t graphicsFrequency, uint64_t computeFrequency);
+
+// Milliseconds between two stamps of one queue; negative when either query is missing or
+// outside the resolved count, or there are no stamps or frequency.
+inline float profileRangeGpuMs(uint32_t begin, uint32_t end, const uint64_t* stamps, uint32_t count, uint64_t frequency)
+{
+    if (stamps == nullptr || frequency == 0 || begin >= count || end >= count || end < begin)
+        return -1.0f;
+    const uint64_t delta = stamps[end] >= stamps[begin] ? stamps[end] - stamps[begin] : 0;
+    return static_cast<float>(static_cast<double>(delta) * 1000.0 / static_cast<double>(frequency));
+}
+
+// Compute-queue busy time: the sum of the timed compute ranges not nested in another timed
+// compute range (passes on one queue run one after another). valid is false without any.
+inline float profileComputeBusyMs(const ProfileRange* ranges, uint32_t count, bool& valid)
+{
+    valid          = false;
+    float total    = 0.0f;
+    int   openDepth = -1;
+    for (uint32_t i = 0; ranges != nullptr && i < count; ++i)
+    {
+        const ProfileRange& r = ranges[i];
+        if (openDepth >= 0 && static_cast<int>(r.depth) <= openDepth)
+            openDepth = -1;
+        if (!r.compute || r.gpuMs < 0.0f || openDepth >= 0)
+            continue;
+        total += r.gpuMs;
+        valid     = true;
+        openDepth = static_cast<int>(r.depth);
+    }
+    return total;
+}
 
 const ProfileSnapshot& profileSnapshot();
 

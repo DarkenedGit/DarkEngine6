@@ -64,6 +64,10 @@ namespace Dark
         // Compute passes are compiled only when the compute queue exists (FrameComposer).
         if (ctx.queue() != Rg::Queue::Graphics && !ctx.cmd())
             fail(1, "a pass on the async compute queue without the compute list");
+        // A compute pass gets its own profiler range (the graphics list's ranges come from the host
+        // scopes around execute), so its time is not folded into the enclosing graphics range.
+        if (ctx.scopeName() && ctx.queue() != Rg::Queue::Graphics)
+            profileCpuBegin(ctx.scopeName(), ctx.scopeColor());
         if (ctx.scopeName())
             profileGpuBegin(ctx.cmd(), ctx.scopeName(), ctx.scopeColor());
         // Opaque passes may leave any heap bound; a converted pass binds nothing itself.
@@ -91,6 +95,8 @@ namespace Dark
     {
         if (ctx.scopeName())
             profileGpuEnd(ctx.cmd());
+        if (ctx.scopeName() && ctx.queue() != Rg::Queue::Graphics)
+            profileCpuEnd();
     }
 
     void RgExecutor::unbindTargets(Rg::Queue queue)

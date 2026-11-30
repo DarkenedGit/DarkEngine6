@@ -1174,6 +1174,11 @@ void SandboxHud::drawProfiler()
         ImGui::Text("GPU %.2f ms", static_cast<double>(snap.gpuMs));
     else
         ImGui::TextUnformatted("GPU --");
+    if (snap.computeValid)
+    {
+        ImGui::SameLine(0.0f, 16.0f);
+        ImGui::Text("compute %.2f ms", static_cast<double>(snap.computeMs));
+    }
     ImGui::TextDisabled("PIX groups. GPU time lags by a frame or two. P hides.");
     if (const uint32_t bad = hostPassSequenceFailures(); bad > 0)
         ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "Pass order failed on %u frames (see log)", bad);
@@ -1226,6 +1231,11 @@ void SandboxHud::drawProfiler()
             ImGui::Dummy(ImVec2(8.0f, lh));
             ImGui::SameLine(0.0f, 6.0f);
             ImGui::TextUnformatted(range.name[0] != '\0' ? range.name : "(unnamed)");
+            if (range.compute)
+            {
+                ImGui::SameLine(0.0f, 6.0f);
+                ImGui::TextDisabled("compute");
+            }
 
             ImGui::TableSetColumnIndex(1);
             ImGui::Text("%.3f", static_cast<double>(range.cpuMs));

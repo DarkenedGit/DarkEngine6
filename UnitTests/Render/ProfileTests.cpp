@@ -176,3 +176,88 @@ TEST(Profile, GpuTimestampsResolveOnTheNextSlotReuse)
     EXPECT_GE(gbuffer->gpuMs, 0.0f);
     EXPECT_GE(frame->gpuMs + 0.01f, gbuffer->gpuMs);
 }
+
+TEST(Profile, ComputeListScopesResolveOnTheComputeQueue)
+{
+    Dark::RhiCaps        caps{};
+    ComPtr<ID3D12Device> device = Dark::createWarpTestDevice(&caps);
+    if (!device)
+        GTEST_SKIP() << "no D3D12 device (WARP or hardware)";
+    if (!caps.computeTimestamps)
+        GTEST_SKIP() << "the compute queue has no timestamps";
+
+    ComPtr<ID3D12CommandQueue> queue;
+    ComPtr<ID3D12CommandQueue> computeQueue;
+    D3D12_COMMAND_QUEUE_DESC   queueDesc{};
+    queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    ASSERT_TRUE(SUCCEEDED(device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue))));
+    queueDesc.Type = D3D12_COMMAND_LIST_TYPE_COMPUTE;
+    ASSERT_TRUE(SUCCEEDED(device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&computeQueue))));
+
+    struct Shutdown
+    {
+        ~Shutdown() { Dark::profileTimersShutdown(); }
+    };
+    if (!Dark::profileTimersInit(device.Get(), queue.Get()))
+        GTEST_SKIP() << "timestamp queries unavailable";
+    const Shutdown shutdown;
+    ASSERT_TRUE(Dark::profileComputeTimersInit(device.Get(), computeQueue.Get(), caps.computeTimestamps));
+
+    ComPtr<ID3D12CommandAllocator>    alloc;
+    ComPtr<ID3D12CommandAllocator>    computeAlloc;
+    ComPtr<ID3D12GraphicsCommandList> cmd;
+    ComPtr<ID3D12GraphicsCommandList> computeCmd;
+    ASSERT_TRUE(SUCCEEDED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc))));
+    ASSERT_TRUE(SUCCEEDED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COMPUTE, IID_PPV_ARGS(&computeAlloc))));
+    ASSERT_TRUE(SUCCEEDED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.Get(), nullptr, IID_PPV_ARGS(&cmd))));
+    ASSERT_TRUE(SUCCEEDED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_COMPUTE, computeAlloc.Get(), nullptr, IID_PPV_ARGS(&computeCmd))));
+
+    Dark::profileFrameBegin();
+    Dark::profileTimersBeginFrame(0, cmd.Get(), computeCmd.Get());
+    {
+        const Dark::GpuScope frame(cmd.Get(), "Frame", Dark::ProfileColor::Frame);
+        const Dark::GpuScope gtao(computeCmd.Get(), "GTAO.Produce", Dark::ProfileColor::Gtao);
+    }
+    Dark::profileTimersResolveCompute(computeCmd.Get());
+    ASSERT_TRUE(SUCCEEDED(computeCmd->Close()));
+    Dark::profileTimersResolve(cmd.Get());
+    ASSERT_TRUE(SUCCEEDED(cmd->Close()));
+
+    ComPtr<ID3D12Fence> fence;
+    ComPtr<ID3D12Fence> computeFence;
+    ASSERT_TRUE(SUCCEEDED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))));
+    ASSERT_TRUE(SUCCEEDED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&computeFence))));
+    ID3D12CommandList* computeLists[] = { computeCmd.Get() };
+    computeQueue->ExecuteCommandLists(1, computeLists);
+    ASSERT_TRUE(SUCCEEDED(computeQueue->Signal(computeFence.Get(), 1)));
+    ID3D12CommandList* lists[] = { cmd.Get() };
+    queue->ExecuteCommandLists(1, lists);
+    ASSERT_TRUE(SUCCEEDED(queue->Signal(fence.Get(), 1)));
+
+    auto waitFor = [](ID3D12Fence* f) {
+        if (f->GetCompletedValue() >= 1)
+            return true;
+        const HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (event == nullptr)
+            return false;
+        const bool ok = SUCCEEDED(f->SetEventOnCompletion(1, event)) && WaitForSingleObject(event, 5000) == WAIT_OBJECT_0;
+        CloseHandle(event);
+        return ok;
+    };
+    const bool gpuDone = waitFor(fence.Get()) && waitFor(computeFence.Get());
+    Dark::profileFrameEnd(0.016f);
+    ASSERT_TRUE(gpuDone);
+    Dark::profileTimersBeginFrame(0, nullptr);
+
+    const Dark::ProfileSnapshot& snap  = Dark::profileSnapshot();
+    const Dark::ProfileRange*    frame = findRange(snap, "Frame");
+    const Dark::ProfileRange*    gtao  = findRange(snap, "GTAO.Produce");
+    ASSERT_NE(frame, nullptr);
+    ASSERT_NE(gtao, nullptr);
+    EXPECT_FALSE(frame->compute);
+    EXPECT_TRUE(gtao->compute);
+    EXPECT_GE(frame->gpuMs, 0.0f);
+    EXPECT_GE(gtao->gpuMs, 0.0f);
+    EXPECT_TRUE(snap.gpuValid);
+    EXPECT_TRUE(snap.computeValid);
+}

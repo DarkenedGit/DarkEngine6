@@ -57,6 +57,7 @@ struct StoredRange
     uint64_t     cpuStart = 0;
     uint32_t     gpuBegin = kNoQuery;
     uint32_t     gpuEnd   = kNoQuery;
+    ProfileQueue queue    = ProfileQueue::Graphics; // the heap gpuBegin and gpuEnd index
 };
 
 struct FrameRecord
@@ -64,6 +65,7 @@ struct FrameRecord
     StoredRange ranges[kProfileMaxRanges]{};
     uint32_t    rangeCount = 0;
     uint32_t    queryCount = 0;
+    uint32_t    computeQueryCount = 0; // resolved compute queries
     uint32_t    gpuSlot    = kNoSlot;
     uint64_t    sequence   = 0;
     uint64_t    cpuStart   = 0;
@@ -72,6 +74,7 @@ struct FrameRecord
     float       cpuMs      = 0.0f;
     float       gpuMs      = 0.0f;
     bool        gpuPending = false;
+    bool        computePending = false;
     bool        gpuValid   = false;
 };
 
@@ -80,11 +83,13 @@ struct GpuSlot
     Microsoft::WRL::ComPtr<ID3D12QueryHeap> heap;
     Microsoft::WRL::ComPtr<ID3D12Resource>  readback;
     uint32_t                                queryCount = 0;
+    uint32_t                                resolved   = 0; // compute: queries resolved by earlier parts
 };
 
 FrameRecord     g_ring[kFrameRing]{};
 ProfileSnapshot g_published{};
 GpuSlot         g_slots[kProfileGpuSlots]{};
+GpuSlot         g_computeSlots[kProfileGpuSlots]{};
 uint32_t        g_open[kMaxDepth]{};
 uint32_t        g_ringIndex   = 0;
 uint32_t        g_depth       = 0;
@@ -92,12 +97,22 @@ uint32_t        g_overflow    = 0;
 uint32_t        g_activeSlot  = kNoSlot;
 uint64_t        g_sequence    = 0;
 uint64_t        g_frequency   = 0;
+uint64_t        g_computeFrequency = 0;
 bool            g_haveRing    = false;
 bool            g_collecting  = false;
 bool            g_appendWarned = false;
 bool            g_gpuReady    = false;
+bool            g_computeReady = false;
+bool            g_computeUnsupportedLogged = false;
 FrameRecord*    g_frame       = nullptr;
-ID3D12GraphicsCommandList* g_cmd = nullptr;
+ID3D12GraphicsCommandList* g_cmd        = nullptr;
+ID3D12GraphicsCommandList* g_computeCmd = nullptr;
+const ProfileGpuTestOps*   g_testOps    = nullptr;
+
+bool onComputeList(ID3D12GraphicsCommandList* cmd)
+{
+    return cmd != nullptr && cmd == g_computeCmd;
+}
 
 double qpcToMs(uint64_t ticks)
 {
@@ -142,6 +157,7 @@ void publish(const FrameRecord& frame)
     g_published.rangeCount = frame.rangeCount;
     for (uint32_t i = 0; i < frame.rangeCount; ++i)
         g_published.ranges[i] = frame.ranges[i].view;
+    g_published.computeMs = profileComputeBusyMs(g_published.ranges, g_published.rangeCount, g_published.computeValid);
 }
 
 StoredRange* topRange()
@@ -154,60 +170,101 @@ StoredRange* topRange()
     return &g_frame->ranges[index];
 }
 
-uint32_t stamp(ID3D12GraphicsCommandList* cmd)
+uint32_t stamp(ID3D12GraphicsCommandList* cmd, ProfileQueue& queue)
 {
-    if (!g_gpuReady || cmd == nullptr || cmd != g_cmd || g_activeSlot >= kProfileGpuSlots)
+    if (cmd == nullptr || g_activeSlot >= kProfileGpuSlots)
         return kNoQuery;
-    GpuSlot& slot = g_slots[g_activeSlot];
-    if (!slot.heap || slot.queryCount >= kMaxQueries)
+    GpuSlot* slot = nullptr;
+    if (g_gpuReady && cmd == g_cmd)
+    {
+        queue = ProfileQueue::Graphics;
+        slot  = &g_slots[g_activeSlot];
+    }
+    else if (g_computeReady && onComputeList(cmd))
+    {
+        queue = ProfileQueue::Compute;
+        slot  = &g_computeSlots[g_activeSlot];
+    }
+    if (slot == nullptr || (!g_testOps && !slot->heap) || slot->queryCount >= kMaxQueries)
         return kNoQuery;
-    const uint32_t query = slot.queryCount++;
-    cmd->EndQuery(slot.heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, query);
+    const uint32_t query = slot->queryCount++;
+    if (g_testOps)
+    {
+        if (g_testOps->stamp)
+            g_testOps->stamp(g_testOps->user, queue, g_activeSlot, query);
+    }
+    else
+        cmd->EndQuery(slot->heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, query);
     return query;
+}
+
+// The slot's resolved stamps of one queue, or null. mapped: unmap afterwards.
+const uint64_t* readStamps(ProfileQueue queue, uint32_t frameSlot, uint32_t count, bool& mapped)
+{
+    mapped = false;
+    if (g_testOps)
+        return g_testOps->read ? g_testOps->read(g_testOps->user, queue, frameSlot, count) : nullptr;
+    GpuSlot& slot = queue == ProfileQueue::Compute ? g_computeSlots[frameSlot] : g_slots[frameSlot];
+    if (!slot.readback)
+        return nullptr;
+    void*             data = nullptr;
+    const D3D12_RANGE read{ 0, static_cast<SIZE_T>(static_cast<UINT64>(count) * sizeof(uint64_t)) };
+    if (FAILED(slot.readback->Map(0, &read, &data)) || data == nullptr)
+    {
+        DE_LOG_ERROR(LogCategory::Render, "Profile: timestamp readback map failed");
+        return nullptr;
+    }
+    mapped = true;
+    return static_cast<const uint64_t*>(data);
+}
+
+void unmapStamps(ProfileQueue queue, uint32_t frameSlot, bool mapped)
+{
+    if (!mapped)
+        return;
+    GpuSlot&          slot = queue == ProfileQueue::Compute ? g_computeSlots[frameSlot] : g_slots[frameSlot];
+    const D3D12_RANGE none{ 0, 0 };
+    slot.readback->Unmap(0, &none);
 }
 
 void fillGpu(FrameRecord& frame)
 {
-    frame.gpuPending = false;
-    frame.gpuValid   = false;
-    frame.gpuMs      = 0.0f;
-    if (frame.gpuSlot >= kProfileGpuSlots || frame.queryCount == 0 || g_frequency == 0)
+    frame.gpuPending     = false;
+    frame.computePending = false;
+    frame.gpuValid       = false;
+    frame.gpuMs          = 0.0f;
+    for (uint32_t i = 0; i < frame.rangeCount; ++i)
+        frame.ranges[i].view.gpuMs = -1.0f;
+    if (frame.gpuSlot >= kProfileGpuSlots)
         return;
-    GpuSlot& slot = g_slots[frame.gpuSlot];
-    if (!slot.readback)
-        return;
+    const uint32_t  s             = frame.gpuSlot;
+    bool            graphicsMapped = false;
+    bool            computeMapped  = false;
+    const uint64_t* graphics = frame.queryCount > 0 && g_frequency != 0 ? readStamps(ProfileQueue::Graphics, s, frame.queryCount, graphicsMapped) : nullptr;
+    const uint64_t* compute  = frame.computeQueryCount > 0 && g_computeFrequency != 0 ? readStamps(ProfileQueue::Compute, s, frame.computeQueryCount, computeMapped) : nullptr;
 
-    const UINT64 bytes = static_cast<UINT64>(frame.queryCount) * sizeof(uint64_t);
-    void*        mapped = nullptr;
-    const D3D12_RANGE read{ 0, static_cast<SIZE_T>(bytes) };
-    if (FAILED(slot.readback->Map(0, &read, &mapped)) || mapped == nullptr)
-    {
-        DE_LOG_ERROR(LogCategory::Render, "Profile: timestamp readback map failed");
-        return;
-    }
-    const auto* stamps = static_cast<const uint64_t*>(mapped);
-
+    // The frame total is graphics wall time: compute ranges never feed it.
     float frameGpu = -1.0f;
     bool  anyGpu   = false;
     for (uint32_t i = 0; i < frame.rangeCount; ++i)
     {
         StoredRange& range = frame.ranges[i];
-        range.view.gpuMs   = -1.0f;
         if (range.gpuBegin == kNoQuery || range.gpuEnd == kNoQuery)
             continue;
-        if (range.gpuBegin >= frame.queryCount || range.gpuEnd >= frame.queryCount || range.gpuEnd < range.gpuBegin)
+        if (range.queue == ProfileQueue::Compute)
+        {
+            range.view.gpuMs = profileRangeGpuMs(range.gpuBegin, range.gpuEnd, compute, frame.computeQueryCount, g_computeFrequency);
             continue;
-        const uint64_t endTs   = stamps[range.gpuEnd];
-        const uint64_t beginTs = stamps[range.gpuBegin];
-        const uint64_t delta   = endTs >= beginTs ? endTs - beginTs : 0;
-        range.view.gpuMs     = static_cast<float>(static_cast<double>(delta) * 1000.0 / static_cast<double>(g_frequency));
-        anyGpu                = true;
+        }
+        range.view.gpuMs = profileRangeGpuMs(range.gpuBegin, range.gpuEnd, graphics, frame.queryCount, g_frequency);
+        if (range.view.gpuMs < 0.0f)
+            continue;
+        anyGpu = true;
         if (frameGpu < 0.0f && std::strcmp(range.view.name, "Frame") == 0)
             frameGpu = range.view.gpuMs;
     }
-
-    const D3D12_RANGE none{ 0, 0 };
-    slot.readback->Unmap(0, &none);
+    unmapStamps(ProfileQueue::Graphics, s, graphicsMapped);
+    unmapStamps(ProfileQueue::Compute, s, computeMapped);
 
     if (!anyGpu)
         return;
@@ -215,8 +272,9 @@ void fillGpu(FrameRecord& frame)
     {
         for (uint32_t i = 0; i < frame.rangeCount; ++i)
         {
-            if (frame.ranges[i].view.depth == 0 && frame.ranges[i].view.gpuMs > frameGpu)
-                frameGpu = frame.ranges[i].view.gpuMs;
+            const ProfileRange& view = frame.ranges[i].view;
+            if (view.depth == 0 && !view.compute && view.gpuMs > frameGpu)
+                frameGpu = view.gpuMs;
         }
     }
     frame.gpuMs    = frameGpu > 0.0f ? frameGpu : 0.0f;
@@ -273,7 +331,7 @@ void profileFrameBegin()
     }
 
     FrameRecord& frame = g_ring[g_ringIndex];
-    if (frame.gpuPending)
+    if (frame.gpuPending || frame.computePending)
         DE_LOG_WARN(LogCategory::Render, "Profile: dropped GPU timings (frame ring wrapped before readback)");
     frame             = {};
     frame.sequence    = ++g_sequence;
@@ -286,6 +344,7 @@ void profileFrameBegin()
     g_appendWarned    = false;
     g_activeSlot      = kNoSlot;
     g_cmd             = nullptr;
+    g_computeCmd      = nullptr;
 }
 
 void profileAppendCpuRange(const char* name, float cpuMs)
@@ -333,6 +392,7 @@ void profileFrameEnd(float dtSeconds)
     g_collecting       = false;
     g_frame            = nullptr;
     g_cmd              = nullptr;
+    g_computeCmd       = nullptr;
     g_activeSlot       = kNoSlot;
     publish(frame);
 }
@@ -395,8 +455,105 @@ bool profileTimersInit(ID3D12Device* device, ID3D12CommandQueue* queue)
     return true;
 }
 
+namespace
+{
+
+bool createSlotHeaps(ID3D12Device* device, GpuSlot& slot, const wchar_t* heapName, const wchar_t* readName)
+{
+    D3D12_QUERY_HEAP_DESC heapDesc{};
+    heapDesc.Type  = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+    heapDesc.Count = kMaxQueries;
+    if (FAILED(device->CreateQueryHeap(&heapDesc, IID_PPV_ARGS(&slot.heap))))
+        return false;
+    slot.heap->SetName(heapName);
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_READBACK;
+    D3D12_RESOURCE_DESC desc{};
+    desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
+    desc.Width            = static_cast<UINT64>(kMaxQueries) * sizeof(uint64_t);
+    desc.Height           = 1;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels        = 1;
+    desc.Format           = DXGI_FORMAT_UNKNOWN;
+    desc.SampleDesc.Count = 1;
+    desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&slot.readback))))
+        return false;
+    slot.readback->SetName(readName);
+    slot.queryCount = 0;
+    slot.resolved   = 0;
+    return true;
+}
+
+void computeTimersShutdown()
+{
+    g_computeReady     = false;
+    g_computeFrequency = 0;
+    g_computeCmd       = nullptr;
+    for (GpuSlot& slot : g_computeSlots)
+    {
+        slot.heap.Reset();
+        slot.readback.Reset();
+        slot.queryCount = 0;
+        slot.resolved   = 0;
+    }
+}
+
+void logComputeUnsupported()
+{
+    if (g_computeUnsupportedLogged)
+        return;
+    g_computeUnsupportedLogged = true;
+    DE_LOG_INFO(LogCategory::Render, "Profile: no compute-queue timestamps; compute rows show no GPU time");
+}
+
+} // namespace
+
+bool profileComputeTimersInit(ID3D12Device* device, ID3D12CommandQueue* computeQueue, bool timestampsSupported)
+{
+    computeTimersShutdown();
+    // No compute queue: every pass is on graphics and the renderer has logged it.
+    if (device == nullptr || computeQueue == nullptr || !g_gpuReady || g_testOps)
+        return false;
+    UINT64 frequency = 0;
+    if (!timestampsSupported || FAILED(computeQueue->GetTimestampFrequency(&frequency)) || frequency == 0)
+    {
+        logComputeUnsupported();
+        return false;
+    }
+    for (uint32_t i = 0; i < kProfileGpuSlots; ++i)
+    {
+        wchar_t heapName[48];
+        wchar_t readName[48];
+        swprintf_s(heapName, L"DE.ProfileComputeTimestamps%u", i);
+        swprintf_s(readName, L"DE.ProfileComputeReadback%u", i);
+        if (!createSlotHeaps(device, g_computeSlots[i], heapName, readName))
+        {
+            DE_LOG_WARN(LogCategory::Render, "Profile: compute timestamp heap or readback failed; compute rows show no GPU time");
+            computeTimersShutdown();
+            return false;
+        }
+    }
+    g_computeFrequency = frequency;
+    g_computeReady     = true;
+    DE_LOG_INFO(LogCategory::Render, "Profile: compute-queue timestamp queries ready");
+    return true;
+}
+
+void profileTimersInitForTest(const ProfileGpuTestOps* ops, uint64_t graphicsFrequency, uint64_t computeFrequency)
+{
+    profileTimersShutdown();
+    g_testOps          = ops;
+    g_frequency        = graphicsFrequency;
+    g_gpuReady         = ops != nullptr && graphicsFrequency != 0;
+    g_computeFrequency = g_gpuReady ? computeFrequency : 0;
+    g_computeReady     = g_computeFrequency != 0;
+}
+
 void profileTimersShutdown()
 {
+    computeTimersShutdown();
+    g_testOps    = nullptr;
     g_gpuReady   = false;
     g_frequency  = 0;
     g_cmd        = nullptr;
@@ -412,10 +569,13 @@ void profileTimersShutdown()
         g_slots[i].queryCount = 0;
     }
     for (uint32_t i = 0; i < kFrameRing; ++i)
-        g_ring[i].gpuPending = false;
+    {
+        g_ring[i].gpuPending     = false;
+        g_ring[i].computePending = false;
+    }
 }
 
-void profileTimersBeginFrame(uint32_t frameSlot, ID3D12GraphicsCommandList* cmd)
+void profileTimersBeginFrame(uint32_t frameSlot, ID3D12GraphicsCommandList* cmd, ID3D12GraphicsCommandList* computeCmd)
 {
     if (frameSlot >= kProfileGpuSlots)
         return;
@@ -425,7 +585,7 @@ void profileTimersBeginFrame(uint32_t frameSlot, ID3D12GraphicsCommandList* cmd)
     for (uint32_t i = 0; i < kFrameRing; ++i)
     {
         FrameRecord& frame = g_ring[i];
-        if (!frame.gpuPending || frame.gpuSlot != frameSlot)
+        if ((!frame.gpuPending && !frame.computePending) || frame.gpuSlot != frameSlot)
             continue;
         if (chosen == nullptr || frame.sequence >= bestSeq)
         {
@@ -439,9 +599,12 @@ void profileTimersBeginFrame(uint32_t frameSlot, ID3D12GraphicsCommandList* cmd)
         publish(*chosen);
     }
 
-    g_slots[frameSlot].queryCount = 0;
-    g_activeSlot                  = frameSlot;
-    g_cmd                         = cmd;
+    g_slots[frameSlot].queryCount        = 0;
+    g_computeSlots[frameSlot].queryCount = 0;
+    g_computeSlots[frameSlot].resolved   = 0;
+    g_activeSlot                         = frameSlot;
+    g_cmd                                = cmd;
+    g_computeCmd                         = computeCmd;
     if (g_frame != nullptr)
         g_frame->gpuSlot = frameSlot;
 }
@@ -454,10 +617,42 @@ void profileTimersResolve(ID3D12GraphicsCommandList* cmd)
     g_frame->queryCount = slot.queryCount;
     g_frame->gpuSlot    = g_activeSlot;
     g_frame->gpuPending = false;
-    if (slot.queryCount == 0 || !slot.heap || !slot.readback)
+    if (slot.queryCount == 0)
         return;
-    cmd->ResolveQueryData(slot.heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, slot.queryCount, slot.readback.Get(), 0);
+    if (g_testOps)
+    {
+        if (g_testOps->resolve)
+            g_testOps->resolve(g_testOps->user, ProfileQueue::Graphics, g_activeSlot, 0, slot.queryCount);
+    }
+    else if (slot.heap && slot.readback)
+        cmd->ResolveQueryData(slot.heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, slot.queryCount, slot.readback.Get(), 0);
+    else
+        return;
     g_frame->gpuPending = true;
+}
+
+void profileTimersResolveCompute(ID3D12GraphicsCommandList* computeCmd)
+{
+    if (!g_computeReady || g_frame == nullptr || g_activeSlot >= kProfileGpuSlots || !onComputeList(computeCmd))
+        return;
+    GpuSlot&       slot  = g_computeSlots[g_activeSlot];
+    const uint32_t first = slot.resolved;
+    if (slot.queryCount <= first)
+        return;
+    const uint32_t count = slot.queryCount - first;
+    if (g_testOps)
+    {
+        if (g_testOps->resolve)
+            g_testOps->resolve(g_testOps->user, ProfileQueue::Compute, g_activeSlot, first, count);
+    }
+    else if (slot.heap && slot.readback)
+        computeCmd->ResolveQueryData(slot.heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, first, count, slot.readback.Get(), static_cast<UINT64>(first) * sizeof(uint64_t));
+    else
+        return;
+    slot.resolved              = slot.queryCount;
+    g_frame->computeQueryCount = slot.resolved;
+    g_frame->gpuSlot           = g_activeSlot;
+    g_frame->computePending    = true;
 }
 
 const ProfileSnapshot& profileSnapshot()
@@ -516,31 +711,43 @@ void profileGpuBegin(ID3D12GraphicsCommandList* cmd, const char* name, uint32_t 
     if (cmd != nullptr && name != nullptr && name[0] != '\0')
     {
 #if DE_GPU_MARKERS
-        PIXBeginEvent(cmd, static_cast<UINT64>(argb), "%s", name);
+        if (!g_testOps)
+            PIXBeginEvent(cmd, static_cast<UINT64>(argb), "%s", name);
 #endif
         t_markers.push(cmd, name, argb);
     }
     StoredRange* range = topRange();
     if (range == nullptr || range->gpuBegin != kNoQuery)
         return;
-    const uint32_t query = stamp(cmd);
+    // Tagged even without compute timestamps, so the panel can tell the rows apart.
+    if (onComputeList(cmd))
+        range->view.compute = true;
+    ProfileQueue   queue = ProfileQueue::Graphics;
+    const uint32_t query = stamp(cmd, queue);
     if (query != kNoQuery)
+    {
         range->gpuBegin = query;
+        range->queue    = queue;
+    }
 }
 
 void profileGpuEnd(ID3D12GraphicsCommandList* cmd)
 {
     StoredRange* range = topRange();
-    if (range != nullptr && range->gpuBegin != kNoQuery && range->gpuEnd == kNoQuery)
+    // Both stamps on one queue's clock and heap.
+    const ProfileQueue listQueue = onComputeList(cmd) ? ProfileQueue::Compute : ProfileQueue::Graphics;
+    if (range != nullptr && range->gpuBegin != kNoQuery && range->gpuEnd == kNoQuery && range->queue == listQueue)
     {
-        const uint32_t query = stamp(cmd);
+        ProfileQueue   queue = listQueue;
+        const uint32_t query = stamp(cmd, queue);
         if (query != kNoQuery)
             range->gpuEnd = query;
     }
     if (cmd != nullptr)
     {
 #if DE_GPU_MARKERS
-        PIXEndEvent(cmd);
+        if (!g_testOps)
+            PIXEndEvent(cmd);
 #endif
         t_markers.pop(cmd);
     }
