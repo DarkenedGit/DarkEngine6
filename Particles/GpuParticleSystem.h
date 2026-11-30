@@ -114,7 +114,20 @@ namespace Dark
         static constexpr uint32_t kMaxSecondaryPools      = 64;
         static constexpr float    kMaxDt                  = 1.0f / 30.0f;
         static constexpr float    kSubstepDt              = 1.0f / 60.0f;
-        static constexpr uint32_t kCbStride               = 768;
+        // Each frame slot of a pool's upload CB holds two copies of GpuParticleConstants: the sim's
+        // (bound by the compute dispatches) and the draw's (bound by the billboard draw). With the sim
+        // on the async compute queue its dispatches may run while Particles records, so only the
+        // draw's copy is written after writeCb.
+        static constexpr uint32_t kCbCopyBytes            = 768;
+        static constexpr uint32_t kCbStride               = 2 * kCbCopyBytes; // one frame slot
+        static constexpr uint64_t simCbOffset(uint32_t slot)
+        {
+            return static_cast<uint64_t>(slot) * kCbStride;
+        }
+        static constexpr uint64_t drawCbOffset(uint32_t slot)
+        {
+            return simCbOffset(slot) + kCbCopyBytes;
+        }
 
         GpuParticleSystem()  = default;
         ~GpuParticleSystem() = default;

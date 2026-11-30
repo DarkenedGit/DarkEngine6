@@ -62,8 +62,8 @@ namespace Dark
         static_assert(offsetof(GpuParticleConstants, invViewProj) == 272, "gpu particle invViewProj");
         static_assert(offsetof(GpuParticleConstants, child1) == 496, "gpu particle child1");
         static_assert(offsetof(GpuParticleConstants, collideViewProj) == 512, "gpu particle collideViewProj");
-        static_assert(sizeof(GpuParticleConstants) <= GpuParticleSystem::kCbStride, "gpu particle cb stride");
-        static_assert(GpuParticleSystem::kCbStride % D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT == 0, "a CBV starts on a 256-byte boundary");
+        static_assert(sizeof(GpuParticleConstants) <= GpuParticleSystem::kCbCopyBytes, "gpu particle cb copy");
+        static_assert(GpuParticleSystem::kCbCopyBytes % D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT == 0, "a CBV starts on a 256-byte boundary");
         static_assert(GpuParticleSystem::kMaxSecondaryPerFrameHard == kMaxSecondaryPerFrameHard, "secondary event cap");
 
         constexpr uint32_t kCounterBytes = 256;
@@ -1355,9 +1355,13 @@ namespace Dark
             std::memcpy(&restBits, &desc.secondary.restLifetime, sizeof(restBits));
             constants.child1[1]   = restBits;
 
-            uint8_t* dst = pool.mapped + static_cast<size_t>(writeSlot) * kCbStride;
-            std::memset(dst, 0, kCbStride);
-            std::memcpy(dst, &constants, sizeof(constants));
+            // Both copies: the draw's may be patched later, the sim's never is.
+            for (const uint64_t offset : { simCbOffset(writeSlot), drawCbOffset(writeSlot) })
+            {
+                uint8_t* dst = pool.mapped + offset;
+                std::memset(dst, 0, kCbCopyBytes);
+                std::memcpy(dst, &constants, sizeof(constants));
+            }
         };
 
         // The pools' state changes: recorded here, or on ParticleSim made by the graph's barriers
@@ -1369,12 +1373,12 @@ namespace Dark
                 state = after;
         };
 
-        // The draw's camera fields of the constants ParticleSim wrote, now that the G-buffer has set
-        // this frame's jitter. The sim reads none of them.
+        // The draw's camera fields, now that the G-buffer has set this frame's jitter. Only the draw's
+        // copy: ParticleSim's dispatches may still be reading the sim's copy.
         auto writeDrawCamera = [&](Pool& pool) {
             if (!pool.mapped)
                 return;
-            uint8_t* const       dst   = pool.mapped + static_cast<size_t>(writeSlot) * kCbStride;
+            uint8_t* const       dst   = pool.mapped + drawCbOffset(writeSlot);
             const Math::Matrix4f vp    = camera.GetViewProj();
             const Math::Vector3f right = camera.GetRight();
             const Math::Vector3f up    = camera.GetUp();
@@ -1409,7 +1413,7 @@ namespace Dark
             // In-place reads and writes the current slot, so it must not also bind that buffer as an SRV.
             DE_ASSERT(inPlace || read != write);
             m_pipeline.bindSimulate(cmd, inPlace);
-            const D3D12_GPU_VIRTUAL_ADDRESS cbAddr = pool.cb->GetGPUVirtualAddress() + static_cast<UINT64>(writeSlot) * kCbStride;
+            const D3D12_GPU_VIRTUAL_ADDRESS cbAddr = pool.cb->GetGPUVirtualAddress() + simCbOffset(writeSlot);
             cmd->SetComputeRootConstantBufferView(ParticleGpuPipeline::kSimCb, cbAddr);
             if (!inPlace)
                 cmd->SetComputeRootShaderResourceView(ParticleGpuPipeline::kSimPrev, read->GetGPUVirtualAddress());
@@ -1507,7 +1511,7 @@ namespace Dark
 
                     m_pipeline.bindConsume(cmd);
                     move(childWrite, pool.childState[writeSlot], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-                    const D3D12_GPU_VIRTUAL_ADDRESS cbAddr = pool.cb->GetGPUVirtualAddress() + static_cast<UINT64>(writeSlot) * kCbStride;
+                    const D3D12_GPU_VIRTUAL_ADDRESS cbAddr = pool.cb->GetGPUVirtualAddress() + simCbOffset(writeSlot);
                     cmd->SetComputeRootConstantBufferView(ParticleGpuPipeline::kSimCb, cbAddr);
                     cmd->SetComputeRootUnorderedAccessView(ParticleGpuPipeline::kSimCurr, childWrite->GetGPUVirtualAddress());
                     const uint32_t step[8] = { 0u, 0u, kMaxSecondaryPerFrameHard, static_cast<uint32_t>(ParticleCollisionReaction::SpawnSecondary), 0u, collide, 1u, 0u };
@@ -1545,7 +1549,7 @@ namespace Dark
                     uavBarrier(cmd, particles);
                 transitionResource(cmd, particles, state, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
                 m_pipeline.bindDraw(cmd, additive);
-                const D3D12_GPU_VIRTUAL_ADDRESS cbAddr = job.pool->cb->GetGPUVirtualAddress() + static_cast<UINT64>(writeSlot) * kCbStride;
+                const D3D12_GPU_VIRTUAL_ADDRESS cbAddr = job.pool->cb->GetGPUVirtualAddress() + drawCbOffset(writeSlot);
                 cmd->SetGraphicsRootConstantBufferView(ParticleGpuPipeline::kDrawCb, cbAddr);
                 cmd->SetGraphicsRootShaderResourceView(ParticleGpuPipeline::kDrawParticles, particles->GetGPUVirtualAddress());
                 job.tex->bind(cmd, ParticleGpuPipeline::kDrawSprite);

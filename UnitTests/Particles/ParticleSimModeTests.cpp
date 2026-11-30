@@ -126,6 +126,9 @@ struct ParticleHookCounts
     int      draws              = 0;
     uint64_t lastDispatchTag    = 0;
     bool     failCreate         = false;
+    // Upload CB memory, picked by size. Owned by the GpuParticleSystem that committed it.
+    uint64_t       cbBytes = 0;
+    const uint8_t* cbMem   = nullptr;
 };
 
 struct StubResource final : public ID3D12Resource
@@ -257,6 +260,8 @@ bool particleTestHook(void* user, int op, uint64_t bytes, ID3D12Resource** out)
     }
     *out = resource;
     ++counts->committed;
+    if (counts->cbBytes != 0 && bytes == counts->cbBytes)
+        counts->cbMem = mem;
     return true;
 }
 
@@ -823,6 +828,52 @@ TEST(ParticleSimMode, BufferStepInitializesOnceThenReadsLastSlot)
     const GpuParticleBufferStep secondReset = gpuParticleBufferStep(1u, 0, 1u);
     EXPECT_TRUE(secondReset.reset);
     EXPECT_TRUE(secondReset.inPlace);
+}
+
+TEST(ParticleSimMode, CbSimAndDrawCopiesAreSeparate)
+{
+    constexpr uint64_t kConstants = sizeof(GpuParticleConstants);
+    constexpr uint64_t kCbBytes   = static_cast<uint64_t>(GpuParticleSystem::kCbStride) * GpuParticleSystem::kFrameCount;
+    for (uint32_t slot = 0; slot < GpuParticleSystem::kFrameCount; ++slot)
+    {
+        const uint64_t sim  = GpuParticleSystem::simCbOffset(slot);
+        const uint64_t draw = GpuParticleSystem::drawCbOffset(slot);
+        EXPECT_EQ(sim % 256u, 0u);
+        EXPECT_EQ(draw % 256u, 0u);
+        EXPECT_GE(draw, sim + kConstants);
+        EXPECT_LE(draw + kConstants, slot + 1u < GpuParticleSystem::kFrameCount ? GpuParticleSystem::simCbOffset(slot + 1u) : kCbBytes);
+    }
+
+    World world;
+    // A particle buffer that cannot share the CB's size.
+    const uint32_t capacity = 100u;
+    ASSERT_NE(static_cast<uint64_t>(capacity) * sizeof(GpuParticle), kCbBytes);
+    addGpuEmitter(world, capacity, 60.0f);
+
+    ParticleHookCounts counts;
+    counts.cbBytes = kCbBytes;
+    GpuParticleSystem gpu;
+    ParticleHookGuard hook(&counts);
+    Renderer renderer(RendererTestDevice{});
+    renderer.debugState().gpuParticles = true;
+    Camera3D camera;
+    AssetManager assets;
+
+    gpu.applyIntegratorFallback(world, true);
+    gpu.prepare(world, 1.0f / 60.0f);
+    ASSERT_TRUE(gpu.simulateAndDraw(nullptr, renderer, camera, world, assets, false));
+    ASSERT_EQ(counts.dispatches, 1);
+    ASSERT_NE(counts.cbMem, nullptr);
+
+    // Frame 0 writes slot 0: the sim's copy and an identical draw copy, so patching the draw's
+    // camera never touches what the dispatches read.
+    const uint8_t* sim  = counts.cbMem + GpuParticleSystem::simCbOffset(0);
+    const uint8_t* draw = counts.cbMem + GpuParticleSystem::drawCbOffset(0);
+    bool simWritten = false;
+    for (uint64_t i = 0; i < kConstants; ++i)
+        simWritten = simWritten || sim[i] != 0;
+    EXPECT_TRUE(simWritten);
+    EXPECT_EQ(std::memcmp(sim, draw, static_cast<size_t>(kConstants)), 0);
 }
 
 TEST(ParticleSimMode, BurstResetsOnceThenPreservesAcrossPingPong)
