@@ -41,6 +41,9 @@ namespace Dark
         // R8G8_UNORM tag + aux. Imported with the other scene buffers; the G-buffer pass declares a
         // write only when FrameSetup::writeSurfaceTag is set, so a default frame does not transition it.
         SurfaceTag,
+        // An R32_FLOAT copy of the frame's depth (history pair), requested only when the GPU particle
+        // sim may run on the async compute queue: the next frame's sim collides against it.
+        ParticleDepthHistory,
         Count,
     };
     inline constexpr uint32_t kRenderResourceCount = static_cast<uint32_t>(RenderResource::Count);
@@ -69,6 +72,7 @@ namespace Dark
         EditorGrid,
         EditorGizmos,
         DebugOverlays, // path debug, walk / trail / skeleton overlays, decal volumes (into HDR)
+        ParticleSim,   // the GPU particle sim on the async compute queue (Particles draws what it wrote)
         Count,
     };
     inline constexpr uint32_t kPassIdCount = static_cast<uint32_t>(PassId::Count);

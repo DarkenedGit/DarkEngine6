@@ -101,8 +101,9 @@ namespace Dark
 
     // One pass drawing into HDR. `exec(PassContext&, const HdrDrawTargets&)` gets the versions it uses.
     // A pass that writes depth publishes the new version for the passes after it. Returns false (and
-    // adds nothing) without HDR or depth, or without attrib when it asks for it.
-    template <class Exec> bool addHdrDrawPass(FeatureBuilder& b, const char* name, const HdrDrawUses& uses, Exec&& exec)
+    // adds nothing) without HDR or depth, or without attrib when it asks for it. `declareMore(PassBuilder&)`
+    // declares the pass's uses of resources outside the feature list.
+    template <class Exec, class DeclareMore> bool addHdrDrawPass(FeatureBuilder& b, const char* name, const HdrDrawUses& uses, Exec&& exec, DeclareMore&& declareMore)
     {
         HdrDrawTargets in;
         in.hdr   = b.handle(RenderResource::Hdr);
@@ -129,13 +130,19 @@ namespace Dark
                 d.attrib     = in.attrib.valid() ? pb.read(in.attrib, Rg::Use::ComputeSrv) : Rg::TextureHandle{};
                 d.shadow     = uses.shadow ? readShadowMap(b, pb, in.shadow) : Rg::TextureHandle{};
                 d.hdr        = pb.readWrite(in.hdr, Rg::Use::RenderTarget);
-                out          = d;
+                declareMore(pb);
+                out = d;
             },
             std::forward<Exec>(exec));
         b.set(RenderResource::Hdr, out.hdr);
         if (uses.depthWrite)
             b.set(RenderResource::Depth, out.depth);
         return true;
+    }
+
+    template <class Exec> bool addHdrDrawPass(FeatureBuilder& b, const char* name, const HdrDrawUses& uses, Exec&& exec)
+    {
+        return addHdrDrawPass(b, name, uses, std::forward<Exec>(exec), [](Rg::PassBuilder&) {});
     }
 
     template <class Exec> bool addHdrDrawPass(FeatureBuilder& b, const char* name, bool readsCapture, Exec&& exec)

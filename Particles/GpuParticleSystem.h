@@ -6,9 +6,11 @@
 #include "Math/Quaternion.h"
 #include "Math/Vector3f.h"
 #include "Particles/ParticleGpuPipeline.h"
+#include "Particles/ParticleInputs.h"
 
 #include <cstdint>
 #include <d3d12.h>
+#include <memory>
 #include <vector>
 #include <wrl/client.h>
 
@@ -19,6 +21,10 @@ namespace Dark
     class World;
     class AssetManager;
     class Camera3D;
+    class FeatureBuilder;
+    class FrameComposer;
+    class ParticleEmitter;
+    class Texture2D;
     namespace Rg
     {
         class PassContext;
@@ -54,7 +60,10 @@ namespace Dark
     };
     static_assert(sizeof(GpuSpawnEvent) == 32, "spawn event");
 
-    // 512 bytes. ParticleGpu.hlsli GpuParticleCb uses the same order.
+    // 576 bytes. ParticleGpu.hlsli GpuParticleCb uses the same order. The draw reads viewProj; the
+    // sim's depth collision reads collideViewProj, invViewProj, view, cameraPos, cameraLook and
+    // collide0.xyz, the camera that drew the depth it samples (this frame's, or last frame's on the
+    // async compute queue).
     struct GpuParticleConstants
     {
         float    viewProj[16];
@@ -80,6 +89,7 @@ namespace Dark
         uint32_t collide2[4]; // reaction, useAttrib, collideEnable, maxSecondary
         float    child0[4];   // life min/max, start size min/max
         uint32_t child1[4];   // childCapacity, child rest bits, pad, pad
+        float    collideViewProj[16];
     };
 
     // The declared Particles pass and the scene views its sim samples. The sim's descriptor tables
@@ -104,7 +114,7 @@ namespace Dark
         static constexpr uint32_t kMaxSecondaryPools      = 64;
         static constexpr float    kMaxDt                  = 1.0f / 30.0f;
         static constexpr float    kSubstepDt              = 1.0f / 60.0f;
-        static constexpr uint32_t kCbStride               = 512;
+        static constexpr uint32_t kCbStride               = 768;
 
         GpuParticleSystem()  = default;
         ~GpuParticleSystem() = default;
@@ -125,8 +135,24 @@ namespace Dark
         void     applyIntegratorFallback(World& world, bool gpuParticlesEnabled);
         void     prepare(World& world, float dt);
         uint32_t poolCount() const;
-        // HDR and the read-only depth are bound by the caller. A recording cmd needs frame.pass.
+        // HDR and the read-only depth are bound by the caller. A recording cmd needs frame.pass. On a
+        // frame whose sim ran in ParticleSim it only draws what that pass wrote.
         bool simulateAndDraw(ID3D12GraphicsCommandList* cmd, Renderer& renderer, const Camera3D& camera, World& world, AssetManager& assets, bool lateDepthWrite, const GpuParticleFrame& frame = {});
+
+        // Setup, after begin() and the scene's history requests (a camera cut has invalidated the
+        // graph histories by then): where this frame's sim runs (ParticleInputs.h), and the depth
+        // history it needs. `camera` must outlive the frame's execute.
+        void planFrame(FrameComposer& frame, Renderer& renderer, const Camera3D& camera, World& world);
+        // The ParticleSim entry: imports the planned pools and adds the async sim. Without the pass
+        // (an import failed) the frame's sim stays in Particles.
+        void addSimPass(FeatureBuilder& b, Renderer& renderer, World& world, AssetManager& assets);
+        // The Particles entry, ahead of addParticlesPasses: this frame's depth into the history.
+        void addDepthCopyPass(FeatureBuilder& b, Renderer& renderer);
+        // This frame's plan and pool handles, for addParticlesPasses.
+        const ParticleSimFrame& simFrame() const
+        {
+            return m_simFrame;
+        }
 
     private:
         struct Pool
@@ -163,6 +189,46 @@ namespace Dark
             D3D12_RESOURCE_STATES  childHeadState = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         };
 
+        // The camera a depth image was drawn with, as the sim's collision reads it.
+        struct DepthCamera
+        {
+            float viewProj[16]    = {};
+            float invViewProj[16] = {};
+            float view[16]        = {};
+            float position[3]     = {};
+            float look[3]         = {};
+            float nearZ           = 0.0f;
+            float width           = 0.0f;
+            float height          = 0.0f;
+            bool  valid           = false;
+        };
+
+        // One emitter in one record.
+        struct Job
+        {
+            Pool*                      pool          = nullptr;
+            ParticleEmitter*           emitter       = nullptr;
+            bool                       simulate      = false;
+            bool                       drawable      = false;
+            bool                       additive      = true;
+            bool                       useAttrib     = false;
+            bool                       collide       = false;
+            bool                       secondary     = false;
+            bool                       childAdditive = false;
+            float                      base[4]       = { 1.0f, 1.0f, 1.0f, 1.0f };
+            float                      emissive      = 0.0f;
+            std::shared_ptr<Texture2D> tex;
+        };
+
+        // Where one record of the emitters runs: both steps in the Particles pass, the sim alone in
+        // ParticleSim (the graph moves the pools), or the draw alone after it.
+        enum class Record : uint8_t
+        {
+            Inline,
+            AsyncSim,
+            AsyncDraw,
+        };
+
         struct FallbackRow
         {
             EntityID id         = 0;
@@ -196,6 +262,10 @@ namespace Dark
         void        relinquishPoolGpu(Pool& pool, bool defer);
         void        recordClock(Pool& pool, class ParticleEmitter& emitter, float dt);
         bool        ensureDefaultSprite(Renderer& renderer, AssetManager& assets);
+        bool        onGpuPath(const ParticleEmitter& emitter, uint32_t capacity, uint32_t totalSlots) const;
+        bool        record(Record mode, ID3D12GraphicsCommandList* cmd, Renderer& renderer, const Camera3D& camera, World& world, AssetManager& assets, bool lateDepthWrite,
+                           const GpuParticleFrame& views);
+        static DepthCamera depthCamera(const Camera3D& camera, float width, float height);
 
         bool                     m_ready               = false;
         Renderer*                m_renderer            = nullptr;
@@ -223,6 +293,17 @@ namespace Dark
         bool                         m_loggedNoPass                 = false;
         bool                         m_descUsed[kMaxSecondaryPools] = {};
         std::vector<RetiredDescSlot> m_retiredDescSlots;
+        // The async path (planFrame .. simulateAndDraw of one frame).
+        ParticleSimFrame             m_simFrame;
+        std::vector<Pool*>           m_simPools;                    // the planned pools, in import order
+        const Camera3D*              m_frameCamera           = nullptr;
+        DepthCamera                  m_depthCamera;                 // the last depth copy's camera
+        DepthCamera                  m_simCamera;                   // last frame's copy, which this frame's sim reads
+        bool                         m_asyncPlanned          = false; // planFrame found a valid history to simulate against
+        bool                         m_asyncSimmed           = false; // ParticleSim recorded this frame's sim
+        bool                         m_loggedNoQueue         = false;
+        bool                         m_loggedAsyncUnrecorded = false;
+        std::vector<Job>             m_asyncJobs; // what ParticleSim stepped, for the draw
     };
 
     // One dead-slot dispatch fills the write buffer. Later dispatches read the slot

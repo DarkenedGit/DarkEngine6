@@ -490,7 +490,8 @@ void SandboxFrame::render()
     const FeaturePass* featureList  = sandboxFeatures(featureCount, frame.asyncComputeActive(app().renderer()));
     frame.begin(app().renderer(), view, featureList, featureCount, m_scene.frameShadows());
     m_scene.requestHistories(frame, app().renderer());
-
+    app().m_frame.gpuParticles().planFrame(frame, app().renderer(), app().m_sceneWorld.camera, app().world());
+    frame.declare(PassId::ParticleSim, [&](FeatureBuilder& b) { app().m_frame.gpuParticles().addSimPass(b, app().renderer(), app().world(), app().assets()); });
 
     const bool visionPicture = visionPictureActive(m_visionModes.decision(), app().m_vision.echo);
     const float underDraw = !visionPicture ? Math::Clamp(app().m_play.runtime().underAmount, 0.0f, 1.0f) : 0.0f;
@@ -971,7 +972,13 @@ void SandboxFrame::render()
         if (!app().deferredDecals())
             app().m_play.feedback().splats.draw(cmd, app().m_sceneWorld.camera);
     };
-    frame.declare(PassId::Particles, [&, drawParticles](FeatureBuilder& b) { addParticlesPasses(b, app().renderer(), drawParticles); });
+    frame.declare(PassId::Particles,
+                  [&, drawParticles](FeatureBuilder& b)
+                  {
+                      GpuParticleSystem& gpu = app().m_frame.gpuParticles();
+                      gpu.addDepthCopyPass(b, app().renderer());
+                      addParticlesPasses(b, app().renderer(), drawParticles, &gpu.simFrame());
+                  });
 
     if (underDraw > 0.0f && m_water.underwater().isValid())
     {

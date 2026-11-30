@@ -411,7 +411,8 @@ void EditorApp::renderScene3D()
     const FeaturePass* featureList  = editorFeatures(featureCount, frame.asyncComputeActive(renderer()));
     frame.begin(renderer(), view, featureList, featureCount, m_scene.frameShadows());
     m_scene.requestHistories(frame, renderer());
-
+    m_gpuParticles.planFrame(frame, renderer(), m_camera, world());
+    frame.declare(PassId::ParticleSim, [&](FeatureBuilder& b) { m_gpuParticles.addSimPass(b, renderer(), world(), assets()); });
 
     const bool instanceColor = instanceStatic;
     const DebugFill fill = renderer().debugState().fill;
@@ -885,7 +886,12 @@ void EditorApp::renderScene3D()
         if (!deferredDecals())
             m_play.feedback().splats.draw(cmd, m_camera);
     };
-    frame.declare(PassId::Particles, [&, drawParticles](FeatureBuilder& b) { addParticlesPasses(b, renderer(), drawParticles); });
+    frame.declare(PassId::Particles,
+                  [&, drawParticles](FeatureBuilder& b)
+                  {
+                      m_gpuParticles.addDepthCopyPass(b, renderer());
+                      addParticlesPasses(b, renderer(), drawParticles, &m_gpuParticles.simFrame());
+                  });
 
     // Post (a core feature): no auto exposure, no pass ahead of it.
     TonemapSettings postFx{};

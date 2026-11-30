@@ -271,6 +271,21 @@ TEST(ShaderCompile, AutoExposureHistogram)
     EXPECT_TRUE(compileShaderFromFile(hlsl, "CSFinalize", ShaderStage::Compute, finalize, finalizeMacros));
 }
 
+TEST(ShaderCompile, ParticleSimulate)
+{
+    // The collision reads the CB's collideViewProj (this frame's camera, or last frame's on async compute).
+    const std::filesystem::path hlsl = Dark::resolveContentPath("shaders/ParticleSimulate.hlsl");
+    if (hlsl.empty())
+        GTEST_SKIP() << "shaders/ParticleSimulate.hlsl not on content roots";
+
+    ComPtr<ID3DBlob> simulate;
+    ComPtr<ID3DBlob> inPlace;
+    ComPtr<ID3DBlob> consume;
+    EXPECT_TRUE(compileShaderFromFile(hlsl, "CSSimulate", ShaderStage::Compute, simulate));
+    EXPECT_TRUE(compileShaderFromFile(hlsl, "CSInPlace", ShaderStage::Compute, inPlace));
+    EXPECT_TRUE(compileShaderFromFile(hlsl, "CSConsume", ShaderStage::Compute, consume));
+}
+
 TEST(ShaderCompile, TerrainErosion)
 {
     const std::filesystem::path hlsl = Dark::resolveContentPath("shaders/TerrainErosion.hlsl");

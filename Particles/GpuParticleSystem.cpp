@@ -11,12 +11,15 @@
 #include "Particles/ParticleSpawn.h"
 #include "Particles/ParticleTypes.h"
 #include "Render/Camera3D.h"
+#include "Render/FrameComposer.h"
 #include "Render/GpuResourceCache.h"
+#include "Render/GraphTargets.h"
 #include "Render/Profile.h"
 #include "Render/Renderer.h"
 #include "Render/RgViews.h"
 #include "Render/Texture2D.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <memory>
@@ -53,12 +56,14 @@ namespace Dark
             return res;
         }
 
-        static_assert(sizeof(GpuParticleConstants) == 512, "gpu particle constants");
+        static_assert(sizeof(GpuParticleConstants) == 576, "gpu particle constants");
         static_assert(offsetof(GpuParticleConstants, sim0) == 224, "gpu particle sim0");
         static_assert(offsetof(GpuParticleConstants, sim2) == 256, "gpu particle sim2");
         static_assert(offsetof(GpuParticleConstants, invViewProj) == 272, "gpu particle invViewProj");
         static_assert(offsetof(GpuParticleConstants, child1) == 496, "gpu particle child1");
+        static_assert(offsetof(GpuParticleConstants, collideViewProj) == 512, "gpu particle collideViewProj");
         static_assert(sizeof(GpuParticleConstants) <= GpuParticleSystem::kCbStride, "gpu particle cb stride");
+        static_assert(GpuParticleSystem::kCbStride % D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT == 0, "a CBV starts on a 256-byte boundary");
         static_assert(GpuParticleSystem::kMaxSecondaryPerFrameHard == kMaxSecondaryPerFrameHard, "secondary event cap");
 
         constexpr uint32_t kCounterBytes = 256;
@@ -890,42 +895,194 @@ namespace Dark
         return count;
     }
 
+    GpuParticleSystem::DepthCamera GpuParticleSystem::depthCamera(const Camera3D& camera, float width, float height)
+    {
+        DepthCamera          out;
+        const Math::Matrix4f vp    = camera.GetViewProj();
+        const Math::Matrix4f invVp = vp.Inverse();
+        const Math::Matrix4f view  = camera.GetView();
+        std::memcpy(out.viewProj, vp.m_afEntry, sizeof(out.viewProj));
+        std::memcpy(out.invViewProj, invVp.m_afEntry, sizeof(out.invViewProj));
+        std::memcpy(out.view, view.m_afEntry, sizeof(out.view));
+        const Math::Vector3f eye  = camera.GetPosition();
+        const Math::Vector3f look = camera.GetLook();
+        out.position[0]           = eye.x;
+        out.position[1]           = eye.y;
+        out.position[2]           = eye.z;
+        out.look[0]               = look.x;
+        out.look[1]               = look.y;
+        out.look[2]               = look.z;
+        out.nearZ                 = camera.GetNearZ();
+        out.width                 = width;
+        out.height                = height;
+        out.valid                 = true;
+        return out;
+    }
+
+    bool GpuParticleSystem::onGpuPath(const ParticleEmitter& emitter, uint32_t capacity, uint32_t totalSlots) const
+    {
+        const uint32_t             others   = totalSlots >= capacity ? totalSlots - capacity : 0u;
+        const bool                 slotOk   = static_cast<uint64_t>(others) + static_cast<uint64_t>(capacity) <= static_cast<uint64_t>(kMaxParticleSlotsTotal);
+        const ParticlePoolDecision decision = particlePoolDecision(emitter.desc().simMode, emitter.desc().maxParticles, m_gpuParticlesEnabled, slotOk);
+        return decision.recordGpuPool && !emitter.forceCpu();
+    }
+
+    void GpuParticleSystem::planFrame(FrameComposer& frame, Renderer& renderer, const Camera3D& camera, World& world)
+    {
+        m_simFrame = {};
+        m_simPools.clear();
+        m_asyncJobs.clear();
+        m_asyncPlanned = false;
+        m_asyncSimmed  = false;
+        m_frameCamera  = &camera;
+        // This frame's sim reads the copy the last frame made; this frame's copy sets it again.
+        m_simCamera         = m_depthCamera;
+        m_depthCamera.valid = false;
+        if (frame.asyncCompute() && !renderer.asyncComputeReady() && !m_loggedNoQueue)
+        {
+            m_loggedNoQueue = true;
+            DE_LOG_WARN(LogCategory::Render, "GpuParticleSystem: async compute is on but the compute queue is not ready; the GPU particle sim stays in the Particles pass (logs once)");
+        }
+
+        ParticleSimInputs in;
+        in.asyncCompute = frame.graph().options().asyncCompute;
+        in.ready        = m_ready && m_pipeline.isValid() && m_viewCpuHeap != nullptr;
+        if (in.asyncCompute && in.ready && m_prepareEpoch != m_consumedEpoch)
+        {
+            // The pools the sim will step: the prepared records on the GPU path, as record() picks them.
+            m_gpuParticlesEnabled = renderer.debugState().gpuParticles;
+            uint32_t totalSlots   = 0;
+            for (const Pool& pool : m_pools)
+                totalSlots += pool.capacity + pool.childCapacity;
+            for (EntityID id : m_records)
+            {
+                Pool* pool = findPool(id);
+                if (!pool || !hasLiveBuffers(*pool))
+                    continue;
+                const ParticleEmitterComponent* pe = world.get<ParticleEmitterComponent>(Entity{ id });
+                if (!pe || !pe->runtime || !onGpuPath(*pe->runtime, pool->capacity + pool->childCapacity, totalSlots))
+                    continue;
+                m_simPools.push_back(pool);
+            }
+            in.simulate = !m_simPools.empty();
+        }
+        ParticleSimPlan plan = planParticleSim(in);
+        if (plan.history)
+        {
+            const Rg::HistoryTargets h = frame.history(RenderResource::ParticleDepthHistory, "ParticleDepth", copyTargetDesc(DXGI_FORMAT_R32_FLOAT, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));
+            in.historyValid            = h.valid() && h.prevValid && h.pair.prev.valid() && m_simCamera.valid;
+            plan                       = planParticleSim(in);
+            plan.history               = h.valid();
+        }
+        m_asyncPlanned          = plan.async;
+        m_simFrame.plan.history = plan.history; // async once addSimPass has added the pass
+    }
+
+    void GpuParticleSystem::addSimPass(FeatureBuilder& b, Renderer& renderer, World& world, AssetManager& assets)
+    {
+        if (!m_asyncPlanned || m_simPools.empty())
+            return;
+        const uint32_t                   writeSlot = renderer.frameIndex() % kFrameCount;
+        const uint32_t                   otherSlot = (writeSlot + 1u) % kFrameCount;
+        std::vector<ParticlePoolBuffers> buffers;
+        buffers.reserve(m_simPools.size());
+        for (const Pool* pool : m_simPools)
+        {
+            const uint64_t      particleBytes = static_cast<uint64_t>(pool->capacity) * sizeof(GpuParticle);
+            const uint64_t      childBytes    = static_cast<uint64_t>(pool->childCapacity) * sizeof(GpuParticle);
+            ParticlePoolBuffers in;
+            in.write = { pool->particles[writeSlot].Get(), particleBytes };
+            in.read  = { pool->particles[otherSlot].Get(), particleBytes };
+            if (pool->childCapacity > 0)
+            {
+                in.childWrite = { pool->child[writeSlot].Get(), childBytes };
+                in.childRead  = { pool->child[otherSlot].Get(), childBytes };
+            }
+            in.events    = { pool->events[writeSlot].Get(), static_cast<uint64_t>(kMaxSecondaryPerFrameHard) * sizeof(GpuSpawnEvent) };
+            in.counter   = { pool->counters[writeSlot].Get(), kCounterBytes };
+            in.childHead = { pool->childHead.Get(), kCounterBytes };
+            buffers.push_back(in);
+        }
+        if (!importParticlePools(b.graph(), buffers.data(), static_cast<uint32_t>(buffers.size()), m_simFrame.pools))
+            return;
+        Renderer* const     rr   = &renderer;
+        World* const        wr   = &world;
+        AssetManager* const ar   = &assets;
+        const auto          exec = [this, rr, wr, ar](Rg::PassContext& c, const ParticleSimTargets& d)
+        {
+            if (m_frameCamera)
+                (void)record(Record::AsyncSim, c.cmd(), *rr, *m_frameCamera, *wr, *ar, false, GpuParticleFrame{ &c, rgSrvCpu(c, d.depth), {} });
+        };
+        m_simFrame.plan.async = true;
+        if (!addParticleSimPass(b, m_simFrame, exec))
+        {
+            m_simFrame.plan.async = false;
+            m_simFrame.pools.clear();
+        }
+    }
+
+    void GpuParticleSystem::addDepthCopyPass(FeatureBuilder& b, Renderer& renderer)
+    {
+        Renderer* const rr   = &renderer;
+        const auto      exec = [this, rr](Rg::PassContext& c, const ParticleDepthCopyTargets& d)
+        {
+            ID3D12GraphicsCommandList* const cmd = c.cmd();
+            ID3D12Resource* const            src = c.resource(d.depth);
+            ID3D12Resource* const            dst = c.resource(d.history);
+            if (!cmd || !src || !dst || !m_frameCamera)
+                return;
+            cmd->CopyResource(dst, src);
+            // The camera that drew this depth (jittered as the G-buffer drew it), for the next frame's sim.
+            m_depthCamera = depthCamera(*m_frameCamera, static_cast<float>(rr->width()), static_cast<float>(rr->height()));
+        };
+        addParticleDepthCopyPass(b, m_simFrame.plan, exec);
+    }
+
     bool GpuParticleSystem::simulateAndDraw(ID3D12GraphicsCommandList* cmd, Renderer& renderer, const Camera3D& camera, World& world, AssetManager& assets, bool lateDepthWrite,
                                             const GpuParticleFrame& views)
     {
+        if (!m_simFrame.plan.async)
+            return record(Record::Inline, cmd, renderer, camera, world, assets, lateDepthWrite, views);
+        // ParticleSim stepped this frame's emitters; this draw spends the plan.
+        m_simFrame.plan.async = false;
+        if (m_asyncSimmed)
+        {
+            m_asyncSimmed = false;
+            return record(Record::AsyncDraw, cmd, renderer, camera, world, assets, lateDepthWrite, views);
+        }
+        // The pass declared reads of pools ParticleSim did not record: they are not stepped here.
+        if (!m_loggedAsyncUnrecorded)
+            DE_LOG_ERROR(LogCategory::Render, "GpuParticleSystem: ParticleSim did not record this frame's sim; GPU emitters are skipped (logs once)");
+        m_loggedAsyncUnrecorded = true;
+        return false;
+    }
+
+    bool GpuParticleSystem::record(Record mode, ID3D12GraphicsCommandList* cmd, Renderer& renderer, const Camera3D& camera, World& world, AssetManager& assets, bool lateDepthWrite,
+                                   const GpuParticleFrame& views)
+    {
+        // AsyncSim records on the compute list and leaves the pools' barriers to the graph (it only
+        // follows their states); AsyncDraw draws the jobs it stepped.
+        const bool asyncSim  = mode == Record::AsyncSim;
+        const bool asyncDraw = mode == Record::AsyncDraw;
         if (!g_testHook)
         {
             if (!cmd || !m_ready || !m_pipeline.isValid())
                 return false;
-            DE_ASSERT(cmd == renderer.commandList());
+            DE_ASSERT(asyncSim || cmd == renderer.commandList());
         }
         // Skipped prepare still filters pools from debugState().gpuParticles.
         m_gpuParticlesEnabled = renderer.debugState().gpuParticles;
 
         const uint32_t frame    = renderer.frameIndex();
-        const bool     prepared = m_prepareEpoch != m_consumedEpoch;
+        const bool     prepared = !asyncDraw && m_prepareEpoch != m_consumedEpoch;
         if (prepared)
             m_consumedEpoch = m_prepareEpoch;
-        else if (m_drawnFrame == frame)
+        else if (asyncSim)
+            return false;
+        else if (!asyncDraw && m_drawnFrame == frame)
             return true;
 
-        struct Job
-        {
-            Pool*                      pool      = nullptr;
-            ParticleEmitter*           emitter   = nullptr;
-            bool                       simulate      = false;
-            bool                       drawable      = false;
-            bool                       additive      = true;
-            bool                       useAttrib     = false;
-            bool                       collide       = false;
-            bool                       secondary     = false;
-            bool                       childAdditive = false;
-            float                      base[4]       = { 1.0f, 1.0f, 1.0f, 1.0f };
-            float                      emissive  = 0.0f;
-            std::shared_ptr<Texture2D> tex;
-        };
-
-        if (!g_testHook)
+        if (!g_testHook && !asyncDraw)
             ensureDefaultSprite(renderer, assets);
 
         auto noteSprite = [this]() {
@@ -1000,20 +1157,23 @@ namespace Dark
         for (const Pool& pool : m_pools)
             totalSlots += pool.capacity + pool.childCapacity;
 
-        auto gpuPath = [&](const ParticleEmitter& emitter, uint32_t cap) {
-            const uint32_t others = totalSlots >= cap ? totalSlots - cap : 0u;
-            const bool slotOk = static_cast<uint64_t>(others) + static_cast<uint64_t>(cap) <= static_cast<uint64_t>(kMaxParticleSlotsTotal);
-            const ParticlePoolDecision decision = particlePoolDecision(emitter.desc().simMode, emitter.desc().maxParticles, m_gpuParticlesEnabled, slotOk);
-            return decision.recordGpuPool && !emitter.forceCpu();
-        };
+        auto gpuPath = [&](const ParticleEmitter& emitter, uint32_t cap) { return onGpuPath(emitter, cap, totalSlots); };
 
-        if (prepared)
+        if (asyncDraw)
+        {
+            jobs = std::move(m_asyncJobs);
+            m_asyncJobs.clear();
+        }
+        else if (prepared)
         {
             const bool ortho = camera.IsOrthographic();
             for (EntityID id : m_records)
             {
                 Pool* pool = findPool(id);
                 if (!pool || !hasLiveBuffers(*pool))
+                    continue;
+                // Only the pools planFrame imported for ParticleSim.
+                if (asyncSim && std::find(m_simPools.begin(), m_simPools.end(), pool) == m_simPools.end())
                     continue;
                 ParticleEmitterComponent* pe = world.get<ParticleEmitterComponent>(Entity{ id });
                 if (!pe || !pe->runtime)
@@ -1030,7 +1190,8 @@ namespace Dark
                 const bool reacts = desc.collision != ParticleCollisionReaction::None;
                 // Orthographic skip: reverse-Z reconstruct is perspective. Integrate and draw still run.
                 job.collide = reacts && !ortho;
-                job.useAttrib = job.collide && desc.collision == ParticleCollisionReaction::Bounce && renderer.hasSceneBuffers() && !lateDepthWrite;
+                // Last frame's depth has no attrib beside it: Bounce takes its normal from that depth.
+                job.useAttrib = !asyncSim && job.collide && desc.collision == ParticleCollisionReaction::Bounce && renderer.hasSceneBuffers() && !lateDepthWrite;
                 job.secondary = wantsSecondary(desc) && pool->descSlot >= 0 && pool->events[0] && pool->events[1] && pool->counters[0] && pool->counters[1] && pool->child[0] && pool->child[1] && pool->childHead;
                 job.childAdditive = desc.secondary.additiveBlend;
                 if (ortho && reacts && markOnce(m_loggedOrtho, id))
@@ -1065,7 +1226,9 @@ namespace Dark
 
         if (jobs.empty())
         {
-            if (prepared)
+            if (asyncSim)
+                m_asyncSimmed = true;
+            else if (prepared || asyncDraw)
                 m_drawnFrame = frame;
             return true;
         }
@@ -1093,10 +1256,15 @@ namespace Dark
         const uint32_t writeSlot = frame % kFrameCount;
         const uint32_t otherSlot = (writeSlot + 1u) % kFrameCount;
 
+        // The camera of the depth the sim samples: this frame's, or on ParticleSim the one that drew
+        // last frame's copy.
+        const DepthCamera collision = asyncSim ? m_simCamera : depthCamera(camera, static_cast<float>(renderer.width()), static_cast<float>(renderer.height()));
+
         auto writeCb = [&](Pool& pool, const ParticleEmitter& emitter, const Job& job, float substepDt) {
             GpuParticleConstants constants{};
             const Math::Matrix4f  vp = camera.GetViewProj();
             std::memcpy(constants.viewProj, vp.m_afEntry, sizeof(constants.viewProj));
+            std::memcpy(constants.collideViewProj, collision.viewProj, sizeof(constants.collideViewProj));
             const Math::Vector3f right = camera.GetRight();
             const Math::Vector3f up    = camera.GetUp();
             constants.cameraRight[0]   = right.x;
@@ -1151,21 +1319,17 @@ namespace Dark
             constants.sim2[2] = desc.spreadDegrees * (3.14159265f / 180.0f);
             constants.sim2[3] = substepDt;
 
-            const Math::Matrix4f invVp = vp.Inverse();
-            const Math::Matrix4f view  = camera.GetView();
-            std::memcpy(constants.invViewProj, invVp.m_afEntry, sizeof(constants.invViewProj));
-            std::memcpy(constants.view, view.m_afEntry, sizeof(constants.view));
-            const Math::Vector3f eye  = camera.GetPosition();
-            const Math::Vector3f look = camera.GetLook();
-            constants.cameraPos[0]  = eye.x;
-            constants.cameraPos[1]  = eye.y;
-            constants.cameraPos[2]  = eye.z;
-            constants.cameraLook[0] = look.x;
-            constants.cameraLook[1] = look.y;
-            constants.cameraLook[2] = look.z;
-            constants.collide0[0]   = camera.GetNearZ();
-            constants.collide0[1]   = static_cast<float>(renderer.width());
-            constants.collide0[2]   = static_cast<float>(renderer.height());
+            std::memcpy(constants.invViewProj, collision.invViewProj, sizeof(constants.invViewProj));
+            std::memcpy(constants.view, collision.view, sizeof(constants.view));
+            constants.cameraPos[0]  = collision.position[0];
+            constants.cameraPos[1]  = collision.position[1];
+            constants.cameraPos[2]  = collision.position[2];
+            constants.cameraLook[0] = collision.look[0];
+            constants.cameraLook[1] = collision.look[1];
+            constants.cameraLook[2] = collision.look[2];
+            constants.collide0[0]   = collision.nearZ;
+            constants.collide0[1]   = collision.width;
+            constants.collide0[2]   = collision.height;
             constants.collide0[3]   = desc.collisionBias;
             constants.collide1[0]   = desc.collisionThickness;
             constants.collide1[1]   = desc.restitution;
@@ -1196,6 +1360,31 @@ namespace Dark
             std::memcpy(dst, &constants, sizeof(constants));
         };
 
+        // The pools' state changes: recorded here, or on ParticleSim made by the graph's barriers
+        // (followed here so the graphics path starts from them).
+        auto move = [&](ID3D12Resource* resource, D3D12_RESOURCE_STATES& state, D3D12_RESOURCE_STATES after) {
+            if (!asyncSim)
+                transitionResource(cmd, resource, state, after);
+            else if (resource)
+                state = after;
+        };
+
+        // The draw's camera fields of the constants ParticleSim wrote, now that the G-buffer has set
+        // this frame's jitter. The sim reads none of them.
+        auto writeDrawCamera = [&](Pool& pool) {
+            if (!pool.mapped)
+                return;
+            uint8_t* const       dst   = pool.mapped + static_cast<size_t>(writeSlot) * kCbStride;
+            const Math::Matrix4f vp    = camera.GetViewProj();
+            const Math::Vector3f right = camera.GetRight();
+            const Math::Vector3f up    = camera.GetUp();
+            const float          r4[4] = { right.x, right.y, right.z, 0.0f };
+            const float          u4[4] = { up.x, up.y, up.z, 0.0f };
+            std::memcpy(dst + offsetof(GpuParticleConstants, viewProj), vp.m_afEntry, sizeof(GpuParticleConstants::viewProj));
+            std::memcpy(dst + offsetof(GpuParticleConstants, cameraRight), r4, sizeof(r4));
+            std::memcpy(dst + offsetof(GpuParticleConstants, cameraUp), u4, sizeof(u4));
+        };
+
         auto bindUavs = [&](Pool& pool) {
             ID3D12Resource* events  = (pool.events[writeSlot]) ? pool.events[writeSlot].Get() : m_dummyUav.Get();
             ID3D12Resource* counter = (pool.counters[writeSlot]) ? pool.counters[writeSlot].Get() : m_dummyUav.Get();
@@ -1215,8 +1404,8 @@ namespace Dark
             if (!read || !write || capacity == 0 || !m_dummyUav)
                 return;
             if (!inPlace)
-                transitionResource(cmd, read, readState, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-            transitionResource(cmd, write, writeState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                move(read, readState, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            move(write, writeState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
             // In-place reads and writes the current slot, so it must not also bind that buffer as an SRV.
             DE_ASSERT(inPlace || read != write);
             m_pipeline.bindSimulate(cmd, inPlace);
@@ -1243,7 +1432,8 @@ namespace Dark
 
         if (prepared)
         {
-            const GpuScope simScope(cmd, "GPU Particle Sim", ProfileColor::Particles);
+            // ParticleSim's scope is the pass's own.
+            const GpuScope simScope(asyncSim ? nullptr : cmd, "GPU Particle Sim", ProfileColor::Particles);
             for (Job& job : jobs)
             {
                 if (!job.simulate || !job.pool || !job.emitter)
@@ -1270,8 +1460,8 @@ namespace Dark
                 const uint32_t attrib   = job.useAttrib ? 1u : 0u;
                 if (cmd && job.secondary)
                 {
-                    transitionResource(cmd, pool.events[writeSlot].Get(), pool.eventState[writeSlot], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-                    transitionResource(cmd, pool.counters[writeSlot].Get(), pool.counterState[writeSlot], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                    move(pool.events[writeSlot].Get(), pool.eventState[writeSlot], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                    move(pool.counters[writeSlot].Get(), pool.counterState[writeSlot], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
                     // This slot only. The other counter, childHead, and the event buffer stay.
                     const UINT zeros[4] = { 0, 0, 0, 0 };
                     const uint32_t index = counterDescIndex(pool.descSlot, writeSlot);
@@ -1304,7 +1494,7 @@ namespace Dark
                     }
                     barrierWrites(pool, true, childWrite);
 
-                    transitionResource(cmd, pool.childHead.Get(), pool.childHeadState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                    move(pool.childHead.Get(), pool.childHeadState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
                     if (!pool.childHeadCleared)
                     {
                         // Create leaves the head undefined. A per-frame clear would rewind the ring.
@@ -1316,7 +1506,7 @@ namespace Dark
                     uavBarrier(cmd, pool.childHead.Get());
 
                     m_pipeline.bindConsume(cmd);
-                    transitionResource(cmd, childWrite, pool.childState[writeSlot], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                    move(childWrite, pool.childState[writeSlot], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
                     const D3D12_GPU_VIRTUAL_ADDRESS cbAddr = pool.cb->GetGPUVirtualAddress() + static_cast<UINT64>(writeSlot) * kCbStride;
                     cmd->SetComputeRootConstantBufferView(ParticleGpuPipeline::kSimCb, cbAddr);
                     cmd->SetComputeRootUnorderedAccessView(ParticleGpuPipeline::kSimCurr, childWrite->GetGPUVirtualAddress());
@@ -1327,16 +1517,23 @@ namespace Dark
                     const UINT consumeGroups = (kMaxSecondaryPerFrameHard + kThreads - 1u) / kThreads;
                     cmd->Dispatch(consumeGroups, 1, 1);
                     uavBarrier(cmd, childWrite);
-                    transitionResource(cmd, childWrite, pool.childState[writeSlot], D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                    move(childWrite, pool.childState[writeSlot], D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
                 }
 
                 if (cmd)
-                    transitionResource(cmd, pool.particles[writeSlot].Get(), pool.state[writeSlot], D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                    move(pool.particles[writeSlot].Get(), pool.state[writeSlot], D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
                 if (pool.resetFramesRemaining > 0)
                     --pool.resetFramesRemaining;
                 pool.lastSlot  = static_cast<int>(writeSlot);
                 pool.submitted = true;
             }
+        }
+
+        if (asyncSim)
+        {
+            m_asyncJobs   = std::move(jobs);
+            m_asyncSimmed = true;
+            return true;
         }
 
         {
@@ -1377,6 +1574,8 @@ namespace Dark
                 const uint32_t particleSlot = static_cast<uint32_t>(pool.lastSlot);
                 if (!job.simulate)
                     writeCb(pool, *job.emitter, job, 0.0f);
+                else if (asyncDraw)
+                    writeDrawCamera(pool);
                 drawBuffer(job, pool.particles[particleSlot].Get(), pool.state[particleSlot], pool.capacity, job.additive);
                 if (job.secondary && pool.child[particleSlot] && pool.childCapacity > 0)
                     drawBuffer(job, pool.child[particleSlot].Get(), pool.childState[particleSlot], pool.childCapacity, job.childAdditive);

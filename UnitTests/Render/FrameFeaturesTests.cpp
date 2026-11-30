@@ -155,11 +155,12 @@ TEST(FrameFeatures, ListsMatchTheLegacyTablesWithTheD12ReorderPlusDebugOverlays)
 {
     uint32_t           count   = 0;
     const FeaturePass* sandbox = sandboxFeatures(count);
-    EXPECT_EQ(without(listIds(sandbox, count), { PassId::DebugOverlays }), d12(kLegacySandbox));
+    // ParticleSim is new and adds a pass only with async compute on.
+    EXPECT_EQ(without(listIds(sandbox, count), { PassId::DebugOverlays, PassId::ParticleSim }), d12(kLegacySandbox));
     const FeaturePass* editor = editorFeatures(count);
     // Underwater is optional in both lists; the Editor never sets it (as before, it never marked it).
     // The Editor's game slot is new and empty.
-    EXPECT_EQ(without(listIds(editor, count), { PassId::DebugOverlays, PassId::Game }), d12(kLegacyEditor));
+    EXPECT_EQ(without(listIds(editor, count), { PassId::DebugOverlays, PassId::Game, PassId::ParticleSim }), d12(kLegacyEditor));
 }
 
 namespace
@@ -237,10 +238,11 @@ TEST(FrameFeatures, ShadowsFollowTheGBufferAndNothingBeforeLightingReadsAShadowM
         const std::vector<PassId> ids   = listIds(list, count);
         const auto                at    = [&ids](PassId id) { return std::find(ids.begin(), ids.end(), id) - ids.begin(); };
         EXPECT_EQ(at(PassId::FrameCull), 0) << editor;
-        EXPECT_EQ(at(PassId::GBuffer), 1) << editor;
-        EXPECT_EQ(at(PassId::Shadows), 2) << editor;
-        EXPECT_EQ(at(PassId::LocalShadows), 3) << editor;
-        EXPECT_EQ(at(PassId::Decals), 4) << editor;
+        EXPECT_EQ(at(PassId::ParticleSim), 1) << editor; // optional, async compute only
+        EXPECT_EQ(at(PassId::GBuffer), 2) << editor;
+        EXPECT_EQ(at(PassId::Shadows), 3) << editor;
+        EXPECT_EQ(at(PassId::LocalShadows), 4) << editor;
+        EXPECT_EQ(at(PassId::Decals), 5) << editor;
         EXPECT_LT(at(PassId::Ssr), at(PassId::Lighting)) << editor;
         for (uint32_t i = 0; i < count && list[i].id != PassId::Lighting; ++i)
         {
@@ -305,7 +307,7 @@ TEST(FrameFeatures, SandboxFrameCompilesInD12OrderWithNoBarriers)
     ASSERT_TRUE(f.run(list, count, listIds(list, count), "Sandbox"));
     EXPECT_TRUE(f.features.orderOk());
     EXPECT_EQ(f.features.compiledOrder(), listIds(list, count)) << names(f.features.compiledOrder());
-    EXPECT_EQ(without(f.features.compiledOrder(), { PassId::DebugOverlays }), d12(kLegacySandbox));
+    EXPECT_EQ(without(f.features.compiledOrder(), { PassId::DebugOverlays, PassId::ParticleSim }), d12(kLegacySandbox));
     EXPECT_EQ(f.ran, f.features.compiledOrder());
     EXPECT_TRUE(f.graph.barriers().empty()); // opaque passes own their barriers until Phase 6
     EXPECT_TRUE(f.graph.syncPoints().empty());
@@ -331,7 +333,7 @@ TEST(FrameFeatures, EditorFrameCompilesInD12OrderWithNoBarriers)
     const std::vector<PassId> all      = without(listIds(list, count), { PassId::Underwater });
     ASSERT_TRUE(f.run(list, count, all, "Editor 3D"));
     EXPECT_EQ(f.ran, all) << names(f.ran);
-    EXPECT_EQ(without(f.ran, { PassId::DebugOverlays, PassId::Game }), without(d12(kLegacyEditor), { PassId::Underwater }));
+    EXPECT_EQ(without(f.ran, { PassId::DebugOverlays, PassId::Game, PassId::ParticleSim }), without(d12(kLegacyEditor), { PassId::Underwater }));
     EXPECT_TRUE(f.graph.barriers().empty());
     EXPECT_EQ(hostPassSequenceFailures(), failures);
 
@@ -448,7 +450,7 @@ TEST(FrameFeatures, PostGtaoAndSsrWriteTheirHistoriesSoTheGraphSwapsThem)
     ASSERT_TRUE(f.run(list, count, listIds(list, count), "Sandbox"));
     EXPECT_FALSE(f.taa.prev.valid());
     EXPECT_EQ(f.ran, f.features.compiledOrder()); // the history declarations change no order
-    EXPECT_EQ(without(f.features.compiledOrder(), { PassId::DebugOverlays }), d12(kLegacySandbox));
+    EXPECT_EQ(without(f.features.compiledOrder(), { PassId::DebugOverlays, PassId::ParticleSim }), d12(kLegacySandbox));
     EXPECT_EQ(f.graph.historyCount(), 3u);
 
     // Written last frame (declared by Post / GTAO / SSR): this frame reads a valid prev.
@@ -2095,6 +2097,10 @@ TEST(FrameFeatures, AsyncComputeListsRunTheShadowsAfterDecalsAndTheDefaultListsA
         const std::vector<PassId> played = { PassId::GBuffer, PassId::Decals, PassId::Shadows, PassId::LocalShadows, PassId::Gtao };
         std::vector<PassId>       asyncPrefix(asyncIds.begin(), asyncIds.begin() + at(asyncIds, PassId::Gtao) + 1);
         asyncPrefix.erase(std::remove(asyncPrefix.begin(), asyncPrefix.end(), PassId::FrameCull), asyncPrefix.end());
+        asyncPrefix.erase(std::remove(asyncPrefix.begin(), asyncPrefix.end(), PassId::ParticleSim), asyncPrefix.end());
         EXPECT_EQ(asyncPrefix, played) << editor;
+        // The async particle sim is declared ahead of the G-buffer it overlaps, in both lists.
+        EXPECT_EQ(at(asyncIds, PassId::ParticleSim), at(asyncIds, PassId::GBuffer) - 1) << editor;
+        EXPECT_EQ(at(ids, PassId::ParticleSim), at(ids, PassId::GBuffer) - 1) << editor;
     }
 }

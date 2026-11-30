@@ -121,7 +121,7 @@ TEST(ParticleDepthWarp, FiniteDifferenceMatchesCpu)
     UINT stepBytes = 0;
     ASSERT_TRUE(cbufferBytes(cs.Get(), "GpuParticleCb", cbBytes));
     ASSERT_TRUE(cbufferBytes(cs.Get(), "GpuParticleStep", stepBytes));
-    EXPECT_EQ(cbBytes, 512u);
+    EXPECT_EQ(cbBytes, 576u);
     EXPECT_EQ(stepBytes, 32u);
 
     ComPtr<ID3D12Device> device = tryWarpDevice();
@@ -232,6 +232,8 @@ TEST(ParticleDepthWarp, FiniteDifferenceMatchesCpu)
 
     GpuParticleConstants constants{};
     std::memcpy(constants.viewProj, viewProj.m_afEntry, sizeof(constants.viewProj));
+    // The collision camera is the one that drew the depth image (here the same camera).
+    std::memcpy(constants.collideViewProj, viewProj.m_afEntry, sizeof(constants.collideViewProj));
     std::memcpy(constants.invViewProj, invViewProj.m_afEntry, sizeof(constants.invViewProj));
     std::memcpy(constants.view, view.m_afEntry, sizeof(constants.view));
     constants.cameraRight[0] = right.x;

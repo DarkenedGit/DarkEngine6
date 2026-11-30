@@ -24,7 +24,9 @@ struct GpuSpawnEvent
 // emitterPos 128, emitterRot 144, direction 160, shapeSize 176, lifeSpeed 192,
 // sizes 208, sim0 224, sim1 240, sim2 256, invViewProj 272, view 336,
 // cameraPos 400, cameraLook 416, collide0 432, collide1 448, collide2 464,
-// child0 480, child1 496. Total 512.
+// child0 480, child1 496, collideViewProj 512. Total 576.
+// invViewProj, view, cameraPos, cameraLook, collide0.xyz and collideViewProj are the camera
+// that drew the collision depth; viewProj, cameraRight and cameraUp are the draw's.
 cbuffer GpuParticleCb : register(b0)
 {
     float4x4 viewProj;
@@ -50,6 +52,7 @@ cbuffer GpuParticleCb : register(b0)
     uint4    collide2; // reaction, useAttrib, collideEnable, maxSecondary
     float4   child0; // life min/max, start size min/max
     uint4    child1; // childCapacity, child rest bits, pad, pad
+    float4x4 collideViewProj;
 };
 
 static const uint kGpuParticleAlive = 1;

@@ -39,7 +39,7 @@ namespace Dark
 
         bool isHistory(RenderResource r)
         {
-            return r == R::TaaHistory || r == R::GtaoHistory || r == R::SsrHistory;
+            return r == R::TaaHistory || r == R::GtaoHistory || r == R::SsrHistory || r == R::ParticleDepthHistory;
         }
 
         // How an opaque pass declares a list resource. Uses only order the graph (OwnBarriers passes
@@ -87,8 +87,8 @@ namespace Dark
     const char* passName(PassId id)
     {
         static const char* const kNames[] = {
-            "FrameCull", "Shadows", "LocalShadows", "GBuffer",     "Decals",    "GTAO",       "SSR",  "Lighting", "LocalVolumes", "Sky",          "SsrCapture",
-            "Water",     "Clouds",  "Game",         "Translucent", "Particles", "Underwater", "Post", "Overlay",  "EditorGrid",   "EditorGizmos", "DebugOverlays",
+            "FrameCull", "Shadows", "LocalShadows", "GBuffer",   "Decals",     "GTAO", "SSR",     "Lighting",   "LocalVolumes", "Sky",           "SsrCapture",  "Water",
+            "Clouds",    "Game",    "Translucent",  "Particles", "Underwater", "Post", "Overlay", "EditorGrid", "EditorGizmos", "DebugOverlays", "ParticleSim",
         };
         static_assert(sizeof(kNames) / sizeof(kNames[0]) == kPassIdCount, "one name per PassId");
         const auto i = static_cast<uint32_t>(id);
@@ -97,8 +97,8 @@ namespace Dark
 
     const char* renderResourceName(RenderResource resource)
     {
-        static const char* const kNames[] = { "Swap",        "Depth", "Shadow", "LocalShadow", "Albedo",      "Attrib",      "Velocity", "Ao",
-                                              "Hdr",         "Post",  "TaaHistory", "GtaoHistory", "SsrHistory", "SurfaceTag" };
+        static const char* const kNames[] = { "Swap",        "Depth",      "Shadow",     "LocalShadow",         "Albedo", "Attrib", "Velocity", "Ao", "Hdr", "Post", "TaaHistory",
+                                              "GtaoHistory", "SsrHistory", "SurfaceTag", "ParticleDepthHistory" };
         static_assert(sizeof(kNames) / sizeof(kNames[0]) == kRenderResourceCount, "one name per RenderResource");
         const auto i = static_cast<uint32_t>(resource);
         return i < kRenderResourceCount ? kNames[i] : "Unknown";
@@ -152,6 +152,8 @@ namespace Dark
     {
         static const FeaturePass kList[] = {
             makeNode(PassId::FrameCull, true, {}, {}),
+            // Declared only when the GPU particle sim runs on the async compute queue, where it overlaps the G-buffer.
+            makeNode(PassId::ParticleSim, true, {}, {}),
             makeNode(PassId::GBuffer, false, {}, { R::Albedo, R::Attrib, R::Velocity, R::Depth }),
             // After the G-buffer: no G-buffer, decal, GTAO or SSR shader reads a shadow map.
             makeNode(PassId::Shadows, true, {}, { R::Shadow }),
@@ -176,6 +178,8 @@ namespace Dark
         };
         static const FeaturePass kAsyncList[] = {
             makeNode(PassId::FrameCull, true, {}, {}),
+            // Declared only when the GPU particle sim runs on the async compute queue, where it overlaps the G-buffer.
+            makeNode(PassId::ParticleSim, true, {}, {}),
             makeNode(PassId::GBuffer, false, {}, { R::Albedo, R::Attrib, R::Velocity, R::Depth }),
             makeNode(PassId::Decals, false, { R::Depth }, { R::Albedo, R::Attrib, R::Hdr }),
             // After Decals: the GTAO compute passes wait only for Decals and overlap these on graphics.
@@ -207,6 +211,8 @@ namespace Dark
     {
         static const FeaturePass kList[] = {
             makeNode(PassId::FrameCull, true, {}, {}),
+            // Declared only when the GPU particle sim runs on the async compute queue, where it overlaps the G-buffer.
+            makeNode(PassId::ParticleSim, true, {}, {}),
             makeNode(PassId::GBuffer, false, {}, { R::Albedo, R::Attrib, R::Velocity, R::Depth }),
             // After the G-buffer: no G-buffer, decal, GTAO or SSR shader reads a shadow map.
             makeNode(PassId::Shadows, true, {}, { R::Shadow }),
@@ -233,6 +239,8 @@ namespace Dark
         };
         static const FeaturePass kAsyncList[] = {
             makeNode(PassId::FrameCull, true, {}, {}),
+            // Declared only when the GPU particle sim runs on the async compute queue, where it overlaps the G-buffer.
+            makeNode(PassId::ParticleSim, true, {}, {}),
             makeNode(PassId::GBuffer, false, {}, { R::Albedo, R::Attrib, R::Velocity, R::Depth }),
             makeNode(PassId::Decals, false, { R::Depth }, { R::Albedo, R::Attrib, R::Hdr }),
             // After Decals: the GTAO compute passes wait only for Decals and overlap these on graphics.

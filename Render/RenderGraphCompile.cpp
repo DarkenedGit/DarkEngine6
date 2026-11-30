@@ -515,6 +515,7 @@ namespace Dark::Rg
             g.m_barriers.clear();
             for (uint16_t res = 0; res < g.m_resources.size(); ++res)
             {
+                waitForLastFrame(res);
                 if (opaqueRes[res])
                 {
                     if (declaredRes[res])
@@ -546,6 +547,24 @@ namespace Dark::Rg
                     edges.push_back({ pc.lastPass, kEpilogue });
                 if (node.kind == ResourceKind::Texture && node.hasFinal)
                     finalTransition(res, segs.empty() ? start : segs.back(), segs.empty(), pend);
+            }
+        }
+
+        // A history's previous contents were written by last frame's passes, and nothing orders this
+        // frame's compute queue after last frame's graphics work (the next frame's graphics work is
+        // ordered by the queue itself). The first compute access waits for this frame's graphics
+        // prologue, which runs after every earlier frame's graphics work.
+        void waitForLastFrame(uint16_t res)
+        {
+            const ResourceNode& node = g.m_resources[res];
+            if (node.lifetime != Lifetime::History || node.versions.empty() || node.versions.front().writer != kPrologue)
+                return;
+            for (const ResAccess& a : resAccess[res])
+            {
+                if (a.queue != Queue::AsyncCompute)
+                    continue;
+                edges.push_back({ kPrologue, a.pass });
+                return;
             }
         }
 
