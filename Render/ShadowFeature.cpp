@@ -24,18 +24,36 @@ namespace Dark
     {
 
         // Every view's cull on the main list: the camera view feeds the G-buffer, the depth views the
-        // shadow passes after it.
-        void dispatchFrameCull(const ShadowFrame& host, ID3D12GraphicsCommandList* mainCmd)
+        // shadow passes after it. A part the shadow-view cull plans keeps only its camera view here.
+        void dispatchFrameCull(const ShadowFrame& host, ID3D12GraphicsCommandList* mainCmd, const ShadowCullPlan& plan)
         {
             if (!host.drawList || !host.drawList->gpuCullActive())
                 return;
-            host.drawList->dispatchCull(mainCmd);
+            if (plan.statics)
+            {
+                const RenderPassKind cameraPass = RenderPassKind::GBuffer;
+                host.drawList->dispatchCull(mainCmd, &cameraPass);
+            }
+            else
+                host.drawList->dispatchCull(mainCmd);
             if (host.instanceSkinned && host.skinned)
             {
                 CullViewDesc   skinViews[kMaxStaticViews];
                 const uint32_t skinViewCount = host.drawList->exportGpuViews(skinViews, kMaxStaticViews);
-                host.skinned->dispatchCull(mainCmd, skinViews, skinViewCount);
+                if (plan.skinned)
+                    host.skinned->dispatchCameraCull(mainCmd, skinViews, skinViewCount);
+                else
+                    host.skinned->dispatchCull(mainCmd, skinViews, skinViewCount);
             }
+        }
+
+        void logShadowCullFallback()
+        {
+            static bool logged = false;
+            if (logged)
+                return;
+            logged = true;
+            DE_LOG_WARN(LogCategory::Render, "ShadowCull: the compute cull did not record; the shadow views are culled on the main list (logs once)");
         }
 
         struct ShadowCaster
@@ -344,10 +362,15 @@ namespace Dark
 
     void ShadowFeature::setFrame(const ShadowFrame& frame)
     {
-        m_frame        = frame;
-        m_viewIndex    = 1;
-        m_culled       = false;
-        m_workerKicked = false;
+        m_frame               = frame;
+        m_viewIndex           = 1;
+        m_culled              = false;
+        m_workerKicked        = false;
+        m_cullPlan            = {};
+        m_cullHandles         = {};
+        m_staticShadowCulled  = false;
+        m_skinnedShadowCulled = false;
+        m_shadowCullChecked   = false;
     }
 
     const char* ShadowFeature::Entry::name() const
@@ -388,6 +411,7 @@ namespace Dark
             if (view.setup.disabled.has(EnginePass::LocalShadows) && owner.m_localShadows)
                 owner.m_localShadows->clearForFrame();
             addFrameCullPass(b, [&owner](Rg::PassContext& c, const Rg::NoData&) { owner.recordFrameCull(c.cmd()); });
+            owner.declareShadowCull(b);
             return;
         }
         if (m_kind == EntryKind::Directional)
@@ -397,7 +421,7 @@ namespace Dark
                 b.set(RenderResource::Shadow, b.graph().disabledOutput("Shadows"));
                 return;
             }
-            addShadowPass(b, [&owner](Rg::PassContext& c, const ShadowTargets&) { owner.recordDirectional(c.cmd()); });
+            addShadowPass(b, [&owner](Rg::PassContext& c, const ShadowTargets&) { owner.recordDirectional(c.cmd()); }, owner.m_cullHandles.any() ? &owner.m_cullHandles : nullptr);
             return;
         }
         if (view.setup.disabled.has(EnginePass::LocalShadows))
@@ -409,7 +433,7 @@ namespace Dark
         // No pass on a frame without faces or without the array.
         if (!local || local->faceCountThisFrame() <= 0 || !local->isValid())
             return;
-        addLocalShadowPass(b, [&owner](Rg::PassContext& c, const ShadowTargets&) { owner.recordLocal(c.cmd()); });
+        addLocalShadowPass(b, [&owner](Rg::PassContext& c, const ShadowTargets&) { owner.recordLocal(c.cmd()); }, owner.m_cullHandles.any() ? &owner.m_cullHandles : nullptr);
     }
 
     // True when the caller must not also record on the main list.
@@ -454,7 +478,7 @@ namespace Dark
 
         bool skinUploadOk = false;
         if (host.instanceSkinned && host.skinned && host.skinned->cullReady())
-            skinUploadOk = host.skinned->uploadCullFrame();
+            skinUploadOk = host.skinned->uploadCullFrameOnce();
         if (casters)
             casters->beginWorkerCapture();
 
@@ -541,6 +565,8 @@ namespace Dark
             // The frame is already published. Start the worker before the rest of the main list.
             kickFramePasses(*host.jobs, frame);
         }
+        // The declared cull records nothing on this frame (recordShadowCull): the other depth views
+        // stay on the main list as without it.
         dispatchCameraSide(host, mainCmd, g_job.cascadeBegin, g_job.cascadeEnd, skinUploadOk);
         return true;
     }
@@ -619,7 +645,7 @@ namespace Dark
         // The worker records the cascades on the shadow list, which runs before the main list.
         m_workerKicked = kickWorker(mainCmd);
         if (!m_workerKicked)
-            dispatchFrameCull(host, mainCmd);
+            dispatchFrameCull(host, mainCmd, m_cullPlan);
     }
 
     void ShadowFeature::recordDirectional(ID3D12GraphicsCommandList* mainCmd)
@@ -627,6 +653,7 @@ namespace Dark
         recordFrameCull(mainCmd);
         if (!m_frame.renderer || !mainCmd || m_workerKicked)
             return;
+        ensureShadowViewsCulled(mainCmd);
         recordCascades(mainCmd);
     }
 
@@ -635,6 +662,7 @@ namespace Dark
         LocalShadowSystem* local = m_localShadows;
         if (!cmd || !local || local->faceCountThisFrame() <= 0)
             return;
+        ensureShadowViewsCulled(cmd);
         local->beginCapture(cmd);
         for (int f = 0; f < local->faceCountThisFrame(); ++f)
         {
@@ -643,6 +671,110 @@ namespace Dark
             recordView(cmd, face.viewProj, face.frustum, &face.light, face.firstFace);
         }
         local->endCapture(cmd);
+    }
+
+    void ShadowFeature::declareShadowCull(FeatureBuilder& b)
+    {
+        m_cullPlan              = {};
+        m_cullHandles           = {};
+        const ShadowFrame& host = m_frame;
+        if (!b.graph().options().asyncCompute || !host.renderer || !host.drawList || !host.drawList->gpuCullActive())
+            return;
+        ShadowCullInputs in;
+        in.asyncCompute = true;
+        in.shadowWorker = workerMayRecord();
+        CullViewDesc views[kMaxStaticViews];
+        if (host.instanceStatic && host.drawList->asyncShadowCullReady())
+        {
+            in.staticReady = true;
+            in.staticViews = host.drawList->shadowCullViews(views, kMaxStaticViews);
+        }
+        if (host.instanceSkinned && host.skinned && host.skinned->asyncShadowCullReady())
+        {
+            in.skinnedReady    = true;
+            const uint32_t gpu = host.drawList->exportGpuViews(views, kMaxStaticViews);
+            in.skinnedViews    = host.skinned->shadowCullViewCount(views, gpu);
+        }
+        ShadowCullPlan plan = planShadowCull(in);
+        if (!plan.active())
+            return;
+        ShadowCullBuffers buffers;
+        if (plan.statics)
+            buffers.statics = host.drawList->depthCullBuffers();
+        if (plan.skinned)
+            buffers.skinned = host.skinned->depthCullBuffers();
+        ShadowCullHandles handles = importShadowCull(b.graph(), buffers, plan);
+        plan.statics              = plan.statics && handles.statics.valid();
+        plan.skinned              = plan.skinned && handles.skinned.valid();
+        if (!plan.active())
+            return;
+        m_cullPlan    = plan;
+        m_cullHandles = handles;
+        addShadowCullPass(b, m_cullHandles, [this](Rg::PassContext& c, const Rg::NoData&) { recordShadowCull(c.cmd()); });
+    }
+
+    // kickWorker's checks that do not depend on the job system's state this frame: true when it may
+    // record the cascades on the shadow list.
+    bool ShadowFeature::workerMayRecord() const
+    {
+        const ShadowFrame& host = m_frame;
+        if (!shadowWorker() || !host.jobs || !host.renderer || !host.renderer->shadowSeparateList())
+            return false;
+        if (!m_shadows || !m_shadows->isValid() || !m_shadows->enabled())
+            return false;
+        return depthSetsReady(host);
+    }
+
+    void ShadowFeature::recordShadowCull(ID3D12GraphicsCommandList* cmd)
+    {
+        const ShadowFrame& host = m_frame;
+        // Before FrameCull the worker's kick is unknown: leave both parts to the fallback.
+        if (!cmd || !host.drawList || !m_culled)
+            return;
+        // A kicked worker writes the depth sets on the graphics queue alongside this list, and
+        // dispatchCameraSide culled the other views on the main list: nothing to record or make up.
+        if (m_workerKicked)
+        {
+            m_staticShadowCulled  = true;
+            m_skinnedShadowCulled = true;
+            return;
+        }
+        if (m_cullPlan.statics)
+            m_staticShadowCulled = host.drawList->dispatchShadowCullDeclared(cmd);
+        if (m_cullPlan.skinned && host.skinned)
+        {
+            CullViewDesc   views[kMaxStaticViews];
+            const uint32_t count  = host.drawList->exportGpuViews(views, kMaxStaticViews);
+            m_skinnedShadowCulled = host.skinned->dispatchShadowCullDeclared(cmd, views, count);
+        }
+    }
+
+    // A planned part that did not record on the compute list: its depth views into the camera set on
+    // the main list, as FrameCull culls them without the plan. The shadow passes record either set.
+    void ShadowFeature::ensureShadowViewsCulled(ID3D12GraphicsCommandList* mainCmd)
+    {
+        if (m_shadowCullChecked || !m_cullPlan.active() || !mainCmd)
+            return;
+        m_shadowCullChecked               = true;
+        const ShadowFrame& host           = m_frame;
+        const bool         staticMissing  = m_cullPlan.statics && !m_staticShadowCulled;
+        const bool         skinnedMissing = m_cullPlan.skinned && !m_skinnedShadowCulled;
+        if (!staticMissing && !skinnedMissing)
+            return;
+        logShadowCullFallback();
+        if (!host.drawList || !host.drawList->gpuCullActive())
+            return;
+        if (staticMissing)
+        {
+            const RenderPassKind depthPass = RenderPassKind::Depth;
+            host.drawList->dispatchCull(mainCmd, &depthPass);
+        }
+        if (skinnedMissing && host.instanceSkinned && host.skinned)
+        {
+            CullViewDesc   views[kMaxStaticViews];
+            const uint32_t count = host.drawList->exportGpuViews(views, kMaxStaticViews);
+            host.skinned->dispatchShadowCullLegacy(mainCmd, views, count);
+        }
     }
 
     void registerShadowFeature(RenderFeatureRegistry& registry, ShadowFeature& feature)

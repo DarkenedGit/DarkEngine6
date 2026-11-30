@@ -5,6 +5,7 @@
 #include "Render/RenderFeature.h"
 #include "Render/ShadowCasterSource.h"
 #include "Render/FrameSetup.h"
+#include "Render/ShadowInputs.h"
 #include "Render/ShadowSystem.h"
 
 #include <cstdint>
@@ -49,7 +50,10 @@ namespace Dark
     // worker, which records the cascades on the shadow list, or records the frame's GPU cull on the
     // main list; then Shadows (after GBuffer) records the cascades there. LocalShadows draws the
     // selected faces on the main list. The shadow entries share the frame's depth view index, which
-    // starts at 1 (view 0 is the camera).
+    // starts at 1 (view 0 is the camera). With async compute, FrameCull also adds the shadow-view
+    // cull (ShadowInputs.h) when the lists can run it and the worker will not record the frame (it
+    // writes the same depth sets from the graphics queue): FrameCull then culls only the camera view;
+    // a planned part that did not run is culled on the main list by the first shadow pass.
     class ShadowFeature
     {
     public:
@@ -124,6 +128,11 @@ namespace Dark
         {
             return m_viewIndex;
         }
+        // This frame's shadow-view cull plan (FrameCull's declare; inactive until then).
+        const ShadowCullPlan& shadowCullPlan() const
+        {
+            return m_cullPlan;
+        }
 
         IRenderFeature& cull()
         {
@@ -144,6 +153,9 @@ namespace Dark
         void recordFrameCull(ID3D12GraphicsCommandList* mainCmd);
         void recordDirectional(ID3D12GraphicsCommandList* mainCmd);
         void recordLocal(ID3D12GraphicsCommandList* cmd);
+        // The ShadowCull pass body, on the compute list. Runs after recordFrameCull (it follows
+        // FrameCull in the graph order) and records nothing on a frame the worker was kicked.
+        void recordShadowCull(ID3D12GraphicsCommandList* cmd);
 
     private:
         enum class EntryKind : uint8_t
@@ -180,6 +192,9 @@ namespace Dark
         };
 
         bool kickWorker(ID3D12GraphicsCommandList* mainCmd);
+        bool workerMayRecord() const;
+        void declareShadowCull(FeatureBuilder& b);
+        void ensureShadowViewsCulled(ID3D12GraphicsCommandList* mainCmd);
         void recordCascades(ID3D12GraphicsCommandList* cmd);
         void recordView(ID3D12GraphicsCommandList* cmd, const Math::Matrix4f& lightViewProj, const Frustum3f& frustum, const Entity* light, bool beginFoliage);
 
@@ -192,6 +207,13 @@ namespace Dark
         // Set by recordFrameCull: it ran; the worker has the cascades.
         bool  m_culled       = false;
         bool  m_workerKicked = false;
+        // The shadow-view cull: the plan and imports of FrameCull's declare, what the pass recorded,
+        // and whether the first shadow pass made up for a part that did not run.
+        ShadowCullPlan    m_cullPlan;
+        ShadowCullHandles m_cullHandles;
+        bool              m_staticShadowCulled  = false;
+        bool              m_skinnedShadowCulled = false;
+        bool              m_shadowCullChecked   = false;
         Entry m_cull;
         Entry m_directional;
         Entry m_local;

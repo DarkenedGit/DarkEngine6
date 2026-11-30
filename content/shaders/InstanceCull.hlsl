@@ -1,4 +1,4 @@
-// Static and skinned batch cull. CSCompact is one thread per item. CSArgs is one thread per batch.
+// Static and skinned batch cull. CSCompact is one thread per item. CSArgs and CSClear are one thread per batch.
 // Skinned draws bind their own argument, index, and counter buffers. This file does not size those buffers.
 // MeshCullAabb is scalar fields so the 48-byte layout matches the C++ struct.
 #pragma pack_matrix(row_major)
@@ -89,6 +89,17 @@ void CSCompact(uint3 id : SV_DispatchThreadID)
     GpuBatchRecord rec = gBatches[batch];
     if (slot < rec.itemCount)
         gIndices[indexBase + rec.itemBegin + slot] = id.x;
+}
+
+// Zeros this view's counters ahead of CSCompact. The compute queue has no descriptor heap for
+// ClearUnorderedAccessViewUint, so the declared (async) cull clears with this; the caller orders it
+// before CSCompact with a UAV barrier.
+[numthreads(64, 1, 1)]
+void CSClear(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= batchCount)
+        return;
+    gCounters[counterBase + id.x] = 0;
 }
 
 [numthreads(64, 1, 1)]
