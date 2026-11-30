@@ -20,7 +20,7 @@ namespace Dark
         return nullptr;
     }
 
-    void addSoundCue(SoundBankComponent& bank, const char* name, AssetID clipId, float volume, bool spatial, const Audio::SoundStimulus& stimulus)
+    void addSoundCue(SoundBankComponent& bank, const char* name, AssetID clipId, float volume, bool spatial, const Audio::SoundStimulus& stimulus, float minDistance, float maxDistance)
     {
         if (!name || name[0] == '\0' || clipId == NULL_ASSET)
             return;
@@ -28,18 +28,22 @@ namespace Dark
         {
             if (cue.name != name)
                 continue;
-            cue.clipId    = clipId;
-            cue.volume    = volume;
-            cue.spatial   = spatial;
-            cue.stimulus  = stimulus;
+            cue.clipId      = clipId;
+            cue.volume      = volume;
+            cue.minDistance = minDistance;
+            cue.maxDistance = maxDistance;
+            cue.spatial     = spatial;
+            cue.stimulus    = stimulus;
             return;
         }
         SoundCueDesc cue;
-        cue.name      = name;
-        cue.clipId    = clipId;
-        cue.volume    = volume;
-        cue.spatial   = spatial;
-        cue.stimulus  = stimulus;
+        cue.name        = name;
+        cue.clipId      = clipId;
+        cue.volume      = volume;
+        cue.minDistance = minDistance;
+        cue.maxDistance = maxDistance;
+        cue.spatial     = spatial;
+        cue.stimulus    = stimulus;
         bank.cues.push_back(std::move(cue));
     }
 
@@ -59,10 +63,12 @@ namespace Dark
         if (!clip || !clip->valid())
             return false;
         Audio::PlayDesc desc{};
-        desc.volume   = cue->volume;
-        desc.pitch    = pitch;
-        desc.ui       = ui;
-        desc.stimulus = cue->stimulus;
+        desc.volume      = cue->volume;
+        desc.pitch       = pitch;
+        desc.minDistance = cue->minDistance;
+        desc.maxDistance = cue->maxDistance;
+        desc.ui          = ui;
+        desc.stimulus    = cue->stimulus;
         if (cue->spatial)
         {
             if (const TransformComponent* xf = world.get<TransformComponent>(e))
@@ -82,12 +88,14 @@ namespace Dark
         if (!clip || !clip->valid())
             return false;
         Audio::PlayDesc desc{};
-        desc.volume   = cue->volume;
-        desc.pitch    = pitch;
-        desc.spatial  = true;
-        desc.position = position;
-        desc.sourceId = e.id();
-        desc.stimulus = cue->stimulus;
+        desc.volume      = cue->volume;
+        desc.pitch       = pitch;
+        desc.minDistance = cue->minDistance;
+        desc.maxDistance = cue->maxDistance;
+        desc.spatial     = true;
+        desc.position    = position;
+        desc.sourceId    = e.id();
+        desc.stimulus    = cue->stimulus;
         audio.play(clip, desc);
         return true;
     }

@@ -448,7 +448,7 @@ namespace Dark
             applySkillProfile(host.world, e, params->skillProfile.c_str());
         else if (wolf)
             applySkillProfile(host.world, e, "wolf");
-        attachHunterSounds(host.world, host.pins, host.assets, host.audio, e, host.ground);
+        attachHunterSounds(host.world, host.pins, host.assets, host.audio, e, host.ground, wolf);
         applyNpcMovementFile(host.world, e, npcMovementProfile(host.world, e, wolf));
     }
 

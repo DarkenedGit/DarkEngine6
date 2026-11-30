@@ -9,6 +9,7 @@
 #include "ECS/Components.h"
 #include "ECS/World.h"
 #include "Math/MathHelper.h"
+#include "Audio/SoundComponents.h"
 #include "Play/Interaction.h"
 
 #include <algorithm>
@@ -211,6 +212,7 @@ namespace Dark
         m_lines.clear();
         m_subtitles.clear();
         m_requests.clear();
+        m_deathPlayed.clear();
         // Pins every synthesized bark. Dropped here so a scene release can collect the PCM.
         m_ready.clear();
         m_chatIn = 20.0f;
@@ -434,6 +436,28 @@ namespace Dark
         }
     }
 
+    void GuardVoice::playDeaths(World& world, Audio::AudioSystem& audio, AssetManager& assets)
+    {
+        world.each<AiAgentComponent>([&](Entity e, AiAgentComponent&) {
+            if (!isInteractGuard(world, e))
+                return;
+            const HealthComponent* hp = world.get<HealthComponent>(e);
+            if (!hp)
+                return;
+            if (hp->health.alive())
+            {
+                m_deathPlayed.erase(e.id());
+                return;
+            }
+            if (m_deathPlayed.contains(e.id()))
+                return;
+            m_deathPlayed.insert(e.id());
+            stopSpeaker(e, &audio);
+            audio.stopSource(e.id());
+            playSoundCue(world, audio, assets, e, "death");
+        });
+    }
+
     void GuardVoice::tick(World& world, Audio::AudioSystem& audio, AssetManager& assets, const Math::Vector3f& listener, float dt)
     {
         Audio::SpeechResult result;
@@ -457,7 +481,10 @@ namespace Dark
         }
 
         if (!m_barks.enabled)
+        {
+            playDeaths(world, audio, assets);
             return;
+        }
         m_clock += dt;
         if (!m_fatigueIdleLoaded)
             m_fatigueIdleAttempted = false;
@@ -486,6 +513,7 @@ namespace Dark
             }
             m_guards.erase(id);
         }
+        playDeaths(world, audio, assets);
 
         std::vector<Seen> guards;
         std::vector<Entity> reporting;

@@ -62,7 +62,7 @@ TEST(CueStimulus, Table)
     expectKind(CueOwner::Hunter, "grunt", StimulusKind::Voice, 18.0f, 3.4f);
     expectNone(CueOwner::Player, "grunt");
     expectKind(CueOwner::Player, "death", StimulusKind::Voice, 36.0f, 5.0f);
-    expectNone(CueOwner::Hunter, "death");
+    expectKind(CueOwner::Hunter, "death", StimulusKind::Voice, 36.0f, 5.0f);
     expectNone(CueOwner::Player, "step");
     expectNone(CueOwner::Hunter, "step");
     expectNone(CueOwner::Player, "step_grass");

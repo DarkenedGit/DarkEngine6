@@ -321,6 +321,15 @@ namespace Dark
             addSoundCue(bank, name, clipId, volume, spatial || Audio::stimulusAudible(stimulus), stimulus);
         }
 
+        void setCueNear(SoundBankComponent& bank, const char* name, float minDistance)
+        {
+            for (SoundCueDesc& cue : bank.cues)
+            {
+                if (cue.name == name)
+                    cue.minDistance = minDistance;
+            }
+        }
+
         void addGroundFootsteps(SoundBankComponent& bank, Audio::AudioSystem& audio, AssetManager& assets, const Terrain::TerrainGround& ground, CueOwner owner)
         {
             for (int i = 0; i < ground.layerCount(); ++i)
@@ -407,19 +416,57 @@ namespace Dark
         }
     }
 
-    void attachHunterSounds(World& world, AssetPinTable& pins, AssetManager& assets, Audio::AudioSystem& audio, Entity e, const Terrain::TerrainGround& ground)
+    void attachHunterSounds(World& world, AssetPinTable& pins, AssetManager& assets, Audio::AudioSystem& audio, Entity e, const Terrain::TerrainGround& ground, bool wolf)
     {
         SoundBankComponent bank;
         addGroundFootsteps(bank, audio, assets, ground, CueOwner::Hunter);
         addOwnedCue(bank, CueOwner::Hunter, "pain", loadClip(audio, assets, "audio/pain.wav", 380.0f, 0.12f, 0.5f), 0.75f, true);
         addOwnedCue(bank, CueOwner::Hunter, "grunt", loadClip(audio, assets, "audio/grunt.wav", 140.0f, 0.18f, 0.5f), 0.95f, true);
-        addOwnedCue(bank, CueOwner::Hunter, "growl", loadClip(audio, assets, "audio/growl.wav", 90.0f, 0.55f, 0.5f), 0.9f, true);
+        // The root growl.wav is a short quiet take. Wolves use the effort recordings, full volume out to the circle.
+        const char* growlPath   = "audio/growl.wav";
+        float       growlVolume = 0.9f;
+        if (wolf)
+        {
+            static constexpr const char* kWolfGrowl[] = {
+                "audio/wolf/effort/wolf_effort_growl_01.wav",
+                "audio/wolf/effort/wolf_effort_growl_02.wav",
+                "audio/wolf/effort/wolf_effort_growl_03.wav",
+                "audio/wolf/effort/wolf_effort_growl_04.wav",
+                "audio/wolf/effort/wolf_effort_growl_05.wav",
+                "audio/wolf/effort/wolf_effort_growl_06.wav",
+                "audio/wolf/effort/wolf_effort_growl_07.wav",
+                "audio/wolf/effort/wolf_effort_growl_08.wav",
+            };
+            growlPath   = kWolfGrowl[static_cast<size_t>(e.id()) % (sizeof(kWolfGrowl) / sizeof(kWolfGrowl[0]))];
+            growlVolume = 1.0f;
+            addOwnedCue(bank, CueOwner::Hunter, "bark", loadClip(audio, assets, "audio/wolf/effort/wolf_effort_snarl_01.wav", 110.0f, 0.40f, 0.5f), 1.0f, true);
+        }
+        else
+        {
+            // No separate death recording. A long pain take is the last sound after speech and the other cues stop.
+            static constexpr const char* kGuardDeath[] = {
+                "audio/human/pain/human_pain_female_12.wav",
+                "audio/human/pain/human_pain_female_11.wav",
+                "audio/human/pain/human_pain_unspec_10.wav",
+                "audio/human/pain/human_pain_unspec_07.wav",
+            };
+            const char* deathPath = kGuardDeath[static_cast<size_t>(e.id()) % (sizeof(kGuardDeath) / sizeof(kGuardDeath[0]))];
+            addOwnedCue(bank, CueOwner::Hunter, "death", loadClip(audio, assets, deathPath, 180.0f, 0.40f, 0.5f), 1.0f, true);
+        }
+        addOwnedCue(bank, CueOwner::Hunter, "growl", loadClip(audio, assets, growlPath, 90.0f, 0.55f, 0.5f), growlVolume, true);
         const AssetID impactClip = loadClip(audio, assets, "audio/place.wav", 180.0f, 0.10f, 0.5f);
         addOwnedCue(bank, CueOwner::Hunter, "impact", impactClip, 0.5f, true);
         // Status effects play "status". Hunter "fire" alerts only when the JSON lists it.
         addOwnedCue(bank, CueOwner::Hunter, "fire", impactClip, 0.5f, true);
         addOwnedCue(bank, CueOwner::Hunter, "status", impactClip, 0.5f, true);
         addOwnedCue(bank, CueOwner::Hunter, "land", loadClip(audio, assets, "audio/land.wav", 70.0f, 0.12f, 0.55f), 0.75f, true);
+        if (wolf)
+        {
+            setCueNear(bank, "growl", 16.0f);
+            setCueNear(bank, "bark", 16.0f);
+        }
+        else
+            setCueNear(bank, "death", 12.0f);
         setSoundBank(world, pins, assets, e, std::move(bank));
     }
 

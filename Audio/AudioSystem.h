@@ -118,6 +118,8 @@ namespace Dark::Audio
         bool worldHeld() const { return m_worldHeld; }
 
         void stop(VoiceId id);
+        // Stops every in-use voice this entity started. Music and interface clicks stay.
+        void stopSource(uint32_t sourceId);
         // Clip slots only. The streaming voice keeps playing.
         void stopClipVoices();
         void stopAll();

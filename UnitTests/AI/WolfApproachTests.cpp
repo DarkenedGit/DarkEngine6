@@ -123,6 +123,7 @@ namespace
     struct CueCount
     {
         int growl = 0;
+        int bark  = 0;
         int grunt = 0;
     };
 
@@ -133,6 +134,8 @@ namespace
             return;
         if (std::strcmp(cue, "growl") == 0)
             ++count->growl;
+        else if (std::strcmp(cue, "bark") == 0)
+            ++count->bark;
         else if (std::strcmp(cue, "grunt") == 0)
             ++count->grunt;
     }
@@ -216,6 +219,7 @@ TEST(WolfApproach, LoneWolfGrowlsAndBacksOffInsteadOfPouncing)
     ASSERT_NE(agent, nullptr);
     EXPECT_EQ(agent->stalk, WolfStalk::BackOff);
     EXPECT_EQ(sim.cues.growl, 1);
+    EXPECT_EQ(sim.cues.bark, 0);
     EXPECT_EQ(sim.cues.grunt, 0);
     const Dark::JumpAttackComponent* jump = sim.world.get<Dark::JumpAttackComponent>(wolf);
     ASSERT_NE(jump, nullptr);
@@ -231,10 +235,13 @@ TEST(WolfApproach, LoneWolfGrowlsAndBacksOffInsteadOfPouncing)
     sim.ai.tickHunters(sim.world, sim.terrain, false, 1.0f / 60.0f, sim.player);
     EXPECT_EQ(agent->stalk, WolfStalk::BackOff);
     EXPECT_EQ(sim.cues.growl, 1);
+    EXPECT_EQ(sim.cues.bark, 0);
     EXPECT_EQ(sim.cues.grunt, 0);
 
     sim.ai.tickHunters(sim.world, sim.terrain, false, 1.0f, sim.player);
     EXPECT_EQ(agent->stalk, WolfStalk::Flank);
+    EXPECT_EQ(sim.cues.growl, 1);
+    EXPECT_EQ(sim.cues.bark, 0);
     EXPECT_EQ(sim.cues.grunt, 0);
     ASSERT_FALSE(path->path.points.empty());
     const Dark::Math::Vector3f stage = wolfStagePoint(Dark::Math::Vector3f{ 8.0f, 0.0f, 8.0f }, Dark::Math::Vector3f{ 0.0f, 0.0f, 1.0f }, agent->stalkSide);
@@ -255,7 +262,8 @@ TEST(WolfApproach, CloseNoticeAndPackCloseFromTheFront)
     const Dark::AiAgentComponent* closeAgent = closeSim.world.get<Dark::AiAgentComponent>(closeWolf);
     ASSERT_NE(closeAgent, nullptr);
     EXPECT_EQ(closeAgent->stalk, WolfStalk::Commit);
-    EXPECT_EQ(closeSim.cues.growl, 1);
+    EXPECT_EQ(closeSim.cues.growl, 0);
+    EXPECT_EQ(closeSim.cues.bark, 1);
 
     WolfWorld packSim;
     ASSERT_TRUE(packSim.setup());
@@ -270,7 +278,8 @@ TEST(WolfApproach, CloseNoticeAndPackCloseFromTheFront)
     ASSERT_NE(agentB, nullptr);
     EXPECT_EQ(agentA->stalk, WolfStalk::Commit);
     EXPECT_EQ(agentB->stalk, WolfStalk::Commit);
-    EXPECT_EQ(packSim.cues.growl, 2);
+    EXPECT_EQ(packSim.cues.growl, 0);
+    EXPECT_EQ(packSim.cues.bark, 2);
 }
 
 namespace

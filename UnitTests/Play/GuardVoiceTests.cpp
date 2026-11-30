@@ -732,6 +732,46 @@ TEST(GuardVoice, DeathStopsSpeech)
     EXPECT_FALSE(subtitleIs(voice, "Backup."));
 }
 
+TEST(GuardVoice, DeathPlaysTheDeathCueOnce)
+{
+    Audio::AudioSystem audio;
+    AssetManager assets;
+    World world;
+    Entity guard = makeVoiceGuard(world);
+    const auto clip = audio.createTone(assets, 180.0f, 0.2f, 0.5f);
+    ASSERT_TRUE(clip);
+    Audio::SoundStimulus stim;
+    stim.kind        = Audio::StimulusKind::Voice;
+    stim.positional  = true;
+    stim.radius      = 36.0f;
+    stim.loudness    = 5.0f;
+    SoundBankComponent bank;
+    addSoundCue(bank, "death", clip->id, 1.0f, true, stim);
+    addSoundCue(bank, "pain", clip->id, 1.0f, true, stim);
+    world.emplace<SoundBankComponent>(guard, std::move(bank));
+
+    int voices = 0;
+    audio.setStimulusReport(
+        [](void* user, const Math::Vector3f&, uint32_t, const Audio::SoundStimulus& stimulus, const Math::Vector3f&) {
+            if (stimulus.kind == Audio::StimulusKind::Voice)
+                *static_cast<int*>(user) += 1;
+        },
+        &voices);
+
+    GuardVoice voice;
+    voice.start(GuardBarks{});
+    voice.say(guard, "Still talking.");
+    voice.tick(world, audio, assets, kAtOrigin, 0.1f);
+    EXPECT_EQ(voices, 0);
+
+    world.get<HealthComponent>(guard)->health.applyDamage(1000.0f);
+    voice.tick(world, audio, assets, kAtOrigin, 0.1f);
+    EXPECT_EQ(voices, 1);
+    EXPECT_TRUE(voice.subtitles().empty());
+    voice.tick(world, audio, assets, kAtOrigin, 0.1f);
+    EXPECT_EQ(voices, 1);
+}
+
 TEST(GuardVoice, HelpRepeatsWhileHeSeesYou)
 {
     Audio::AudioSystem audio;

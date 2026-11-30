@@ -839,6 +839,20 @@ namespace Dark::Audio
             slot.generation = 1;
     }
 
+    void AudioSystem::stopSource(uint32_t sourceId)
+    {
+        if (sourceId == 0)
+            return;
+        assertMainThread();
+        for (int i = 0; i < static_cast<int>(m_voices.size()); ++i)
+        {
+            const VoiceSlot* slot = m_voices[static_cast<size_t>(i)].get();
+            if (!slot || !slot->inUse || slot->music || slot->desc.ui || slot->desc.sourceId != sourceId)
+                continue;
+            stop(makeId(i));
+        }
+    }
+
     void AudioSystem::stopClipVoices()
     {
         for (int i = 0; i < static_cast<int>(m_voices.size()); ++i)

@@ -40,6 +40,7 @@ namespace Dark
     bool reloadCueStimuli();
 
     void attachPlayerSounds(World& world, AssetPinTable& pins, AssetManager& assets, Audio::AudioSystem& audio, Entity e, const Terrain::TerrainGround& ground);
-    void attachHunterSounds(World& world, AssetPinTable& pins, AssetManager& assets, Audio::AudioSystem& audio, Entity e, const Terrain::TerrainGround& ground);
+    // wolf replaces the notice growl with a wolf take and adds the bark played before a lunge.
+    void attachHunterSounds(World& world, AssetPinTable& pins, AssetManager& assets, Audio::AudioSystem& audio, Entity e, const Terrain::TerrainGround& ground, bool wolf);
 
 } // namespace Dark

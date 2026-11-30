@@ -1451,10 +1451,16 @@ namespace Dark
             v.ai->stalkLeft = 0.0f;
             v.ai->stalkSide = AI::WolfApproachSide::Behind;
         };
+        auto cue = [&](const char* name) {
+            if (m_hunterCueFn)
+                m_hunterCueFn(m_hunterCueUser, v.e, name);
+        };
         auto commitFront = [&]() {
             v.ai->stalk     = AI::WolfStalk::Commit;
             v.ai->stalkLeft = 0.0f;
             dropPath();
+            // The snarl is the last sound before the lunge. A circle uses the growl instead.
+            cue("bark");
         };
 
         if (leaf == AI::Leaf::Wander || leaf == AI::Leaf::Flee)
@@ -1509,10 +1515,8 @@ namespace Dark
                 v.ai->stalkLeft = AI::kWolfBackOffSeconds;
                 dropPath();
                 DE_LOG_INFO(LogCategory::AI, "Wolf: backing off to circle");
+                cue("growl");
             }
-            // "grunt" also starts the jump clip. A notice uses its own cue.
-            if (m_hunterCueFn)
-                m_hunterCueFn(m_hunterCueUser, v.e, "growl");
             return;
         }
 

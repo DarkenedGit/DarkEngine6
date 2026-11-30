@@ -129,11 +129,14 @@ namespace Dark
         SpeechGate         speechFor(World& world, Entity e);
         // Stops the voice, drops queued lines and subtitles, and cancels a synth job no other line still needs.
         void               stopSpeaker(Entity speaker, Audio::AudioSystem* audio);
+        // One death cry per death, after that speaker's lines and other cues are stopped.
+        void               playDeaths(World& world, Audio::AudioSystem& audio, AssetManager& assets);
 
         GuardBarks                                  m_barks;
         Audio::SpeechSynth                          m_synth;
         std::unordered_map<uint32_t, Guard>         m_guards;
         std::unordered_set<uint32_t>                m_suppressed;
+        std::unordered_set<uint32_t>                m_deathPlayed;
         std::unordered_map<uint64_t, std::string>   m_requests;
         std::unordered_map<std::string, AssetRef<Audio::SoundClip>> m_ready;
         std::vector<Line>                           m_lines;
