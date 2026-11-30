@@ -982,7 +982,7 @@ namespace Dark
         return out;
     }
 
-    bool SkinnedInstanceBuffer::dispatchShadowCullDeclared(ID3D12GraphicsCommandList* cmd, const CullViewDesc* views, uint32_t viewCount, bool updateStates)
+    bool SkinnedInstanceBuffer::dispatchShadowCullDeclared(ID3D12GraphicsCommandList* cmd, const CullViewDesc* views, uint32_t viewCount)
     {
         if (!cmd || !asyncShadowCullReady())
             return false;
@@ -991,7 +991,7 @@ namespace Dark
         const uint32_t count = prepareCullViews(views, viewCount, ViewKind::Depth, local, mask);
         if (count == 0 || !uploadCullFrameOnce())
             return false;
-        if (!m_cull->dispatchDepthDeclared(cmd, m_frameIndex % kFrameSlots, local, count, updateStates))
+        if (!m_cull->dispatchDepthDeclared(cmd, m_frameIndex % kFrameSlots, local, count))
             return false;
         m_depthCulledMask.fetch_or(mask, std::memory_order_release);
         return true;

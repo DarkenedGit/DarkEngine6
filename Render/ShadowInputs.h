@@ -57,14 +57,16 @@ namespace Dark
         b.addPass<Rg::NoData>("FrameCull", [](Rg::PassBuilder& pb, Rg::NoData&) { pb.flags(Rg::PassFlags::SideEffect); }, std::forward<Exec>(exec));
     }
 
-    // The shadow-view cull on the async compute queue: the static and skinned depth views the main
-    // list draws (local faces, and the cascades unless the shadow worker culls and records them on
-    // its own list) culled into each list's depth set while the G-buffer draws. FrameCull keeps the
+    // The shadow-view cull on the async compute queue: the static and skinned depth views (cascades
+    // and local faces) culled into each list's depth set while the G-buffer draws. FrameCull keeps the
     // camera view on the main list. The depth sets are imported buffers: ShadowCull zeros each view's
     // counters, compacts and writes the arguments (all Uav), and Shadows / LocalShadows read them
     // (IndirectArgs, AnySrv), so the graph puts the cross-queue wait in front of the first shadow
-    // pass and none in front of the G-buffer. Off (no async compute, a list not ready, or no depth
-    // views): no pass and FrameCull culls every view as before.
+    // pass and none in front of the G-buffer. Off (no async compute, a list not ready, no depth
+    // views, or a frame the shadow worker records): no pass and FrameCull culls every view as before.
+    // The worker culls its cascades into the same depth sets on the shadow list, which the graphics
+    // queue runs alongside the compute queue's work, so a frame it records must not also write them
+    // from the compute queue.
 
     // The planned parts of one frame's cull.
     struct ShadowCullInputs
@@ -74,6 +76,7 @@ namespace Dark
         uint32_t staticViews  = 0;     // its GPU depth views
         bool     skinnedReady = false; // SkinnedInstanceBuffer::asyncShadowCullReady
         uint32_t skinnedViews = 0;     // its depth views with batches
+        bool     shadowWorker = false; // the shadow worker records this frame's cascades
     };
     struct ShadowCullPlan
     {
@@ -86,7 +89,7 @@ namespace Dark
     };
     constexpr ShadowCullPlan planShadowCull(const ShadowCullInputs& in)
     {
-        if (!in.asyncCompute)
+        if (!in.asyncCompute || in.shadowWorker)
             return {};
         return { in.staticReady && in.staticViews > 0, in.skinnedReady && in.skinnedViews > 0 };
     }

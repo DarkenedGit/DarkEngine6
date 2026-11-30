@@ -51,9 +51,9 @@ namespace Dark
     // main list; then Shadows (after GBuffer) records the cascades there. LocalShadows draws the
     // selected faces on the main list. The shadow entries share the frame's depth view index, which
     // starts at 1 (view 0 is the camera). With async compute, FrameCull also adds the shadow-view
-    // cull (ShadowInputs.h) when the lists can run it: FrameCull then culls only the camera view (and
-    // a kicked worker still culls its own cascades); a planned part that did not run is culled on the
-    // main list by the first shadow pass.
+    // cull (ShadowInputs.h) when the lists can run it and the worker will not record the frame (it
+    // writes the same depth sets from the graphics queue): FrameCull then culls only the camera view;
+    // a planned part that did not run is culled on the main list by the first shadow pass.
     class ShadowFeature
     {
     public:
@@ -154,7 +154,7 @@ namespace Dark
         void recordDirectional(ID3D12GraphicsCommandList* mainCmd);
         void recordLocal(ID3D12GraphicsCommandList* cmd);
         // The ShadowCull pass body, on the compute list. Runs after recordFrameCull (it follows
-        // FrameCull in the graph order): the views a kicked worker culls are left out.
+        // FrameCull in the graph order) and records nothing on a frame the worker was kicked.
         void recordShadowCull(ID3D12GraphicsCommandList* cmd);
 
     private:
@@ -192,6 +192,7 @@ namespace Dark
         };
 
         bool kickWorker(ID3D12GraphicsCommandList* mainCmd);
+        bool workerMayRecord() const;
         void declareShadowCull(FeatureBuilder& b);
         void ensureShadowViewsCulled(ID3D12GraphicsCommandList* mainCmd);
         void recordCascades(ID3D12GraphicsCommandList* cmd);
@@ -206,13 +207,10 @@ namespace Dark
         // Set by recordFrameCull: it ran; the worker has the cascades.
         bool  m_culled       = false;
         bool  m_workerKicked = false;
-        // The shadow-view cull: the plan and imports of FrameCull's declare, the depth views a kicked
-        // worker culls itself ([m_workerViewBegin, m_workerViewEnd)), what the pass recorded, and
-        // whether the first shadow pass made up for a part that did not run.
+        // The shadow-view cull: the plan and imports of FrameCull's declare, what the pass recorded,
+        // and whether the first shadow pass made up for a part that did not run.
         ShadowCullPlan    m_cullPlan;
         ShadowCullHandles m_cullHandles;
-        uint32_t          m_workerViewBegin     = 0;
-        uint32_t          m_workerViewEnd       = 0;
         bool              m_staticShadowCulled  = false;
         bool              m_skinnedShadowCulled = false;
         bool              m_shadowCullChecked   = false;

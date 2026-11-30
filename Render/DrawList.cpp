@@ -1145,17 +1145,12 @@ bool DrawList::asyncShadowCullReady() const
     return m_gpuCull && cullReady() && m_gpu && m_gpu->cullUpload && depthResourceSetReady() && m_cull->asyncDepthReady();
 }
 
-uint32_t DrawList::shadowCullViews(CullViewDesc* out, uint32_t capacity, uint32_t skipBegin, uint32_t skipEnd) const
+uint32_t DrawList::shadowCullViews(CullViewDesc* out, uint32_t capacity) const
 {
     if (!out || capacity < kMaxStaticViews || !asyncShadowCullReady())
         return 0;
     const RenderPassKind depth = RenderPassKind::Depth;
-    const uint32_t       all   = gatherCullViews(&depth, 0, kMaxStaticViews, out);
-    uint32_t             kept  = 0;
-    for (uint32_t i = 0; i < all; ++i)
-        if (out[i].viewIndex < skipBegin || out[i].viewIndex >= skipEnd)
-            out[kept++] = out[i];
-    return kept;
+    return gatherCullViews(&depth, 0, kMaxStaticViews, out);
 }
 
 CullDepthBuffers DrawList::depthCullBuffers() const
@@ -1170,15 +1165,15 @@ CullDepthBuffers DrawList::depthCullBuffers() const
     return out;
 }
 
-bool DrawList::dispatchShadowCullDeclared(ID3D12GraphicsCommandList* cmd, uint32_t skipBegin, uint32_t skipEnd, bool updateStates)
+bool DrawList::dispatchShadowCullDeclared(ID3D12GraphicsCommandList* cmd)
 {
     CullViewDesc   views[kMaxStaticViews];
-    const uint32_t viewCount = shadowCullViews(views, kMaxStaticViews, skipBegin, skipEnd);
+    const uint32_t viewCount = shadowCullViews(views, kMaxStaticViews);
     if (!cmd || viewCount == 0)
         return false;
     const uint32_t                  frameSlot = m_frameIndex % kUploadSlots;
     const D3D12_GPU_VIRTUAL_ADDRESS base      = m_gpu->cullUpload->GetGPUVirtualAddress() + static_cast<UINT64>(frameSlot) * kCullSlotBytes;
-    if (!m_cull->dispatchDepthDeclared(cmd, frameSlot, base, base + kCullAabbBytes, base + kCullAabbBytes + kCullRecordBytes, m_gpu->depthArgs[frameSlot].Get(), views, viewCount, updateStates))
+    if (!m_cull->dispatchDepthDeclared(cmd, frameSlot, base, base + kCullAabbBytes, base + kCullAabbBytes + kCullRecordBytes, m_gpu->depthArgs[frameSlot].Get(), views, viewCount))
         return false;
     for (uint32_t i = 0; i < viewCount; ++i)
     {
@@ -1186,8 +1181,7 @@ bool DrawList::dispatchShadowCullDeclared(ID3D12GraphicsCommandList* cmd, uint32
         m_resourceSet[views[i].viewIndex]    = CullResourceSet::Depth;
     }
     // The legacy depth dispatch starts from the state the shadow passes left: their declared read.
-    if (updateStates)
-        m_gpu->depthArgState[frameSlot] = D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
+    m_gpu->depthArgState[frameSlot] = D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
     return true;
 }
 

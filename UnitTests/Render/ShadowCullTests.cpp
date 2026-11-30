@@ -131,6 +131,17 @@ TEST(ShadowCull, PlanNeedsAsyncComputeAReadyListAndDepthViews)
     EXPECT_TRUE(both.skinned);
 }
 
+TEST(ShadowCull, AFrameTheShadowWorkerRecordsPlansNoCull)
+{
+    // The worker culls its cascades into the same depth sets on the shadow list, which the graphics
+    // queue runs alongside the compute queue: one frame must not write them from both queues.
+    ShadowCullInputs in{ true, true, 3, true, 2 };
+    in.shadowWorker = true;
+    EXPECT_FALSE(planShadowCull(in).active());
+    in.shadowWorker = false;
+    EXPECT_TRUE(planShadowCull(in).active());
+}
+
 TEST(ShadowCull, ImportSkipsAPartWithAMissingBuffer)
 {
     Rg::RenderGraph g;

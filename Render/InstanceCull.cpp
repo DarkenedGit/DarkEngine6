@@ -454,7 +454,7 @@ namespace Dark
     }
 
     bool InstanceCull::dispatchDepthDeclared(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, D3D12_GPU_VIRTUAL_ADDRESS aabbVA, D3D12_GPU_VIRTUAL_ADDRESS gbufferRecordsVA,
-                                             D3D12_GPU_VIRTUAL_ADDRESS depthRecordsVA, ID3D12Resource* args, const CullViewDesc* views, uint32_t viewCount, bool updateStates)
+                                             D3D12_GPU_VIRTUAL_ADDRESS depthRecordsVA, ID3D12Resource* args, const CullViewDesc* views, uint32_t viewCount)
     {
         if (!asyncDepthReady() || frameSlot >= kFrameSlots)
             return false;
@@ -474,8 +474,7 @@ namespace Dark
         if (!recordDeclaredCull(cmd, r, views, viewCount))
             return false;
         // The legacy depth dispatch starts from the state the shadow passes left: their declared read.
-        if (updateStates)
-            m_depthIndexState[frameSlot] = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+        m_depthIndexState[frameSlot] = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         return true;
     }
 
@@ -970,7 +969,7 @@ namespace Dark
         return static_cast<uint64_t>(kMaxStaticViews) * kStride * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
     }
 
-    bool SkinnedInstanceCull::dispatchDepthDeclared(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, const CullViewDesc* views, uint32_t viewCount, bool updateStates)
+    bool SkinnedInstanceCull::dispatchDepthDeclared(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, const CullViewDesc* views, uint32_t viewCount)
     {
         if (!asyncDepthReady() || frameSlot >= kFrameSlots)
             return false;
@@ -993,11 +992,8 @@ namespace Dark
         if (!recordDeclaredCull(cmd, r, views, viewCount))
             return false;
         // The legacy depth dispatch starts from the states the shadow passes left: their declared reads.
-        if (updateStates)
-        {
-            m_depthArgState[frameSlot]   = D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
-            m_depthIndexState[frameSlot] = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-        }
+        m_depthArgState[frameSlot]   = D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
+        m_depthIndexState[frameSlot] = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         return true;
     }
 

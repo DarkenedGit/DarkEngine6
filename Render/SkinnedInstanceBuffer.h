@@ -111,13 +111,13 @@ public:
 
     // The split cull: the camera views on the main list, the depth views as a declared graph pass
     // into the depth set (DrawList's shadow-view cull; the caller imports depthCullBuffers()).
-    // `views` is the static list's exported GPU views, less any the caller leaves out; each call
-    // takes its own kind of view. The dispatches upload once per frame; none zeros a mask
-    // (beginFrame does). `updateStates` as DrawList::dispatchShadowCullDeclared.
+    // `views` is the static list's exported GPU views; each call takes its own kind of view. The
+    // dispatches upload once per frame; none zeros a mask (beginFrame does). As with the static list,
+    // the declared cull is not planned on a frame the shadow worker records.
     bool             asyncShadowCullReady() const;
     uint32_t         shadowCullViewCount(const CullViewDesc* views, uint32_t viewCount) const;
     CullDepthBuffers depthCullBuffers() const;
-    bool             dispatchShadowCullDeclared(ID3D12GraphicsCommandList* cmd, const CullViewDesc* views, uint32_t viewCount, bool updateStates);
+    bool             dispatchShadowCullDeclared(ID3D12GraphicsCommandList* cmd, const CullViewDesc* views, uint32_t viewCount);
     bool             dispatchCameraCull(ID3D12GraphicsCommandList* cmd, const CullViewDesc* views, uint32_t viewCount);
     // The depth views into the camera set on `cmd`, with the legacy states (the split cull's fallback).
     bool             dispatchShadowCullLegacy(ID3D12GraphicsCommandList* cmd, const CullViewDesc* views, uint32_t viewCount);
