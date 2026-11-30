@@ -23,7 +23,7 @@ namespace Dark
     // set()s or declare()s each PassId it runs this frame; execute() adds them in feature-list order,
     // compiles, checks the order against the list and runs them on the main list. The directional
     // shadow map's import ends the frame in its frame-start state (Render/ShadowInputs.h). Passes go
-    // to the async compute queue only with setAsyncCompute (rg.asyncCompute, Phase 10).
+    // to the async compute queue only with setAsyncCompute (rg.asyncCompute).
     class FrameComposer
     {
     public:
@@ -74,8 +74,9 @@ namespace Dark
         {
             return m_renderer;
         }
-        // rg.asyncCompute (render-graph plan Phase 10), off by default. Takes effect at the next
-        // begin(), and only when the renderer has its compute queue; off keeps every pass on graphics.
+        // rg.asyncCompute. The hosts set it every frame from DebugRenderState::asyncCompute (on by
+        // default); unset, it stays off. Takes effect at the next begin(), and only when the renderer
+        // has its compute queue; off keeps every pass on graphics.
         void setAsyncCompute(bool enabled)
         {
             m_asyncCompute = enabled;

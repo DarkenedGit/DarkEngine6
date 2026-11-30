@@ -193,7 +193,7 @@ namespace Dark::Rg
 
     struct CompileOptions
     {
-        bool asyncCompute = false; // rg.asyncCompute: off = every pass forced onto Graphics (default until Phase 10)
+        bool asyncCompute = false; // rg.asyncCompute: off = every pass forced onto Graphics. FrameComposer sets it per frame; a bare graph stays off
         bool noCull       = false; // rg.noCull
         bool fullBarriers = false; // rg.fullBarriers: SYNC_ALL barrier at every access, no read merging
         bool noAliasing   = false; // rg.noAliasing

@@ -131,8 +131,8 @@ namespace Dark::Rg
                     g.addError(ErrorCode::OwnBarriersOnCompute, p, kInvalidIndex, "pass " + passText(p) + " is OwnBarriers on AsyncCompute; opaque passes stay on Graphics");
                     ok = false;
                 }
-                // Checked against the declared queue so a compute-illegal use shows up while
-                // asyncCompute is still off (§3.5: the model is tested before it is used).
+                // Checked against the declared queue so a compute-illegal use shows up even with
+                // asyncCompute off (§3.5).
                 for (const AccessRec& a : node.accesses)
                 {
                     if (!useLegalOnQueue(a.use, node.declaredQueue))
@@ -368,7 +368,7 @@ namespace Dark::Rg
                     else
                     {
                         declaredRes[r] = true;
-                        // The declared queue, so the error shows while asyncCompute is still off.
+                        // The declared queue, so the error shows even with asyncCompute off.
                         if (g.m_passes[a.pass].declaredQueue == Queue::AsyncCompute)
                             computePass = a.pass;
                     }
