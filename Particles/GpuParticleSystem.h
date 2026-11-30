@@ -314,7 +314,6 @@ namespace Dark
         DepthCamera                  m_simCamera;                   // last frame's copy, which this frame's sim reads
         bool                         m_asyncPlanned          = false; // planFrame found a valid history to simulate against
         bool                         m_asyncSimmed           = false; // ParticleSim recorded this frame's sim
-        bool                         m_loggedNoQueue         = false;
         bool                         m_loggedAsyncUnrecorded = false;
         std::vector<Job>             m_asyncJobs; // what ParticleSim stepped, for the draw
     };

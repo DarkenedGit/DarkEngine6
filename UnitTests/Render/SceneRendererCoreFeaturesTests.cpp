@@ -926,6 +926,25 @@ TEST(SceneRendererCoreFeatures, FrameSetupReachesTheSceneAndOffEntriesPublishDis
     EXPECT_FALSE(bundle.scene.frameSetup().disabled.any());
 }
 
+TEST(SceneRendererCoreFeatures, DefaultAsyncComputeWithoutAComputeQueueStaysOnGraphics)
+{
+    Bundle bundle;
+    ASSERT_TRUE(bundle.created);
+    ASSERT_FALSE(bundle.renderer.asyncComputeReady());
+    FrameComposer composer;
+    EXPECT_FALSE(composer.asyncCompute());
+    // What the hosts do every frame.
+    composer.setAsyncCompute(bundle.renderer.debugState().asyncCompute);
+    EXPECT_TRUE(composer.asyncCompute());
+    EXPECT_FALSE(composer.asyncComputeActive(bundle.renderer));
+    uint32_t           count     = 0;
+    uint32_t           syncCount = 0;
+    const FeaturePass* list      = sandboxFeatures(count, composer.asyncComputeActive(bundle.renderer));
+    EXPECT_EQ(list, sandboxFeatures(syncCount, false));
+    composer.begin(bundle.renderer, FrameView{}, list, count, FrameShadows{});
+    EXPECT_FALSE(composer.graph().options().asyncCompute);
+}
+
 TEST(SceneRendererCoreFeatures, ResolveSetupRunsTheHooksOnceAndBeginKeepsTheResult)
 {
     Bundle bundle;

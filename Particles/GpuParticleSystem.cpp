@@ -938,12 +938,8 @@ namespace Dark
         // This frame's sim reads the copy the last frame made; this frame's copy sets it again.
         m_simCamera         = m_depthCamera;
         m_depthCamera.valid = false;
-        if (frame.asyncCompute() && !renderer.asyncComputeReady() && !m_loggedNoQueue)
-        {
-            m_loggedNoQueue = true;
-            DE_LOG_WARN(LogCategory::Render, "GpuParticleSystem: async compute is on but the compute queue is not ready; the GPU particle sim stays in the Particles pass (logs once)");
-        }
-
+        // Without the compute queue the graph compiles with asyncCompute off and the sim steps inline
+        // in Particles. The renderer logs the missing queue once; nothing here logs it again.
         ParticleSimInputs in;
         in.asyncCompute = frame.graph().options().asyncCompute;
         in.ready        = m_ready && m_pipeline.isValid() && m_viewCpuHeap != nullptr;
