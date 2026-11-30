@@ -28,13 +28,13 @@ namespace Dark::Combat
     {
         Entity         source{};
         Entity         target{};
-        DamageType     type        = DamageType::Slash;
+        DamageType     type        = DamageType::Laceration;
         float          amount      = 0.f; // pre-mitigation
         float          poiseDamage = 0.f;
         float          armorPen    = 0.f; // 0..1 -> A_eff = A*(1-p)
         Math::Vector3f hitPoint{};
         Math::Vector3f hitDir{}; // attacker -> victim
-        HitPart        part = HitPart::None;
+        HitPart        part        = HitPart::None;
         uint32_t       flags       = DamageFlags::CanBlock | DamageFlags::CanParry;
         uint8_t        teamSource  = 0;
         uint8_t        teamTarget  = 0;

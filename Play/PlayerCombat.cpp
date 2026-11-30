@@ -344,7 +344,7 @@ namespace Dark
             ev.skipHitReaction     = true;
             ev.target              = victim;
             ev.amount              = hit.damage;
-            ev.type                = melee ? Combat::DamageType::Slash : Combat::DamageType::Pierce;
+            ev.type                = melee ? Combat::DamageType::Laceration : Combat::DamageType::Pierce;
             if (const Combat::DefenseComponent* defense = host.player.valid() ? world->get<Combat::DefenseComponent>(host.player) : nullptr)
                 ev.teamSource = defense->team;
             else

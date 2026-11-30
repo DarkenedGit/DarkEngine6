@@ -74,7 +74,7 @@ namespace Dark
             ev.source   = e;
             ev.target   = player;
             ev.amount   = agent.contactDps * dt;
-            ev.type     = Combat::DamageType::Slash;
+            ev.type     = Combat::DamageType::Laceration;
             ev.hitDir   = hitDir;
             ev.hitPoint = playerPos;
             ev.flags    = Combat::DamageFlags::CanBlock;

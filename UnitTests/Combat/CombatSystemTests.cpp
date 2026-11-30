@@ -118,6 +118,23 @@ TEST(Combat_ElementalResist, FireTimesOneMinusR)
     EXPECT_NEAR(r.finalDamage, 30.0f, 1.0e-3f);
 }
 
+TEST(Combat_ElementalResist, HazardTypesUseResist)
+{
+    EXPECT_EQ(static_cast<uint8_t>(DamageType::True), 10u);
+    EXPECT_EQ(kDamageTypeCount, 17u);
+    const DamageType hazards[] = {
+        DamageType::Burning, DamageType::Blinding, DamageType::Electrocution, DamageType::Radiation, DamageType::Asphyxiation, DamageType::Acoustic, DamageType::Poison,
+    };
+    ArmorStats stats{};
+    for (const DamageType type : hazards)
+    {
+        EXPECT_TRUE(isElemental(type));
+        stats.resist[static_cast<size_t>(type)] = 0.25f;
+        EXPECT_NEAR(mitigateTyped(100.0f, type, stats, 0.0f, false), 75.0f, 1.0e-4f);
+        stats.resist[static_cast<size_t>(type)] = 0.0f;
+    }
+}
+
 TEST(Combat_IFrame_DropsEvent, AppliedFalse)
 {
     CombatSystem sys;

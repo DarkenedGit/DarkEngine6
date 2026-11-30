@@ -17,7 +17,7 @@ namespace Dark::Combat
             {
                 .id                   = StatusId::Stun,
                 .name                 = "Stun",
-                .damageType           = DamageType::True,
+                .damageType           = DamageType::Shock,
                 .stack                = StatusStackRule::RefreshLonger,
                 .maxStacks            = 1,
                 .hardCc               = true,
@@ -39,7 +39,7 @@ namespace Dark::Combat
             {
                 .id                   = StatusId::Root,
                 .name                 = "Root",
-                .damageType           = DamageType::True,
+                .damageType           = DamageType::Shock,
                 .stack                = StatusStackRule::RefreshLonger,
                 .maxStacks            = 1,
                 .hardCc               = false,
@@ -61,7 +61,7 @@ namespace Dark::Combat
             {
                 .id                   = StatusId::Fear,
                 .name                 = "Fear",
-                .damageType           = DamageType::True,
+                .damageType           = DamageType::Shock,
                 .stack                = StatusStackRule::RefreshLonger,
                 .maxStacks            = 1,
                 .hardCc               = false,
@@ -83,7 +83,7 @@ namespace Dark::Combat
             {
                 .id                   = StatusId::Knockdown,
                 .name                 = "Knockdown",
-                .damageType           = DamageType::True,
+                .damageType           = DamageType::Crush,
                 .stack                = StatusStackRule::RefreshLonger,
                 .maxStacks            = 1,
                 .hardCc               = true,
@@ -127,7 +127,7 @@ namespace Dark::Combat
             {
                 .id                   = StatusId::Bleed,
                 .name                 = "Bleed",
-                .damageType           = DamageType::Slash,
+                .damageType           = DamageType::Laceration,
                 .stack                = StatusStackRule::RefreshDurationMaxMag,
                 .maxStacks            = 1,
                 .hardCc               = false,
@@ -149,7 +149,7 @@ namespace Dark::Combat
             {
                 .id                   = StatusId::Ignite,
                 .name                 = "Ignite",
-                .damageType           = DamageType::Fire,
+                .damageType           = DamageType::Burning,
                 .stack                = StatusStackRule::RefreshDurationMaxMag,
                 .maxStacks            = 1,
                 .hardCc               = false,
@@ -171,7 +171,7 @@ namespace Dark::Combat
             {
                 .id                   = StatusId::Chill,
                 .name                 = "Chill",
-                .damageType           = DamageType::Frost,
+                .damageType           = DamageType::Freezing,
                 .stack                = StatusStackRule::RefreshDurationMaxMag,
                 .maxStacks            = 1,
                 .hardCc               = false,
@@ -193,7 +193,7 @@ namespace Dark::Combat
             {
                 .id                   = StatusId::Shock,
                 .name                 = "Shock",
-                .damageType           = DamageType::Lightning,
+                .damageType           = DamageType::Electrocution,
                 .stack                = StatusStackRule::RefreshDurationMaxMag,
                 .maxStacks            = 1,
                 .hardCc               = false,

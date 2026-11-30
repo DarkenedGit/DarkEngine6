@@ -11,7 +11,7 @@ namespace Dark::Combat
     {
         const char* name         = "Attack";
         float       damage       = 16.0f;
-        DamageType  type         = DamageType::Slash;
+        DamageType  type                     = DamageType::Laceration;
         float       poiseDamage  = 12.0f;
         float       armorPen     = 0.0f;
         float       staminaCost  = 0.0f;

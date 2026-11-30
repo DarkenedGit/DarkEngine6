@@ -110,7 +110,6 @@ namespace Dark::Combat
 
     float absorbArmorHit(ArmorPiecesComponent& armor, const Math::Vector3f& ownerPos, const Math::Quaternion& ownerRot,
                          const Math::Vector3f& hitPoint, const Math::Vector3f& hitDir, float damage, ArmorBreak& broke,
-                         HitPart part = HitPart::None, bool hasFlatArmorRating = false, uint32_t damageFlags = DamageFlags::None,
-                         DamageType damageType = DamageType::Slash);
+                         HitPart part = HitPart::None, bool hasFlatArmorRating = false, uint32_t damageFlags = DamageFlags::None, DamageType damageType = DamageType::Laceration);
 
 } // namespace Dark::Combat

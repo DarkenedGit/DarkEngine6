@@ -28,7 +28,7 @@ namespace Dark::Combat
         Math::Vector3f vel{};
         float          lifetime = 0.f;
         float          damage   = 0.f;
-        DamageType     type     = DamageType::Fire;
+        DamageType     type     = DamageType::Burning;
         float          poiseDamage = 0.f;
         float          armorPen = 0.f;
         uint32_t       flags    = 0;

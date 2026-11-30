@@ -48,7 +48,7 @@ namespace Dark::Combat
         float                range            = 40.0f;
         float                projectileSpeed  = 28.0f;
         float                damage           = 22.0f;
-        DamageType           damageType       = DamageType::Fire;
+        DamageType           damageType       = DamageType::Burning;
         float                poiseDamage      = 8.0f;
         float                armorPen         = 0.0f;
         uint32_t             damageFlags      = 0;

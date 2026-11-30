@@ -18,7 +18,7 @@ namespace Dark::Combat
 
         // Height does not choose a piece, and HitPart::None is not a slot.
         (void)hitPoint;
-        if (part == HitPart::None || (damageFlags & DamageFlags::IgnoresArmor) != 0u || isTrue(damageType))
+        if (part == HitPart::None || (damageFlags & DamageFlags::IgnoresArmor) != 0u)
             return damage;
 
         int hitIndex = -1;

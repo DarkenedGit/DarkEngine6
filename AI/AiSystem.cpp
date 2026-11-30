@@ -502,7 +502,7 @@ namespace Dark
         Combat::DamageEvent ev{};
         ev.source          = v.e;
         ev.target          = player;
-        ev.type            = Combat::DamageType::Slash;
+        ev.type            = Combat::DamageType::Laceration;
         ev.amount          = move.damage;
         ev.poiseDamage     = move.poise;
         ev.hitPoint        = hitPoint;

@@ -71,4 +71,9 @@ struct TorsoStatus
     float mBreathingPain;
     float mStomachPain;
     float mLungAsphyxiation;
+    float mLaceration;
+    float mPenetrating;
+    float mElectrocution;
+    float mRadiation;
+    float mTearGas;
 };

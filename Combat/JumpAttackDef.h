@@ -33,7 +33,7 @@ namespace Dark::Combat
         float      connectPoise      = 28.0f;
         float      knockdownDuration = 1.4f;
         float      knockdownForce    = 2.4f;
-        DamageType connectType       = DamageType::Blunt;
+        DamageType connectType       = DamageType::Crush;
         uint32_t   connectFlags      = DamageFlags::CanBlock | DamageFlags::HardCc | (1u << 7); // Knockdown bit; named DamageFlags::Knockdown in PR2
 
         float      poundRadius       = 3.5f;
@@ -42,7 +42,7 @@ namespace Dark::Combat
         float      poundPoise        = 16.0f;
         float      poundStunDuration = 0.85f;
         int        poundMaxTargets   = 8;
-        DamageType poundType         = DamageType::Blunt;
+        DamageType poundType         = DamageType::Crush;
         uint32_t   poundFlags        = DamageFlags::CanBlock | DamageFlags::CanParry | DamageFlags::HardCc;
 
         float   landLagConnected = 0.22f;

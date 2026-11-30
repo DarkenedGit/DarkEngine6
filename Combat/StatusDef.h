@@ -31,7 +31,7 @@ namespace Dark::Combat
     {
         StatusId        id                   = StatusId::None;
         const char*     name                 = "";
-        DamageType      damageType           = DamageType::True;
+        DamageType      damageType           = DamageType::Undefined;
         StatusStackRule stack                = StatusStackRule::RefreshLonger;
         uint8_t         maxStacks            = 1;
         bool            hardCc               = false;

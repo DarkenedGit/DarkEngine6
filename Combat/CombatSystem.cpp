@@ -206,7 +206,7 @@ namespace Dark::Combat
         if (dot)
         {
             float dmg = ev.amount;
-            const bool ignoreArmor = (ev.flags & DamageFlags::IgnoresArmor) != 0 || isTrue(ev.type);
+            const bool ignoreArmor = (ev.flags & DamageFlags::IgnoresArmor) != 0;
             ArmorStats stats{};
             if (armor)
                 stats = armor->stats;
@@ -273,7 +273,7 @@ namespace Dark::Combat
                                  usesFlatArmor(armor), ev.flags, ev.type);
         }
 
-        const bool ignoreArmor = (ev.flags & DamageFlags::IgnoresArmor) != 0 || isTrue(ev.type);
+        const bool ignoreArmor = (ev.flags & DamageFlags::IgnoresArmor) != 0;
         ArmorStats stats{};
         if (armor)
             stats = armor->stats;

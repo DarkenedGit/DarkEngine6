@@ -124,11 +124,15 @@ struct HumanHead
 
 struct HeadStatus
 {
-    float mStroke;        //Part of your brain is damaged, lost memories, lost motor control
-    float mConcusion;     //You temperarially have no recall
-    float mDisorientated; //Your senses are delayed and often not right.
-    float mDeaf;          //You can not hear
-    float mBlind;         //You can not see
-    float mUgly;          //No one wants to look at you.
-    float mGrating;       //No one wants to listen too.
+    float mStroke;        // Part of your brain is damaged, lost memories, lost motor control
+    float mConcussion;   // You temperarially have no recall
+    float mDisorientated; // Your senses are delayed and often not right.
+    float mDeaf;          // You can not hear
+    float mBlind;         // You can not see
+    float mFracture;      // Bone fracture, sensitive to vibration or touch.
+    float mBroken;        // Bone snapped, no weight.
+    float mUgly;    // No one wants to look at you.
+    float mGrating;       // No one wants to listen too.
+    float mBurns;
+
 };

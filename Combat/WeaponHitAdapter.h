@@ -34,7 +34,7 @@ namespace Dark::Combat
         }
         else
         {
-            ev.type        = DamageType::Slash;
+            ev.type        = DamageType::Laceration;
             ev.poiseDamage = hit.damage * 0.75f;
         }
         return ev;

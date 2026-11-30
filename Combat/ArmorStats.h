@@ -69,17 +69,9 @@ namespace Dark::Combat
     {
         if (damage <= 0.0f)
             return 0.0f;
-        if (isTrue(type) || ignoreArmor)
+        if (ignoreArmor)
             return damage;
-        if (isPhysical(type))
-            return mitigatePhysical(damage, stats.armor, armorPen);
-        if (isElemental(type))
-        {
-            const size_t idx = static_cast<size_t>(type);
-            const float  r   = idx < kDamageTypeCount ? stats.resist[idx] : 0.0f;
-            return mitigateElemental(damage, r);
-        }
-        return damage;
+         return mitigatePhysical(damage, stats.armor, armorPen);
     }
 
 } // namespace Dark::Combat

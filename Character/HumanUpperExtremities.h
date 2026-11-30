@@ -32,9 +32,13 @@ struct UpperExtremitiesStatus
     float mArthritis;
     float mBroken;
     float mTorn;
+    float mSprain;
+    float mDislocation;
     float mExhausted;
-    float mBleeding;
+    float mLaceration;
+    float mPenetrating;
     float mBrusing;
+    float mBurns;
     float mPain;
     float mSpreadAirInfection;
     float mSpreadTouchInfection;

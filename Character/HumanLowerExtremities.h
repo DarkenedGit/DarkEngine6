@@ -80,10 +80,15 @@ struct LowerExtremitiesStatus
     float mArthritis;
     float mBroken;
     float mTorn;
+    float mSprain;
+    float mDislocation;
     float mExhausted;
-    float mBleeding;
+    float mLaceration;
+    float mPenetrating;
     float mBrusing;
+    float mBurns;
     float mPain;
     float mStearile;
     float mSpreadVDs;
+    float mImmersion; // Foot rot
 };
