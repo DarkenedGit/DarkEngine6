@@ -177,6 +177,113 @@ namespace
         return static_cast<size_t>(std::count_if(g_errors.begin(), g_errors.end(), [text](const std::string& e) { return e.find(text) != std::string::npos; }));
     }
 
+    // An imported HDR-sized texture for importTracked (it reads only the description).
+    struct StubTexture final : public ID3D12Resource
+    {
+        HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void** ppv) override
+        {
+            if (ppv)
+                *ppv = nullptr;
+            return E_NOINTERFACE;
+        }
+        ULONG STDMETHODCALLTYPE AddRef() override
+        {
+            return 1;
+        }
+        ULONG STDMETHODCALLTYPE Release() override
+        {
+            return 1;
+        }
+        HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID, UINT*, void*) override
+        {
+            return E_NOTIMPL;
+        }
+        HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID, UINT, const void*) override
+        {
+            return E_NOTIMPL;
+        }
+        HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID, const IUnknown*) override
+        {
+            return E_NOTIMPL;
+        }
+        HRESULT STDMETHODCALLTYPE SetName(LPCWSTR) override
+        {
+            return S_OK;
+        }
+        HRESULT STDMETHODCALLTYPE GetDevice(REFIID, void** ppv) override
+        {
+            if (ppv)
+                *ppv = nullptr;
+            return E_NOINTERFACE;
+        }
+        HRESULT STDMETHODCALLTYPE Map(UINT, const D3D12_RANGE*, void**) override
+        {
+            return E_NOTIMPL;
+        }
+        void STDMETHODCALLTYPE                Unmap(UINT, const D3D12_RANGE*) override {}
+        D3D12_RESOURCE_DESC STDMETHODCALLTYPE GetDesc() override
+        {
+            D3D12_RESOURCE_DESC d{};
+            d.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+            d.Width            = 1280;
+            d.Height           = 720;
+            d.DepthOrArraySize = 1;
+            d.MipLevels        = 1;
+            d.Format           = DXGI_FORMAT_R16G16B16A16_FLOAT;
+            d.SampleDesc.Count = 1;
+            return d;
+        }
+        D3D12_GPU_VIRTUAL_ADDRESS STDMETHODCALLTYPE GetGPUVirtualAddress() override
+        {
+            return 0;
+        }
+        HRESULT STDMETHODCALLTYPE WriteToSubresource(UINT, const D3D12_BOX*, const void*, UINT, UINT) override
+        {
+            return E_NOTIMPL;
+        }
+        HRESULT STDMETHODCALLTYPE ReadFromSubresource(void*, UINT, UINT, UINT, const D3D12_BOX*) override
+        {
+            return E_NOTIMPL;
+        }
+        HRESULT STDMETHODCALLTYPE GetHeapProperties(D3D12_HEAP_PROPERTIES*, D3D12_HEAP_FLAGS*) override
+        {
+            return E_NOTIMPL;
+        }
+    };
+
+    // A host's declared passes ahead of Post (the echo shape): one pass reading the copy, Depth and
+    // Attrib and rewriting HDR.
+    struct DeclaredPost
+    {
+        int               calls = 0;
+        CorePostInputs    seen;
+        Rg::TextureHandle operator()(FeatureBuilder& b, const CorePostInputs& in)
+        {
+            ++calls;
+            seen                  = in;
+            Rg::TextureHandle out = in.hdr;
+            b.graph().addPass<Rg::NoData>(
+                "Post.Declared",
+                [&](Rg::PassBuilder& pb, Rg::NoData&)
+                {
+                    pb.read(in.copy, Rg::Use::PixelSrv);
+                    pb.read(in.depth, Rg::Use::PixelSrv);
+                    pb.read(in.attrib, Rg::Use::PixelSrv);
+                    out = pb.readWrite(in.hdr, Rg::Use::RenderTarget);
+                },
+                [](Rg::PassContext&, const Rg::NoData&) {});
+            return out;
+        }
+    };
+
+    uint32_t passIndex(const Rg::RenderGraph& graph, const char* name)
+    {
+        for (uint32_t p = 0; p < graph.passCount(); ++p)
+            if (std::string(graph.passName(p)) == name)
+                return p;
+        return Rg::kNoPass;
+    }
+
     std::vector<std::string> missingInputs()
     {
         std::vector<std::string> out;
@@ -294,6 +401,80 @@ TEST(SceneRendererCoreFeatures, BeforePostCopyWithoutATargetSkipsOnlyTheHook)
         EXPECT_FALSE(hasPass(graph, "Post.Test"));
     }
     EXPECT_EQ(std::count_if(g_errors.begin(), g_errors.end(), [](const std::string& e) { return e.find("beforePost copy") != std::string::npos; }), 1);
+}
+
+TEST(SceneRendererCoreFeatures, DeclaredBeforePostPassesTakeTheCopyAndFeedPost)
+{
+    ErrorCapture errors;
+    Bundle       bundle;
+    ASSERT_TRUE(bundle.created);
+    bundle.exposureSettings.mode = ExposureMode::Manual; // the test device cannot meter
+    StubTexture     copyTarget;
+    DeclaredPost    declared;
+    CoreFrameInputs in  = bundle.inputs();
+    in.beforePostCopy   = { "Post.Echo.Copy", "DE.Echo.BeautyCopy", &copyTarget };
+    in.beforePostPasses = CorePassDeclare::of(declared);
+    bundle.scene.setCoreFrame(in);
+
+    Rg::RenderGraph           graph;
+    FeatureFrame              features;
+    const std::vector<PassId> order = coreOrder(bundle.registry, graph, features);
+    EXPECT_NE(std::find(order.begin(), order.end(), PassId::Post), order.end());
+    EXPECT_EQ(declared.calls, 1);
+    EXPECT_TRUE(declared.seen.hdr.valid());
+    EXPECT_TRUE(declared.seen.depth.valid());
+    EXPECT_TRUE(declared.seen.attrib.valid());
+    EXPECT_TRUE(declared.seen.copy.valid());
+    // The declared passes replace the opaque hook; the copy is a declared pass ahead of them.
+    EXPECT_FALSE(hasPass(graph, "Post.Test"));
+    const uint32_t copy = passIndex(graph, "Post.Echo.Copy");
+    const uint32_t pass = passIndex(graph, "Post.Declared");
+    ASSERT_NE(copy, Rg::kNoPass);
+    ASSERT_NE(pass, Rg::kNoPass);
+    // Tonemap reads the HDR the declared pass wrote: it runs after it, from its render-target layout.
+    const uint32_t tonemap = passIndex(graph, "Post.Tonemap");
+    ASSERT_NE(tonemap, Rg::kNoPass);
+    EXPECT_LT(graph.passOrder(copy), graph.passOrder(pass));
+    EXPECT_LT(graph.passOrder(pass), graph.passOrder(tonemap));
+    const uint16_t hdrRes       = graph.findResource("Hdr");
+    bool           fromDeclared = false;
+    for (const Rg::BarrierRec& br : graph.barriers())
+        if (br.resource == hdrRes && br.pass == tonemap)
+            fromDeclared = br.before.layout == Rg::Layout::RenderTarget;
+    EXPECT_TRUE(fromDeclared);
+    // The graph plans the copy's transition into the declared reader.
+    const uint16_t copyRes   = graph.findResource("DE.Echo.BeautyCopy");
+    bool           copyToSrv = false;
+    for (const Rg::BarrierRec& br : graph.barriers())
+        if (br.resource == copyRes && br.pass == pass)
+            copyToSrv = !br.tracked && br.after.layout == Rg::Layout::ShaderResource;
+    EXPECT_TRUE(copyToSrv);
+}
+
+TEST(SceneRendererCoreFeatures, DeclaredBeforePostPassesWithoutACopyTargetSkipOnlyThem)
+{
+    ErrorCapture errors;
+    Bundle       bundle;
+    ASSERT_TRUE(bundle.created);
+    bundle.exposureSettings.mode = ExposureMode::Manual;
+    DeclaredPost    declared;
+    CoreFrameInputs in  = bundle.inputs();
+    in.beforePostCopy   = { "Post.Echo.Copy", "DE.Echo.BeautyCopy", nullptr };
+    in.beforePostPasses = CorePassDeclare::of(declared);
+    bundle.scene.setCoreFrame(in);
+
+    Rg::RenderGraph graph;
+    FeatureFrame    features;
+    for (int frame = 0; frame < 2; ++frame)
+    {
+        const std::vector<PassId> order = coreOrder(bundle.registry, graph, features);
+        EXPECT_NE(std::find(order.begin(), order.end(), PassId::Post), order.end());
+        EXPECT_FALSE(hasPass(graph, "Post.Echo.Copy"));
+        EXPECT_FALSE(hasPass(graph, "Post.Declared"));
+        EXPECT_FALSE(hasPass(graph, "Post.Test"));
+    }
+    EXPECT_EQ(declared.calls, 0);
+    EXPECT_EQ(errorsWith("beforePost copy"), 1u);
 }
 
 TEST(SceneRendererCoreFeatures, HooksRunAtExecute)

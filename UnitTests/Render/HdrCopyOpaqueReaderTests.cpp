@@ -7,7 +7,7 @@
 #include <vector>
 
 // A persistent HDR copy taken by a declared pass for an OwnBarriers pass that samples it right after
-// (the Echo beauty copy ahead of Post.Echo): the copy pass is the copy's only declared use, and the
+// (an opaque beforePost hook's copy, named as the Echo copy was): the copy pass is the copy's only declared use, and the
 // import has no final layout: a final layout would be a no-access barrier ending the copy's access in
 // the frame's command list, before the opaque pass samples it.
 
