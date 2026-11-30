@@ -386,6 +386,8 @@ namespace Dark
         m_gpuResources = std::make_unique<GpuResourceCache>(*this);
         if (!profileTimersInit(m_device.Get(), m_commandQueue.Get()))
             DE_LOG_WARN(LogCategory::Render, "GPU timestamp queries unavailable; profiler GPU times stay empty");
+        else if (asyncComputeReady())
+            profileComputeTimersInit(m_device.Get(), m_computeQueue.Get(), m_caps.computeTimestamps);
         profileStartup();
         DE_LOG_INFO(LogCategory::Render, "Renderer: D3D12 ready ({}x{}, {} buffers)", m_width, m_height, kFrameCount);
         return true;
@@ -633,7 +635,7 @@ namespace Dark
         m_commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, depthClearValue(), 0, 0, nullptr);
 
         // The slot's previous submission has been waited out in moveToNextFrame.
-        profileTimersBeginFrame(m_frameIndex, m_commandList.Get());
+        profileTimersBeginFrame(m_frameIndex, m_commandList.Get(), asyncComputeReady() ? m_computeList.Get() : nullptr);
         profileCpuBegin("Frame", ProfileColor::Frame);
         profileGpuBegin(m_commandList.Get(), "Frame", ProfileColor::Frame);
         m_profileFrame = true;
@@ -818,6 +820,8 @@ namespace Dark
     {
         if (!m_compute.listUsable() || !m_computeList || !m_computeQueue)
             return false;
+        // Each part resolves the compute timestamps it stamped.
+        profileTimersResolveCompute(m_computeList.Get());
         // The list stays open on failure; endFrame fails the frame and beginFrame closes it again.
         const bool closed = checkHr(m_computeList->Close(), "Compute list Close");
         if (closed)
