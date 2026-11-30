@@ -109,7 +109,8 @@ namespace Dark::AI
     inline constexpr int         kMotiveArchetypeCap  = 16;
     inline constexpr std::size_t kMotiveArchetypeName = 32;
     // Bark pools and dialogue banks. A longer list drops the tail while a motive mask is set.
-    inline constexpr int kMotiveSpeechCandidates = 32;
+    // Reaction pools keep two lines for every tag so a single-tag guard can follow up.
+    inline constexpr int kMotiveSpeechCandidates = 64;
 
     struct TraitVector
     {

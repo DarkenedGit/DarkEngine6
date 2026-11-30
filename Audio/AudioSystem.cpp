@@ -659,7 +659,7 @@ namespace Dark::Audio
             return;
         if (!stimulusAudible(desc.stimulus))
             return;
-        m_stimulusReport(m_stimulusUser, desc.position, desc.sourceId, desc.stimulus);
+        m_stimulusReport(m_stimulusUser, desc.position, desc.sourceId, desc.stimulus, desc.aim);
     }
 
     void AudioSystem::setStimulusReport(StimulusReport fn, void* user)

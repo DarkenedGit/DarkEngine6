@@ -25,6 +25,35 @@ namespace Dark
         using json = nlohmann::json;
 
         constexpr uintmax_t kMaxBarkBytes = 256 * 1024;
+        // Pain and a heard shot keep their own gap. The 4s situational cooldown does not gate them.
+        constexpr float kBarkReactSeconds  = 1.5f;
+        // The alert line leads. The first help call waits, then they keep calling while they can see you.
+        constexpr float kHelpLeadSeconds   = 2.2f;
+        constexpr float kHelpRepeatSeconds = 7.0f;
+
+        bool seesPlayer(World& world, Entity e)
+        {
+            if (const AI::MotiveComponent* motive = world.get<AI::MotiveComponent>(e))
+                return motive->sawPlayer;
+            const AiAgentComponent* ai = world.get<AiAgentComponent>(e);
+            return ai && ai->aware.alertness == AI::Alertness::Alert && ai->aware.seesNow;
+        }
+
+        const std::vector<BarkLine>* reactPool(const GuardBarks& barks, GuardBark bark)
+        {
+            switch (bark)
+            {
+            case GuardBark::Shot:     return &barks.shot;
+            case GuardBark::HitHead:  return &barks.hitHead;
+            case GuardBark::HitChest: return &barks.hitChest;
+            case GuardBark::HitArm:   return &barks.hitArm;
+            case GuardBark::HitLeg:   return &barks.hitLeg;
+            case GuardBark::HitWaist: return &barks.hitWaist;
+            case GuardBark::HitBody:  return &barks.hitBody;
+            case GuardBark::None:     break;
+            }
+            return nullptr;
+        }
 
         void readLines(const json& lines, const char* key, std::vector<BarkLine>& out)
         {
@@ -113,6 +142,14 @@ namespace Dark
             readLines(lines, "foundBody", b.foundBody);
             readLines(lines, "idle", b.idle);
             readLines(lines, "missing", b.missing);
+            readLines(lines, "help", b.help);
+            readLines(lines, "shot", b.shot);
+            readLines(lines, "hitHead", b.hitHead);
+            readLines(lines, "hitChest", b.hitChest);
+            readLines(lines, "hitArm", b.hitArm);
+            readLines(lines, "hitLeg", b.hitLeg);
+            readLines(lines, "hitWaist", b.hitWaist);
+            readLines(lines, "hitBody", b.hitBody);
         }
         if (root.contains("chats") && root["chats"].is_array())
         {
@@ -355,6 +392,13 @@ namespace Dark
             return;
         }
         m_suppressed.insert(speaker.id());
+        stopSpeaker(speaker, audio);
+    }
+
+    void GuardVoice::stopSpeaker(Entity speaker, Audio::AudioSystem* audio)
+    {
+        if (!speaker.valid())
+            return;
         const auto guard = m_guards.find(speaker.id());
         if (guard != m_guards.end())
         {
@@ -362,8 +406,32 @@ namespace Dark
                 audio->stop(guard->second.playing);
             guard->second.playing = 0;
         }
+        std::vector<std::string> dropped;
+        for (const Line& line : m_lines)
+        {
+            if (line.guard.id() == speaker.id())
+                dropped.push_back(line.key);
+        }
         std::erase_if(m_lines, [&](const Line& line) { return line.guard.id() == speaker.id(); });
         std::erase_if(m_subtitles, [&](const GuardSubtitle& subtitle) { return subtitle.speaker.id() == speaker.id(); });
+        for (const std::string& key : dropped)
+        {
+            bool stillNeeded = false;
+            for (const Line& line : m_lines)
+                stillNeeded = stillNeeded || line.key == key;
+            if (stillNeeded)
+                continue;
+            for (auto it = m_requests.begin(); it != m_requests.end();)
+            {
+                if (it->second != key)
+                {
+                    ++it;
+                    continue;
+                }
+                m_synth.cancel(it->first);
+                it = m_requests.erase(it);
+            }
+        }
     }
 
     void GuardVoice::tick(World& world, Audio::AudioSystem& audio, AssetManager& assets, const Math::Vector3f& listener, float dt)
@@ -400,6 +468,25 @@ namespace Dark
             Math::Vector3f pos{};
             AI::Alertness  now = AI::Alertness::Calm;
         };
+        // Death does not finish the current line. Stop the voice and drop anything still queued.
+        std::vector<uint32_t> deadSpeakers;
+        for (const auto& entry : m_guards)
+        {
+            if (!isGuard(world, Entity{ entry.first }))
+                deadSpeakers.push_back(entry.first);
+        }
+        for (uint32_t id : deadSpeakers)
+        {
+            const Entity speaker{ id };
+            stopSpeaker(speaker, &audio);
+            if (AiAgentComponent* ai = world.get<AiAgentComponent>(speaker))
+            {
+                ai->pendingBark = GuardBark::None;
+                ai->barkArmed   = false;
+            }
+            m_guards.erase(id);
+        }
+
         std::vector<Seen> guards;
         std::vector<Entity> reporting;
         world.each<AiAgentComponent>([&](Entity e, AiAgentComponent& ai) {
@@ -409,7 +496,8 @@ namespace Dark
             if (ai.reportMissing)
             {
                 ai.reportMissing = false;
-                reporting.push_back(e);
+                if (xf && isGuard(world, e))
+                    reporting.push_back(e);
             }
         });
         for (Entity e : reporting)
@@ -436,6 +524,28 @@ namespace Dark
             return best;
         };
 
+        // A shot is heard before this tick. The hit is written after it. An unarmed shot waits one look
+        // so the landed hit can replace it. Pain and shots are not hushed.
+        auto speakPending = [&](Entity e, Guard& g, const SpeechGate& gate) {
+            if (g.reactIn > 0.0f)
+                g.reactIn -= dt;
+            AiAgentComponent* ai = world.get<AiAgentComponent>(e);
+            if (!ai || ai->pendingBark == GuardBark::None)
+                return;
+            if (!ai->barkArmed)
+            {
+                ai->barkArmed = true;
+                return;
+            }
+            if (g.reactIn > 0.0f)
+                return;
+            if (const std::vector<BarkLine>* pool = reactPool(m_barks, ai->pendingBark))
+                say(e, pickLine(*pool, gate.tags, gate.preferDuty));
+            ai->pendingBark = GuardBark::None;
+            ai->barkArmed   = false;
+            g.reactIn       = kBarkReactSeconds;
+        };
+
         for (const Seen& s : guards)
         {
             const bool       fresh = !m_guards.contains(s.e.id());
@@ -449,65 +559,83 @@ namespace Dark
             g.cooldown -= dt;
             if (fresh)
             {
-                g.last = s.now;
-                continue;
+                const bool sees = seesPlayer(world, s.e);
+                g.sawYou        = sees;
+                if (sees)
+                    g.helpIn = kHelpLeadSeconds;
             }
-            const AI::Alertness was   = g.last;
-            const bool          ready = g.cooldown <= 0.0f;
-            const bool          hushSoft = gate.apply && (gate.quiet || gate.lowE);
-            const std::vector<BarkLine>* pool = nullptr;
-            if (s.now == AI::Alertness::Alert && was != AI::Alertness::Alert)
+            else
             {
-                const bool hushAlert = gate.apply && gate.quiet;
-                const bool first     = m_clock - m_lastAlertAt > 4.0f;
-                if (!hushAlert)
+                const AI::Alertness          was      = g.last;
+                const bool                   ready    = g.cooldown <= 0.0f;
+                const bool                   hushSoft = gate.apply && (gate.quiet || gate.lowE);
+                const std::vector<BarkLine>* pool     = nullptr;
+                if (s.now == AI::Alertness::Alert && was != AI::Alertness::Alert)
                 {
-                    if (first)
-                        say(s.e, pickLine(m_barks.alert, gate.tags, gate.preferDuty));
-                    else if (ready)
-                        say(s.e, pickLine(m_barks.answer, gate.tags, gate.preferDuty), 0.3f + 0.4f * random01());
+                    const bool hushAlert = gate.apply && gate.quiet;
+                    const bool first     = m_clock - m_lastAlertAt > 4.0f;
+                    if (!hushAlert)
+                    {
+                        if (first)
+                            say(s.e, pickLine(m_barks.alert, gate.tags, gate.preferDuty));
+                        else if (ready)
+                            say(s.e, pickLine(m_barks.answer, gate.tags, gate.preferDuty), 0.3f + 0.4f * random01());
+                    }
+                    m_lastAlertAt = m_clock;
+                    g.cooldown    = 4.0f;
                 }
-                m_lastAlertAt = m_clock;
-                g.cooldown    = 4.0f;
-            }
-            else if (s.now == AI::Alertness::Suspicious && was == AI::Alertness::Calm)
-            {
-                if (!hushSoft)
-                    pool = &m_barks.suspicious;
-            }
-            else if (s.now == AI::Alertness::Investigating && (was == AI::Alertness::Calm || was == AI::Alertness::Suspicious))
-            {
-                if (!hushSoft)
-                    pool = &m_barks.investigate;
-            }
-            else if (s.now == AI::Alertness::Searching && was == AI::Alertness::Alert)
-                pool = &m_barks.lost;
-            else if (s.now == AI::Alertness::Searching && was != AI::Alertness::Searching)
-            {
-                if (!(gate.apply && gate.bodyQuiet))
-                    pool = &m_barks.foundBody;
-            }
-            else if (s.now == AI::Alertness::Calm && (was == AI::Alertness::Investigating || was == AI::Alertness::Searching))
-            {
-                if (!(gate.apply && gate.quiet))
-                    pool = &m_barks.giveUp;
-            }
-            else if (s.now == AI::Alertness::Calm && was == AI::Alertness::Calm)
-            {
-                g.idleIn -= dt;
-                if (g.idleIn <= 0.0f)
+                else if (s.now == AI::Alertness::Suspicious && was == AI::Alertness::Calm)
                 {
-                    const float span = m_barks.idleMax - m_barks.idleMin;
-                    g.idleIn = gate.idleScale * (m_barks.idleMin + random01() * span);
-                    if ((s.pos - listener).MagnitudeSqrd() < m_barks.hearRange * m_barks.hearRange && !g.playing && !hushSoft)
-                        pool = &m_barks.idle;
+                    if (!hushSoft)
+                        pool = &m_barks.suspicious;
+                }
+                else if (s.now == AI::Alertness::Investigating && (was == AI::Alertness::Calm || was == AI::Alertness::Suspicious))
+                {
+                    if (!hushSoft)
+                        pool = &m_barks.investigate;
+                }
+                else if (s.now == AI::Alertness::Searching && was == AI::Alertness::Alert)
+                    pool = &m_barks.lost;
+                else if (s.now == AI::Alertness::Searching && was != AI::Alertness::Searching)
+                {
+                    if (!(gate.apply && gate.bodyQuiet))
+                        pool = &m_barks.foundBody;
+                }
+                else if (s.now == AI::Alertness::Calm && (was == AI::Alertness::Investigating || was == AI::Alertness::Searching))
+                {
+                    if (!(gate.apply && gate.quiet))
+                        pool = &m_barks.giveUp;
+                }
+                else if (s.now == AI::Alertness::Calm && was == AI::Alertness::Calm)
+                {
+                    g.idleIn -= dt;
+                    if (g.idleIn <= 0.0f)
+                    {
+                        const float span = m_barks.idleMax - m_barks.idleMin;
+                        g.idleIn         = gate.idleScale * (m_barks.idleMin + random01() * span);
+                        if ((s.pos - listener).MagnitudeSqrd() < m_barks.hearRange * m_barks.hearRange && !g.playing && !hushSoft)
+                            pool = &m_barks.idle;
+                    }
+                }
+                if (pool && (ready || pool == &m_barks.foundBody || pool == &m_barks.lost))
+                {
+                    say(s.e, pickLine(*pool, gate.tags, gate.preferDuty));
+                    g.cooldown = 4.0f;
+                }
+                const bool sees = seesPlayer(world, s.e);
+                if (sees && !g.sawYou)
+                    g.helpIn = kHelpLeadSeconds;
+                g.sawYou = sees;
+                if (g.helpIn > 0.0f)
+                    g.helpIn -= dt;
+                // Help follows the alert line. quietBark is the only hush. Pain and shots are not.
+                if (sees && s.now == AI::Alertness::Alert && g.helpIn <= 0.0f && !gate.quiet)
+                {
+                    say(s.e, pickLine(m_barks.help, gate.tags, gate.preferDuty));
+                    g.helpIn = kHelpRepeatSeconds;
                 }
             }
-            if (pool && (ready || pool == &m_barks.foundBody || pool == &m_barks.lost))
-            {
-                say(s.e, pickLine(*pool, gate.tags, gate.preferDuty));
-                g.cooldown = 4.0f;
-            }
+            speakPending(s.e, g, gate);
             g.last = s.now;
         }
 

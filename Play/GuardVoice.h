@@ -48,6 +48,14 @@ namespace Dark
         std::vector<BarkLine>                            foundBody;
         std::vector<BarkLine>                            idle;
         std::vector<BarkLine>                            missing;
+        std::vector<BarkLine>                            help;
+        std::vector<BarkLine>                            shot;
+        std::vector<BarkLine>                            hitHead;
+        std::vector<BarkLine>                            hitChest;
+        std::vector<BarkLine>                            hitArm;
+        std::vector<BarkLine>                            hitLeg;
+        std::vector<BarkLine>                            hitWaist;
+        std::vector<BarkLine>                            hitBody;
         std::vector<std::pair<std::string, std::string>> chats;
     };
 
@@ -81,6 +89,9 @@ namespace Dark
             AI::Alertness  last      = AI::Alertness::Calm;
             float          cooldown  = 0.0f;
             float          idleIn    = 0.0f;
+            float          reactIn   = 0.0f;
+            float          helpIn    = 0.0f;
+            bool           sawYou    = false;
             int            voice     = 0;
             int            hashPitch = 0;
             int            hashRate  = 0;
@@ -116,6 +127,8 @@ namespace Dark
         Guard&             guardFor(Entity e, float idleScale = 1.0f);
         void               applyVoice(Guard& guard, const SpeechGate& gate);
         SpeechGate         speechFor(World& world, Entity e);
+        // Stops the voice, drops queued lines and subtitles, and cancels a synth job no other line still needs.
+        void               stopSpeaker(Entity speaker, Audio::AudioSystem* audio);
 
         GuardBarks                                  m_barks;
         Audio::SpeechSynth                          m_synth;

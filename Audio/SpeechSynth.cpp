@@ -3,6 +3,7 @@
 #include "Core/Log.h"
 
 #include <cstring>
+#include <cwchar>
 #include <vector>
 
 #if defined(_WIN32)
@@ -46,6 +47,29 @@ namespace Dark::Audio
                     escaped += c;
             }
             return L"<pitch absmiddle=\"" + std::to_wstring(pitch) + L"\">" + escaped + L"</pitch>";
+        }
+
+        // Bark and dialogue text is English. A token whose Language primary id is not English
+        // reads that text with the wrong phonemes. Any English sublanguage counts.
+        bool tokenLanguageIsEnglish(ISpObjectToken* token)
+        {
+            if (!token)
+                return false;
+            ISpDataKey* attrs = nullptr;
+            if (FAILED(token->OpenKey(L"Attributes", &attrs)) || !attrs)
+                return false;
+            LPWSTR lang = nullptr;
+            const HRESULT hr = attrs->GetStringValue(L"Language", &lang);
+            attrs->Release();
+            if (FAILED(hr) || !lang)
+            {
+                if (lang)
+                    CoTaskMemFree(lang);
+                return false;
+            }
+            const unsigned long id = std::wcstoul(lang, nullptr, 16);
+            CoTaskMemFree(lang);
+            return (id & 0x3FFu) == LANG_ENGLISH;
         }
 
         bool speakToPcm(ISpVoice* voice, const std::string& text, int rate, int pitch, PcmWav& out)
@@ -179,7 +203,8 @@ namespace Dark::Audio
                 CoUninitialize();
             return;
         }
-        std::vector<ISpObjectToken*> tokens;
+        std::vector<ISpObjectToken*> english;
+        std::vector<ISpObjectToken*> other;
         ISpObjectTokenCategory*      category = nullptr;
         if (SUCCEEDED(CoCreateInstance(CLSID_SpObjectTokenCategory, nullptr, CLSCTX_ALL, IID_ISpObjectTokenCategory, reinterpret_cast<void**>(&category))))
         {
@@ -188,14 +213,34 @@ namespace Dark::Audio
             {
                 ISpObjectToken* token = nullptr;
                 while (list->Next(1, &token, nullptr) == S_OK)
-                    tokens.push_back(token);
+                {
+                    if (tokenLanguageIsEnglish(token))
+                        english.push_back(token);
+                    else
+                        other.push_back(token);
+                }
                 list->Release();
             }
             category->Release();
         }
+        std::vector<ISpObjectToken*> tokens;
+        const bool haveEnglish = !english.empty();
+        if (haveEnglish)
+        {
+            for (ISpObjectToken* token : other)
+                token->Release();
+            tokens = std::move(english);
+        }
+        else
+            tokens = std::move(other);
         m_voiceCount.store(static_cast<int>(tokens.size()));
         m_running.store(true);
-        DE_LOG_INFO(LogCategory::Audio, "Speech: SAPI ready with {} voice(s)", tokens.size());
+        if (haveEnglish)
+            DE_LOG_INFO(LogCategory::Audio, "Speech: SAPI ready with {} English voice(s)", tokens.size());
+        else if (!tokens.empty())
+            DE_LOG_WARN(LogCategory::Audio, "Speech: no English SAPI voice, using {} installed voice(s)", tokens.size());
+        else
+            DE_LOG_INFO(LogCategory::Audio, "Speech: SAPI ready with {} voice(s)", tokens.size());
 
         for (;;)
         {

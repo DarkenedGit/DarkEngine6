@@ -71,7 +71,7 @@ namespace Dark
         m_source        = source;
     }
 
-    void ProjectileWeapon::playFire(const Vector3f& origin)
+    void ProjectileWeapon::playFire(const Vector3f& origin, const Vector3f& aim)
     {
         if (!m_audio || !m_assets || m_fireClipId == NULL_ASSET)
             return;
@@ -85,6 +85,7 @@ namespace Dark
         desc.volume   = m_desc.fireVolume;
         desc.sourceId = m_source;
         desc.stimulus = m_fireStimulus;
+        desc.aim      = aim;
         m_audio->play(clip, desc);
     }
 
@@ -169,7 +170,7 @@ namespace Dark
         const Vector3f dir  = normalizeOr(req.direction, Vector3f{ 0.0f, 0.0f, 1.0f });
         const float    cool = clampSkill(req.cooldownScale, kCooldownScaleMin, kCooldownScaleMax);
         m_cooldown          = (m_desc.cooldown > 0.0f ? m_desc.cooldown : 0.0f) * cool;
-        playFire(req.origin);
+        playFire(req.origin, dir);
         punchRecoil(req.recoilScale);
         const float scale = req.damageScale > 0.0f ? req.damageScale : 1.0f;
 

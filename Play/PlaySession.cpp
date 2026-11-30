@@ -1601,12 +1601,12 @@ namespace Dark
 
     namespace
     {
-        void reportPlayStimulus(void* user, const Math::Vector3f& pos, uint32_t sourceId, const Audio::SoundStimulus& stimulus)
+        void reportPlayStimulus(void* user, const Math::Vector3f& pos, uint32_t sourceId, const Audio::SoundStimulus& stimulus, const Math::Vector3f& aim)
         {
             auto* ai = static_cast<AiSystem*>(user);
             if (!ai)
                 return;
-            ai->addNoise(pos, stimulus.radius, stimulus.loudness, sourceId, stimulus.kind);
+            ai->addNoise(pos, stimulus.radius, stimulus.loudness, sourceId, stimulus.kind, aim);
         }
 
         // Sets the report for this tick and clears it on every return, including the early ones below.

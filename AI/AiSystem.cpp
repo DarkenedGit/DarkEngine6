@@ -1890,6 +1890,22 @@ namespace Dark
                     const float d       = Vector3f{ n.pos.x - v.xf->position.x, 0.0f, n.pos.z - v.xf->position.z }.Magnitude();
                     if (range <= 0.0f || d >= range)
                         continue;
+                    if (guard && n.kind == Audio::StimulusKind::Weapon)
+                    {
+                        Vector3f dir = n.aim;
+                        const float aimLen = dir.Magnitude();
+                        if (aimLen > 0.5f)
+                        {
+                            dir = dir * (1.0f / aimLen);
+                            const Vector3f chest{ v.xf->position.x, v.xf->position.y + 1.2f, v.xf->position.z };
+                            const Vector3f chestTo{ chest.x - n.pos.x, chest.y - n.pos.y, chest.z - n.pos.z };
+                            const float along = chestTo.x * dir.x + chestTo.y * dir.y + chestTo.z * dir.z;
+                            const Vector3f lat{ chestTo.x - dir.x * along, chestTo.y - dir.y * along, chestTo.z - dir.z * along };
+                            // A miss that passes the body still counts. A shot down another lane does not.
+                            if (along > 0.4f && along < n.range + 1.0f && lat.MagnitudeSqrd() < 2.25f * 2.25f)
+                                requestGuardBark(*v.ai, GuardBark::Shot);
+                        }
+                    }
                     const float impulse = n.loudness * (m_aware.noiseBase + m_aware.noiseFalloff * (1.0f - d / range));
                     if (impulse <= heard.impulse)
                         continue;
@@ -2771,7 +2787,7 @@ namespace Dark
         DE_LOG_INFO(LogCategory::AI, "Hunter down");
     }
 
-    void AiSystem::addNoise(const Vector3f& pos, float range, float loudness, EntityID source, Audio::StimulusKind kind)
+    void AiSystem::addNoise(const Vector3f& pos, float range, float loudness, EntityID source, Audio::StimulusKind kind, const Vector3f& aim)
     {
         if (range <= 0.0f || loudness <= 0.0f)
             return;
@@ -2781,6 +2797,7 @@ namespace Dark
         n.loudness = loudness;
         n.source   = source;
         n.kind     = kind;
+        n.aim      = aim;
         constexpr size_t kMaxNoises = 32;
         if (m_noises.size() < kMaxNoises)
         {

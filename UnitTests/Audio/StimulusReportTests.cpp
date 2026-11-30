@@ -33,7 +33,7 @@ namespace
         SoundStimulus stimulus{};
     };
 
-    void onReport(void* user, const Vector3f& pos, uint32_t source, const SoundStimulus& stimulus)
+    void onReport(void* user, const Vector3f& pos, uint32_t source, const SoundStimulus& stimulus, const Vector3f&)
     {
         auto* report = static_cast<Report*>(user);
         report->count += 1;
@@ -62,9 +62,9 @@ namespace
         return desc;
     }
 
-    void forwardToAi(void* user, const Vector3f& pos, uint32_t source, const SoundStimulus& stimulus)
+    void forwardToAi(void* user, const Vector3f& pos, uint32_t source, const SoundStimulus& stimulus, const Vector3f& aim)
     {
-        static_cast<AiSystem*>(user)->addNoise(pos, stimulus.radius, stimulus.loudness, source, stimulus.kind);
+        static_cast<AiSystem*>(user)->addNoise(pos, stimulus.radius, stimulus.loudness, source, stimulus.kind, aim);
     }
 }
 

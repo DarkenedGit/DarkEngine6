@@ -46,6 +46,14 @@ namespace Dark
 {
     namespace
     {
+        void noteGuardHitBark(World& world, Entity victim, Combat::HitPart part)
+        {
+            AiAgentComponent* ai = world.get<AiAgentComponent>(victim);
+            if (!ai || !world.get<AI::MotiveComponent>(victim))
+                return;
+            requestGuardBark(*ai, guardBarkForPart(part));
+        }
+
         Entity listenerOf(const PlayHost& host)
         {
             return host.cameraEntity.valid() ? host.cameraEntity : host.player;
@@ -401,6 +409,7 @@ namespace Dark
                 runtime.hitStop  = heavy ? playerCombat.hitStopHeavy : playerCombat.hitStopLight;
                 playSoundCueAt(*world, *host.audio, *host.assets, victim, "impact", hit.point);
             }
+            noteGuardHitBark(*world, victim, hit.part);
             const float cuePitch = AI::appliedCuePitch(world->get<AI::MotiveComponent>(victim));
             playSoundCueAt(*world, *host.audio, *host.assets, victim, "pain", hit.point, cuePitch);
             playSoundCueAt(*world, *host.audio, *host.assets, victim, "grunt", hit.point, cuePitch);
@@ -506,6 +515,7 @@ namespace Dark
                     }
                 }
             }
+            noteGuardHitBark(*world, snaps[i].e, events[i].part);
             const float cuePitch = AI::appliedCuePitch(world->get<AI::MotiveComponent>(snaps[i].e));
             playSoundCueAt(*world, *host.audio, *host.assets, snaps[i].e, "pain", events[i].hitPoint, cuePitch);
             playSoundCueAt(*world, *host.audio, *host.assets, snaps[i].e, "grunt", events[i].hitPoint, cuePitch);

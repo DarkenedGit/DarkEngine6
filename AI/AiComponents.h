@@ -5,6 +5,7 @@
 #include "ECS/Persist.h"
 #include "AI/Pathfinder.h"
 #include "AI/WolfApproach.h"
+#include "Combat/HitPart.h"
 #include "Math/Vector3f.h"
 
 #include <memory>
@@ -12,6 +13,40 @@
 
 namespace Dark
 {
+
+    // One combat bark. GuardVoice speaks it and clears it. Hits outrank a heard shot.
+    enum class GuardBark : uint8_t
+    {
+        None = 0,
+        Shot,
+        HitHead,
+        HitChest,
+        HitArm,
+        HitLeg,
+        HitWaist,
+        HitBody,
+    };
+
+    inline bool guardBarkIsHit(GuardBark bark)
+    {
+        return bark >= GuardBark::HitHead;
+    }
+
+    inline GuardBark guardBarkForPart(Combat::HitPart part)
+    {
+        switch (part)
+        {
+        case Combat::HitPart::Head:     return GuardBark::HitHead;
+        case Combat::HitPart::Chest:    return GuardBark::HitChest;
+        case Combat::HitPart::RightArm:
+        case Combat::HitPart::LeftArm:  return GuardBark::HitArm;
+        case Combat::HitPart::RightLeg:
+        case Combat::HitPart::LeftLeg:  return GuardBark::HitLeg;
+        case Combat::HitPart::Waist:    return GuardBark::HitWaist;
+        case Combat::HitPart::None:     return GuardBark::HitBody;
+        }
+        return GuardBark::HitBody;
+    }
 
     struct SightComponent
     {
@@ -91,6 +126,11 @@ namespace Dark
         std::vector<uint64_t>        checkedHides; // Hide spots this search already checked. Not saved.
         // This alert already radioed its first sighting. Cleared when the guard leaves Alert. Not saved.
         bool                         spotCalled  = false;
+        // Spoken reaction waiting for GuardVoice. Not saved. A hit replaces a shot. A shot does not replace a hit.
+        GuardBark                    pendingBark = GuardBark::None;
+        // A new shot stays unarmed so a hit later in the same frame can replace it before it is spoken.
+        // GuardVoice arms a shot the first time it sees one. A repeat of the same bark does not clear this. Not saved.
+        bool                         barkArmed   = false;
         // Heard Weapon, Impact, or Voice. Not saved. Zeroed on respawn and when the guard returns to Calm.
         float                        soundInvestigateDelay = 0.0f;
         float                        soundCueLoudness      = 0.0f;
@@ -115,6 +155,17 @@ namespace Dark
         bool                         hasHome = false;
         Math::Vector3f               home{};
     };
+
+    inline void requestGuardBark(AiAgentComponent& ai, GuardBark bark)
+    {
+        if (bark == GuardBark::None)
+            return;
+        if (guardBarkIsHit(ai.pendingBark) && !guardBarkIsHit(bark))
+            return;
+        if (ai.pendingBark != bark)
+            ai.barkArmed = guardBarkIsHit(bark);
+        ai.pendingBark = bark;
+    }
 
     inline bool hideSpotChecked(const std::vector<uint64_t>& bits, size_t index)
     {

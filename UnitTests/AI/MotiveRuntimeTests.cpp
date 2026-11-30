@@ -744,6 +744,7 @@ TEST(MotiveAppraisal, WeaponNoisePushesSafetyBeforeTheScore)
 
     AiAgentComponent* agent = yard.world.get<AiAgentComponent>(guard);
     ASSERT_NE(agent, nullptr);
+    EXPECT_EQ(agent->pendingBark, GuardBark::None);
     EXPECT_EQ(agent->aware.alertness, AI::Alertness::Suspicious);
     EXPECT_NEAR(agent->soundInvestigateDelay, AI::soundInvestigateDelaySeconds(8.0f, 48.0f, 4.0f), 1.0e-3f);
     EXPECT_FLOAT_EQ(agent->fleeLeft, 0.0f);
@@ -789,10 +790,45 @@ TEST(MotiveAppraisal, PointBlankStillAlertsAndWritesWeapon)
     AiAgentComponent* agent = yard.world.get<AiAgentComponent>(guard);
     ASSERT_NE(agent, nullptr);
     EXPECT_EQ(agent->aware.alertness, AI::Alertness::Alert);
+    EXPECT_EQ(agent->pendingBark, GuardBark::None);
     EXPECT_TRUE(agent->hearingAlert);
     EXPECT_FLOAT_EQ(agent->soundInvestigateDelay, 0.0f);
     EXPECT_FLOAT_EQ(agent->fleeLeft, 0.0f);
     EXPECT_NE(yard.world.get<BrainComponent>(guard)->brain->leaf(), AI::Leaf::Flee);
+}
+
+TEST(MotiveAppraisal, AimedWeaponNearAGuardRequestsAShotBark)
+{
+    Yard yard;
+    ASSERT_TRUE(yard.setup(25.0f));
+    const Vector3f guardPos{ 10.0f, 1.0f, 10.0f };
+    const Entity   guard = yard.spawn(guardPos, 1, true);
+    AiAgentComponent* agent = yard.world.get<AiAgentComponent>(guard);
+    ASSERT_NE(agent, nullptr);
+
+    const Vector3f atHim{ 0.0f, 0.0f, -1.0f };
+    yard.ai.addNoise(Vector3f{ 10.0f, 1.0f, 18.0f }, 48.0f, 4.0f, 0, Audio::StimulusKind::Weapon, atHim);
+    yard.tick(0.0f);
+    EXPECT_EQ(agent->pendingBark, GuardBark::Shot);
+    EXPECT_FALSE(agent->barkArmed);
+
+    agent->pendingBark = GuardBark::None;
+    yard.ai.addNoise(Vector3f{ 10.0f, 1.0f, 18.0f }, 48.0f, 4.0f, 0, Audio::StimulusKind::Weapon, Vector3f{ 0.0f, 0.0f, 1.0f });
+    yard.tick(0.0f);
+    EXPECT_EQ(agent->pendingBark, GuardBark::None);
+
+    yard.ai.addNoise(Vector3f{ 30.0f, 1.0f, 10.0f }, 48.0f, 4.0f, 0, Audio::StimulusKind::Weapon, atHim);
+    yard.tick(0.0f);
+    EXPECT_EQ(agent->pendingBark, GuardBark::None);
+
+    yard.ai.addNoise(Vector3f{ 10.0f, 1.0f, 18.0f }, 48.0f, 4.0f, guard.id(), Audio::StimulusKind::Weapon, atHim);
+    yard.tick(0.0f);
+    EXPECT_EQ(agent->pendingBark, GuardBark::None);
+
+    yard.ai.setAwarenessEnabled(false);
+    yard.ai.addNoise(Vector3f{ 10.0f, 1.0f, 18.0f }, 48.0f, 4.0f, 0, Audio::StimulusKind::Weapon, atHim);
+    yard.tick(0.0f);
+    EXPECT_EQ(agent->pendingBark, GuardBark::None);
 }
 
 TEST(MotiveAppraisal, BlockedMeleeWritesNoDamageAndAShotDoes)

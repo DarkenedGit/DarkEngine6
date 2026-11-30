@@ -77,7 +77,8 @@ namespace Dark
         // A swimming player is not leapt at. The hunter would land in the water.
         void setPlayerSwimming(bool swimming) { m_playerSwimming = swimming; }
         // range or loudness at or below 0 is ignored. The cap is 32. A louder event replaces the quietest.
-        void addNoise(const Math::Vector3f& pos, float range, float loudness = 1.0f, EntityID source = 0, Audio::StimulusKind kind = Audio::StimulusKind::Footstep);
+        // aim is the shot direction. Zero is not a directed shot. A guard near that ray asks to bark.
+        void addNoise(const Math::Vector3f& pos, float range, float loudness = 1.0f, EntityID source = 0, Audio::StimulusKind kind = Audio::StimulusKind::Footstep, const Math::Vector3f& aim = {});
         int noiseCount() const { return static_cast<int>(m_noises.size()); }
         // Impact call. Expired landings return without posting. Does not call addNoise.
         void postThrowableLanding(World& world, const ThrowableLanding& landing, float callDistance, const Math::AABox3f* cubes = nullptr, int cubeCount = 0);
@@ -196,6 +197,7 @@ namespace Dark
             float               loudness = 1.0f;
             EntityID            source   = 0;
             Audio::StimulusKind kind     = Audio::StimulusKind::Footstep;
+            Math::Vector3f      aim{};
         };
         std::vector<Noise>  m_noises;
         struct RadioCall

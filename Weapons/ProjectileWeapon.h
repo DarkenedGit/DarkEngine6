@@ -121,7 +121,7 @@ namespace Dark
         bool spawnShot(const Math::Vector3f& origin, const Math::Vector3f& velocity, float damageScale);
         void tickShot(LiveProjectile& shot, float dt, const WeaponWorldQuery& world);
         void applyHit(const WeaponHit& hit, const Math::Vector3f& fallbackDir, float damageScale);
-        void playFire(const Math::Vector3f& origin);
+        void playFire(const Math::Vector3f& origin, const Math::Vector3f& aim);
         void playHit(const Math::Vector3f& point);
 
         void punchRecoil(float recoilScale);

@@ -38,6 +38,7 @@ namespace Dark::Audio
         float          minDistance = 2.0f;
         float          maxDistance = 64.0f;
         uint32_t       sourceId    = 0; // 0 is unattributed and does not train Hear.
+        Math::Vector3f aim{};            // Shot direction. Zero is not aimed.
         bool           doppler     = true;
         bool           ui          = false; // Interface click. World hold does not stop it.
         SoundStimulus  stimulus{};          // Empty cues do not alert guards. play3D leaves this empty.
@@ -103,7 +104,7 @@ namespace Dark::Audio
 
         // Gameplay hook. play() calls it before the device, the clip, and the voice cap are checked.
         // Null fn clears the hook. UI, music, loops, and non-spatial plays do not call it.
-        using StimulusReport = void (*)(void* user, const Math::Vector3f& position, uint32_t sourceId, const SoundStimulus& stimulus);
+        using StimulusReport = void (*)(void* user, const Math::Vector3f& position, uint32_t sourceId, const SoundStimulus& stimulus, const Math::Vector3f& aim);
         void setStimulusReport(StimulusReport fn, void* user);
 
         void setMusic(const ::Dark::AssetRef<SoundClip>& clip, float volume = 0.18f);

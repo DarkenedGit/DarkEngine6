@@ -61,6 +61,8 @@ TEST(GuardBarks, ShippedFileLoads)
         const std::vector<BarkLine>* pools[] = {
             &barks.suspicious, &barks.investigate, &barks.alert, &barks.answer, &barks.lost,
             &barks.giveUp, &barks.foundBody, &barks.idle, &barks.missing,
+            &barks.help, &barks.shot, &barks.hitHead, &barks.hitChest, &barks.hitArm,
+            &barks.hitLeg, &barks.hitWaist, &barks.hitBody,
         };
         for (const std::vector<BarkLine>* pool : pools)
         {
@@ -76,6 +78,31 @@ TEST(GuardBarks, ShippedFileLoads)
                     continue;
                 EXPECT_TRUE(AI::motiveHasTag(mask, tag)) << name;
             }
+        }
+        const std::vector<BarkLine>* reactions[] = {
+            &barks.help, &barks.shot, &barks.hitHead, &barks.hitChest, &barks.hitArm,
+            &barks.hitLeg, &barks.hitWaist, &barks.hitBody,
+        };
+        for (const std::vector<BarkLine>* pool : reactions)
+        {
+            int plain = 0;
+            int perTag[25]{};
+            for (const BarkLine& line : *pool)
+            {
+                if (line.tags == 0)
+                {
+                    ++plain;
+                    continue;
+                }
+                for (int bit = 0; bit <= 24; ++bit)
+                {
+                    if ((line.tags & (1u << bit)) != 0u)
+                        ++perTag[bit];
+                }
+            }
+            EXPECT_GE(plain, 2);
+            for (int bit = 0; bit <= 24; ++bit)
+                EXPECT_GE(perTag[bit], 2) << AI::motiveTagName(static_cast<AI::MotiveTag>(1u << bit));
         }
         break;
     }
@@ -244,6 +271,17 @@ namespace
     {
         for (int i = 0; i < 4 && voice.subtitles().empty(); ++i)
             voice.tick(world, audio, assets, kAtOrigin, 1.0f);
+    }
+
+    // dt 0 polls a finished clip without moving bark timers.
+    void flushUntil(GuardVoice& voice, World& world, Audio::AudioSystem& audio, AssetManager& assets, const char* text)
+    {
+        for (int i = 0; i < 40 && !subtitleIs(voice, text); ++i)
+        {
+            voice.tick(world, audio, assets, kAtOrigin, 0.0f);
+            if (!subtitleIs(voice, text))
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
     }
 }
 
@@ -522,7 +560,7 @@ TEST(GuardVoice, BarkPlayDescStimulusStaysEmpty)
     audio.stop(probeId);
 
     int reports = 0;
-    audio.setStimulusReport([](void* user, const Math::Vector3f&, uint32_t, const Audio::SoundStimulus&) { *static_cast<int*>(user) += 1; }, &reports);
+    audio.setStimulusReport([](void* user, const Math::Vector3f&, uint32_t, const Audio::SoundStimulus&, const Math::Vector3f&) { *static_cast<int*>(user) += 1; }, &reports);
 
     World world;
     Entity guard = makeVoiceGuard(world);
@@ -596,4 +634,175 @@ TEST(GuardVoice, CuePitchDoesNotChangeStimulusRow)
     EXPECT_FLOAT_EQ(AI::appliedCuePitch(&motive), 1.0f);
     motive.last.apply = true;
     EXPECT_FLOAT_EQ(AI::appliedCuePitch(&motive), 1.12f);
+}
+
+TEST(GuardBark, HitOutranksAHeardShot)
+{
+    AiAgentComponent ai;
+    requestGuardBark(ai, GuardBark::Shot);
+    EXPECT_EQ(ai.pendingBark, GuardBark::Shot);
+    EXPECT_FALSE(ai.barkArmed);
+    requestGuardBark(ai, GuardBark::HitHead);
+    EXPECT_EQ(ai.pendingBark, GuardBark::HitHead);
+    EXPECT_TRUE(ai.barkArmed);
+    requestGuardBark(ai, GuardBark::Shot);
+    EXPECT_EQ(ai.pendingBark, GuardBark::HitHead);
+    requestGuardBark(ai, GuardBark::HitArm);
+    EXPECT_EQ(ai.pendingBark, GuardBark::HitArm);
+    EXPECT_EQ(guardBarkForPart(Combat::HitPart::LeftArm), GuardBark::HitArm);
+    EXPECT_EQ(guardBarkForPart(Combat::HitPart::RightLeg), GuardBark::HitLeg);
+    EXPECT_EQ(guardBarkForPart(Combat::HitPart::Waist), GuardBark::HitWaist);
+    EXPECT_EQ(guardBarkForPart(Combat::HitPart::None), GuardBark::HitBody);
+}
+
+TEST(GuardVoice, HitBarksFollowTheWound)
+{
+    Audio::AudioSystem audio;
+    AssetManager assets;
+    World world;
+    Entity guard = makeVoiceGuard(world);
+    motiveOn(world, guard).last.apply = true;
+    GuardBarks barks;
+    barks.hitChest = { BarkLine{ "Ah!" }, BarkLine{ "Still up." } };
+    barks.hitHead = { BarkLine{ "My head." } };
+    barks.shot = { BarkLine{ "Incoming." } };
+    GuardVoice voice;
+    voice.start(barks);
+    voice.tick(world, audio, assets, kAtOrigin, 0.0f);
+
+    AiAgentComponent* agent = world.get<AiAgentComponent>(guard);
+    requestGuardBark(*agent, GuardBark::Shot);
+    voice.tick(world, audio, assets, kAtOrigin, 0.2f);
+    EXPECT_TRUE(voice.subtitles().empty());
+    requestGuardBark(*agent, GuardBark::HitHead);
+    voice.tick(world, audio, assets, kAtOrigin, 0.2f);
+    flushUntil(voice, world, audio, assets, "My head.");
+    EXPECT_TRUE(subtitleIs(voice, "My head."));
+    EXPECT_FALSE(subtitleIs(voice, "Incoming."));
+
+    requestGuardBark(*agent, GuardBark::HitChest);
+    voice.tick(world, audio, assets, kAtOrigin, 0.2f);
+    EXPECT_FALSE(subtitleIs(voice, "Ah!"));
+    EXPECT_FALSE(subtitleIs(voice, "Still up."));
+    advance(voice, world, audio, assets, 1.3f);
+    flushUntil(voice, world, audio, assets, "Ah!");
+    const bool firstAh = subtitleIs(voice, "Ah!");
+    const bool firstUp = subtitleIs(voice, "Still up.");
+    ASSERT_NE(firstAh, firstUp);
+    requestGuardBark(*agent, GuardBark::HitChest);
+    voice.tick(world, audio, assets, kAtOrigin, 0.2f);
+    EXPECT_FALSE(subtitleIs(voice, firstAh ? "Still up." : "Ah!"));
+    advance(voice, world, audio, assets, 1.5f);
+    flushUntil(voice, world, audio, assets, firstAh ? "Still up." : "Ah!");
+    EXPECT_TRUE(subtitleIs(voice, firstAh ? "Still up." : "Ah!"));
+}
+
+TEST(GuardVoice, DeathStopsSpeech)
+{
+    Audio::AudioSystem audio;
+    AssetManager assets;
+    World world;
+    Entity guard = makeVoiceGuard(world);
+    motiveOn(world, guard).last.apply = true;
+    GuardBarks barks;
+    barks.hitHead = { BarkLine{ "My head." } };
+    barks.hitChest = { BarkLine{ "Chest." } };
+    barks.help = { BarkLine{ "Backup." } };
+    GuardVoice voice;
+    voice.start(barks);
+    voice.tick(world, audio, assets, kAtOrigin, 0.0f);
+
+    AiAgentComponent* agent = world.get<AiAgentComponent>(guard);
+    requestGuardBark(*agent, GuardBark::HitHead);
+    voice.tick(world, audio, assets, kAtOrigin, 0.2f);
+    flushUntil(voice, world, audio, assets, "My head.");
+    EXPECT_TRUE(subtitleIs(voice, "My head."));
+
+    // The chest line is waiting behind the one already playing.
+    requestGuardBark(*agent, GuardBark::HitChest);
+    world.get<HealthComponent>(guard)->health.applyDamage(1000.0f);
+    voice.tick(world, audio, assets, kAtOrigin, 0.2f);
+    EXPECT_TRUE(voice.subtitles().empty());
+    EXPECT_EQ(agent->pendingBark, GuardBark::None);
+
+    requestGuardBark(*agent, GuardBark::HitHead);
+    advance(voice, world, audio, assets, 2.0f);
+    EXPECT_FALSE(subtitleIs(voice, "My head."));
+    EXPECT_FALSE(subtitleIs(voice, "Chest."));
+    EXPECT_FALSE(subtitleIs(voice, "Backup."));
+}
+
+TEST(GuardVoice, HelpRepeatsWhileHeSeesYou)
+{
+    Audio::AudioSystem audio;
+    AssetManager assets;
+    World world;
+    Entity guard = makeVoiceGuard(world);
+    AI::MotiveComponent& motive = motiveOn(world, guard);
+    motive.last.apply = true;
+    GuardBarks barks;
+    barks.alert = { BarkLine{ "There!" } };
+    barks.help = { BarkLine{ "Backup." }, BarkLine{ "Again." } };
+    GuardVoice voice;
+    voice.start(barks);
+    voice.tick(world, audio, assets, kAtOrigin, 0.0f);
+
+    motive.sawPlayer = true;
+    setAlert(world, guard, AI::Alertness::Alert);
+    voice.tick(world, audio, assets, kAtOrigin, 1.0f);
+    flushUntil(voice, world, audio, assets, "There!");
+    EXPECT_TRUE(subtitleIs(voice, "There!"));
+    EXPECT_FALSE(subtitleIs(voice, "Backup."));
+    EXPECT_FALSE(subtitleIs(voice, "Again."));
+
+    advance(voice, world, audio, assets, 1.3f);
+    flushUntil(voice, world, audio, assets, "Backup.");
+    const bool firstBackup = subtitleIs(voice, "Backup.");
+    const bool firstAgain = subtitleIs(voice, "Again.");
+    ASSERT_NE(firstBackup, firstAgain);
+
+    advance(voice, world, audio, assets, 7.0f);
+    flushUntil(voice, world, audio, assets, firstBackup ? "Again." : "Backup.");
+    EXPECT_TRUE(subtitleIs(voice, firstBackup ? "Again." : "Backup."));
+}
+
+TEST(GuardVoice, QuietBarkSkipsTheHelpCall)
+{
+    Audio::AudioSystem audio;
+    AssetManager assets;
+    World world;
+    Entity guard = makeVoiceGuard(world, AI::Alertness::Alert);
+    AI::MotiveComponent& motive = motiveOn(world, guard);
+    motive.last.apply = true;
+    motive.last.quietBark = true;
+    motive.sawPlayer = true;
+    GuardBarks barks;
+    barks.help = { BarkLine{ "Backup." } };
+    GuardVoice voice;
+    voice.start(barks);
+    voice.tick(world, audio, assets, kAtOrigin, 0.0f);
+    advance(voice, world, audio, assets, 3.0f);
+    flushUntil(voice, world, audio, assets, "Backup.");
+    EXPECT_FALSE(subtitleIs(voice, "Backup."));
+}
+
+TEST(GuardVoice, ShakenHitUsesTheShakenLine)
+{
+    Audio::AudioSystem audio;
+    AssetManager assets;
+    World world;
+    Entity guard = makeVoiceGuard(world);
+    AI::MotiveComponent& motive = motiveOn(world, guard);
+    motive.last.apply = true;
+    motive.last.tags = static_cast<uint32_t>(AI::MotiveTag::Shaken);
+    GuardBarks barks;
+    barks.hitHead = { BarkLine{ "Plain." }, BarkLine{ "Shaken.", static_cast<uint32_t>(AI::MotiveTag::Shaken) } };
+    GuardVoice voice;
+    voice.start(barks);
+    voice.tick(world, audio, assets, kAtOrigin, 0.0f);
+    requestGuardBark(*world.get<AiAgentComponent>(guard), GuardBark::HitHead);
+    voice.tick(world, audio, assets, kAtOrigin, 0.2f);
+    flushUntil(voice, world, audio, assets, "Shaken.");
+    EXPECT_TRUE(subtitleIs(voice, "Shaken."));
+    EXPECT_FALSE(subtitleIs(voice, "Plain."));
 }
