@@ -38,6 +38,19 @@ namespace Dark
         D3D12_GPU_VIRTUAL_ADDRESS indexAddress(uint32_t frameSlot, uint32_t viewIndex, CullResourceSet set = CullResourceSet::Camera) const;
         ID3D12Resource*           indexResource(uint32_t frameSlot) const;
 
+        // The depth set as graph-declared buffers (the async shadow cull): the caller's pass declares
+        // the indices, counters and arguments Uav, so dispatchDepthDeclared changes no resource state
+        // and binds no descriptor heap. Per view it zeros the counters (CSClear), compacts and writes
+        // the arguments, and records the states the shadow passes leave (indices read) for the legacy
+        // dispatch. Needs asyncDepthReady() (the clear pipeline exists).
+        bool            asyncDepthReady() const;
+        ID3D12Resource* depthIndexResource(uint32_t frameSlot) const;
+        ID3D12Resource* depthCounterResource(uint32_t frameSlot) const;
+        static uint64_t indexBytes();
+        static uint64_t counterBytes();
+        bool            dispatchDepthDeclared(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, D3D12_GPU_VIRTUAL_ADDRESS aabbVA, D3D12_GPU_VIRTUAL_ADDRESS gbufferRecordsVA,
+                                              D3D12_GPU_VIRTUAL_ADDRESS depthRecordsVA, ID3D12Resource* args, const CullViewDesc* views, uint32_t viewCount);
+
     private:
         static constexpr uint32_t kFrameSlots = 2;
 
@@ -74,6 +87,8 @@ namespace Dark
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
         };
+        // CSClear: the declared cull's counter clear. Null (logged once) leaves the async cull off.
+        ComPtr<ID3D12PipelineState> m_clearPso;
     };
 
     // Skinned cull. Own arguments, indices, and counters. Not the static 4096-wide lists.
@@ -101,6 +116,15 @@ namespace Dark
         ID3D12Resource*           argumentResource(uint32_t frameSlot, CullResourceSet set = CullResourceSet::Camera) const;
         ID3D12CommandSignature*   signature() const;
         static UINT64             argumentOffset(uint32_t viewIndex, uint32_t batchIndex);
+
+        // The depth set as graph-declared buffers, as InstanceCull's (the arguments are this class's own).
+        bool            asyncDepthReady() const;
+        ID3D12Resource* depthIndexResource(uint32_t frameSlot) const;
+        ID3D12Resource* depthCounterResource(uint32_t frameSlot) const;
+        static uint64_t indexBytes();
+        static uint64_t counterBytes();
+        static uint64_t argumentBytes();
+        bool            dispatchDepthDeclared(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, const CullViewDesc* views, uint32_t viewCount);
 
     private:
         bool createShaderVisibleHeap(ID3D12Device* device);
@@ -150,6 +174,7 @@ namespace Dark
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
         };
+        ComPtr<ID3D12PipelineState> m_clearPso;
     };
 
 } // namespace Dark

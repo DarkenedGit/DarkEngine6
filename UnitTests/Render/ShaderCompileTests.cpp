@@ -125,6 +125,22 @@ TEST(ShaderCompile, Gtao)
     EXPECT_TRUE(compileShaderFromFile(hlsl, "PSCompose", ShaderStage::Pixel, psComp));
 }
 
+TEST(ShaderCompile, InstanceCullClear)
+{
+    // CSClear (the async shadow-view cull's counter clear) binds only the constants and the counters,
+    // so it runs on the cull's root signature.
+    const std::filesystem::path hlsl = Dark::resolveContentPath("shaders/InstanceCull.hlsl");
+    if (hlsl.empty())
+        GTEST_SKIP() << "shaders/InstanceCull.hlsl not on content roots";
+
+    ComPtr<ID3DBlob> clear;
+    ComPtr<ID3DBlob> compact;
+    ComPtr<ID3DBlob> args;
+    EXPECT_TRUE(compileShaderFromFile(hlsl, "CSClear", ShaderStage::Compute, clear));
+    EXPECT_TRUE(compileShaderFromFile(hlsl, "CSCompact", ShaderStage::Compute, compact));
+    EXPECT_TRUE(compileShaderFromFile(hlsl, "CSArgs", ShaderStage::Compute, args));
+}
+
 TEST(ShaderCompile, Decal)
 {
     const std::filesystem::path hlsl = Dark::resolveContentPath("shaders/Decal.hlsl");
