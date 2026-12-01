@@ -552,7 +552,12 @@ void SceneRenderer::addSsrPasses(FeatureBuilder& b, Renderer& renderer, const Ca
     const TextureHandle histCurr = b.handle(R::SsrHistory);
     const HistoryView   history  = renderer.targets() ? renderer.targets()->historyView(m_ssrHistory) : HistoryView{};
     const bool          run      = drawSettings.enabled && m_ssr.isValid() && renderer.device() != nullptr && renderer.depthSrvCpu().ptr != 0 && renderer.attribSrvCpu().ptr != 0 &&
-                     renderer.velocitySrvCpu().ptr != 0 && depth.valid() && attrib.valid() && velocity.valid() && histCurr.valid() && history.valid();
+                     renderer.velocitySrvCpu().ptr != 0 && depth.valid() && attrib.valid() && velocity.valid() && histCurr.valid() && history.valid() &&
+                     m_ssr.hasSceneColor();
+    // The trace samples last frame's capture. Before the first capture, and after a resize recreates
+    // the captures, that target has never been written (D3D12 contents are undefined until a
+    // clear, discard or copy), so the frame takes the disabled path. Checked before this frame's
+    // SsrCapture pass swaps the ping-pong.
     // Half, Full and Debug are graph transients: without a transient heap SSR takes the disabled path
     // below (lighting binds its dummy), never skipping the frame or the other core passes. SsrCapture
     // needs no heap.
