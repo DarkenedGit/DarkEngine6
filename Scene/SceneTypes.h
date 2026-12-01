@@ -9,6 +9,7 @@
 #include "Sky/Environment.h"
 #include "Terrain/WindTypes.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -16,6 +17,14 @@
 
 namespace Dark
 {
+
+    // Highest scene file version this build reads and writes. A newer file is refused: loading it
+    // would drop the fields this build does not know, and the next save would write them away.
+    inline constexpr int kSceneVersion = 3;
+    // Scene files come from content folders and mods, and the async path parses them on an IO thread.
+    inline constexpr uint64_t kSceneMaxFileBytes = 64ull * 1024ull * 1024ull;
+    inline constexpr int      kSceneMaxJsonDepth = 32;
+    inline constexpr size_t   kSceneMaxObjects   = 16384;
 
     enum class SceneMode : uint8_t
     {
@@ -278,7 +287,7 @@ namespace Dark
 
     struct SceneFileData
     {
-        int         version = 2;
+        int         version = kSceneVersion;
         std::string name    = "untitled";
         SceneMode   mode    = SceneMode::Scene3D;
         Math::Vector2f worldMin{ 0.0f, 0.0f };
