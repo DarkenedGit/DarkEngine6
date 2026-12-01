@@ -1,4 +1,5 @@
 #include "EditorApp.h"
+#include "AI/Motive.h"
 
 #include "Combat/StatusDef.h"
 #include "Content/ContentDb.h"
@@ -94,7 +95,7 @@ bool EditorApp::loadSceneWithDialog(const std::filesystem::path& suggested)
 bool EditorApp::saveScene()
 {
     SceneFileData data{};
-    data.version         = 3;
+    data.version         = kSceneVersion;
     data.name            = m_sceneName;
     data.mode            = m_sceneMode;
     data.worldMin        = m_worldMin;
@@ -535,6 +536,7 @@ void EditorApp::handleEditorCommands(float dt)
             {
                 reloadItemCatalog();
                 Combat::reloadStatusCatalog();
+                AI::reloadMotiveTables();
                 network().setContentHash(contentSetHash());
                 DE_LOG_INFO("Editor: content reloaded");
             }

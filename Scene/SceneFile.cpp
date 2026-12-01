@@ -23,7 +23,6 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
-#include <sstream>
 #include <unordered_map>
 
 namespace Dark
@@ -687,7 +686,8 @@ bool saveSceneToJson(const std::filesystem::path& path, const SceneFileData& sce
 
     // Invalid UTF-8 in a string becomes U+FFFD; the strict handler would abort (no exceptions).
     const std::string text = root.dump(2, ' ', false, json::error_handler_t::replace);
-    const AtomicWriteResult wrote = writeFileAtomic(path, text);
+    std::string             reason;
+    const AtomicWriteResult wrote = writeFileAtomic(path, text, &reason);
     if (wrote != AtomicWriteResult::Ok)
     {
         if (errorOut)
@@ -695,18 +695,22 @@ bool saveSceneToJson(const std::filesystem::path& path, const SceneFileData& sce
             switch (wrote)
             {
             case AtomicWriteResult::PathInvalid:
-                *errorOut = "refusing path (empty or reparse point): " + path.string();
+                *errorOut = "refusing path (empty, symlink or junction): ";
+                break;
+            case AtomicWriteResult::DirectoryFailed:
+                *errorOut = "failed to create directory: ";
                 break;
             case AtomicWriteResult::OpenFailed:
-                *errorOut = "failed to open for write: " + path.string();
+                *errorOut = "failed to open for write: ";
                 break;
             case AtomicWriteResult::RenameFailed:
-                *errorOut = "failed to replace: " + path.string();
+                *errorOut = "failed to replace: ";
                 break;
             default:
-                *errorOut = "failed while writing: " + path.string();
+                *errorOut = "failed while writing: ";
                 break;
             }
+            *errorOut += path.string() + " (" + reason + ")";
         }
         return false;
     }
@@ -719,19 +723,53 @@ bool loadSceneFromJson(const std::filesystem::path& path, SceneFileData& outScen
 {
     outScene = SceneFileData{};
 
-    std::ifstream in(path, std::ios::binary);
-    if (!in)
+    std::error_code ec;
+    const uintmax_t size = std::filesystem::file_size(path, ec);
+    std::ifstream   in(path, std::ios::binary);
+    if (ec || !in)
     {
         if (errorOut)
             *errorOut = "failed to open for read: " + path.string();
         return false;
     }
+    if (size > kSceneMaxFileBytes)
+    {
+        if (errorOut)
+            *errorOut = "scene file too large (" + std::to_string(size) + " bytes, limit " + std::to_string(kSceneMaxFileBytes) + "): " + path.string();
+        return false;
+    }
 
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    const std::string text = ss.str();
+    // One read into the final buffer. A file that grew after the size check is refused, not truncated.
+    std::string text(static_cast<size_t>(size), '\0');
+    if (size > 0 && !in.read(text.data(), static_cast<std::streamsize>(size)))
+    {
+        if (errorOut)
+            *errorOut = "failed to read: " + path.string();
+        return false;
+    }
+    if (in.peek() != std::ifstream::traits_type::eof())
+    {
+        if (errorOut)
+            *errorOut = "scene file changed while reading: " + path.string();
+        return false;
+    }
 
-    const json root = json::parse(text, nullptr, false);
+    bool tooDeep  = false;
+    auto depthCap = [&tooDeep](int depth, json::parse_event_t, json&) {
+        if (depth > kSceneMaxJsonDepth)
+        {
+            tooDeep = true;
+            return false;
+        }
+        return true;
+    };
+    const json root = json::parse(text, depthCap, false);
+    if (tooDeep)
+    {
+        if (errorOut)
+            *errorOut = "JSON nested deeper than " + std::to_string(kSceneMaxJsonDepth) + " in " + path.string();
+        return false;
+    }
     if (root.is_discarded() || !root.is_object())
     {
         if (errorOut)
@@ -740,6 +778,14 @@ bool loadSceneFromJson(const std::filesystem::path& path, SceneFileData& outScen
     }
 
     outScene.version = jsonI(root, "version", 1);
+    if (outScene.version > kSceneVersion)
+    {
+        if (errorOut)
+            *errorOut = "scene version " + std::to_string(outScene.version) + " is newer than this build reads (" + std::to_string(kSceneVersion) + "): " + path.string();
+        return false;
+    }
+    if (outScene.version < kSceneVersion)
+        DE_LOG_INFO("SceneFile: {} is version {} (current {})", path.string(), outScene.version, kSceneVersion);
     outScene.name    = jsonS(root, "name", std::string("untitled"));
     jsonStringOr(root, "quest", outScene.quest, std::string(), "SceneFile");
     if (root.contains("buildings") && root["buildings"].is_array())
@@ -1188,6 +1234,12 @@ bool loadSceneFromJson(const std::filesystem::path& path, SceneFileData& outScen
     {
         if (errorOut)
             *errorOut = "missing \"objects\" array";
+        return false;
+    }
+    if (root["objects"].size() > kSceneMaxObjects)
+    {
+        if (errorOut)
+            *errorOut = "scene has " + std::to_string(root["objects"].size()) + " objects, limit " + std::to_string(kSceneMaxObjects) + ": " + path.string();
         return false;
     }
 

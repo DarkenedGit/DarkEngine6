@@ -150,7 +150,7 @@ namespace Dark
     {
         for (auto& p : m_peers)
         {
-            if (p)
+            if (p && p->tokenSeen)
                 queueSpawn(*p, world, e, nc);
         }
     }
@@ -165,7 +165,7 @@ namespace Dark
             return;
         for (auto& p : m_peers)
         {
-            if (p)
+            if (p && p->tokenSeen)
                 p->channel.queueReliable(static_cast<uint8_t>(NetOpcode::Despawn), buf, w.size());
         }
     }

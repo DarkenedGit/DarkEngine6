@@ -67,6 +67,13 @@ namespace Dark::Save
             return value.dump(indent, ' ', false, nlohmann::ordered_json::error_handler_t::replace);
         }
 
+        // text as dumpJson writes it, so an identity compared against a loaded file matches it.
+        std::string utf8AsDumped(const std::string& text)
+        {
+            const nlohmann::ordered_json back = nlohmann::ordered_json::parse(dumpJson(nlohmann::ordered_json(text), -1), nullptr, false);
+            return back.is_string() ? back.get<std::string>() : std::string{};
+        }
+
         std::string trimDisplay(std::string_view text)
         {
             if (text.size() <= static_cast<size_t>(kMaxDisplayBytes))
@@ -967,7 +974,8 @@ namespace Dark::Save
     {
         m->scenePath   = Dark::sceneContentId(scenePath);
         m->sceneHash   = std::move(hash);
-        m->procedural  = std::move(procedural);
+        // Stored as written: the load check and the rollback snapshot compare against the file.
+        m->procedural  = utf8AsDumped(procedural);
     }
 
     void SaveSystem::captureBaseline(World& world)

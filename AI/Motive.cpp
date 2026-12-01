@@ -271,9 +271,9 @@ namespace Dark::AI
             DE_LOG_WARN(LogCategory::AI, "{}", message);
         }
 
-        std::filesystem::path findContentFile(const char* relative)
+        std::filesystem::path findContentFile(const std::vector<std::filesystem::path>& roots, const char* relative)
         {
-            for (const std::filesystem::path& root : contentRootCandidates())
+            for (const std::filesystem::path& root : roots)
             {
                 if (root.empty())
                     continue;
@@ -467,62 +467,145 @@ namespace Dark::AI
         return true;
     }
 
+    namespace
+    {
+        enum class TableLoad
+        {
+            Loaded,
+            Missing,
+            Bad // unreadable or did not parse; already logged, inout unchanged
+        };
+
+        TableLoad loadTuningFrom(MotiveTuning& inout, const std::vector<std::filesystem::path>& roots)
+        {
+            const std::filesystem::path path = findContentFile(roots, "ai/motives.json");
+            if (path.empty())
+                return TableLoad::Missing;
+            std::string text;
+            if (!readTextFile(path, text))
+                return TableLoad::Bad;
+            std::string error;
+            if (!parseMotiveTuning(text, inout, &error))
+            {
+                DE_LOG_ERROR(LogCategory::AI, "Motive: failed to parse '{}'", path.string());
+                return TableLoad::Bad;
+            }
+            DE_LOG_INFO(LogCategory::AI, "Motive: loaded '{}'", path.string());
+            return TableLoad::Loaded;
+        }
+
+        TableLoad loadPersonalitiesFrom(PersonalityCatalog& inout, const std::vector<std::filesystem::path>& roots)
+        {
+            const std::filesystem::path path = findContentFile(roots, "ai/personalities.json");
+            if (path.empty())
+                return TableLoad::Missing;
+            std::string text;
+            if (!readTextFile(path, text))
+                return TableLoad::Bad;
+            std::string error;
+            if (!parsePersonalityCatalog(text, inout, &error))
+            {
+                DE_LOG_ERROR(LogCategory::AI, "Motive: failed to parse '{}'", path.string());
+                return TableLoad::Bad;
+            }
+            DE_LOG_INFO(LogCategory::AI, "Motive: loaded '{}'", path.string());
+            return TableLoad::Loaded;
+        }
+    } // namespace
+
     bool loadMotiveTuning(MotiveTuning& inout)
     {
-        const std::filesystem::path path = findContentFile("ai/motives.json");
-        if (path.empty())
+        return loadMotiveTuning(inout, contentRootCandidates());
+    }
+
+    bool loadMotiveTuning(MotiveTuning& inout, const std::vector<std::filesystem::path>& roots)
+    {
+        const TableLoad result = loadTuningFrom(inout, roots);
+        if (result == TableLoad::Missing)
         {
             static bool warned = false;
             warnOnce(warned, "Motive: motives.json missing, applyOutputs stays false");
-            return false;
         }
-        std::string text;
-        if (!readTextFile(path, text))
-            return false;
-        std::string error;
-        if (!parseMotiveTuning(text, inout, &error))
-        {
-            DE_LOG_ERROR(LogCategory::AI, "Motive: failed to parse '{}'", path.string());
-            return false;
-        }
-        DE_LOG_INFO(LogCategory::AI, "Motive: loaded '{}'", path.string());
-        return true;
+        return result == TableLoad::Loaded;
     }
 
     bool loadPersonalityCatalog(PersonalityCatalog& inout)
     {
-        const std::filesystem::path path = findContentFile("ai/personalities.json");
-        if (path.empty())
+        return loadPersonalityCatalog(inout, contentRootCandidates());
+    }
+
+    bool loadPersonalityCatalog(PersonalityCatalog& inout, const std::vector<std::filesystem::path>& roots)
+    {
+        const TableLoad result = loadPersonalitiesFrom(inout, roots);
+        if (result == TableLoad::Missing)
         {
             static bool warned = false;
             warnOnce(warned, "Motive: personalities.json missing, using zero guard");
             if (inout.count == 0)
                 inout = fallbackPersonalityCatalog();
-            return false;
         }
-        std::string text;
-        if (!readTextFile(path, text))
-            return false;
-        std::string error;
-        if (!parsePersonalityCatalog(text, inout, &error))
+        return result == TableLoad::Loaded;
+    }
+
+    void loadMotiveTables(MotiveTables& tables, const std::vector<std::filesystem::path>& roots)
+    {
+        // Runs once at first use and once per content reload, so each miss is logged with what
+        // the tables now hold instead of through the one-shot flags above.
+        const TableLoad tuning = loadTuningFrom(tables.tuning, roots);
+        if (tuning == TableLoad::Loaded)
+            tables.tuningFromFile = true;
+        else
         {
-            DE_LOG_ERROR(LogCategory::AI, "Motive: failed to parse '{}'", path.string());
-            return false;
+            DE_LOG_WARN(LogCategory::AI, "Motive: ai/motives.json {}, keeping {}", tuning == TableLoad::Missing ? "not found" : "not loaded",
+                        tables.tuningFromFile ? "the last good tuning" : "the built-in defaults (applyOutputs false)");
         }
-        DE_LOG_INFO(LogCategory::AI, "Motive: loaded '{}'", path.string());
-        return true;
+
+        const TableLoad people = loadPersonalitiesFrom(tables.personalities, roots);
+        if (people == TableLoad::Loaded)
+            tables.personalitiesFromFile = true;
+        else if (tables.personalities.count == 0)
+        {
+            tables.personalities = fallbackPersonalityCatalog();
+            DE_LOG_WARN(LogCategory::AI, "Motive: ai/personalities.json {}, using the zero guard", people == TableLoad::Missing ? "not found" : "not loaded");
+        }
+        else
+        {
+            DE_LOG_WARN(LogCategory::AI, "Motive: ai/personalities.json {}, keeping {}", people == TableLoad::Missing ? "not found" : "not loaded",
+                        tables.personalitiesFromFile ? "the last good catalog" : "the zero guard");
+        }
+        tables.ready = true;
+    }
+
+    std::vector<std::filesystem::path> motiveReloadRoots(const std::filesystem::path& exeDir, const std::filesystem::path& cwd)
+    {
+        std::vector<std::filesystem::path> roots;
+        roots.push_back(authoringContentRoot(exeDir, cwd));
+        for (const std::filesystem::path& root : contentRootCandidates(exeDir, cwd))
+            roots.push_back(root);
+        return roots;
+    }
+
+    std::vector<std::filesystem::path> motiveReloadRoots()
+    {
+        std::vector<std::filesystem::path> roots;
+        roots.push_back(authoringContentRoot());
+        for (const std::filesystem::path& root : contentRootCandidates())
+            roots.push_back(root);
+        return roots;
     }
 
     MotiveTables& motiveTables()
     {
         static MotiveTables tables;
         if (!tables.ready)
-        {
-            const bool tuningOk = loadMotiveTuning(tables.tuning);
-            const bool peopleOk = loadPersonalityCatalog(tables.personalities);
-            tables.ready        = tuningOk && peopleOk;
-        }
+            loadMotiveTables(tables, contentRootCandidates());
         return tables;
+    }
+
+    void reloadMotiveTables()
+    {
+        MotiveTables& tables = motiveTables();
+        loadMotiveTables(tables, motiveReloadRoots());
     }
 
     bool traitsForArchetype(const PersonalityCatalog& catalog, std::string_view name, TraitVector& out)

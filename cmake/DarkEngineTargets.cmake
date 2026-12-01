@@ -92,6 +92,10 @@ set(DE_FOUNDATION_CORE_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/Paths.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/ContentRoots.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/ContentRoots.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/SecureRandom.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/SecureRandom.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/Hmac.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/Hmac.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/UUID.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/UUID.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/JobSystem.cpp"
@@ -185,7 +189,8 @@ de_glob_folder(DE_EDITOR_SOURCES Editor)
 de_glob_folder(DE_UI_SOURCES Ui)
 de_glob_folder(DE_VISUALDEBUGGER_SOURCES VisualDebugger)
 
-# MainMenu is non-ImGui host UI (SpritePipeline). Keep it out of DarkRender and compile
+# MainMenu is non-ImGui host UI (SpritePipeline); RmlPaths is the RmlUi path policy with no
+# RmlUi dependency, linked here so UnitTests can test it. Keep them out of DarkRender and compile
 # it once into DarkEngine so Sandbox / Sandbox2D / UnitTests / Editor all link it without
 # pulling ImGuiHost into targets that do not use Dear ImGui.
 # Other Ui/*.cpp (ImGuiHost, ImGuiGameChrome, ImGuiWidgets) stay in DE_UI_SOURCES and link
@@ -193,6 +198,8 @@ de_glob_folder(DE_VISUALDEBUGGER_SOURCES VisualDebugger)
 set(DE_MAINMENU_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Ui/MainMenu.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Ui/MainMenu.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Ui/RmlPaths.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Ui/RmlPaths.h"
 )
 list(REMOVE_ITEM DE_UI_SOURCES ${DE_MAINMENU_SOURCES})
 list(APPEND DE_ENGINE_REST_SOURCES ${DE_MAINMENU_SOURCES})
@@ -252,7 +259,8 @@ add_library(DarkFoundation STATIC ${DE_FOUNDATION_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_FOUNDATION_SOURCES})
 de_engine_target_common(DarkFoundation)
 # IO workers call CoInitializeEx. Final exes also link ole32 via DarkEngine.
-target_link_libraries(DarkFoundation PRIVATE ole32)
+# Core/SecureRandom calls BCryptGenRandom; Core/Hmac calls BCryptHash.
+target_link_libraries(DarkFoundation PRIVATE ole32 bcrypt)
 set_target_properties(DarkFoundation PROPERTIES FOLDER "Engine")
 
 add_library(DarkAssets STATIC ${DE_ASSETS_SOURCES})

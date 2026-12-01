@@ -123,6 +123,7 @@ namespace Dark
         p.wantsPawn   = m_wantsPawn;
         p.sceneMode   = m_sceneMode;
         p.contentHash = m_contentHash;
+        p.cookie      = m_joinCookie;
 
         uint8_t      buf[kConnectRequestBytes];
         PacketWriter w;
@@ -137,7 +138,7 @@ namespace Dark
     {
         ConnectAcceptPayload p{};
         p.clientId   = static_cast<uint8_t>(peer.id);
-        p.connToken  = m_sessionToken;
+        p.connToken  = peer.channel.token();
         p.netTickHz  = static_cast<uint8_t>(kNetTickHz);
         p.maxClients = static_cast<uint8_t>(kNetMaxClients);
         p.serverTick = m_serverTick;
@@ -156,6 +157,15 @@ namespace Dark
     {
         const uint8_t r = static_cast<uint8_t>(reason);
         return sendRawUnreliable(dest, static_cast<uint8_t>(NetOpcode::ConnectReject), &r, 1, 0);
+    }
+
+    bool NetworkSystem::sendChallenge(const Address& dest, uint64_t cookie)
+    {
+        uint8_t      buf[kConnectChallengeBytes];
+        PacketWriter w;
+        if (!w.begin(buf, sizeof(buf)) || !writeConnectChallenge(w, cookie))
+            return false;
+        return sendRawUnreliable(dest, static_cast<uint8_t>(NetOpcode::ConnectChallenge), buf, w.size(), 0);
     }
 
     bool NetworkSystem::sendDisconnectBurst(Peer& peer, uint8_t reason)
@@ -195,14 +205,14 @@ namespace Dark
         }
         if (!slot)
         {
-            if (m_rates.size() >= kRateSlotCap)
+            if (!makeRateSlot(src))
             {
                 warnDrop("rate table full");
                 return false;
             }
-            m_rates.push_back(RateSlot{ src, 0, m_now });
             slot = &m_rates.back();
         }
+        slot->lastSec = m_now;
         if (m_now - slot->windowStart >= 1.f)
         {
             slot->windowStart = m_now;
@@ -214,6 +224,37 @@ namespace Dark
             warnDrop("rate limit");
             return false;
         }
+        return true;
+    }
+
+    bool NetworkSystem::makeRateSlot(const Address& src)
+    {
+        if (m_rates.size() >= kRateSlotCap)
+        {
+            for (size_t i = m_rates.size(); i-- > 0;)
+            {
+                if (m_now - m_rates[i].lastSec >= kNetRateSlotIdleSec)
+                    m_rates.erase(m_rates.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+        }
+        if (m_rates.size() >= kRateSlotCap)
+        {
+            // A known peer always gets a slot: evict the stalest slot that is not a peer.
+            if (!findPeerByAddr(src))
+                return false;
+            size_t victim = m_rates.size();
+            for (size_t i = 0; i < m_rates.size(); ++i)
+            {
+                if (findPeerByAddr(m_rates[i].addr))
+                    continue;
+                if (victim == m_rates.size() || m_rates[i].lastSec < m_rates[victim].lastSec)
+                    victim = i;
+            }
+            if (victim == m_rates.size())
+                return false;
+            m_rates.erase(m_rates.begin() + static_cast<std::ptrdiff_t>(victim));
+        }
+        m_rates.push_back(RateSlot{ src, 0, m_now, m_now });
         return true;
     }
 

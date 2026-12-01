@@ -16,6 +16,12 @@ namespace Dark::Save
     {
         if (path.empty())
             return SaveResult::IoOpenFailed;
+        // Saves refuse every reparse point, not only the links writeFileAtomic refuses.
+        if (atomicPathHasReparsePoint(path))
+        {
+            DE_LOG_ERROR("Save: refusing reparse point");
+            return SaveResult::PathInvalid;
+        }
         switch (writeFileAtomic(path, bytes))
         {
         case AtomicWriteResult::Ok:
@@ -23,6 +29,7 @@ namespace Dark::Save
         case AtomicWriteResult::PathInvalid:
             return SaveResult::PathInvalid;
         case AtomicWriteResult::OpenFailed:
+        case AtomicWriteResult::DirectoryFailed:
             return SaveResult::IoOpenFailed;
         case AtomicWriteResult::WriteFailed:
             return SaveResult::IoWriteFailed;

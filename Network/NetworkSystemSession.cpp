@@ -4,6 +4,7 @@
 #include "Network/Protocol.h"
 #include "Network/UdpSocket.h"
 #include "Core/Log.h"
+#include "Core/SecureRandom.h"
 #include "Core/UUID.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
@@ -30,13 +31,18 @@ namespace Dark
             return false;
         }
 
+        if (!secureRandomBytes(m_cookieKey, sizeof(m_cookieKey)))
+        {
+            DE_LOG_ERROR(LogCategory::Networking, "NetworkSystem: host() secure RNG failed");
+            closeOwned();
+            return false;
+        }
+
         drainInjected();
         m_role         = NetRole::Host;
         m_localId      = ClientId::Host;
         m_playerId     = UUID{};
-        m_sessionToken = static_cast<uint32_t>(static_cast<uint64_t>(UUID{}));
-        if (m_sessionToken == 0)
-            m_sessionToken = 1;
+        m_sessionToken = 0;
         m_serverTick     = 0;
         m_echoTick       = 0;
         m_latestRecvTick = 0;
@@ -80,6 +86,7 @@ namespace Dark
         m_playerId         = UUID{};
         m_localId          = ClientId::Invalid;
         m_sessionToken     = 0;
+        m_joinCookie       = 0;
         m_joinTimeoutAccum = 0.f;
         m_joinRetryAccum   = 0.f;
         m_echoTick         = 0;
@@ -119,7 +126,7 @@ namespace Dark
         const bool wasHost = (m_role == NetRole::Host);
         for (auto& p : m_peers)
         {
-            if (!p)
+            if (!p || (wasHost && !p->tokenSeen))
                 continue;
             sendDisconnectBurst(*p, kNetDisconnectUser);
             if (wasHost)

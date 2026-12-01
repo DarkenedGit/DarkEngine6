@@ -1,4 +1,5 @@
 #include "Ui/RmlUiHost.h"
+#include "Ui/RmlPaths.h"
 
 #include "Assets/Image.h"
 #include "Core/ContentRoots.h"
@@ -140,43 +141,6 @@ namespace
         return out;
     }
 
-    std::string normalizeContentPath(const std::string& path)
-    {
-        std::vector<std::string> parts;
-        std::string              current;
-        for (size_t i = 0; i <= path.size(); ++i)
-        {
-            const bool end = i == path.size();
-            const char c   = end ? '/' : path[i];
-            if (c != '/' && c != '\\')
-            {
-                current.push_back(c);
-                continue;
-            }
-            if (current.empty() || current == ".")
-            {
-                current.clear();
-                continue;
-            }
-            if (current == "..")
-            {
-                if (!parts.empty())
-                    parts.pop_back();
-            }
-            else
-                parts.push_back(current);
-            current.clear();
-        }
-        std::string out;
-        for (size_t i = 0; i < parts.size(); ++i)
-        {
-            if (i != 0)
-                out.push_back('/');
-            out += parts[i];
-        }
-        return out;
-    }
-
     bool failedHr(HRESULT hr, const char* what)
     {
         if (SUCCEEDED(hr))
@@ -294,52 +258,15 @@ namespace
         return resource;
     }
 
-    bool isAbsolutePath(const std::string& path)
-    {
-        if (path.empty())
-            return false;
-        if (path[0] == '/' || path[0] == '\\')
-            return true;
-        if (path.size() < 3)
-            return false;
-        const unsigned char c = static_cast<unsigned char>(path[0]);
-        const bool          letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
-        return letter && path[1] == ':' && (path[2] == '/' || path[2] == '\\');
-    }
-
-    std::filesystem::path resolveContentFile(const std::string& path)
-    {
-        namespace fs = std::filesystem;
-        std::error_code ec;
-        const fs::path  asGiven(path);
-        if (asGiven.is_absolute() && fs::is_regular_file(asGiven, ec))
-            return asGiven;
-        for (const fs::path& root : Dark::contentRootCandidates())
-        {
-            const fs::path candidate = root / asGiven;
-            if (fs::is_regular_file(candidate, ec))
-                return candidate;
-        }
-        return {};
-    }
-
-    // Prefer the authoring content tree. The exe-adjacent copy is replaced on every build,
-    // so a save in the source tree is the file this host should read.
+    // UI files resolve only under the content roots (authoring tree first: the exe-adjacent copy is
+    // replaced on every build). Absolute, rooted and drive paths from RML or RCSS are refused.
     std::filesystem::path resolveRmlContentFile(const std::string& path)
     {
-        namespace fs = std::filesystem;
-        std::error_code ec;
-        const fs::path  asGiven(path);
-        if (asGiven.is_absolute() && fs::is_regular_file(asGiven, ec) && !ec)
-            return asGiven;
-        const fs::path authoring = Dark::authoringContentRoot();
-        if (!authoring.empty())
-        {
-            const fs::path candidate = authoring / asGiven;
-            if (fs::is_regular_file(candidate, ec) && !ec)
-                return candidate;
-        }
-        return resolveContentFile(path);
+        std::vector<std::filesystem::path> roots;
+        roots.push_back(Dark::authoringContentRoot());
+        for (const std::filesystem::path& root : Dark::contentRootCandidates())
+            roots.push_back(root);
+        return Dark::Ui::resolveConfinedFile(path, roots);
     }
 
     bool premultiplyStraight(const Dark::Image& image, std::vector<uint8_t>& out)
@@ -2667,21 +2594,7 @@ namespace
 
         void JoinPath(Rml::String& translated_path, const Rml::String& document_path, const Rml::String& path) override
         {
-            if (path.empty() || isAbsolutePath(path))
-            {
-                translated_path = path;
-                return;
-            }
-            std::string combined;
-            const std::size_t slash = document_path.find_last_of("/\\");
-            if (slash == Rml::String::npos)
-                combined = path;
-            else
-            {
-                combined.assign(document_path, 0, slash + 1);
-                combined += path;
-            }
-            translated_path = normalizeContentPath(combined);
+            translated_path = Dark::Ui::joinRmlPath(document_path, path);
         }
 
         bool LogMessage(Rml::Log::Type type, const Rml::String& message) override
