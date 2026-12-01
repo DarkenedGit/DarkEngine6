@@ -94,7 +94,7 @@ bool EditorApp::loadSceneWithDialog(const std::filesystem::path& suggested)
 bool EditorApp::saveScene()
 {
     SceneFileData data{};
-    data.version         = 3;
+    data.version         = kSceneVersion;
     data.name            = m_sceneName;
     data.mode            = m_sceneMode;
     data.worldMin        = m_worldMin;
