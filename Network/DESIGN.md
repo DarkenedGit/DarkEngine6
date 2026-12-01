@@ -203,7 +203,7 @@ stateDiagram-v2
 - `join(const Address& server)` binds an ephemeral UDP port, sends the first `ConnectRequest`, sets `Joining`, starts an internal 5 s timer. Returns **bind success only**.
 - `poll(world, dt)` in `Joining`: retries `ConnectRequest` at **10 Hz**, accumulates `dt` toward 5 s, transitions to `Client` on Accept or `Idle` on timeout/Reject (`DE_LOG_ERROR`).
 - The host answers each `ConnectRequest` from a pending peer with one `ConnectAccept`; there is no host-side retry timer (the client's 10 Hz request retry covers a lost Accept, and one reply per request means no amplification).
-- A peer is **pending** until a datagram carries its `connToken`. Pending peers get only `ConnectAccept`: no Spawns, no Snapshots, no `Joined` event, and `ConnectRequest` does not refresh their timeout, so they expire after the 2 s peer timeout without a `Left` event or `Disconnect` burst. The first tokenized datagram admits the peer: join Spawns are queued and `Joined` fires.
+- A peer is **pending** until a datagram carries its `connToken`. Pending peers get only `ConnectAccept`: no Spawns, no Snapshots, no `Joined` event, and `ConnectRequest` does not refresh their timeout, so they expire 5 s (`kNetJoinTimeoutSec`) after the first request without a `Left` event or `Disconnect` burst. Retries in that window get the same token; the client commits to the first Accept it reads and stops retrying, so a shorter pending life could leave it on a token the host had already dropped. The first tokenized datagram admits the peer: join Spawns are queued and `Joined` fires.
 - UI: Sandbox logs role changes. Editor Network menu shows `Idle` / `Joining…` / `Host (n peers)` / `Client`.
 
 ### Module layout (`Network/`)
@@ -1226,7 +1226,7 @@ Would support unbounded Editor scenes. v1 instead **caps at 32** so one datagram
 | Client moving another’s pawn | `owner == sender` and speed ≤ 20 m/s |
 | Flood | 32 accepted datagrams/frame (256 reads); **200 pkt/s per Address** (required). 64 rate slots; a slot idle 2 s is reused, and a known peer always gets one |
 | Amplification | Unknown sources: one `ConnectChallenge` or `ConnectReject` per request; pending sources: one `ConnectAccept` per request. Each is smaller than the request, or silence. Beacons are **unsolicited 1 Hz**, not replies to a query opcode |
-| Lobby fill by spoofed requests | Stateless connect cookie (protocol 3): no peer is created until the source echoes an HMAC cookie bound to its address and a 4 s slot. A source that can receive at its address still holds a pending slot for 2 s per request burst |
+| Lobby fill by spoofed requests | Stateless connect cookie (protocol 3): no peer is created until the source echoes an HMAC cookie bound to its address and a 4 s slot. A source that can receive at its address still holds a pending slot for 5 s (`kNetJoinTimeoutSec`) per request burst |
 | Discovery spoof | Beacons are unauthenticated LAN ads. Join still requires handshake + token. Typed IP always works |
 | Auth | **None.** Editor UI **must** show “LAN only — no authentication” |
 | Encryption / replay | None. PawnState replay on LAN is acceptable |
