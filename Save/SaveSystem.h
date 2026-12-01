@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 namespace Dark
 {
@@ -53,6 +54,11 @@ namespace Dark
             // Takes the path, not a narrow string: generic_string() converts through the Windows
             // ANSI code page and cannot hold every file name. The id is built from it as UTF-8.
             void setWorldIdentity(const std::filesystem::path& scenePath, std::string hash, std::string procedural);
+            // A narrow string would reach the path through the ANSI code page, which throws on
+            // Windows for a name outside it. Pass the std::filesystem::path itself.
+            template <class Text>
+                requires std::is_convertible_v<const Text&, std::string_view>
+            void setWorldIdentity(const Text& scenePath, std::string hash, std::string procedural) = delete;
             void captureBaseline(World& world);
 
             // Queues work for service(). Manual and quick return UnsafeMoment or NotHost immediately.

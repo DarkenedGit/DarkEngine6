@@ -204,7 +204,7 @@ void EditorApp::newScene3D()
     applySceneMode(SceneMode::Scene3D);
     m_scenePath.clear();
     m_sceneName = "untitled";
-    m_save.setWorldIdentity("", "", "");
+    m_save.setWorldIdentity(std::filesystem::path(), "", "");
     clearScene();
     removeEditorTerrain();
     releaseUnreferencedAssets();

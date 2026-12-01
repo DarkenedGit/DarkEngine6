@@ -344,7 +344,7 @@ TEST(SaveLoadOrder, InvalidUtf8IdentityIsReplacedNotFatal)
     world.emplace<AiClockComponent>(session, AiClockComponent{});
     Save::SaveSystem save;
     armSave(save, testHost());
-    save.setWorldIdentity("", "", std::string("unit_\xFF"));
+    save.setWorldIdentity(std::filesystem::path(), "", std::string("unit_\xFF"));
     std::string json;
     ASSERT_EQ(save.capturePayload(world, json), Save::SaveResult::Ok);
     nlohmann::ordered_json root;
@@ -366,7 +366,7 @@ TEST(SaveLoadOrder, RollbackWorksWithInvalidUtf8ProceduralTag)
     world.emplace<AiClockComponent>(bad, clock);
     Save::SaveSystem save;
     armSave(save, testHost());
-    save.setWorldIdentity("", "", std::string("unit_\xFF"));
+    save.setWorldIdentity(std::filesystem::path(), "", std::string("unit_\xFF"));
     std::string json;
     ASSERT_EQ(save.capturePayload(world, json), Save::SaveResult::Ok);
 

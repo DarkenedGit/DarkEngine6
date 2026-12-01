@@ -220,7 +220,7 @@ void EditorApp::saveBeforeCapture(void* user, World& world)
     auto* app = static_cast<EditorApp*>(user);
     if (!app)
         return;
-    app->m_save.setWorldIdentity(app->m_scenePath.generic_string(), "", "");
+    app->m_save.setWorldIdentity(app->m_scenePath, "", "");
     app->pullPhysicsVelocities();
     const Entity body = app->m_playPlayer;
     const PlayRuntime& rt = app->m_play.runtime();
