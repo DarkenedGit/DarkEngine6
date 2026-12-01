@@ -687,7 +687,8 @@ bool saveSceneToJson(const std::filesystem::path& path, const SceneFileData& sce
 
     // Invalid UTF-8 in a string becomes U+FFFD; the strict handler would abort (no exceptions).
     const std::string text = root.dump(2, ' ', false, json::error_handler_t::replace);
-    const AtomicWriteResult wrote = writeFileAtomic(path, text);
+    std::string             reason;
+    const AtomicWriteResult wrote = writeFileAtomic(path, text, &reason);
     if (wrote != AtomicWriteResult::Ok)
     {
         if (errorOut)
@@ -695,18 +696,22 @@ bool saveSceneToJson(const std::filesystem::path& path, const SceneFileData& sce
             switch (wrote)
             {
             case AtomicWriteResult::PathInvalid:
-                *errorOut = "refusing path (empty or reparse point): " + path.string();
+                *errorOut = "refusing path (empty, symlink or junction): ";
+                break;
+            case AtomicWriteResult::DirectoryFailed:
+                *errorOut = "failed to create directory: ";
                 break;
             case AtomicWriteResult::OpenFailed:
-                *errorOut = "failed to open for write: " + path.string();
+                *errorOut = "failed to open for write: ";
                 break;
             case AtomicWriteResult::RenameFailed:
-                *errorOut = "failed to replace: " + path.string();
+                *errorOut = "failed to replace: ";
                 break;
             default:
-                *errorOut = "failed while writing: " + path.string();
+                *errorOut = "failed while writing: ";
                 break;
             }
+            *errorOut += path.string() + " (" + reason + ")";
         }
         return false;
     }

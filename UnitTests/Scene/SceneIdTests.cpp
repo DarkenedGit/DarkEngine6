@@ -80,3 +80,23 @@ TEST(SceneId, ModFolderMapsToCurrentPackageId)
     // A "mods" folder in the install prefix of core content is not a mod.
     EXPECT_EQ(sceneContentId("C:/mods/Game/content/scenes/level.json", roots), "scenes/level.json");
 }
+
+TEST(SceneId, NonAsciiIdsAreIdempotentThroughTheStringGate)
+{
+    // UTF-8 bytes spelled out: the test must not depend on the source or execution charset.
+    const std::string jose = "Jos\xC3\xA9";
+    const std::string cafe = "caf\xC3\xA9";
+    const std::filesystem::path root = std::filesystem::path(u8"/game") / std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(jose.data()), jose.size())) / "content";
+    const std::vector<SceneIdRoot> roots = { { root, "" } };
+
+    const std::string id = "scenes/" + cafe + ".json";
+    const std::u8string idU8(reinterpret_cast<const char8_t*>(id.data()), id.size());
+    EXPECT_EQ(sceneContentId(std::filesystem::path(idU8), roots), id) << "ids are idempotent";
+
+    const std::u8string rootU8 = root.generic_u8string();
+    const std::string   absolute = std::string(reinterpret_cast<const char*>(rootU8.data()), rootU8.size()) + "/scenes/" + cafe + ".json";
+    EXPECT_TRUE(sceneIdAccepts(absolute, id, roots)) << "a UTF-8 absolute path names the same scene as its id";
+    EXPECT_TRUE(sceneIdAccepts(id, id, roots));
+    EXPECT_FALSE(sceneIdAccepts("scenes/cafe.json", id, roots));
+    EXPECT_TRUE(sceneIdAccepts(std::string("scenes/caf\xFF.json"), std::string("scenes/caf\xFF.json"), roots)) << "invalid UTF-8 still compares";
+}

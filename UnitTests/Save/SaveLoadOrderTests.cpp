@@ -350,4 +350,37 @@ TEST(SaveLoadOrder, InvalidUtf8IdentityIsReplacedNotFatal)
     nlohmann::ordered_json root;
     ASSERT_TRUE(parseSave(json, root));
     EXPECT_EQ(root["scene"]["procedural"].get<std::string>(), "unit_\xEF\xBF\xBD");
+    EXPECT_EQ(save.applyPayloadText(world, json), Save::SaveResult::Ok) << "the save just written must load";
+}
+
+TEST(SaveLoadOrder, RollbackWorksWithInvalidUtf8ProceduralTag)
+{
+    World  world;
+    Entity good = world.createEntity();
+    stampProceduralId(world, good, "unit/utf8-good");
+    Entity bad = world.createEntity();
+    stampProceduralId(world, bad, "unit/utf8-bad");
+    AiClockComponent clock{};
+    clock.time = 3.5f;
+    world.emplace<AiClockComponent>(good, clock);
+    world.emplace<AiClockComponent>(bad, clock);
+    Save::SaveSystem save;
+    armSave(save, testHost());
+    save.setWorldIdentity("", "", std::string("unit_\xFF"));
+    std::string json;
+    ASSERT_EQ(save.capturePayload(world, json), Save::SaveResult::Ok);
+
+    nlohmann::ordered_json root;
+    ASSERT_TRUE(parseSave(json, root));
+    const uint64_t badPid = static_cast<uint64_t>(world.get<PersistentIdComponent>(bad)->id);
+    nlohmann::ordered_json* badClock = componentOf(root, badPid, "AiClock");
+    ASSERT_NE(badClock, nullptr);
+    (*badClock)["time"] = "late";
+    rehashPayload(root);
+
+    world.get<AiClockComponent>(good)->time = 1.0f;
+    world.get<AiClockComponent>(bad)->time  = 2.0f;
+    EXPECT_EQ(save.applyPayloadText(world, root.dump(2)), Save::SaveResult::ComponentInvalid);
+    EXPECT_EQ(world.get<AiClockComponent>(good)->time, 1.0f) << "the snapshot must pass the scene check and roll back";
+    EXPECT_EQ(world.get<AiClockComponent>(bad)->time, 2.0f);
 }

@@ -3521,3 +3521,26 @@ TEST(SceneFileSave, FailedWriteKeepsThePreviousFile)
     std::filesystem::remove_all(tmp, ec);
     std::filesystem::remove(path, ec);
 }
+
+TEST(SceneFileSave, DirectoryFailureIsReportedWithTheReason)
+{
+    // A regular file where the parent directory should be: create_directories fails.
+    const auto blocker = tempScenePath("darkengine6_scene_dir_blocker_ut");
+    std::error_code ec;
+    std::filesystem::remove_all(blocker, ec);
+    {
+        std::ofstream out(blocker, std::ios::binary | std::ios::trunc);
+        out << "x";
+    }
+
+    SceneFileData in{};
+    in.version = 1;
+    in.name    = "ut_dir";
+    in.mode    = SceneMode::Scene3D;
+    std::string err;
+    EXPECT_FALSE(saveSceneToJson(blocker / "sub" / "scene.json", in, &err));
+    EXPECT_TRUE(err.starts_with("failed to create directory: ")) << err;
+    EXPECT_TRUE(err.ends_with(")") && err.find(" (") != std::string::npos) << "the OS reason must reach errorOut: " << err;
+
+    std::filesystem::remove(blocker, ec);
+}
