@@ -95,11 +95,12 @@ namespace Dark
             Address            addr{};
             UUID               playerId{ 0ull };
             bool               wantsPawn        = false;
+            // Host: false until a datagram echoes this peer's token. Unverified peers get only
+            // ConnectAccept: no spawns, no Joined event, no snapshots, and ConnectRequest never
+            // refreshes lastRecvSec, so they expire kNetJoinTimeoutSec after the first request.
             bool               tokenSeen        = false;
             ReliabilityChannel channel;
             float              lastRecvSec      = 0.f;
-            float              acceptRetrySec   = 0.f;
-            float              acceptElapsedSec = 0.f;
         };
 
         struct RateSlot
@@ -107,6 +108,7 @@ namespace Dark
             Address  addr{};
             uint32_t count       = 0;
             float    windowStart = 0.f;
+            float    lastSec     = 0.f;
         };
 
         struct InterpPose
@@ -178,7 +180,7 @@ namespace Dark
         void queueJoinSpawns(Peer& peer, World& world);
 
         void handleDatagram(World& world, const Address& src, const uint8_t* data, uint32_t size);
-        void handleConnectRequest(World& world, const Address& src, const uint8_t* payload, uint32_t size);
+        void handleConnectRequest(const Address& src, const uint8_t* payload, uint32_t size);
         void handleJoinPacket(World& world, Peer& peer, const uint8_t* data, uint32_t size);
         void handleConnectedPacket(World& world, Peer& peer, const uint8_t* data, uint32_t size);
         void onConnectAccept(Peer& peer, const uint8_t* payload, uint32_t size);
@@ -200,7 +202,9 @@ namespace Dark
         void failJoin(const char* why);
         void checkPeerTimeouts();
         void checkPendingOverflow();
-        void retryAccepts(float dt);
+        void admitPeer(World& world, Peer& peer);
+        uint32_t newPeerToken() const;
+        bool     makeRateSlot(const Address& src);
 
         ITransport* discoveryTransport() const;
         void        startBeacon(uint16_t gamePort);
@@ -229,7 +233,7 @@ namespace Dark
         NetPeerFn    m_peerFn     = nullptr;
         void*        m_peerUser   = nullptr;
 
-        uint32_t m_sessionToken = 0;
+        uint32_t m_sessionToken = 0; // Client only; the host keeps one token per Peer channel.
         uint32_t m_serverTick   = 0;
         uint32_t m_echoTick     = 0;
         uint16_t m_rawSeq       = 0;

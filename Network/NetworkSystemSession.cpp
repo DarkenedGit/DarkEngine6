@@ -34,9 +34,7 @@ namespace Dark
         m_role         = NetRole::Host;
         m_localId      = ClientId::Host;
         m_playerId     = UUID{};
-        m_sessionToken = static_cast<uint32_t>(static_cast<uint64_t>(UUID{}));
-        if (m_sessionToken == 0)
-            m_sessionToken = 1;
+        m_sessionToken = 0;
         m_serverTick     = 0;
         m_echoTick       = 0;
         m_latestRecvTick = 0;
@@ -119,7 +117,7 @@ namespace Dark
         const bool wasHost = (m_role == NetRole::Host);
         for (auto& p : m_peers)
         {
-            if (!p)
+            if (!p || (wasHost && !p->tokenSeen))
                 continue;
             sendDisconnectBurst(*p, kNetDisconnectUser);
             if (wasHost)

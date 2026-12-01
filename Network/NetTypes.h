@@ -123,9 +123,10 @@ namespace Dark
     constexpr float    kNetJoinTimeoutSec   = 5.0f;
     constexpr float    kNetPeerTimeoutSec   = 2.0f;
     constexpr float    kNetConnectRetrySec  = 0.1f; // 10 Hz
-    constexpr float    kNetAcceptRetrySec   = 0.1f; // 10 Hz
     constexpr uint32_t kNetMaxPktPerSec     = 200;
-    constexpr uint32_t kNetRecvBudget       = 32;
+    constexpr uint32_t kNetRecvBudget       = 32;  // accepted datagrams per poll
+    constexpr uint32_t kNetRecvReadCap      = 256; // socket reads per poll, accepted or dropped
+    constexpr float    kNetRateSlotIdleSec  = 2.0f;
     constexpr uint8_t  kNetDisconnectBurst   = 3;
     constexpr uint8_t  kNetDisconnectUser    = 0;
     constexpr uint8_t  kNetDisconnectTimeout = 1;
