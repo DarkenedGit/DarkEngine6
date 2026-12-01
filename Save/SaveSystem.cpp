@@ -60,6 +60,20 @@ namespace Dark::Save
             pack->first->push_back(CompRef{ pack->second, component, id });
         }
 
+        // Invalid UTF-8 in a string becomes U+FFFD. The default strict handler throws, which is
+        // std::abort() with exceptions off: a bad scene path or name would kill the process mid-save.
+        std::string dumpJson(const nlohmann::ordered_json& value, int indent)
+        {
+            return value.dump(indent, ' ', false, nlohmann::ordered_json::error_handler_t::replace);
+        }
+
+        // text as dumpJson writes it, so an identity compared against a loaded file matches it.
+        std::string utf8AsDumped(const std::string& text)
+        {
+            const nlohmann::ordered_json back = nlohmann::ordered_json::parse(dumpJson(nlohmann::ordered_json(text), -1), nullptr, false);
+            return back.is_string() ? back.get<std::string>() : std::string{};
+        }
+
         std::string trimDisplay(std::string_view text)
         {
             if (text.size() <= static_cast<size_t>(kMaxDisplayBytes))
@@ -446,7 +460,7 @@ namespace Dark::Save
             }
             payload["entities"] = std::move(entities);
 
-            const std::string compact = payload.dump();
+            const std::string compact = dumpJson(payload, -1);
             const uint64_t    hash    = fnv1a64(compact.data(), compact.size());
 
             nlohmann::ordered_json root = nlohmann::ordered_json::object();
@@ -491,7 +505,7 @@ namespace Dark::Save
             integrity["bytes"]   = static_cast<uint64_t>(compact.size());
             root["integrity"] = std::move(integrity);
 
-            jsonOut = root.dump(2);
+            jsonOut = dumpJson(root, 2);
             return SaveResult::Ok;
         }
 
@@ -563,7 +577,7 @@ namespace Dark::Save
             const auto* payload = findChild(root, "payload");
             if (!payload || !payload->is_object())
                 return SaveResult::BadFormat;
-            const std::string compact = payload->dump();
+            const std::string compact = dumpJson(*payload, -1);
             const auto* integrity = findChild(root, "integrity");
             if (!integrity || !integrity->is_object())
                 return SaveResult::BadFormat;
@@ -581,8 +595,12 @@ namespace Dark::Save
             return SaveResult::Ok;
         }
 
+        // Any failed respawn or rejected component fails the load, so applyText rolls back to its
+        // snapshot instead of reporting Ok over a half-applied world.
         SaveResult mutate(World& world, const nlohmann::ordered_json& root)
         {
+            uint32_t   spawnFailures     = 0;
+            uint32_t   componentFailures = 0;
             LoadedSave loaded;
             const SaveResult structure = readSavedRows(root, loaded);
             if (structure != SaveResult::Ok)
@@ -638,12 +656,14 @@ namespace Dark::Save
                 if (!host.respawn)
                 {
                     DE_LOG_ERROR("Save: respawn missing for {}", toHex16(row.pid));
+                    ++spawnFailures;
                     continue;
                 }
                 Entity spawned = host.respawn(host.user, world, row.archetype, row.pose);
                 if (!spawned.valid())
                 {
                     DE_LOG_ERROR("Save: respawn failed for {}", toHex16(row.pid));
+                    ++spawnFailures;
                     continue;
                 }
                 stampPersistentId(world, spawned, UUID{ row.pid }, row.origin, row.archetype);
@@ -727,7 +747,8 @@ namespace Dark::Save
                 if (!in.failed())
                     continue;
                 item.rejected = true;
-                DE_LOG_WARN("Save: {} on {} left unchanged", item.key, item.entity.id());
+                ++componentFailures;
+                DE_LOG_WARN("Save: {} on {} rejected", item.key, item.entity.id());
                 if (inserted)
                     item.binding->remove(world, item.entity);
             }
@@ -742,6 +763,16 @@ namespace Dark::Save
                 item.binding->fns->bindRefs(component, &in);
                 if (in.unresolvedRefs() > 0)
                     DE_LOG_WARN("Save: {} has {} unresolved refs", item.key, in.unresolvedRefs());
+            }
+            if (spawnFailures > 0)
+            {
+                DE_LOG_ERROR("Save: {} respawns failed", spawnFailures);
+                return SaveResult::SpawnFailed;
+            }
+            if (componentFailures > 0)
+            {
+                DE_LOG_ERROR("Save: {} components rejected", componentFailures);
+                return SaveResult::ComponentInvalid;
             }
             return SaveResult::Ok;
         }
@@ -891,7 +922,7 @@ namespace Dark::Save
             }
             root["files"] = std::move(list);
             const auto path = savesDirectory() / "index.json";
-            if (writeAtomic(path, root.dump(2)) != SaveResult::Ok)
+            if (writeAtomic(path, dumpJson(root, 2)) != SaveResult::Ok)
                 DE_LOG_WARN("Save: index.json was not updated");
         }
 
@@ -943,7 +974,8 @@ namespace Dark::Save
     {
         m->scenePath   = Dark::sceneContentId(path);
         m->sceneHash   = std::move(hash);
-        m->procedural  = std::move(procedural);
+        // Stored as written: the load check and the rollback snapshot compare against the file.
+        m->procedural  = utf8AsDumped(procedural);
     }
 
     void SaveSystem::captureBaseline(World& world)

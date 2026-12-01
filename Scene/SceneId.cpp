@@ -5,6 +5,7 @@
 #include "Core/Log.h"
 
 #include <cctype>
+#include <cstdint>
 #include <string_view>
 
 namespace Dark
@@ -30,6 +31,70 @@ namespace Dark
             if (out.starts_with("./"))
                 out.erase(0, 2);
             return out;
+        }
+
+        // Ids are UTF-8 on every platform. generic_string() uses the Windows ANSI code page, and a
+        // non-UTF-8 byte in an id would make the save writer's dump() reject it.
+        std::string genericUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string text = path.generic_u8string();
+            return std::string(reinterpret_cast<const char*>(text.data()), text.size());
+        }
+
+        bool validUtf8(std::string_view text)
+        {
+            size_t i = 0;
+            while (i < text.size())
+            {
+                const unsigned char c = static_cast<unsigned char>(text[i]);
+                size_t              n = 0;
+                uint32_t            cp = 0;
+                if (c < 0x80)
+                {
+                    ++i;
+                    continue;
+                }
+                if ((c & 0xE0) == 0xC0)
+                {
+                    n  = 1;
+                    cp = c & 0x1Fu;
+                }
+                else if ((c & 0xF0) == 0xE0)
+                {
+                    n  = 2;
+                    cp = c & 0x0Fu;
+                }
+                else if ((c & 0xF8) == 0xF0)
+                {
+                    n  = 3;
+                    cp = c & 0x07u;
+                }
+                else
+                    return false;
+                if (i + n >= text.size())
+                    return false;
+                for (size_t k = 1; k <= n; ++k)
+                {
+                    const unsigned char t = static_cast<unsigned char>(text[i + k]);
+                    if ((t & 0xC0) != 0x80)
+                        return false;
+                    cp = (cp << 6) | (t & 0x3Fu);
+                }
+                const uint32_t minimum[] = { 0, 0x80, 0x800, 0x10000 };
+                if (cp < minimum[n] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
+                    return false;
+                i += n + 1;
+            }
+            return true;
+        }
+
+        // A std::string id is UTF-8, but path(std::string) decodes with the Windows ANSI code page,
+        // so a non-ASCII id would change on a second pass. Invalid UTF-8 keeps the narrow decode.
+        std::filesystem::path pathFromId(const std::string& text)
+        {
+            if (!validUtf8(text))
+                return std::filesystem::path(text);
+            return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size()));
         }
 
         bool packageIdChars(std::string_view text)
@@ -84,7 +149,7 @@ namespace Dark
 
     std::string sceneContentId(const std::filesystem::path& scenePath, const std::vector<SceneIdRoot>& roots)
     {
-        const std::string path = lowerSlashes(scenePath.generic_string());
+        const std::string path = lowerSlashes(genericUtf8(scenePath));
         if (path.empty())
             return {};
 
@@ -100,7 +165,7 @@ namespace Dark
         std::string_view rest;
         for (const SceneIdRoot& root : roots)
         {
-            const std::string lowered = lowerSlashes(root.root.generic_string());
+            const std::string lowered = lowerSlashes(genericUtf8(root.root));
             std::string_view  tail; // points into path
             if (!stripRoot(path, lowered, tail) || lowered.size() < best)
                 continue;
@@ -136,7 +201,7 @@ namespace Dark
             for (const SceneIdRoot& root : roots)
             {
                 const std::string id = lowerSlashes(root.package);
-                if (!id.empty() && id != "core" && lowerSlashes(root.root.filename().generic_string()) == parent)
+                if (!id.empty() && id != "core" && lowerSlashes(genericUtf8(root.root.filename())) == parent)
                     return id + ":" + std::string(tail);
             }
             return std::string(parent) + ":" + std::string(tail);
@@ -164,7 +229,7 @@ namespace Dark
         for (const std::filesystem::path& root : contentRootCandidates())
             roots.push_back(SceneIdRoot{ canonicalOf(root), std::string{} });
         // "scenes/x.json" and "pkg:scenes/x.json" are ids already. Any other relative path is a file under the cwd.
-        const std::string text   = lowerSlashes(scenePath.generic_string());
+        const std::string text   = lowerSlashes(genericUtf8(scenePath));
         const bool        isId   = text.starts_with("scenes/") || text.find(':') != std::string::npos;
         const bool        onDisk = scenePath.is_absolute() || (!isId && !text.empty());
         return sceneContentId(onDisk ? canonicalOf(scenePath) : scenePath, roots);
@@ -178,18 +243,18 @@ namespace Dark
 
     bool sceneIdAccepts(const std::string& fileIdentity, const std::string& ourId, const std::vector<SceneIdRoot>& roots)
     {
-        const std::string ours = sceneContentId(ourId, roots);
+        const std::string ours = sceneContentId(pathFromId(ourId), roots);
         if (fileIdentity.empty())
             return ours.empty() || ours == kDefaultSceneId;
-        return gateIds(sceneContentId(fileIdentity, roots), ours, fileIdentity);
+        return gateIds(sceneContentId(pathFromId(fileIdentity), roots), ours, fileIdentity);
     }
 
     bool sceneIdAccepts(const std::string& fileIdentity, const std::string& ourId)
     {
-        const std::string ours = sceneContentId(ourId);
+        const std::string ours = sceneContentId(pathFromId(ourId));
         if (fileIdentity.empty())
             return ours.empty() || ours == kDefaultSceneId;
-        return gateIds(sceneContentId(fileIdentity), ours, fileIdentity);
+        return gateIds(sceneContentId(pathFromId(fileIdentity)), ours, fileIdentity);
     }
 
 } // namespace Dark

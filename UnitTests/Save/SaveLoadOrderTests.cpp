@@ -16,6 +16,34 @@ namespace
 
     void beginLoad(void*, World&) { ++g_begin; }
 
+    Entity respawnFails(void*, World&, std::string_view, const Save::SavePose&)
+    {
+        ++g_respawn;
+        return Entity{};
+    }
+
+    nlohmann::ordered_json* componentOf(nlohmann::ordered_json& root, uint64_t pid, const char* key)
+    {
+        auto payload = root.find("payload");
+        if (payload == root.end() || !payload->is_object())
+            return nullptr;
+        auto entities = payload->find("entities");
+        if (entities == payload->end() || !entities->is_array())
+            return nullptr;
+        for (auto& row : *entities)
+        {
+            auto id = row.find("id");
+            if (id == row.end() || !id->is_string() || id->get<std::string>() != Save::toHex16(pid))
+                continue;
+            auto comps = row.find("components");
+            if (comps == row.end() || !comps->is_object())
+                return nullptr;
+            auto comp = comps->find(key);
+            return (comp != comps->end() && comp->is_object()) ? &(*comp) : nullptr;
+        }
+        return nullptr;
+    }
+
     Entity respawn(void*, World& world, std::string_view, const Save::SavePose& pose)
     {
         ++g_respawn;
@@ -229,7 +257,7 @@ TEST(SaveLoadOrder, InvalidApplyDoesNotInsertOrRebind)
     ASSERT_TRUE(parseSave(json, root));
     ASSERT_TRUE(poisonHealthAndAiClock(root));
     rehashPayload(root);
-    EXPECT_EQ(save.applyPayloadText(world, root.dump(2)), Save::SaveResult::Ok);
+    EXPECT_EQ(save.applyPayloadText(world, root.dump(2)), Save::SaveResult::ComponentInvalid);
     EXPECT_FALSE(world.has<HealthComponent>(session));
     const AiClockComponent* live = world.get<AiClockComponent>(session);
     ASSERT_NE(live, nullptr);
@@ -257,4 +285,102 @@ TEST(SaveLoadOrder, UnknownEntityRefBecomesNull)
     rehashPayload(root);
     ASSERT_EQ(save.applyPayloadText(world, root.dump(2)), Save::SaveResult::Ok);
     EXPECT_FALSE(world.get<AiClockComponent>(session)->token.valid());
+}
+
+TEST(SaveLoadOrder, RejectedComponentRollsBackTheWholeLoad)
+{
+    World  world;
+    Entity good = world.createEntity();
+    stampProceduralId(world, good, "unit/rollback-good");
+    Entity bad = world.createEntity();
+    stampProceduralId(world, bad, "unit/rollback-bad");
+    AiClockComponent clock{};
+    clock.time = 3.5f;
+    world.emplace<AiClockComponent>(good, clock);
+    world.emplace<AiClockComponent>(bad, clock);
+    Save::SaveSystem save;
+    armSave(save, testHost());
+    std::string json;
+    ASSERT_EQ(save.capturePayload(world, json), Save::SaveResult::Ok);
+
+    nlohmann::ordered_json root;
+    ASSERT_TRUE(parseSave(json, root));
+    const uint64_t badPid = static_cast<uint64_t>(world.get<PersistentIdComponent>(bad)->id);
+    nlohmann::ordered_json* badClock = componentOf(root, badPid, "AiClock");
+    ASSERT_NE(badClock, nullptr);
+    (*badClock)["time"] = "late";
+    rehashPayload(root);
+
+    world.get<AiClockComponent>(good)->time = 1.0f;
+    world.get<AiClockComponent>(bad)->time  = 2.0f;
+    EXPECT_EQ(save.applyPayloadText(world, root.dump(2)), Save::SaveResult::ComponentInvalid);
+    EXPECT_EQ(world.get<AiClockComponent>(good)->time, 1.0f) << "the valid part of the save must not stay applied";
+    EXPECT_EQ(world.get<AiClockComponent>(bad)->time, 2.0f);
+}
+
+TEST(SaveLoadOrder, FailedRespawnFailsTheLoad)
+{
+    g_respawn = 0;
+    World  world;
+    Entity e = world.createEntity();
+    world.emplace<TransformComponent>(e, TransformComponent{});
+    stampSpawned(world, e, "blob");
+    Save::SaveSystem save;
+    Save::SaveHost   host = testHost();
+    host.respawn          = respawnFails;
+    armSave(save, host);
+    std::string json;
+    ASSERT_EQ(save.capturePayload(world, json), Save::SaveResult::Ok);
+    world.destroyEntity(e);
+    EXPECT_EQ(save.applyPayloadText(world, json), Save::SaveResult::SpawnFailed);
+    EXPECT_GE(g_respawn, 1);
+}
+
+TEST(SaveLoadOrder, InvalidUtf8IdentityIsReplacedNotFatal)
+{
+    World  world;
+    Entity session = world.createEntity();
+    stampProceduralId(world, session, "unit/utf8");
+    world.emplace<AiClockComponent>(session, AiClockComponent{});
+    Save::SaveSystem save;
+    armSave(save, testHost());
+    save.setWorldIdentity("", "", std::string("unit_\xFF"));
+    std::string json;
+    ASSERT_EQ(save.capturePayload(world, json), Save::SaveResult::Ok);
+    nlohmann::ordered_json root;
+    ASSERT_TRUE(parseSave(json, root));
+    EXPECT_EQ(root["scene"]["procedural"].get<std::string>(), "unit_\xEF\xBF\xBD");
+    EXPECT_EQ(save.applyPayloadText(world, json), Save::SaveResult::Ok) << "the save just written must load";
+}
+
+TEST(SaveLoadOrder, RollbackWorksWithInvalidUtf8ProceduralTag)
+{
+    World  world;
+    Entity good = world.createEntity();
+    stampProceduralId(world, good, "unit/utf8-good");
+    Entity bad = world.createEntity();
+    stampProceduralId(world, bad, "unit/utf8-bad");
+    AiClockComponent clock{};
+    clock.time = 3.5f;
+    world.emplace<AiClockComponent>(good, clock);
+    world.emplace<AiClockComponent>(bad, clock);
+    Save::SaveSystem save;
+    armSave(save, testHost());
+    save.setWorldIdentity("", "", std::string("unit_\xFF"));
+    std::string json;
+    ASSERT_EQ(save.capturePayload(world, json), Save::SaveResult::Ok);
+
+    nlohmann::ordered_json root;
+    ASSERT_TRUE(parseSave(json, root));
+    const uint64_t badPid = static_cast<uint64_t>(world.get<PersistentIdComponent>(bad)->id);
+    nlohmann::ordered_json* badClock = componentOf(root, badPid, "AiClock");
+    ASSERT_NE(badClock, nullptr);
+    (*badClock)["time"] = "late";
+    rehashPayload(root);
+
+    world.get<AiClockComponent>(good)->time = 1.0f;
+    world.get<AiClockComponent>(bad)->time  = 2.0f;
+    EXPECT_EQ(save.applyPayloadText(world, root.dump(2)), Save::SaveResult::ComponentInvalid);
+    EXPECT_EQ(world.get<AiClockComponent>(good)->time, 1.0f) << "the snapshot must pass the scene check and roll back";
+    EXPECT_EQ(world.get<AiClockComponent>(bad)->time, 2.0f);
 }

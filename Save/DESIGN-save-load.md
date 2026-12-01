@@ -60,7 +60,7 @@ Adding `Coin` progress later is a `kPersist` on `CoinComponent` and a `.cpp` nex
 1. Walk the live world. For each pool whose type opted in, write the fields that type asked to keep. Apply them back onto a freshly built starting world.
 2. One JSON file per save under `<exeDir>/Saves/`, from `executableDirectory()`, never the process CWD. Each save has its own file name. Manual saves are not deleted automatically.
 3. Join entities by persistent id. Entity references in components are persistent ids in the file and `Entity` handles again after load.
-4. Every call returns `SaveResult`. JSON readers never throw. Writes are atomic.
+4. Every call returns `SaveResult`. JSON readers never throw. Writers dump with `error_handler_t::replace`, so invalid UTF-8 becomes U+FFFD instead of aborting. Writes are atomic (`Core/AtomicFile`: temp file, flush, `MoveFileExW`); Editor scene saves use the same helper.
 5. Capture on the main thread at a sim boundary. Encode and I/O run on one worker thread.
 6. Older component payloads still load. A file written by a newer engine is refused. Unknown component keys and unknown fields are kept as warnings, not failures.
 
@@ -418,7 +418,7 @@ Startup removes `*.json.tmp` older than one minute.
 9. **`bindRefs`.** Second pass. Persistent ids become `Entity` values.
 10. **`endLoad`.** `syncPlayerHsm`, status fx replay, one zero-dt anim evaluation, clear `prevWorld` / TAA history, `physics.pushPoses`, camera from the look component, music, terrain streaming at the player.
 
-If a step after `beginLoad` fails, apply the snapshot from step 3 and `endLoad`. The world is not left half-overlaid.
+If a step after `beginLoad` fails, apply the snapshot from step 3 and `endLoad`. The world is not left half-overlaid. A failed respawn returns `SpawnFailed` and a component whose `apply` rejects its object returns `ComponentInvalid`; either one rolls back the whole load. Skips that keep the rest of the save valid (newer component `v`, unknown key, unresolved ref) do not.
 
 Component `v` newer than `PersistFns::version`: skip that component, log, continue. Older `v`: `apply` receives it and upgrades in place. Unknown keys: skip, log once per key. Re-saving drops unknown keys. That is logged.
 

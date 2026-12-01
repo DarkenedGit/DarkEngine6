@@ -2,6 +2,7 @@
 #include "Content/ContentDb.h"
 #include "Content/SceneObjectSpawn.h"
 #include "Assets/AssetManager.h"
+#include "Core/AtomicFile.h"
 #include "Core/ContentRoots.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
@@ -683,31 +684,34 @@ bool saveSceneToJson(const std::filesystem::path& path, const SceneFileData& sce
     }
     root["objects"] = std::move(arr);
 
-    std::error_code ec;
-    if (path.has_parent_path())
+    // Invalid UTF-8 in a string becomes U+FFFD; the strict handler would abort (no exceptions).
+    const std::string text = root.dump(2, ' ', false, json::error_handler_t::replace);
+    std::string             reason;
+    const AtomicWriteResult wrote = writeFileAtomic(path, text, &reason);
+    if (wrote != AtomicWriteResult::Ok)
     {
-        std::filesystem::create_directories(path.parent_path(), ec);
-        if (ec)
+        if (errorOut)
         {
-            if (errorOut)
-                *errorOut = "failed to create directory: " + ec.message();
-            return false;
+            switch (wrote)
+            {
+            case AtomicWriteResult::PathInvalid:
+                *errorOut = "refusing path (empty, symlink or junction): ";
+                break;
+            case AtomicWriteResult::DirectoryFailed:
+                *errorOut = "failed to create directory: ";
+                break;
+            case AtomicWriteResult::OpenFailed:
+                *errorOut = "failed to open for write: ";
+                break;
+            case AtomicWriteResult::RenameFailed:
+                *errorOut = "failed to replace: ";
+                break;
+            default:
+                *errorOut = "failed while writing: ";
+                break;
+            }
+            *errorOut += path.string() + " (" + reason + ")";
         }
-    }
-
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out)
-    {
-        if (errorOut)
-            *errorOut = "failed to open for write: " + path.string();
-        return false;
-    }
-
-    out << root.dump(2);
-    if (!out)
-    {
-        if (errorOut)
-            *errorOut = "failed while writing: " + path.string();
         return false;
     }
 
