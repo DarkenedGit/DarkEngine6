@@ -1,5 +1,6 @@
 #include "Terrain/TerrainGrid.h"
 #include "Assets/Image.h"
+#include "Core/ConfinedPath.h"
 #include "Core/Log.h"
 #include "Render/Camera3D.h"
 #include "Render/Frustum3f.h"
@@ -28,16 +29,6 @@ namespace
 {
 
 constexpr float kSteadyStateGpuMs = 4.0f;
-
-bool pathHasDotDot(const std::filesystem::path& path)
-{
-    for (const std::filesystem::path& part : path)
-    {
-        if (part == "..")
-            return true;
-    }
-    return false;
-}
 
 int clampRing(int ring)
 {

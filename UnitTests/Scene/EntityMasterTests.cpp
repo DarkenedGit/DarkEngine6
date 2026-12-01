@@ -2,6 +2,8 @@
 
 #include "Scene/EntityMaster.h"
 
+#include <filesystem>
+
 using namespace Dark;
 
 TEST(EntityMaster, ParseRoundTripFields)
@@ -65,4 +67,16 @@ TEST(EntityMaster, ContentMastersMatchAssets)
         if (!master.hsm.empty())
             EXPECT_FALSE(resolveContentFile(master.hsm).empty()) << master.hsm;
     }
+}
+
+TEST(EntityMaster, ResolveContentFileStaysInsideTheRoots)
+{
+    // Run from the repo: content/../CMakeLists.txt exists, so an unconfined join would find it.
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(std::filesystem::path("content") / ".." / "CMakeLists.txt", ec))
+        GTEST_SKIP() << "needs the repo root as the working directory";
+    EXPECT_TRUE(resolveContentFile("../CMakeLists.txt").empty());
+    EXPECT_TRUE(resolveContentFile("entities/../../CMakeLists.txt").empty());
+    EXPECT_TRUE(resolveContentFile(std::filesystem::absolute("CMakeLists.txt").string()).empty());
+    EXPECT_FALSE(resolveContentFile("sandbox.input.json").empty());
 }

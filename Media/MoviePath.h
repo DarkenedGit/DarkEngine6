@@ -10,7 +10,8 @@ namespace Dark
 
     class AssetManager;
 
-    // Empty, absolute, and `..` are FileMissing. `://` and an extension outside the allow-list are UnsupportedContainer.
+    // `://` is UnsupportedContainer; then anything but a plain relative path (isPlainRelativePath:
+    // rooted, drive, `:` or `..`) is FileMissing; then an extension outside the allow-list is UnsupportedContainer.
     // Runs before any mount join.
     MovieStatus movieVirtualPathPrecheck(const char* virtualPath);
 

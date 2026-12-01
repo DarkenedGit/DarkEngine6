@@ -8,6 +8,10 @@
 #include "Assets/Image.h"
 #include "Assets/Material.h"
 
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+
 using namespace Dark;
 
 namespace
@@ -259,4 +263,75 @@ TEST(AssetManager, LoadSolidImageInternsAndGc)
     }
     mgr.collectGarbage();
     EXPECT_FALSE(mgr.get(id));
+}
+
+namespace
+{
+    struct MountTree
+    {
+        std::filesystem::path base;
+        std::filesystem::path mount;
+
+        explicit MountTree(const char* name) : base(std::filesystem::temp_directory_path() / name), mount(base / "content")
+        {
+            std::error_code ec;
+            std::filesystem::remove_all(base, ec);
+            std::filesystem::create_directories(mount / "audio", ec);
+            std::filesystem::create_directories(base / "outside", ec);
+            write(mount / "audio" / "a.wav");
+            write(base / "beside.wav");
+            write(base / "outside" / "secret.wav");
+        }
+        ~MountTree()
+        {
+            std::error_code ec;
+            std::filesystem::remove_all(base, ec);
+        }
+        static void write(const std::filesystem::path& path)
+        {
+            std::ofstream out(path, std::ios::binary | std::ios::trunc);
+            out << "x";
+        }
+    };
+} // namespace
+
+TEST(AssetManager, ResolveStaysInsideTheMount)
+{
+    const MountTree t("de6_assets_resolve");
+    AssetManager    mgr;
+    ASSERT_TRUE(mgr.mountDirectory(t.mount));
+    EXPECT_FALSE(mgr.resolve("audio/a.wav").empty());
+    EXPECT_FALSE(mgr.resolve("audio").empty()) << "folders still resolve";
+    EXPECT_TRUE(mgr.resolve("audio/missing.wav").empty());
+
+    ASSERT_TRUE(std::filesystem::is_regular_file(t.mount / ".." / "beside.wav"));
+    EXPECT_TRUE(mgr.resolve("../beside.wav").empty());
+    EXPECT_TRUE(mgr.resolve("audio/../../beside.wav").empty());
+    EXPECT_TRUE(mgr.resolve((t.base / "beside.wav").string()).empty()) << "absolute";
+    EXPECT_TRUE(mgr.resolve("audio/a.wav:stream").empty());
+    EXPECT_FALSE(acceptJobPath(mgr, "../beside.wav"));
+    EXPECT_TRUE(acceptJobPath(mgr, "audio/a.wav"));
+}
+
+TEST(AssetManager, ResolveSkipsLinksThatLeaveTheMount)
+{
+    const MountTree             t("de6_assets_link");
+    const std::filesystem::path link = t.mount / "escape";
+    std::error_code             ec;
+    std::filesystem::create_directory_symlink(t.base / "outside", link, ec);
+    bool linked = !ec;
+#ifdef _WIN32
+    if (!linked)
+    {
+        const std::wstring command = L"mklink /J \"" + link.wstring() + L"\" \"" + (t.base / "outside").wstring() + L"\" >NUL 2>&1";
+        linked = _wsystem(command.c_str()) == 0 && std::filesystem::is_directory(link, ec) && !ec;
+    }
+#endif
+    if (!linked)
+        GTEST_SKIP() << "cannot create a directory symlink or junction here: " << ec.message();
+    AssetManager mgr;
+    ASSERT_TRUE(mgr.mountDirectory(t.mount));
+    ASSERT_TRUE(std::filesystem::is_regular_file(link / "secret.wav"));
+    EXPECT_TRUE(mgr.resolve("escape/secret.wav").empty());
+    EXPECT_TRUE(mgr.resolve("escape").empty());
 }

@@ -12,6 +12,7 @@
 #include "Assets/ImageCache.h"
 #include "Assets/Model.h"
 #include "Assets/Material.h"
+#include "Core/ConfinedPath.h"
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
 
@@ -185,33 +186,36 @@ namespace Dark
 
     std::filesystem::path AssetManager::resolve(const std::string& vpath) const
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        for (const auto& mount : m_mounts)
+        // Virtual paths come from content data. Rooted, drive, ':' and ".." paths are refused, and
+        // a hit whose links lead outside its mount is skipped. The file system is not touched
+        // under m_mutex.
+        const std::filesystem::path relative(vpath);
+        if (!isPlainRelativePath(relative))
+            return {};
+        std::vector<std::filesystem::path> mounts;
         {
-            const auto      candidate = mount / vpath;
-            std::error_code ec;
-            if (std::filesystem::exists(candidate, ec) && !ec)
-                return candidate;
+            std::lock_guard<std::mutex> lock(m_mutex);
+            mounts = m_mounts;
         }
-        return {};
+        return findConfinedFile(relative, mounts, kNoFileSizeCap, ConfinedKind::AnyEntry).path;
     }
 
     std::string AssetManager::virtualPathFromAbsolute(const std::filesystem::path& absPath) const
     {
-        const std::string norm = ImageCache::normalizePath(absPath);
+        const std::string norm = foldedPathKey(absPath);
         if (norm.empty())
             return {};
 
-        std::lock_guard<std::mutex> lock(m_mutex);
-        for (const auto& mount : m_mounts)
+        std::vector<std::filesystem::path> mounts;
         {
-            std::string prefix = ImageCache::normalizePath(mount);
-            if (prefix.empty())
-                continue;
-            if (prefix.back() != '/')
-                prefix.push_back('/');
-            if (norm.size() > prefix.size() && norm.compare(0, prefix.size(), prefix) == 0)
-                return norm.substr(prefix.size());
+            std::lock_guard<std::mutex> lock(m_mutex);
+            mounts = m_mounts;
+        }
+        std::string rest;
+        for (const auto& mount : mounts)
+        {
+            if (foldedKeyBelow(norm, foldedPathKey(mount), &rest))
+                return rest;
         }
         return {};
     }
@@ -224,7 +228,6 @@ namespace Dark
         std::filesystem::path absolute = path;
         if (!absolute.is_absolute())
         {
-            // resolve locks the mount mutex. Take that before copying the mount list.
             absolute = assets.resolve(path.generic_string());
             if (absolute.empty())
                 return false;
@@ -234,7 +237,7 @@ namespace Dark
         const std::filesystem::path canonical = std::filesystem::weakly_canonical(absolute, ec);
         if (ec)
             return false;
-        const std::string norm = ImageCache::normalizePath(canonical);
+        const std::string norm = foldedPathKey(canonical);
         if (norm.empty())
             return false;
 
@@ -245,12 +248,7 @@ namespace Dark
         }
         for (const std::filesystem::path& mount : mounts)
         {
-            std::string prefix = ImageCache::normalizePath(mount);
-            if (prefix.empty())
-                continue;
-            if (prefix.back() != '/')
-                prefix.push_back('/');
-            if (norm.size() > prefix.size() && norm.compare(0, prefix.size(), prefix) == 0)
+            if (foldedKeyBelow(norm, foldedPathKey(mount)))
                 return true;
         }
         return false;

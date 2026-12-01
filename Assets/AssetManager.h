@@ -84,7 +84,8 @@ namespace Dark
         // (Model -> AnimationSet -> images) is collected in the same call.
         void collectGarbage();
 
-        // Resolve virtual path → absolute path
+        // First mount / virtualPath that exists (file or folder) and stays inside that mount after
+        // links are resolved. Empty for rooted, drive, ':' or ".." paths.
         std::filesystem::path resolve(const std::string& virtualPath) const;
 
         // Mount-relative virtual path for an absolute file, or empty if it is not under a mount.
@@ -226,7 +227,7 @@ namespace Dark
         friend bool acceptJobPath(const AssetManager& assets, const std::filesystem::path& path);
     };
 
-    // Mount is a prefix of the canonical file. resolve() does not reject "..".
+    // Mount is a prefix of the canonical file. A relative path goes through resolve().
     bool acceptJobPath(const AssetManager& assets, const std::filesystem::path& path);
 
 } // namespace Dark
