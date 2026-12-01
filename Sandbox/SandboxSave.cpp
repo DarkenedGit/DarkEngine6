@@ -55,8 +55,7 @@ void SandboxApp::installSaveHost()
     host.user          = this;
     m_save.setHost(host);
     // SaveSystem normalizes this to a portable, package-aware content id.
-    const std::string scenePath = m_loadedScenePath.empty() ? std::string{} : m_loadedScenePath.generic_string();
-    m_save.setWorldIdentity(scenePath, "", "sandbox");
+    m_save.setWorldIdentity(m_loadedScenePath, "", "sandbox");
 }
 
 void SandboxApp::ensureSessionEntity()

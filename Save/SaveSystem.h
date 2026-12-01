@@ -50,7 +50,9 @@ namespace Dark
             SaveSystem& operator=(const SaveSystem&) = delete;
 
             void setHost(const SaveHost& host);
-            void setWorldIdentity(std::string path, std::string hash, std::string procedural);
+            // Takes the path, not a narrow string: generic_string() converts through the Windows
+            // ANSI code page and cannot hold every file name. The id is built from it as UTF-8.
+            void setWorldIdentity(const std::filesystem::path& scenePath, std::string hash, std::string procedural);
             void captureBaseline(World& world);
 
             // Queues work for service(). Manual and quick return UnsafeMoment or NotHost immediately.

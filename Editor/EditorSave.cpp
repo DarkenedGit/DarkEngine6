@@ -73,7 +73,7 @@ void EditorApp::installSaveHost()
     host.afterApply    = &EditorApp::saveAfterApply;
     host.user          = this;
     m_save.setHost(host);
-    m_save.setWorldIdentity(m_scenePath.generic_string(), "", "");
+    m_save.setWorldIdentity(m_scenePath, "", "");
 }
 
 void EditorApp::ensurePlaySession()
