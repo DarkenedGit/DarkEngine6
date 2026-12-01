@@ -399,8 +399,9 @@ Because `kNetMaxReplicated = 32`, a full Snapshot is 1057 B and always fits in a
 
 **Connect (unreliable, no token yet):**
 
-- Client: `ConnectRequest` at 10 Hz for 5 s (`Joining`).
-- Host: one `ConnectAccept` per `ConnectRequest` until a tokenized packet admits the peer. `ConnectReject` once (Full / Version / Mode). Unknown and pending sources never get a large reply.
+- Client: `ConnectRequest` at 10 Hz for 5 s (`Joining`). After a `ConnectChallenge` it sends a request carrying that cookie at once, and every retry carries the latest cookie.
+- Host, unknown source: a request without a valid cookie gets one `ConnectChallenge` (8 B payload) and leaves **no host state**: no peer, no client id, no token. The cookie is the first 8 bytes of HMAC-SHA256(per-session key, source IPv4 + port + time slot). The key comes from `Core/SecureRandom` on every `host()`. A slot is `kNetCookieSlotSec` (4 s), and a cookie is accepted in its slot and the next one, so it lives 4-8 s. Only a source that can receive at its address can echo the cookie, so spoofed requests cannot hold lobby slots.
+- Host, valid cookie: create the pending peer and send one `ConnectAccept` per `ConnectRequest` until a tokenized packet admits the peer. `ConnectReject` once (Full / Version / Mode / Content). Unknown and pending sources never get a reply larger than their request.
 
 ### Session model
 
@@ -761,8 +762,9 @@ NetworkSystem m_network; // after audio: destroyed first (reverse order); socket
 | 9 | `PawnState` | unreliable | C→H | owned pawn pose |
 
 | 10 | `Beacon` | unreliable, host 1 Hz | H→LAN | Discovery: host port, `sceneMode`, peer count, name. **No token.** Sent to `255.255.255.255:26161` |
+| 11 | `ConnectChallenge` | unreliable, one per cookieless request | H→C | `cookie u64`. Protocol 3 |
 
-Reserve 11–31. Bump `kProtocolVersion` on layout change. Beacons are **not** reliable and are **not** answered (listen-only, no query opcode — avoids amplification).
+Reserve 12–31. Bump `kProtocolVersion` on layout change. Beacons are **not** reliable and are **not** answered (listen-only, no query opcode — avoids amplification).
 
 **ConnectRequest payload:**
 
@@ -772,7 +774,11 @@ playerId u64
 wantsPawn u8  // 1 = Sandbox / Sandbox2D; 0 = Editor spectator
 sceneMode u8  // 0 = Scene3D, 1 = Scene2D; host ConnectReject Mode on mismatch
 pad[2]
+contentHash u64 // host ConnectReject Content on mismatch
+cookie u64      // protocol 3: 0 = none yet, else echo of the last ConnectChallenge
 ```
+
+60 B. A `ConnectChallenge` payload is 8 B, so the host never answers an unverified source with more bytes than it sent.
 
 **ConnectAccept payload:**
 
@@ -1219,14 +1225,14 @@ Would support unbounded Editor scenes. v1 instead **caps at 32** so one datagram
 | Client Spawn/Despawn/Snapshot | Drop (K19) |
 | Client moving another’s pawn | `owner == sender` and speed ≤ 20 m/s |
 | Flood | 32 accepted datagrams/frame (256 reads); **200 pkt/s per Address** (required). 64 rate slots; a slot idle 2 s is reused, and a known peer always gets one |
-| Amplification | Unknown and pending sources: one `ConnectAccept` or `ConnectReject` per request (no larger than the request), or silence. Beacons are **unsolicited 1 Hz**, not replies to a query opcode |
-| Lobby fill by spoofed requests | Pending peers hold a slot for at most 2 s per request burst. A source that keeps re-requesting still holds one; a stateless connect cookie is the follow-up |
+| Amplification | Unknown sources: one `ConnectChallenge` or `ConnectReject` per request; pending sources: one `ConnectAccept` per request. Each is smaller than the request, or silence. Beacons are **unsolicited 1 Hz**, not replies to a query opcode |
+| Lobby fill by spoofed requests | Stateless connect cookie (protocol 3): no peer is created until the source echoes an HMAC cookie bound to its address and a 4 s slot. A source that can receive at its address still holds a pending slot for 2 s per request burst |
 | Discovery spoof | Beacons are unauthenticated LAN ads. Join still requires handshake + token. Typed IP always works |
 | Auth | **None.** Editor UI **must** show “LAN only — no authentication” |
 | Encryption / replay | None. PawnState replay on LAN is acceptable |
 | Privacy | Display name is ASCII 31; no full packet dumps at Info |
 
-Internet follow-up (not v1): DTLS/GNS, connect cookies, dedicated server.
+Internet follow-up (not v1): DTLS/GNS, dedicated server.
 
 ---
 

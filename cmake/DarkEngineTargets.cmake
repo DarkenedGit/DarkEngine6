@@ -92,6 +92,8 @@ set(DE_FOUNDATION_CORE_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/ContentRoots.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/SecureRandom.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/SecureRandom.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/Hmac.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/Hmac.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/UUID.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/UUID.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/JobSystem.cpp"
@@ -252,7 +254,7 @@ add_library(DarkFoundation STATIC ${DE_FOUNDATION_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_FOUNDATION_SOURCES})
 de_engine_target_common(DarkFoundation)
 # IO workers call CoInitializeEx. Final exes also link ole32 via DarkEngine.
-# Core/SecureRandom calls BCryptGenRandom.
+# Core/SecureRandom calls BCryptGenRandom; Core/Hmac calls BCryptHash.
 target_link_libraries(DarkFoundation PRIVATE ole32 bcrypt)
 set_target_properties(DarkFoundation PROPERTIES FOLDER "Engine")
 

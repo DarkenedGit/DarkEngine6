@@ -123,6 +123,7 @@ namespace Dark
         p.wantsPawn   = m_wantsPawn;
         p.sceneMode   = m_sceneMode;
         p.contentHash = m_contentHash;
+        p.cookie      = m_joinCookie;
 
         uint8_t      buf[kConnectRequestBytes];
         PacketWriter w;
@@ -156,6 +157,15 @@ namespace Dark
     {
         const uint8_t r = static_cast<uint8_t>(reason);
         return sendRawUnreliable(dest, static_cast<uint8_t>(NetOpcode::ConnectReject), &r, 1, 0);
+    }
+
+    bool NetworkSystem::sendChallenge(const Address& dest, uint64_t cookie)
+    {
+        uint8_t      buf[kConnectChallengeBytes];
+        PacketWriter w;
+        if (!w.begin(buf, sizeof(buf)) || !writeConnectChallenge(w, cookie))
+            return false;
+        return sendRawUnreliable(dest, static_cast<uint8_t>(NetOpcode::ConnectChallenge), buf, w.size(), 0);
     }
 
     bool NetworkSystem::sendDisconnectBurst(Peer& peer, uint8_t reason)

@@ -164,6 +164,7 @@ namespace Dark
         bool sendConnectRequest();
         bool sendAccept(Peer& peer);
         bool sendReject(const Address& dest, ConnectRejectReason reason);
+        bool sendChallenge(const Address& dest, uint64_t cookie);
         bool sendDisconnectBurst(Peer& peer, uint8_t reason);
         bool sendHeartbeat(Peer& peer, uint32_t tick);
         bool sendSnapshot(Peer& peer, World& world);
@@ -185,6 +186,9 @@ namespace Dark
         void handleConnectedPacket(World& world, Peer& peer, const uint8_t* data, uint32_t size);
         void onConnectAccept(Peer& peer, const uint8_t* payload, uint32_t size);
         void onConnectReject(const uint8_t* payload, uint32_t size);
+        void onConnectChallenge(const uint8_t* payload, uint32_t size);
+        uint64_t connectCookie(const Address& src, uint32_t slot) const;
+        bool     cookieValid(const Address& src, uint64_t cookie) const;
         void applyDelivered(World& world, Peer& peer);
         void applyReliable(World& world, Peer& peer, uint8_t op, const std::vector<uint8_t>& payload);
         void applyUnreliable(World& world, Peer& peer, uint8_t op, const uint8_t* payload, uint32_t size);
@@ -234,6 +238,9 @@ namespace Dark
         void*        m_peerUser   = nullptr;
 
         uint32_t m_sessionToken = 0; // Client only; the host keeps one token per Peer channel.
+        uint64_t m_joinCookie   = 0; // Client only; last ConnectChallenge, echoed in ConnectRequest.
+        // Host only: HMAC key for connect cookies, fresh from SecureRandom on every host().
+        uint8_t  m_cookieKey[32]{};
         uint32_t m_serverTick   = 0;
         uint32_t m_echoTick     = 0;
         uint16_t m_rawSeq       = 0;

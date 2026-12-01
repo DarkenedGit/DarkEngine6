@@ -3,6 +3,7 @@
 #include "Network/NetworkSystemInternal.h"
 #include "Network/Protocol.h"
 #include "Network/UdpSocket.h"
+#include "Core/Hmac.h"
 #include "Core/Log.h"
 #include "Core/SecureRandom.h"
 #include "Core/UUID.h"
@@ -38,6 +39,15 @@ namespace Dark
             return;
         }
 
+        // No host state until the source echoes a cookie it could only have read at src.
+        if (!cookieValid(src, req.cookie))
+        {
+            const uint64_t cookie = connectCookie(src, static_cast<uint32_t>(m_now / kNetCookieSlotSec));
+            if (cookie != 0)
+                sendChallenge(src, cookie);
+            return;
+        }
+
         const ClientId id = allocateClientId();
         if (id == ClientId::Invalid)
         {
@@ -64,6 +74,35 @@ namespace Dark
         m_peers.push_back(std::move(peer));
         sendAccept(*raw);
         DE_LOG_INFO(LogCategory::Networking, "NetworkSystem: client {} pending token echo", static_cast<unsigned>(raw->id));
+    }
+
+    uint64_t NetworkSystem::connectCookie(const Address& src, uint32_t slot) const
+    {
+        uint8_t msg[10];
+        for (int i = 0; i < 4; ++i)
+            msg[i] = static_cast<uint8_t>(src.ipv4 >> (8 * i));
+        msg[4] = static_cast<uint8_t>(src.port);
+        msg[5] = static_cast<uint8_t>(src.port >> 8);
+        for (int i = 0; i < 4; ++i)
+            msg[6 + i] = static_cast<uint8_t>(slot >> (8 * i));
+
+        uint8_t mac[kHmacSha256Bytes];
+        if (!hmacSha256(m_cookieKey, sizeof(m_cookieKey), msg, sizeof(msg), mac))
+            return 0;
+        uint64_t cookie = 0;
+        for (int i = 0; i < 8; ++i)
+            cookie |= static_cast<uint64_t>(mac[i]) << (8 * i);
+        return cookie != 0 ? cookie : 1; // 0 means "no cookie" on the wire
+    }
+
+    bool NetworkSystem::cookieValid(const Address& src, uint64_t cookie) const
+    {
+        if (cookie == 0)
+            return false;
+        const uint32_t slot = static_cast<uint32_t>(m_now / kNetCookieSlotSec);
+        if (connectCookie(src, slot) == cookie)
+            return true;
+        return slot > 0 && connectCookie(src, slot - 1) == cookie;
     }
 
     void NetworkSystem::admitPeer(World& world, Peer& peer)
@@ -121,6 +160,16 @@ namespace Dark
         resetToIdle();
     }
 
+    void NetworkSystem::onConnectChallenge(const uint8_t* payload, uint32_t size)
+    {
+        PacketReader r;
+        uint64_t     cookie = 0;
+        if (!payload || !r.begin(payload, size) || !readConnectChallenge(r, cookie) || cookie == 0)
+            return;
+        m_joinCookie = cookie;
+        sendConnectRequest();
+    }
+
     void NetworkSystem::handleJoinPacket(World& world, Peer& peer, const uint8_t* data, uint32_t size)
     {
         const ParsedDatagram parsed = parseDatagram(data, size);
@@ -167,6 +216,8 @@ namespace Dark
             if (m_role == NetRole::Client)
                 applyDelivered(world, peer);
         }
+        else if (op == static_cast<uint8_t>(NetOpcode::ConnectChallenge))
+            onConnectChallenge(peer.channel.unreliablePayload().data(), static_cast<uint32_t>(peer.channel.unreliablePayload().size()));
         else if (op == static_cast<uint8_t>(NetOpcode::ConnectReject))
             onConnectReject(peer.channel.unreliablePayload().data(), static_cast<uint32_t>(peer.channel.unreliablePayload().size()));
     }
