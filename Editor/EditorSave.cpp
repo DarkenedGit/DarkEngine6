@@ -73,7 +73,7 @@ void EditorApp::installSaveHost()
     host.afterApply    = &EditorApp::saveAfterApply;
     host.user          = this;
     m_save.setHost(host);
-    m_save.setWorldIdentity(m_scenePath.generic_string(), "", "");
+    m_save.setWorldIdentity(m_scenePath, "", "");
 }
 
 void EditorApp::ensurePlaySession()
@@ -220,7 +220,7 @@ void EditorApp::saveBeforeCapture(void* user, World& world)
     auto* app = static_cast<EditorApp*>(user);
     if (!app)
         return;
-    app->m_save.setWorldIdentity(app->m_scenePath.generic_string(), "", "");
+    app->m_save.setWorldIdentity(app->m_scenePath, "", "");
     app->pullPhysicsVelocities();
     const Entity body = app->m_playPlayer;
     const PlayRuntime& rt = app->m_play.runtime();

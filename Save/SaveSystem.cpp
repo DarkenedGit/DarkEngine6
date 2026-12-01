@@ -970,9 +970,9 @@ namespace Dark::Save
         m->host = host;
     }
 
-    void SaveSystem::setWorldIdentity(std::string path, std::string hash, std::string procedural)
+    void SaveSystem::setWorldIdentity(const std::filesystem::path& scenePath, std::string hash, std::string procedural)
     {
-        m->scenePath   = Dark::sceneContentId(path);
+        m->scenePath   = Dark::sceneContentId(scenePath);
         m->sceneHash   = std::move(hash);
         // Stored as written: the load check and the rollback snapshot compare against the file.
         m->procedural  = utf8AsDumped(procedural);

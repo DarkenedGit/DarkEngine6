@@ -74,7 +74,7 @@ bool EditorApp::saveSceneWithDialog()
         return false;
     m_scenePath = chosen;
     m_sceneName = chosen.stem().string();
-    m_save.setWorldIdentity(m_scenePath.generic_string(), "", "");
+    m_save.setWorldIdentity(m_scenePath, "", "");
     return saveScene();
 }
 
@@ -377,7 +377,7 @@ bool EditorApp::applyLoadedScene(SceneFileData& data)
     {
         m_scenePath = std::move(m_pendingScenePath);
         m_pendingScenePath.clear();
-        m_save.setWorldIdentity(m_scenePath.generic_string(), "", "");
+        m_save.setWorldIdentity(m_scenePath, "", "");
     }
     clearScene();
     m_play.sceneQuest()      = data.quest;

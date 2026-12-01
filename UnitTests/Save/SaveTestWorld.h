@@ -13,7 +13,7 @@
 inline void armSave(Dark::Save::SaveSystem& save, const Dark::Save::SaveHost& host)
 {
     save.setHost(host);
-    save.setWorldIdentity("", "", "unit");
+    save.setWorldIdentity(std::filesystem::path(), "", "unit");
 }
 
 inline Dark::Save::SaveHost testHost()
