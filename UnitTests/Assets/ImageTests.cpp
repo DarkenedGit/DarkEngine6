@@ -9,6 +9,8 @@
 
 using Dark::Image;
 using Dark::ImageFormat;
+using Dark::imageDecodeSizeAllowed;
+using Dark::kMaxImageSide;
 using Dark::Color::ColorSpace;
 
 TEST(Image, SolidColorIs1x1Rgba)
@@ -156,4 +158,33 @@ TEST(Image, WriteRgbaPngRejectsEmpty)
     std::filesystem::remove(path, ec);
     EXPECT_FALSE(Dark::writeRgbaPng(path, nullptr, 1, 1, 4));
     EXPECT_FALSE(std::filesystem::exists(path, ec));
+}
+
+// DE6-033: WIC allocates whatever size the file header declares, so the size is checked first.
+TEST(Image, DecodeSizeCapRejectsHugeDeclaredSizes)
+{
+    uint32_t pitch = 0;
+    uint64_t bytes = 0;
+    EXPECT_TRUE(imageDecodeSizeAllowed(1920, 1080, 4u, pitch, bytes));
+    EXPECT_EQ(pitch, 1920u * 4u);
+    EXPECT_EQ(bytes, 1920ull * 1080ull * 4ull);
+    EXPECT_TRUE(imageDecodeSizeAllowed(8192, 8192, 4u, pitch, bytes)); // exactly the byte budget
+    EXPECT_TRUE(imageDecodeSizeAllowed(kMaxImageSide, 4096, 4u, pitch, bytes));
+
+    pitch = 7;
+    bytes = 7;
+    EXPECT_FALSE(imageDecodeSizeAllowed(65535, 65535, 4u, pitch, bytes)); // ~17 GB from a tiny PNG
+    EXPECT_FALSE(imageDecodeSizeAllowed(kMaxImageSide + 1, 1, 4u, pitch, bytes));
+    EXPECT_FALSE(imageDecodeSizeAllowed(1, kMaxImageSide + 1, 4u, pitch, bytes));
+    EXPECT_FALSE(imageDecodeSizeAllowed(8192, 8193, 4u, pitch, bytes)); // one row over the budget
+    EXPECT_FALSE(imageDecodeSizeAllowed(0, 16, 4u, pitch, bytes));
+    EXPECT_FALSE(imageDecodeSizeAllowed(16, 0, 4u, pitch, bytes));
+    EXPECT_FALSE(imageDecodeSizeAllowed(16, 16, 0u, pitch, bytes));
+    EXPECT_EQ(pitch, 7u); // untouched on failure
+    EXPECT_EQ(bytes, 7u);
+
+    // At the side cap: 16384 x 16384 x 4 is 1 GiB, over the byte budget.
+    EXPECT_FALSE(imageDecodeSizeAllowed(16384, 16384, 4u, pitch, bytes));
+    EXPECT_TRUE(imageDecodeSizeAllowed(16384, 8192, 2u, pitch, bytes)); // a 16-bit height map
+    EXPECT_EQ(bytes, 16384ull * 8192ull * 2ull);
 }

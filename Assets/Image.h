@@ -59,6 +59,27 @@ namespace Dark
         bool                 m_colorSpaceDefaulted = true;
     };
 
+    // WIC decodes into RGBA8 at the size the file header declares, so a small file can ask for any
+    // allocation; a failed allocation terminates with exceptions off. 16384 is D3D12's Texture2D
+    // side limit; the byte budget is 8192 x 8192 RGBA8.
+    inline constexpr uint32_t kMaxImageSide        = 16384;
+    inline constexpr uint64_t kMaxImageDecodeBytes = 256ull * 1024ull * 1024ull;
+
+    // True when width x height x bytesPerPixel is non-empty and within both caps. The size is
+    // computed in 64 bits; outRowPitch and outBytes are set only on success.
+    constexpr bool imageDecodeSizeAllowed(uint32_t width, uint32_t height, uint32_t bytesPerPixel, uint32_t& outRowPitch, uint64_t& outBytes)
+    {
+        if (width == 0 || height == 0 || bytesPerPixel == 0 || width > kMaxImageSide || height > kMaxImageSide)
+            return false;
+        const uint64_t pitch = static_cast<uint64_t>(width) * bytesPerPixel;
+        const uint64_t bytes = pitch * height;
+        if (pitch > UINT32_MAX || bytes > kMaxImageDecodeBytes)
+            return false;
+        outRowPitch = static_cast<uint32_t>(pitch);
+        outBytes    = bytes;
+        return true;
+    }
+
     // Writes 8-bit RGBA rows as a PNG (WIC). Creates the parent folder. rowPitchBytes >= width * 4.
     bool writeRgbaPng(const std::filesystem::path& path, const uint8_t* rgba, uint32_t width, uint32_t height, uint32_t rowPitchBytes);
 

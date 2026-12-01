@@ -1,6 +1,7 @@
 #include "Terrain/WorldEngineMap.h"
 
 #include "Assets/AssetManager.h"
+#include "Assets/Image.h"
 #include "Core/ContentRoots.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
@@ -164,13 +165,16 @@ bool loadGrayU16(const std::filesystem::path& path, std::vector<uint16_t>& out, 
                     UINT w = 0;
                     UINT h = 0;
                     hr = converter->GetSize(&w, &h);
+                    uint32_t stride = 0;
+                    uint64_t bytes  = 0;
                     if (FAILED(hr) || w < 2 || h < 2)
                         DE_LOG_ERROR(LogCategory::Render, "WorldEngine: height '{}' is too small", path.string());
+                    else if (!imageDecodeSizeAllowed(w, h, 2u, stride, bytes))
+                        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: height '{}' is {}x{}, over the image cap", path.string(), w, h);
                     else
                     {
-                        const UINT stride = w * 2u;
                         out.resize(static_cast<size_t>(w) * h);
-                        hr = converter->CopyPixels(nullptr, stride, stride * h, reinterpret_cast<BYTE*>(out.data()));
+                        hr = converter->CopyPixels(nullptr, stride, static_cast<UINT>(bytes), reinterpret_cast<BYTE*>(out.data()));
                         if (FAILED(hr))
                         {
                             DE_LOG_ERROR(LogCategory::Render, "WorldEngine: height read failed '{}'", path.string());
