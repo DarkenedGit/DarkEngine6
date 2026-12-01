@@ -45,6 +45,11 @@ namespace Dark
     // Quest JSON: content/quests/<id>.quest.json. Returns false and leaves `out` unchanged on bad input.
     bool parseQuest(std::string_view jsonText, QuestDef& out, std::string* error = nullptr);
     bool loadQuestFile(const std::filesystem::path& path, QuestDef& out, std::string* error = nullptr);
+    // Quest ids come from scene and save files and name a file under content, so they are
+    // confined: 1 to 128 ASCII letters, digits, '_', '-' and '.', in '/'-separated segments,
+    // none empty, "." or "..". That rules out rooted, drive, UNC and backslash forms.
+    bool isValidQuestId(std::string_view id);
+    // "quests/<id>.quest.json", or "" when the id is not valid.
     std::string questVirtualPath(std::string_view id);
 
     enum class QuestNote : uint8_t
@@ -78,7 +83,8 @@ namespace Dark
         bool                  active() const { return m_active; }
         bool                  complete() const { return m_complete; }
         const QuestDef&       def() const { return m_def; }
-        const ObjectiveState& state(size_t i) const { return m_state[i]; }
+        // Out of range returns an empty state (not done, no progress).
+        const ObjectiveState& state(size_t i) const;
         bool                  open(size_t i) const;
         int                   focus() const;
 

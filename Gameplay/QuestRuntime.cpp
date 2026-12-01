@@ -17,7 +17,10 @@ namespace Dark
     {
         std::filesystem::path findQuestFile(std::string_view id)
         {
-            const std::filesystem::path rel{ questVirtualPath(id) };
+            const std::string relText = questVirtualPath(id);
+            if (relText.empty())
+                return {};
+            const std::filesystem::path rel{ relText };
             for (const std::filesystem::path& root : contentRootCandidates())
             {
                 if (root.empty())
@@ -42,7 +45,7 @@ namespace Dark
         if (path.empty() || !loadQuestFile(path, def, &error))
         {
             if (error.empty())
-                error = "file not found";
+                error = isValidQuestId(id) ? "file not found" : "invalid quest id";
             DE_LOG_ERROR("Quest: could not load '{}': {}", id, error);
             return false;
         }
@@ -78,7 +81,7 @@ namespace Dark
         if (path.empty() || !loadQuestFile(path, def, &error))
         {
             if (error.empty())
-                error = "file not found";
+                error = isValidQuestId(id) ? "file not found" : "invalid quest id";
             DE_LOG_ERROR("Quest: could not restore '{}': {}", id, error);
             return false;
         }

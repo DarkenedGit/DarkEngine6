@@ -219,3 +219,38 @@ TEST(Quest, ShippedNorthLabQuestLoads)
     }
     EXPECT_TRUE(loaded);
 }
+
+// DE6-003: the id comes from scene and save files and is joined under content/quests.
+TEST(Quest, QuestIdIsConfinedToTheQuestsFolder)
+{
+    EXPECT_TRUE(isValidQuestId("north_lab"));
+    EXPECT_TRUE(isValidQuestId("act1/north-lab.v2"));
+    EXPECT_EQ(questVirtualPath("north_lab"), "quests/north_lab.quest.json");
+    for (const char* bad : { "", "../secrets", "act1/../../x", "./north_lab", "a//b", "/etc/passwd", "a/", "C:/x", "C:x", "\\\\server\\share\\x", "a\\b", "north lab",
+                             "north_lab:stream", "kart\xC4\x81", "..", "." })
+    {
+        EXPECT_FALSE(isValidQuestId(bad)) << bad;
+        EXPECT_EQ(questVirtualPath(bad), "") << bad;
+    }
+    EXPECT_TRUE(isValidQuestId(std::string(128, 'q')));
+    EXPECT_FALSE(isValidQuestId(std::string(129, 'q')));
+}
+
+// DE6-013: progress + count is summed in 64 bits before the clamp, and state(i) is bounds-checked.
+TEST(Quest, LargeEventCountsClampInsteadOfOverflowing)
+{
+    QuestDef def;
+    ASSERT_TRUE(parseQuest(R"({ "id": "big", "title": "Big", "objectives": [ { "id": "e", "text": "E", "type": "event", "event": "tick", "count": 2147483647 } ] })", def));
+    QuestTracker t;
+    t.start(def);
+    t.event("tick", 1);
+    EXPECT_EQ(t.state(0).progress, 1);
+    t.event("tick", 2147483647);
+    EXPECT_EQ(t.state(0).progress, 2147483647);
+    EXPECT_TRUE(t.state(0).done);
+    EXPECT_TRUE(t.complete());
+
+    EXPECT_EQ(t.state(1).progress, 0); // past the end: an empty state, not out-of-bounds
+    EXPECT_FALSE(t.state(1).done);
+    EXPECT_FALSE(QuestTracker{}.state(0).done);
+}

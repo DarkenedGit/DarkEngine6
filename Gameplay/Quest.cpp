@@ -4,6 +4,7 @@
 #include "third_party/nlohmann/json.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <fstream>
 #include <sstream>
 
@@ -37,8 +38,34 @@ namespace Dark
 
     } // namespace
 
+    bool isValidQuestId(std::string_view id)
+    {
+        constexpr size_t kMaxQuestIdChars = 128;
+        if (id.empty() || id.size() > kMaxQuestIdChars)
+            return false;
+        size_t segmentStart = 0;
+        for (size_t i = 0; i <= id.size(); ++i)
+        {
+            if (i == id.size() || id[i] == '/')
+            {
+                const std::string_view segment = id.substr(segmentStart, i - segmentStart);
+                if (segment.empty() || segment == "." || segment == "..")
+                    return false;
+                segmentStart = i + 1;
+                continue;
+            }
+            const char c = id[i];
+            const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.';
+            if (!ok)
+                return false;
+        }
+        return true;
+    }
+
     std::string questVirtualPath(std::string_view id)
     {
+        if (!isValidQuestId(id))
+            return {};
         return "quests/" + std::string(id) + ".quest.json";
     }
 
@@ -179,6 +206,12 @@ namespace Dark
         }
     }
 
+    const ObjectiveState& QuestTracker::state(size_t i) const
+    {
+        static const ObjectiveState kNone{};
+        return i < m_state.size() ? m_state[i] : kNone;
+    }
+
     bool QuestTracker::open(size_t i) const
     {
         if (!m_active || i >= m_state.size() || m_state[i].done)
@@ -255,7 +288,8 @@ namespace Dark
                 continue;
             if (type == ObjectiveType::Reach && !open(i))
                 continue;
-            m_state[i].progress = std::min(o.count, m_state[i].progress + count);
+            // 64-bit sum: progress + count can exceed INT_MAX before the clamp.
+            m_state[i].progress = static_cast<int>(std::min<int64_t>(o.count, static_cast<int64_t>(m_state[i].progress) + count));
         }
         settle();
     }
