@@ -1,5 +1,6 @@
 #include "Ui/RmlUiHost.h"
 #include "Ui/RmlPaths.h"
+#include "Ui/RmlUploadPool.h"
 
 #include "Assets/Image.h"
 #include "Core/ContentRoots.h"
@@ -224,11 +225,14 @@ namespace
         std::memcpy(out, result, sizeof(result));
     }
 
-    ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, const void* data, UINT size, const char* what)
+    // One persistently mapped upload buffer. UploadPool places geometry and gradient constants in it.
+    ComPtr<ID3D12Resource> createUploadPage(ID3D12Device* device, uint64_t size, uint8_t** mappedOut)
     {
         ComPtr<ID3D12Resource> resource;
-        if (!device || !data || size == 0)
+        *mappedOut = nullptr;
+        if (!device || size == 0)
             return resource;
+        const char* what = "RmlUi upload page";
 
         D3D12_HEAP_PROPERTIES heap{};
         heap.Type                 = D3D12_HEAP_TYPE_UPLOAD;
@@ -247,14 +251,15 @@ namespace
             return resource;
         }
 
+        // Upload heaps may stay mapped for the resource's lifetime.
         void* mapped = nullptr;
         if (failedHr(resource->Map(0, nullptr, &mapped), what) || !mapped)
         {
             resource.Reset();
             return resource;
         }
-        std::memcpy(mapped, data, size);
-        resource->Unmap(0, nullptr);
+        resource->SetName(L"DE.RmlUiUploadPage");
+        *mappedOut = static_cast<uint8_t*>(mapped);
         return resource;
     }
 
@@ -463,12 +468,13 @@ namespace
         }
     };
 
+    // Vertices then 32-bit indices in one pooled span.
     struct GeoSlot
     {
-        bool                   live = false;
-        ComPtr<ID3D12Resource> vb;
-        ComPtr<ID3D12Resource> ib;
-        UINT                   indexCount = 0;
+        bool                 live = false;
+        Dark::Ui::UploadSpan span;
+        UINT                 vertexBytes = 0;
+        UINT                 indexCount  = 0;
     };
 
     struct TexSlot
@@ -494,8 +500,15 @@ namespace
 
     struct ShaderSlot
     {
-        bool                   live = false;
-        ComPtr<ID3D12Resource> cb;
+        bool                 live = false;
+        Dark::Ui::UploadSpan cb; // 256 bytes, 256-aligned for the root CBV
+    };
+
+    struct UploadPage
+    {
+        ComPtr<ID3D12Resource>    res;
+        uint8_t*                  mapped = nullptr;
+        D3D12_GPU_VIRTUAL_ADDRESS gpu    = 0;
     };
 
     // Column-major, matching Rml::Matrix4f and HLSL mul(matrix, color). The constant column is scaled by alpha.
@@ -822,14 +835,18 @@ namespace
         void releaseGpu(Dark::Renderer& renderer)
         {
             for (GeoSlot& slot : m_geometry)
-                releaseGeo(renderer, slot);
+                releaseGeo(slot);
             for (TexSlot& slot : m_textures)
                 releaseTex(renderer, slot);
             for (ShaderSlot& slot : m_shaders)
-                releaseShaderSlot(renderer, slot);
+                releaseShaderSlot(slot);
             m_geometry.clear();
             m_textures.clear();
             m_shaders.clear();
+            for (UploadPage& page : m_uploadPages)
+                renderer.deferRelease(page.res.Get());
+            m_uploadPages.clear();
+            m_upload.reset();
             if (m_white.valid())
                 m_white.deferRelease(renderer);
             renderer.deferRelease(m_pso.Get());
@@ -881,6 +898,16 @@ namespace
             m_viewW    = renderer.width() > 0 ? static_cast<int>(renderer.width()) : 1;
             m_viewH    = renderer.height() > 0 ? static_cast<int>(renderer.height()) : 1;
             setProjection(m_projection, static_cast<float>(m_viewW), static_cast<float>(m_viewH));
+            // RmlUiHost::render calls begin at most once per renderer frame, so each call ages retired spans by one frame.
+            m_upload.beginFrame(m_freedPages);
+            for (uint32_t page : m_freedPages)
+            {
+                if (page < m_uploadPages.size())
+                {
+                    renderer.deferRelease(m_uploadPages[page].res.Get());
+                    m_uploadPages[page] = UploadPage{};
+                }
+            }
             m_scissorEnabled = false;
             m_clipOn         = false;
             m_maskDraw       = MaskDraw::None;
@@ -931,15 +958,22 @@ namespace
             for (size_t i = 0; i < indices.size(); ++i)
                 index32[i] = static_cast<uint32_t>(indices[i]);
 
-            ComPtr<ID3D12Resource> vb = createUpload(m_renderer->device(), gpu.data(), static_cast<UINT>(gpu.size() * sizeof(GpuVertex)), "vertex buffer");
-            ComPtr<ID3D12Resource> ib = createUpload(m_renderer->device(), index32.data(), static_cast<UINT>(index32.size() * sizeof(uint32_t)), "index buffer");
-            if (!vb || !ib)
+            // Buffer views take UINT sizes.
+            const uint64_t vertexBytes = static_cast<uint64_t>(gpu.size()) * sizeof(GpuVertex);
+            const uint64_t indexBytes  = static_cast<uint64_t>(index32.size()) * sizeof(uint32_t);
+            if (vertexBytes > UINT32_MAX || indexBytes > UINT32_MAX)
                 return 0;
+            Dark::Ui::UploadSpan span;
+            uint8_t*             cpu = nullptr;
+            if (!reserveUpload(vertexBytes + indexBytes, 16, span, cpu))
+                return 0;
+            std::memcpy(cpu, gpu.data(), static_cast<size_t>(vertexBytes));
+            std::memcpy(cpu + vertexBytes, index32.data(), static_cast<size_t>(indexBytes));
 
             const Rml::CompiledGeometryHandle handle = allocGeo();
             GeoSlot&                          slot   = m_geometry[static_cast<size_t>(handle - 1)];
-            slot.vb                                  = std::move(vb);
-            slot.ib                                  = std::move(ib);
+            slot.span                                = span;
+            slot.vertexBytes                         = static_cast<UINT>(vertexBytes);
             slot.indexCount                          = static_cast<UINT>(index32.size());
             return handle;
         }
@@ -949,7 +983,7 @@ namespace
             if (!m_cmd || !m_pso || !m_root || geometry == 0 || geometry > m_geometry.size())
                 return;
             GeoSlot& slot = m_geometry[static_cast<size_t>(geometry - 1)];
-            if (!slot.live || !slot.vb || !slot.ib || slot.indexCount == 0)
+            if (!slot.live || !slot.span.valid() || slot.indexCount == 0)
                 return;
 
             float flipV = 0.0f;
@@ -1012,16 +1046,7 @@ namespace
             else
                 sampled->bind(m_cmd, 1);
 
-            D3D12_VERTEX_BUFFER_VIEW vbv{};
-            vbv.BufferLocation = slot.vb->GetGPUVirtualAddress();
-            vbv.SizeInBytes    = static_cast<UINT>(slot.vb->GetDesc().Width);
-            vbv.StrideInBytes  = sizeof(GpuVertex);
-            D3D12_INDEX_BUFFER_VIEW ibv{};
-            ibv.BufferLocation = slot.ib->GetGPUVirtualAddress();
-            ibv.SizeInBytes    = slot.indexCount * static_cast<UINT>(sizeof(uint32_t));
-            ibv.Format         = DXGI_FORMAT_R32_UINT;
-            m_cmd->IASetVertexBuffers(0, 1, &vbv);
-            m_cmd->IASetIndexBuffer(&ibv);
+            setGeometryViews(slot);
             m_cmd->DrawIndexedInstanced(slot.indexCount, 1, 0, 0, 0);
         }
 
@@ -1029,7 +1054,7 @@ namespace
         {
             if (!m_renderer || geometry == 0 || geometry > m_geometry.size())
                 return;
-            releaseGeo(*m_renderer, m_geometry[static_cast<size_t>(geometry - 1)]);
+            releaseGeo(m_geometry[static_cast<size_t>(geometry - 1)]);
         }
 
         Rml::TextureHandle LoadTexture(Rml::Vector2i& texture_dimensions, const Rml::String& source) override
@@ -1557,10 +1582,9 @@ namespace
                 color[3]                   = static_cast<float>(stop.color.alpha) * scale;
             }
 
-            alignas(16) unsigned char bytes[256]{};
-            std::memcpy(bytes, &cb, sizeof(cb));
-            ComPtr<ID3D12Resource> upload = createUpload(m_renderer->device(), bytes, 256, "RmlUi gradient buffer");
-            if (!upload)
+            Dark::Ui::UploadSpan upload;
+            uint8_t*             cpu = nullptr;
+            if (!reserveUpload(256, 256, upload, cpu))
             {
                 if (!m_loggedGradientBuf)
                 {
@@ -1569,7 +1593,8 @@ namespace
                 }
                 return 0;
             }
-            upload->SetName(L"DE.RmlUiGradient");
+            std::memset(cpu, 0, 256);
+            std::memcpy(cpu, &cb, sizeof(cb));
             if (m_gradientCompileLogs < 4)
             {
                 ++m_gradientCompileLogs;
@@ -1580,7 +1605,7 @@ namespace
 
             ShaderSlot stored{};
             stored.live = true;
-            stored.cb   = std::move(upload);
+            stored.cb   = upload;
             for (size_t i = 0; i < m_shaders.size(); ++i)
             {
                 if (!m_shaders[i].live)
@@ -1608,7 +1633,7 @@ namespace
                 return;
             const ShaderSlot& compiled = m_shaders[static_cast<size_t>(shader - 1)];
             GeoSlot&          slot     = m_geometry[static_cast<size_t>(geometry - 1)];
-            if (!compiled.live || !compiled.cb || !slot.live || !slot.vb || !slot.ib || slot.indexCount == 0)
+            if (!compiled.live || !compiled.cb.valid() || !slot.live || !slot.span.valid() || slot.indexCount == 0)
                 return;
 
             ID3D12PipelineState* pso = m_clipOn ? m_psoGradientClip.Get() : m_psoGradient.Get();
@@ -1637,18 +1662,9 @@ namespace
             if (m_white.valid())
                 m_white.bind(m_cmd, 1);
             m_cmd->SetGraphicsRoot32BitConstants(0, 17, constants, 0);
-            m_cmd->SetGraphicsRootConstantBufferView(2, compiled.cb->GetGPUVirtualAddress());
+            m_cmd->SetGraphicsRootConstantBufferView(2, uploadAddress(compiled.cb));
 
-            D3D12_VERTEX_BUFFER_VIEW vbv{};
-            vbv.BufferLocation = slot.vb->GetGPUVirtualAddress();
-            vbv.SizeInBytes    = static_cast<UINT>(slot.vb->GetDesc().Width);
-            vbv.StrideInBytes  = sizeof(GpuVertex);
-            D3D12_INDEX_BUFFER_VIEW ibv{};
-            ibv.BufferLocation = slot.ib->GetGPUVirtualAddress();
-            ibv.SizeInBytes    = slot.indexCount * static_cast<UINT>(sizeof(uint32_t));
-            ibv.Format         = DXGI_FORMAT_R32_UINT;
-            m_cmd->IASetVertexBuffers(0, 1, &vbv);
-            m_cmd->IASetIndexBuffer(&ibv);
+            setGeometryViews(slot);
             m_cmd->DrawIndexedInstanced(slot.indexCount, 1, 0, 0, 0);
         }
 
@@ -1656,7 +1672,7 @@ namespace
         {
             if (!m_renderer || shader == 0 || shader > m_shaders.size())
                 return;
-            releaseShaderSlot(*m_renderer, m_shaders[static_cast<size_t>(shader - 1)]);
+            releaseShaderSlot(m_shaders[static_cast<size_t>(shader - 1)]);
         }
 
         // Box-shadow bakes the current layer inside the scissor into a texture. Top-left stays top-left.
@@ -1861,21 +1877,66 @@ namespace
             return static_cast<Rml::TextureHandle>(m_textures.size());
         }
 
-        static void releaseGeo(Dark::Renderer& renderer, GeoSlot& slot)
+        // The span returns to the pool only after the frames that may draw it have finished.
+        void releaseGeo(GeoSlot& slot)
         {
-            renderer.deferRelease(slot.vb.Get());
-            renderer.deferRelease(slot.ib.Get());
-            slot.vb.Reset();
-            slot.ib.Reset();
-            slot.live       = false;
-            slot.indexCount = 0;
+            if (slot.live)
+                m_upload.retire(slot.span);
+            slot = GeoSlot{};
         }
 
-        static void releaseShaderSlot(Dark::Renderer& renderer, ShaderSlot& slot)
+        void releaseShaderSlot(ShaderSlot& slot)
         {
-            renderer.deferRelease(slot.cb.Get());
-            slot.cb.Reset();
-            slot.live = false;
+            if (slot.live)
+                m_upload.retire(slot.cb);
+            slot = ShaderSlot{};
+        }
+
+        bool reserveUpload(uint64_t bytes, uint64_t align, Dark::Ui::UploadSpan& span, uint8_t*& cpu)
+        {
+            cpu = nullptr;
+            if (!m_renderer || !m_renderer->device())
+                return false;
+            bool fresh = false;
+            if (!m_upload.allocate(bytes, align, span, fresh))
+                return false;
+            if (span.page >= m_uploadPages.size())
+                m_uploadPages.resize(span.page + 1);
+            UploadPage& page = m_uploadPages[span.page];
+            if (fresh)
+            {
+                page     = UploadPage{};
+                page.res = createUploadPage(m_renderer->device(), m_upload.pageBytes(span.page), &page.mapped);
+                if (!page.res || !page.mapped)
+                {
+                    page = UploadPage{};
+                    m_upload.dropPage(span.page);
+                    span = Dark::Ui::UploadSpan{};
+                    return false;
+                }
+                page.gpu = page.res->GetGPUVirtualAddress();
+            }
+            cpu = page.mapped + span.offset;
+            return true;
+        }
+
+        D3D12_GPU_VIRTUAL_ADDRESS uploadAddress(const Dark::Ui::UploadSpan& span) const
+        {
+            return m_uploadPages[span.page].gpu + span.offset;
+        }
+
+        void setGeometryViews(const GeoSlot& slot)
+        {
+            D3D12_VERTEX_BUFFER_VIEW vbv{};
+            vbv.BufferLocation = uploadAddress(slot.span);
+            vbv.SizeInBytes    = slot.vertexBytes;
+            vbv.StrideInBytes  = sizeof(GpuVertex);
+            D3D12_INDEX_BUFFER_VIEW ibv{};
+            ibv.BufferLocation = uploadAddress(slot.span) + slot.vertexBytes;
+            ibv.SizeInBytes    = slot.indexCount * static_cast<UINT>(sizeof(uint32_t));
+            ibv.Format         = DXGI_FORMAT_R32_UINT;
+            m_cmd->IASetVertexBuffers(0, 1, &vbv);
+            m_cmd->IASetIndexBuffer(&ibv);
         }
 
         static void releaseTex(Dark::Renderer& renderer, TexSlot& slot)
@@ -2423,6 +2484,9 @@ namespace
         D3D12_CPU_DESCRIPTOR_HANDLE m_dsvCpu{};
         Dark::Texture2D        m_white;
         std::vector<GeoSlot>   m_geometry;
+        Dark::Ui::UploadPool    m_upload;
+        std::vector<UploadPage> m_uploadPages;
+        std::vector<uint32_t>   m_freedPages;
         std::vector<TexSlot>   m_textures;
         float                  m_projection[16]{};
         float                  m_transform[16]{};
