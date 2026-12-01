@@ -186,7 +186,7 @@ private:
     static float onPlayHeight(void* user, float x, float z);
     static Dark::Terrain::GroundContact onPlayGroundContact(void* user, float x, float z);
 
-    static bool onNetSpawn(Dark::World& world, Dark::Entity e, Dark::NetPrefab prefab, const Dark::TransformComponent& xf, uint32_t colorRgba8, void* user);
+    static bool onNetSpawn(Dark::World& world, Dark::Entity e, Dark::NetPrefab prefab, uint16_t archetypeIndex, const Dark::TransformComponent& xf, uint32_t colorRgba8, void* user);
     static void onNetDespawn(Dark::World& world, Dark::Entity e, Dark::NetId id, void* user);
     static void onNetPeer(const Dark::NetPeerInfo& info, Dark::NetPeerEvent event, void* user);
 

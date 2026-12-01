@@ -121,7 +121,7 @@ namespace Dark
         m_entityToNet[e.id()]  = p.netId;
         rememberPawnPose(p.netId, p.px, p.py, p.pz);
 
-        if (m_spawnFn && !m_spawnFn(world, e, nc.prefab, xf, p.colorRgba8, m_spawnUser))
+        if (m_spawnFn && !m_spawnFn(world, e, nc.prefab, nc.archetypeIndex, xf, p.colorRgba8, m_spawnUser))
         {
             DE_LOG_WARN(LogCategory::Networking, "NetworkSystem: spawn callback rejected NetId {}", p.netId);
             m_netToEntity.erase(p.netId);

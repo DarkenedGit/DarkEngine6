@@ -33,7 +33,10 @@ namespace Dark
     //
     // Spawning into World without satisfying the above produces an invisible replica.
 
-    using NetSpawnFn   = bool (*)(World& world, Entity e, NetPrefab prefab, const TransformComponent& xf, uint32_t colorRgba8, void* user);
+    // archetypeIndex is the Spawn's 1-based index into the session's replication table (0 = the
+    // legacy prefab only). It is unvalidated wire data: resolve it against the client's own table
+    // (resolveNetSpawnArchetype in Network/ArchetypeNet.h) before trusting it.
+    using NetSpawnFn   = bool (*)(World& world, Entity e, NetPrefab prefab, uint16_t archetypeIndex, const TransformComponent& xf, uint32_t colorRgba8, void* user);
     using NetDespawnFn = void (*)(World& world, Entity e, NetId id, void* user);
 
 } // namespace Dark
