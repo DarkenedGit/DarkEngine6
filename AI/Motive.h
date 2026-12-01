@@ -285,7 +285,9 @@ namespace Dark::AI
     // costs one read and one log, not one per guard per tick. Only reloadMotiveTables() retries.
     struct MotiveTables
     {
-        bool               ready = false;
+        bool               ready                 = false;
+        bool               tuningFromFile        = false; // a file has loaded at least once
+        bool               personalitiesFromFile = false;
         MotiveTuning       tuning{};
         PersonalityCatalog personalities{};
     };
@@ -303,8 +305,12 @@ namespace Dark::AI
     // empty catalog gets fallbackPersonalityCatalog().
     void loadMotiveTables(MotiveTables& tables, const std::vector<std::filesystem::path>& roots);
     MotiveTables& motiveTables();
-    // Content hot reload: re-reads both files over the current tables.
+    // Content hot reload: re-reads both files over the current tables from motiveReloadRoots().
     void reloadMotiveTables();
+    // authoringContentRoot() first, then contentRootCandidates(). The Editor's content poll watches
+    // the authoring tree; the exe-adjacent copy only changes on a build.
+    std::vector<std::filesystem::path> motiveReloadRoots();
+    std::vector<std::filesystem::path> motiveReloadRoots(const std::filesystem::path& exeDir, const std::filesystem::path& cwd);
     bool parseMotiveTuning(std::string_view json, MotiveTuning& out, std::string* error);
     bool parsePersonalityCatalog(std::string_view json, PersonalityCatalog& out, std::string* error);
 
