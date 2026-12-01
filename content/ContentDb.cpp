@@ -804,6 +804,8 @@ namespace Dark
             watch(root / "combat" / "statuses.json");
             watch(root / "player" / "loadout.json");
             watch(root / "upgrades.json");
+            watch(root / "ai" / "motives.json");
+            watch(root / "ai" / "personalities.json");
             std::error_code ec;
             const std::filesystem::path items = root / "items";
             if (std::filesystem::is_directory(items, ec) && !ec)
@@ -1033,6 +1035,8 @@ namespace Dark
         resolveBases();
         rebuildIndexes();
         fillOverlays();
+        for (const ContentPackage& package : gDb.packages)
+            watchCatalogFiles(package.root);
         gDb.loaded = true;
         if (err && !gDb.issues.empty())
             err->message = gDb.issues.front().message;

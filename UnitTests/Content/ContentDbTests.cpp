@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -229,4 +230,29 @@ TEST(ContentDb, LaterPackageReplacesAndOmitsAliases)
     std::error_code ec;
     std::filesystem::remove_all(core, ec);
     std::filesystem::remove_all(mod, ec);
+}
+
+TEST(ContentDb, PollWatchesTheMotiveTables)
+{
+    const auto root = tempRoot("darkengine6_content_motive_watch");
+    writeFile(root / "package.json", R"({ "id": "core", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(root / "combat" / "statuses.json", R"({ "statuses": [] })");
+    writeFile(root / "ai" / "motives.json", R"({ "applyOutputs": false })");
+    writeFile(root / "ai" / "personalities.json", R"({ "archetypes": { "guard": {} } })");
+    ASSERT_TRUE(loadContentPackagesForTest({ root }, nullptr));
+    EXPECT_FALSE(pollContentChanges()) << "nothing changed yet";
+
+    for (const char* file : { "motives.json", "personalities.json" })
+    {
+        ASSERT_TRUE(loadContentPackagesForTest({ root }, nullptr));
+        const auto path = root / "ai" / file;
+        std::error_code ec;
+        std::filesystem::last_write_time(path, std::filesystem::last_write_time(path) + std::chrono::seconds(5), ec);
+        ASSERT_FALSE(ec) << ec.message();
+        EXPECT_TRUE(pollContentChanges()) << "an edit to ai/" << file << " must trigger the content reload";
+    }
+
+    resetContentDatabase();
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
 }

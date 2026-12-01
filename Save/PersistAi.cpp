@@ -388,9 +388,7 @@ namespace Dark
 
         void resolveSavedTraits(AI::MotiveComponent& motive)
         {
-            AI::PersonalityCatalog catalog{};
-            AI::loadPersonalityCatalog(catalog);
-            AI::traitsForArchetype(catalog, motive.archetype, motive.traits);
+            AI::traitsForArchetype(AI::motiveTables().personalities, motive.archetype, motive.traits);
             for (int i = 0; i < static_cast<int>(AI::TraitId::Count); ++i)
             {
                 if ((motive.traitOverrideMask & static_cast<uint8_t>(1u << i)) != 0)
