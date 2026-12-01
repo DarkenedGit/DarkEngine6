@@ -438,6 +438,28 @@ TEST(Ssr, BeginCaptureWritesTheOtherSlotAndMakesItTheNextRead)
     EXPECT_EQ(ssr.sceneColorRead(), SsrTarget::SceneColor0);
 }
 
+// addSsrPasses runs the trace only while hasSceneColor() is true: never before the first capture,
+// and not on the frame after a resize, whose recreated captures hold undefined contents.
+TEST(Ssr, SceneColorNeedsACaptureSinceTheLastResize)
+{
+    ComPtr<ID3D12Device> device = TryCreateDevice();
+    if (!device)
+        GTEST_SKIP() << "no D3D12 device (WARP or hardware)";
+
+    Dark::GraphTargets targets;
+    ASSERT_TRUE(targets.init(device.Get(), 128, 64));
+    SsrPipeline ssr;
+    ASSERT_TRUE(ssr.create(targets));
+    EXPECT_FALSE(ssr.hasSceneColor()); // frame 1: the trace takes the disabled path
+    ssr.beginCapture();
+    EXPECT_TRUE(ssr.hasSceneColor()); // frame 2 traces frame 1's capture
+    ASSERT_TRUE(targets.resizeAfterDrain(192, 96));
+    EXPECT_FALSE(ssr.hasSceneColor()); // the recreated captures were never written
+    ssr.beginCapture();
+    EXPECT_TRUE(ssr.hasSceneColor());
+    ssr.release();
+}
+
 TEST(Ssr, GraphTargetNamesAreDistinctAndUncreatedHasNoParams)
 {
     using Dark::SsrTarget;
