@@ -114,7 +114,7 @@ namespace Dark
     using NetPeerFn = void (*)(const NetPeerInfo& info, NetPeerEvent event, void* user);
 
     constexpr uint32_t kNetMagic            = 0x314E4544u;
-    constexpr uint8_t  kNetProtocolVersion  = 2;
+    constexpr uint8_t  kNetProtocolVersion  = 3; // 3: ConnectChallenge cookie before any host state
     constexpr uint8_t  kNetHeaderSize       = 24;
     constexpr uint16_t kNetDefaultPort      = 26160;
     constexpr uint16_t kNetBeaconPort       = 26161;
@@ -127,6 +127,7 @@ namespace Dark
     constexpr uint32_t kNetRecvBudget       = 32;  // accepted datagrams per poll
     constexpr uint32_t kNetRecvReadCap      = 256; // socket reads per poll, accepted or dropped
     constexpr float    kNetRateSlotIdleSec  = 2.0f;
+    constexpr float    kNetCookieSlotSec    = 4.0f; // a cookie is valid for its slot and the next: 4-8 s
     constexpr uint8_t  kNetDisconnectBurst   = 3;
     constexpr uint8_t  kNetDisconnectUser    = 0;
     constexpr uint8_t  kNetDisconnectTimeout = 1;

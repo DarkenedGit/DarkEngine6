@@ -4,6 +4,7 @@
 #include "Network/Protocol.h"
 #include "Network/UdpSocket.h"
 #include "Core/Log.h"
+#include "Core/SecureRandom.h"
 #include "Core/UUID.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
@@ -27,6 +28,13 @@ namespace Dark
         if (!ensureSocket(port))
         {
             DE_LOG_ERROR(LogCategory::Networking, "NetworkSystem: host() bind failed");
+            return false;
+        }
+
+        if (!secureRandomBytes(m_cookieKey, sizeof(m_cookieKey)))
+        {
+            DE_LOG_ERROR(LogCategory::Networking, "NetworkSystem: host() secure RNG failed");
+            closeOwned();
             return false;
         }
 
@@ -78,6 +86,7 @@ namespace Dark
         m_playerId         = UUID{};
         m_localId          = ClientId::Invalid;
         m_sessionToken     = 0;
+        m_joinCookie       = 0;
         m_joinTimeoutAccum = 0.f;
         m_joinRetryAccum   = 0.f;
         m_echoTick         = 0;

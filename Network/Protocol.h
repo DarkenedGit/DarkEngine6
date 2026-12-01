@@ -21,11 +21,13 @@ namespace Dark
         Despawn        = 7,
         Snapshot       = 8,
         PawnState      = 9,
-        Beacon         = 10
+        Beacon           = 10,
+        ConnectChallenge = 11
     };
 
-    constexpr uint32_t kConnectRequestBytes = 52;
-    constexpr uint32_t kConnectAcceptBytes  = 20;
+    constexpr uint32_t kConnectRequestBytes   = 60;
+    constexpr uint32_t kConnectAcceptBytes    = 20;
+    constexpr uint32_t kConnectChallengeBytes = 8; // must stay below kConnectRequestBytes: no amplification
 
     struct ConnectRequestPayload
     {
@@ -34,6 +36,7 @@ namespace Dark
         uint8_t  wantsPawn   = 0;
         uint8_t  sceneMode   = 0;
         uint64_t contentHash = 0;
+        uint64_t cookie      = 0; // 0 = none yet; echo of the last ConnectChallenge
     };
 
     struct ConnectAcceptPayload
@@ -63,14 +66,16 @@ namespace Dark
 
     inline bool writeConnectRequest(PacketWriter& w, const ConnectRequestPayload& p)
     {
-        return w.writeBytes(p.name, 32) && writeU64LE(w, p.playerId) && w.writeU8(p.wantsPawn) && w.writeU8(p.sceneMode) && w.writeU8(0) && w.writeU8(0) && writeU64LE(w, p.contentHash);
+        return w.writeBytes(p.name, 32) && writeU64LE(w, p.playerId) && w.writeU8(p.wantsPawn) && w.writeU8(p.sceneMode) && w.writeU8(0) && w.writeU8(0) && writeU64LE(w, p.contentHash) &&
+               writeU64LE(w, p.cookie);
     }
 
     inline bool readConnectRequest(PacketReader& r, ConnectRequestPayload& p)
     {
         uint8_t pad0 = 0;
         uint8_t pad1 = 0;
-        if (!r.readBytes(p.name, 32) || !readU64LE(r, p.playerId) || !r.readU8(p.wantsPawn) || !r.readU8(p.sceneMode) || !r.readU8(pad0) || !r.readU8(pad1) || !readU64LE(r, p.contentHash))
+        if (!r.readBytes(p.name, 32) || !readU64LE(r, p.playerId) || !r.readU8(p.wantsPawn) || !r.readU8(p.sceneMode) || !r.readU8(pad0) || !r.readU8(pad1) || !readU64LE(r, p.contentHash) ||
+            !readU64LE(r, p.cookie))
             return false;
         p.name[31] = 0;
         return true;
@@ -89,6 +94,16 @@ namespace Dark
             !r.readU8(pad) || !r.readU32(p.serverTick) || !r.readU8(p.sceneMode) || !r.readU8(pad) || !r.readU8(pad) || !r.readU8(pad))
             return false;
         return true;
+    }
+
+    inline bool writeConnectChallenge(PacketWriter& w, uint64_t cookie)
+    {
+        return writeU64LE(w, cookie);
+    }
+
+    inline bool readConnectChallenge(PacketReader& r, uint64_t& cookie)
+    {
+        return readU64LE(r, cookie);
     }
 
     inline void copyNetName(char dst[32], const char* src)

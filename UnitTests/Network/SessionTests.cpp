@@ -56,7 +56,7 @@ namespace
         return seq;
     }
 
-    bool writeConnectRequestDatagram(uint8_t* buf, uint32_t cap, uint32_t& outSize, uint8_t version, uint8_t sceneMode, uint16_t& seq)
+    bool writeConnectRequestDatagram(uint8_t* buf, uint32_t cap, uint32_t& outSize, uint8_t version, uint8_t sceneMode, uint16_t& seq, uint64_t cookie = 0)
     {
         PacketWriter w;
         if (!w.begin(buf, cap))
@@ -74,6 +74,7 @@ namespace
         ConnectRequestPayload p{};
         p.sceneMode = sceneMode;
         p.wantsPawn = 1;
+        p.cookie    = cookie;
         if (!w.writeU8(static_cast<uint8_t>(NetOpcode::ConnectRequest)) || !writeConnectRequest(w, p))
             return false;
         outSize = w.size();
@@ -97,6 +98,42 @@ namespace
             return false;
         outSize = w.size();
         return true;
+    }
+
+    struct Replies
+    {
+        uint32_t             total      = 0; // datagrams that were not beacons
+        uint32_t             accepts    = 0;
+        uint32_t             challenges = 0;
+        uint32_t             largest    = 0; // bytes, largest non-beacon datagram
+        ConnectAcceptPayload lastAccept{};
+        uint64_t             lastCookie = 0;
+    };
+
+    Replies drainReplies(FakeTransport& t)
+    {
+        Replies  out;
+        Address  src{};
+        uint8_t  in[kNetMaxPayload]{};
+        uint32_t got = 0;
+        while (t.recvFrom(src, in, sizeof(in), got))
+        {
+            PacketReader   r;
+            DatagramHeader h{};
+            uint8_t        op = 0;
+            const bool     simple = r.begin(in, got) && readDatagramHeader(r, h) && h.reliableCount == 0 && r.readU8(op);
+            if (simple && op == static_cast<uint8_t>(NetOpcode::Beacon))
+                continue;
+            ++out.total;
+            out.largest = got > out.largest ? got : out.largest;
+            if (!simple)
+                continue;
+            if (op == static_cast<uint8_t>(NetOpcode::ConnectAccept) && readConnectAccept(r, out.lastAccept))
+                ++out.accepts;
+            else if (op == static_cast<uint8_t>(NetOpcode::ConnectChallenge) && readConnectChallenge(r, out.lastCookie))
+                ++out.challenges;
+        }
+        return out;
     }
 
     // Reads every queued datagram; returns how many were not beacons, and the last ConnectAccept seen.
@@ -130,11 +167,22 @@ namespace
         return total;
     }
 
-    bool sendRawConnect(FakeTransport& t, uint16_t& seq)
+    bool sendRawConnect(FakeTransport& t, uint16_t& seq, uint64_t cookie = 0)
     {
         uint8_t  buf[kNetMaxPayload]{};
         uint32_t n = 0;
-        return writeConnectRequestDatagram(buf, sizeof(buf), n, kNetProtocolVersion, 0, seq) && t.sendTo(kHostAddr, buf, n);
+        return writeConnectRequestDatagram(buf, sizeof(buf), n, kNetProtocolVersion, 0, seq, cookie) && t.sendTo(kHostAddr, buf, n);
+    }
+
+    // Cookieless request, read the ConnectChallenge, then send the request that echoes it.
+    // Leaves the host's ConnectAccept queued on t after the next host.poll().
+    bool sendCookiedConnect(FakeTransport& t, NetworkSystem& host, World& w, uint16_t& seq)
+    {
+        if (!sendRawConnect(t, seq))
+            return false;
+        host.poll(w, 0.f);
+        const Replies r = drainReplies(t);
+        return r.challenges == 1 && r.lastCookie != 0 && sendRawConnect(t, seq, r.lastCookie);
     }
 
     struct PeerLog
@@ -518,7 +566,7 @@ TEST(SessionSecurity, UnverifiedConnectRequestGetsOnlyAccept)
     ASSERT_TRUE(host.registerEntity(w, e, NetPrefab::Cube));
 
     uint16_t seq = 0;
-    ASSERT_TRUE(sendRawConnect(tSpoof, seq));
+    ASSERT_TRUE(sendCookiedConnect(tSpoof, host, w, seq));
     for (int i = 0; i < 10; ++i)
     {
         host.poll(w, 0.1f);
@@ -548,7 +596,7 @@ TEST(SessionSecurity, TokenEchoAdmitsPeer)
     World w;
     ASSERT_TRUE(host.host());
     uint16_t seq = 0;
-    ASSERT_TRUE(sendRawConnect(tRaw, seq));
+    ASSERT_TRUE(sendCookiedConnect(tRaw, host, w, seq));
     host.poll(w, 0.f);
     ConnectAcceptPayload acc{};
     uint32_t             accepts = 0;
@@ -582,23 +630,32 @@ TEST(SessionSecurity, RepeatedConnectRequestsDoNotKeepPendingPeerAlive)
     World w;
     ASSERT_TRUE(host.host());
 
-    // kNetMaxClients - 1 spoofed sources re-send a ConnectRequest every 0.5 s until just before
+    // kNetMaxClients - 1 sources re-send a ConnectRequest every 0.5 s until just before
     // kNetJoinTimeoutSec, then stop. Without a token echo they must expire kNetJoinTimeoutSec
     // after the first request, not after the last.
     std::vector<std::unique_ptr<FakeTransport>> spoofs;
     std::vector<uint16_t>                       seqs(kNetMaxClients - 1, 0);
     for (uint32_t i = 0; i < kNetMaxClients - 1; ++i)
         spoofs.push_back(std::make_unique<FakeTransport>(hub, makeAddr(10, 0, 1, static_cast<uint8_t>(i + 1), 5000)));
+    // Each source reads its cookie once (it can receive), then never echoes the token.
+    std::vector<uint64_t> cookies(kNetMaxClients - 1, 0);
+    for (uint32_t i = 0; i < spoofs.size(); ++i)
+    {
+        ASSERT_TRUE(sendRawConnect(*spoofs[i], seqs[i]));
+        host.poll(w, 0.f);
+        cookies[i] = drainReplies(*spoofs[i]).lastCookie;
+        ASSERT_NE(cookies[i], 0u);
+    }
     const int steps = static_cast<int>(kNetJoinTimeoutSec / 0.5f) - 1;
     for (int step = 0; step < steps; ++step)
     {
         for (uint32_t i = 0; i < spoofs.size(); ++i)
-            ASSERT_TRUE(sendRawConnect(*spoofs[i], seqs[i]));
+            ASSERT_TRUE(sendRawConnect(*spoofs[i], seqs[i], cookies[i]));
         host.poll(w, 0.5f);
         host.flush(w, 0.f);
     }
     spoofs.clear();
-    // First request arrived at 0.5 s; step just past 0.5 s + kNetJoinTimeoutSec.
+    // First cookie request arrived at 0.5 s; step just past 0.5 s + kNetJoinTimeoutSec.
     host.poll(w, 0.5f + kNetJoinTimeoutSec - 0.5f * static_cast<float>(steps) + 0.1f);
 
     FakeTransport tClient(hub, kClientAddr);
@@ -626,6 +683,10 @@ TEST(SessionSecurity, AcceptHeldPastPeerTimeoutStillJoins)
     World w;
     ASSERT_TRUE(host.host());
     ASSERT_TRUE(client.join(kHostAddr));
+    // Let the ConnectChallenge through; the client answers it with a cookie ConnectRequest.
+    host.poll(w, 0.f);
+    host.flush(w, 0.f);
+    client.poll(w, 0.f);
 
     // Every host datagram is withheld until just past kNetPeerTimeoutSec; the client keeps retrying.
     std::vector<std::vector<uint8_t>> held;
@@ -671,8 +732,8 @@ TEST(SessionSecurity, PeersGetDistinctTokens)
     ASSERT_TRUE(host.host());
     uint16_t seqA = 0;
     uint16_t seqB = 0;
-    ASSERT_TRUE(sendRawConnect(tA, seqA));
-    ASSERT_TRUE(sendRawConnect(tB, seqB));
+    ASSERT_TRUE(sendCookiedConnect(tA, host, w, seqA));
+    ASSERT_TRUE(sendCookiedConnect(tB, host, w, seqB));
     host.poll(w, 0.f);
 
     ConnectAcceptPayload a{};
@@ -706,7 +767,7 @@ TEST(SessionSecurity, SpoofedDisconnectWithAnotherPeersTokenIsDropped)
 
     // The attacker completes its own join, so it knows a valid token.
     uint16_t seq = 0;
-    ASSERT_TRUE(sendRawConnect(tAttacker, seq));
+    ASSERT_TRUE(sendCookiedConnect(tAttacker, host, w, seq));
     host.poll(w, 0.f);
     ConnectAcceptPayload acc{};
     uint32_t             accepts = 0;
@@ -788,8 +849,235 @@ TEST(SessionSecurity, RateLimitedDatagramsDoNotSpendRecvBudget)
     ASSERT_TRUE(sendRawConnect(tRaw, seq));
     host.poll(w, 0.f);
 
-    ConnectAcceptPayload acc{};
-    uint32_t             accepts = 0;
-    drainAccepts(tRaw, acc, accepts);
-    EXPECT_EQ(accepts, 1u) << "a real ConnectRequest behind rate-dropped junk is handled the same poll";
+    EXPECT_EQ(drainReplies(tRaw).challenges, 1u) << "a real ConnectRequest behind rate-dropped junk is handled the same poll";
+}
+
+TEST(Protocol, ConnectRequestCarriesCookieAndChallengeIsSmaller)
+{
+    EXPECT_EQ(kNetProtocolVersion, 3);
+    static_assert(kConnectChallengeBytes < kConnectRequestBytes, "a challenge must never be larger than the request");
+
+    ConnectRequestPayload req{};
+    req.cookie = 0x0102030405060708ull;
+    uint8_t      buf[kConnectRequestBytes];
+    PacketWriter w;
+    ASSERT_TRUE(w.begin(buf, sizeof(buf)));
+    ASSERT_TRUE(writeConnectRequest(w, req));
+    EXPECT_EQ(w.size(), kConnectRequestBytes);
+    PacketReader          r;
+    ConnectRequestPayload out{};
+    ASSERT_TRUE(r.begin(buf, w.size()));
+    ASSERT_TRUE(readConnectRequest(r, out));
+    EXPECT_EQ(out.cookie, req.cookie);
+}
+
+TEST(SessionCookie, CookielessRequestGetsSmallChallengeAndNoState)
+{
+    PeerLog       log; // outlives host: ~NetworkSystem fires Left callbacks
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    FakeTransport tSpoof(hub, makeAddr(10, 0, 0, 9, 4000));
+    NetworkSystem host;
+    host.setTransport(&tHost);
+    host.setPeerCallback(peerCb, &log);
+
+    World  w;
+    Entity e = w.createEntity();
+    ASSERT_TRUE(host.host());
+    ASSERT_TRUE(host.registerEntity(w, e, NetPrefab::Cube));
+
+    uint8_t  buf[kNetMaxPayload]{};
+    uint32_t requestSize = 0;
+    uint16_t seq         = 0;
+    ASSERT_TRUE(writeConnectRequestDatagram(buf, sizeof(buf), requestSize, kNetProtocolVersion, 0, seq));
+    ASSERT_TRUE(tSpoof.sendTo(kHostAddr, buf, requestSize));
+    for (int i = 0; i < 10; ++i)
+    {
+        host.poll(w, 0.1f);
+        host.flush(w, 0.1f);
+    }
+
+    const Replies r = drainReplies(tSpoof);
+    EXPECT_EQ(r.total, 1u);
+    EXPECT_EQ(r.challenges, 1u);
+    EXPECT_EQ(r.accepts, 0u) << "no client id or token before the cookie echo";
+    EXPECT_LT(r.largest, requestSize) << "reply to an unverified source must be smaller than its request";
+    EXPECT_TRUE(log.events.empty());
+    EXPECT_EQ(host.peerCount(), 0u);
+}
+
+TEST(SessionCookie, SpoofedRequestsCannotFillTheLobby)
+{
+    PeerLog       log; // outlives host: ~NetworkSystem fires Left callbacks
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    NetworkSystem host;
+    host.setTransport(&tHost);
+    host.setPeerCallback(peerCb, &log);
+
+    World w;
+    ASSERT_TRUE(host.host());
+
+    // One more spoofed source than there are remote slots; they never read their replies.
+    std::vector<std::unique_ptr<FakeTransport>> spoofs;
+    std::vector<uint16_t>                       seqs(kNetMaxClients, 0);
+    for (uint32_t i = 0; i < kNetMaxClients; ++i)
+        spoofs.push_back(std::make_unique<FakeTransport>(hub, makeAddr(10, 0, 1, static_cast<uint8_t>(i + 1), 5000)));
+    auto spoofAll = [&]
+    {
+        for (uint32_t i = 0; i < spoofs.size(); ++i)
+            sendRawConnect(*spoofs[i], seqs[i]);
+    };
+    spoofAll();
+    host.poll(w, 0.f);
+
+    FakeTransport tClient(hub, kClientAddr);
+    NetworkSystem client;
+    client.setTransport(&tClient);
+    ASSERT_TRUE(client.join(kHostAddr));
+    for (int i = 0; i < 8; ++i)
+    {
+        spoofAll();
+        pump(host, client, w, 0.f, 1);
+    }
+    EXPECT_EQ(client.role(), NetRole::Client);
+    EXPECT_EQ(host.peerCount(), 1u);
+    ASSERT_EQ(log.events.size(), 1u);
+}
+
+TEST(SessionCookie, CookieIsBoundToTheSourceAddress)
+{
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    FakeTransport tA(hub, makeAddr(10, 0, 0, 7, 4000));
+    FakeTransport tB(hub, makeAddr(10, 0, 0, 7, 4001));
+    NetworkSystem host;
+    host.setTransport(&tHost);
+
+    World w;
+    ASSERT_TRUE(host.host());
+    uint16_t seq = 0;
+    ASSERT_TRUE(sendRawConnect(tA, seq));
+    host.poll(w, 0.f);
+    const uint64_t cookieA = drainReplies(tA).lastCookie;
+    ASSERT_NE(cookieA, 0u);
+
+    ASSERT_TRUE(sendRawConnect(tB, seq, cookieA));
+    host.poll(w, 0.f);
+    const Replies r = drainReplies(tB);
+    EXPECT_EQ(r.accepts, 0u);
+    EXPECT_EQ(r.challenges, 1u);
+    EXPECT_NE(r.lastCookie, cookieA);
+    EXPECT_EQ(host.peerCount(), 0u);
+}
+
+TEST(SessionCookie, ForgedCookieIsChallenged)
+{
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    FakeTransport tRaw(hub, makeAddr(10, 0, 0, 9, 4000));
+    NetworkSystem host;
+    host.setTransport(&tHost);
+
+    World w;
+    ASSERT_TRUE(host.host());
+    uint16_t seq = 0;
+    ASSERT_TRUE(sendRawConnect(tRaw, seq, 0x0123456789ABCDEFull));
+    host.poll(w, 0.f);
+    const Replies r = drainReplies(tRaw);
+    EXPECT_EQ(r.accepts, 0u);
+    EXPECT_EQ(r.challenges, 1u);
+}
+
+TEST(SessionCookie, CookieLastsOneMoreSlotThenExpires)
+{
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    FakeTransport tFresh(hub, makeAddr(10, 0, 0, 7, 4000));
+    FakeTransport tStale(hub, makeAddr(10, 0, 0, 8, 4000));
+    NetworkSystem host;
+    host.setTransport(&tHost);
+
+    World w;
+    ASSERT_TRUE(host.host());
+    uint16_t seq = 0;
+    ASSERT_TRUE(sendRawConnect(tFresh, seq));
+    ASSERT_TRUE(sendRawConnect(tStale, seq));
+    host.poll(w, 0.f);
+    const uint64_t fresh = drainReplies(tFresh).lastCookie;
+    const uint64_t stale = drainReplies(tStale).lastCookie;
+    ASSERT_NE(fresh, 0u);
+    ASSERT_NE(stale, 0u);
+
+    host.poll(w, kNetCookieSlotSec + 0.1f);
+    ASSERT_TRUE(sendRawConnect(tFresh, seq, fresh));
+    host.poll(w, 0.f);
+    EXPECT_EQ(drainReplies(tFresh).accepts, 1u) << "previous slot's cookie is still valid";
+
+    host.poll(w, kNetCookieSlotSec);
+    ASSERT_TRUE(sendRawConnect(tStale, seq, stale));
+    host.poll(w, 0.f);
+    const Replies r = drainReplies(tStale);
+    EXPECT_EQ(r.accepts, 0u) << "a cookie two slots old is expired";
+    EXPECT_EQ(r.challenges, 1u);
+}
+
+TEST(SessionCookie, NewHostSessionUsesNewKey)
+{
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    FakeTransport tRaw(hub, makeAddr(10, 0, 0, 9, 4000));
+    NetworkSystem host;
+    host.setTransport(&tHost);
+
+    World w;
+    ASSERT_TRUE(host.host());
+    uint16_t seq = 0;
+    ASSERT_TRUE(sendRawConnect(tRaw, seq));
+    host.poll(w, 0.f);
+    const uint64_t first = drainReplies(tRaw).lastCookie;
+    ASSERT_NE(first, 0u);
+
+    host.disconnect();
+    ASSERT_TRUE(host.host());
+    ASSERT_TRUE(sendRawConnect(tRaw, seq, first));
+    host.poll(w, 0.f);
+    const Replies r = drainReplies(tRaw);
+    EXPECT_EQ(r.accepts, 0u);
+    EXPECT_EQ(r.challenges, 1u);
+    EXPECT_NE(r.lastCookie, first);
+}
+
+TEST(SessionCookie, Version2RequestIsRejected)
+{
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    FakeTransport tOld(hub, makeAddr(10, 0, 0, 9, 4000));
+    NetworkSystem host;
+    host.setTransport(&tHost);
+
+    World w;
+    ASSERT_TRUE(host.host());
+    uint8_t  buf[kNetMaxPayload]{};
+    uint32_t n   = 0;
+    uint16_t seq = 0;
+    ASSERT_TRUE(writeConnectRequestDatagram(buf, sizeof(buf), n, 2, 0, seq));
+    ASSERT_TRUE(tOld.sendTo(kHostAddr, buf, n));
+    host.poll(w, 0.f);
+    EXPECT_EQ(host.peerCount(), 0u);
+
+    Address  src{};
+    uint8_t  in[kNetMaxPayload]{};
+    uint32_t got = 0;
+    ASSERT_TRUE(tOld.recvFrom(src, in, sizeof(in), got));
+    PacketReader   r;
+    DatagramHeader h{};
+    uint8_t        op     = 0;
+    uint8_t        reason = 0;
+    ASSERT_TRUE(r.begin(in, got));
+    ASSERT_TRUE(readDatagramHeader(r, h));
+    ASSERT_TRUE(r.readU8(op));
+    ASSERT_TRUE(r.readU8(reason));
+    EXPECT_EQ(op, static_cast<uint8_t>(NetOpcode::ConnectReject));
+    EXPECT_EQ(reason, static_cast<uint8_t>(ConnectRejectReason::Version));
 }

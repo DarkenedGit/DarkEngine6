@@ -149,6 +149,8 @@ namespace Dark
         m_peers.clear();
         m_rates.clear();
         m_sessionToken     = 0;
+        m_joinCookie       = 0;
+        std::memset(m_cookieKey, 0, sizeof(m_cookieKey));
         m_serverTick       = 0;
         m_echoTick         = 0;
         m_joinTimeoutAccum = 0.f;
