@@ -1,6 +1,7 @@
 #include "Audio/WavFile.h"
 #include "Core/Log.h"
 
+#include <cstdint>
 #include <cstring>
 #include <fstream>
 
@@ -27,6 +28,13 @@ namespace Dark::Audio
             DE_LOG_ERROR(LogCategory::Audio, "Wav: cannot open '{}'", path.string());
             return false;
         }
+
+        // Chunk sizes come from the file: check them against the bytes on disk before allocating.
+        f.seekg(0, std::ios::end);
+        const std::streamoff fileBytes = f.tellg();
+        f.seekg(0, std::ios::beg);
+        if (fileBytes < 0 || !f)
+            return false;
 
         char riff[4]{};
         uint32_t riffSize = 0;
@@ -74,6 +82,12 @@ namespace Dark::Audio
             }
             else if (std::memcmp(id, "data", 4) == 0)
             {
+                const std::streamoff at = f.tellg();
+                if (at < 0 || static_cast<uint64_t>(size) > static_cast<uint64_t>(fileBytes - at))
+                {
+                    DE_LOG_ERROR(LogCategory::Audio, "Wav: data chunk of {} bytes runs past the end of '{}'", size, path.string());
+                    return false;
+                }
                 dataBytes.resize(size);
                 if (size > 0 && !readExact(f, dataBytes.data(), static_cast<std::streamsize>(size)))
                     return false;

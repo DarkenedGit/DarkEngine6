@@ -47,11 +47,14 @@ namespace Dark
             UINT h = 0;
             if (FailedHr(converter->GetSize(&w, &h), "WIC GetSize"))
                 return false;
-            if (w == 0 || h == 0)
+            uint32_t rowPitch = 0;
+            uint64_t bytes    = 0;
+            if (!imageDecodeSizeAllowed(w, h, 4u, rowPitch, bytes))
+            {
+                DE_LOG_ERROR("Image: dimensions {}x{} are empty or over the cap ({} per side, {} bytes)", w, h, kMaxImageSide, kMaxImageDecodeBytes);
                 return false;
-            const uint32_t rowPitch = w * 4u;
-            const size_t   bytes    = static_cast<size_t>(rowPitch) * static_cast<size_t>(h);
-            outPixels.resize(bytes);
+            }
+            outPixels.resize(static_cast<size_t>(bytes));
             if (FailedHr(converter->CopyPixels(nullptr, rowPitch, static_cast<UINT>(bytes), outPixels.data()), "WIC CopyPixels"))
                 return false;
             outWidth    = w;
