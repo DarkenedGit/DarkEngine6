@@ -97,7 +97,7 @@ namespace Dark
             bool               wantsPawn        = false;
             // Host: false until a datagram echoes this peer's token. Unverified peers get only
             // ConnectAccept: no spawns, no Joined event, no snapshots, and ConnectRequest never
-            // refreshes lastRecvSec, so they expire after kNetPeerTimeoutSec.
+            // refreshes lastRecvSec, so they expire kNetJoinTimeoutSec after the first request.
             bool               tokenSeen        = false;
             ReliabilityChannel channel;
             float              lastRecvSec      = 0.f;

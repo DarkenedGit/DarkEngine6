@@ -195,8 +195,9 @@ namespace Dark
             return;
         }
 
-        // ConnectRequest carries no token, so it never refreshes lastRecvSec. A lost Accept is
-        // covered by the client's 10 Hz request retry: one Accept per request, no host-side timer.
+        // ConnectRequest carries no token, so it never refreshes lastRecvSec. Until the pending
+        // peer expires (kNetJoinTimeoutSec after the first request), each retry gets one Accept
+        // with the same token: one reply per request, no host-side timer.
         if (parsed.hasUnreliable && parsed.opcode == static_cast<uint8_t>(NetOpcode::ConnectRequest) && m_role == NetRole::Host)
         {
             if (!peer.tokenSeen)
@@ -304,9 +305,14 @@ namespace Dark
             Peer* p = m_peers[static_cast<size_t>(i)].get();
             if (!p)
                 continue;
-            if ((m_now - p->lastRecvSec) < kNetPeerTimeoutSec)
+            // A pending peer keeps its token for the client's whole join window: the client
+            // commits to the first Accept it reads and stops retrying, so dropping the slot
+            // sooner can leave it holding a token the host no longer has.
+            const bool  pending = m_role == NetRole::Host && !p->tokenSeen;
+            const float limit   = pending ? kNetJoinTimeoutSec : kNetPeerTimeoutSec;
+            if ((m_now - p->lastRecvSec) < limit)
                 continue;
-            if (m_role == NetRole::Host && !p->tokenSeen)
+            if (pending)
             {
                 // Never verified: no Left event and no Disconnect burst to a possibly spoofed address.
                 dropPeer(*p, false, false, kNetDisconnectTimeout);

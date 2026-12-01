@@ -582,13 +582,15 @@ TEST(SessionSecurity, RepeatedConnectRequestsDoNotKeepPendingPeerAlive)
     World w;
     ASSERT_TRUE(host.host());
 
-    // kNetMaxClients - 1 spoofed sources re-send a ConnectRequest every 0.5 s for 2 s, then stop.
-    // Without a token echo they must expire kNetPeerTimeoutSec after the first request.
+    // kNetMaxClients - 1 spoofed sources re-send a ConnectRequest every 0.5 s until just before
+    // kNetJoinTimeoutSec, then stop. Without a token echo they must expire kNetJoinTimeoutSec
+    // after the first request, not after the last.
     std::vector<std::unique_ptr<FakeTransport>> spoofs;
     std::vector<uint16_t>                       seqs(kNetMaxClients - 1, 0);
     for (uint32_t i = 0; i < kNetMaxClients - 1; ++i)
         spoofs.push_back(std::make_unique<FakeTransport>(hub, makeAddr(10, 0, 1, static_cast<uint8_t>(i + 1), 5000)));
-    for (int step = 0; step < 4; ++step)
+    const int steps = static_cast<int>(kNetJoinTimeoutSec / 0.5f) - 1;
+    for (int step = 0; step < steps; ++step)
     {
         for (uint32_t i = 0; i < spoofs.size(); ++i)
             ASSERT_TRUE(sendRawConnect(*spoofs[i], seqs[i]));
@@ -596,7 +598,8 @@ TEST(SessionSecurity, RepeatedConnectRequestsDoNotKeepPendingPeerAlive)
         host.flush(w, 0.f);
     }
     spoofs.clear();
-    host.poll(w, 0.6f);
+    // First request arrived at 0.5 s; step just past 0.5 s + kNetJoinTimeoutSec.
+    host.poll(w, 0.5f + kNetJoinTimeoutSec - 0.5f * static_cast<float>(steps) + 0.1f);
 
     FakeTransport tClient(hub, kClientAddr);
     NetworkSystem client;
@@ -606,6 +609,52 @@ TEST(SessionSecurity, RepeatedConnectRequestsDoNotKeepPendingPeerAlive)
     EXPECT_EQ(client.role(), NetRole::Client);
     EXPECT_EQ(host.peerCount(), 1u);
     ASSERT_EQ(log.events.size(), 1u);
+}
+
+TEST(SessionSecurity, AcceptHeldPastPeerTimeoutStillJoins)
+{
+    PeerLog       log; // outlives host: ~NetworkSystem fires Left callbacks
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    FakeTransport tClient(hub, kClientAddr);
+    NetworkSystem host;
+    NetworkSystem client;
+    host.setTransport(&tHost);
+    client.setTransport(&tClient);
+    host.setPeerCallback(peerCb, &log);
+
+    World w;
+    ASSERT_TRUE(host.host());
+    ASSERT_TRUE(client.join(kHostAddr));
+
+    // Every host datagram is withheld until just past kNetPeerTimeoutSec; the client keeps retrying.
+    std::vector<std::vector<uint8_t>> held;
+    const int steps = static_cast<int>((kNetPeerTimeoutSec + 0.3f) / 0.1f);
+    for (int i = 0; i < steps; ++i)
+    {
+        client.poll(w, 0.1f);
+        client.flush(w, 0.1f);
+        host.poll(w, 0.1f);
+        host.flush(w, 0.1f);
+        Address  src{};
+        uint8_t  in[kNetMaxPayload]{};
+        uint32_t got = 0;
+        while (tClient.recvFrom(src, in, sizeof(in), got))
+            held.emplace_back(in, in + got);
+    }
+    ASSERT_GE(held.size(), 2u);
+    ASSERT_EQ(client.role(), NetRole::Joining);
+
+    // The oldest Accept lands first, then the newest.
+    hub.send(kHostAddr, kClientAddr, held.front().data(), static_cast<uint32_t>(held.front().size()));
+    hub.send(kHostAddr, kClientAddr, held.back().data(), static_cast<uint32_t>(held.back().size()));
+    pump(host, client, w, 0.1f, 30);
+
+    EXPECT_EQ(client.role(), NetRole::Client);
+    EXPECT_EQ(host.peerCount(), 1u);
+    EXPECT_TRUE(host.isConnected(client.localClientId()));
+    ASSERT_FALSE(log.events.empty());
+    EXPECT_EQ(log.events.front(), NetPeerEvent::Joined);
 }
 
 TEST(SessionSecurity, PeersGetDistinctTokens)
