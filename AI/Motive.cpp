@@ -271,9 +271,9 @@ namespace Dark::AI
             DE_LOG_WARN(LogCategory::AI, "{}", message);
         }
 
-        std::filesystem::path findContentFile(const char* relative)
+        std::filesystem::path findContentFile(const std::vector<std::filesystem::path>& roots, const char* relative)
         {
-            for (const std::filesystem::path& root : contentRootCandidates())
+            for (const std::filesystem::path& root : roots)
             {
                 if (root.empty())
                     continue;
@@ -469,7 +469,12 @@ namespace Dark::AI
 
     bool loadMotiveTuning(MotiveTuning& inout)
     {
-        const std::filesystem::path path = findContentFile("ai/motives.json");
+        return loadMotiveTuning(inout, contentRootCandidates());
+    }
+
+    bool loadMotiveTuning(MotiveTuning& inout, const std::vector<std::filesystem::path>& roots)
+    {
+        const std::filesystem::path path = findContentFile(roots, "ai/motives.json");
         if (path.empty())
         {
             static bool warned = false;
@@ -491,7 +496,12 @@ namespace Dark::AI
 
     bool loadPersonalityCatalog(PersonalityCatalog& inout)
     {
-        const std::filesystem::path path = findContentFile("ai/personalities.json");
+        return loadPersonalityCatalog(inout, contentRootCandidates());
+    }
+
+    bool loadPersonalityCatalog(PersonalityCatalog& inout, const std::vector<std::filesystem::path>& roots)
+    {
+        const std::filesystem::path path = findContentFile(roots, "ai/personalities.json");
         if (path.empty())
         {
             static bool warned = false;
@@ -513,16 +523,26 @@ namespace Dark::AI
         return true;
     }
 
+    void loadMotiveTables(MotiveTables& tables, const std::vector<std::filesystem::path>& roots)
+    {
+        loadMotiveTuning(tables.tuning, roots);
+        if (!loadPersonalityCatalog(tables.personalities, roots) && tables.personalities.count == 0)
+            tables.personalities = fallbackPersonalityCatalog();
+        tables.ready = true;
+    }
+
     MotiveTables& motiveTables()
     {
         static MotiveTables tables;
         if (!tables.ready)
-        {
-            const bool tuningOk = loadMotiveTuning(tables.tuning);
-            const bool peopleOk = loadPersonalityCatalog(tables.personalities);
-            tables.ready        = tuningOk && peopleOk;
-        }
+            loadMotiveTables(tables, contentRootCandidates());
         return tables;
+    }
+
+    void reloadMotiveTables()
+    {
+        MotiveTables& tables = motiveTables();
+        loadMotiveTables(tables, contentRootCandidates());
     }
 
     bool traitsForArchetype(const PersonalityCatalog& catalog, std::string_view name, TraitVector& out)

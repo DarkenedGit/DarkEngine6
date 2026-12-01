@@ -1,4 +1,5 @@
 #include "EditorApp.h"
+#include "AI/Motive.h"
 
 #include "Combat/StatusDef.h"
 #include "Content/ContentDb.h"
@@ -535,6 +536,7 @@ void EditorApp::handleEditorCommands(float dt)
             {
                 reloadItemCatalog();
                 Combat::reloadStatusCatalog();
+                AI::reloadMotiveTables();
                 network().setContentHash(contentSetHash());
                 DE_LOG_INFO("Editor: content reloaded");
             }
