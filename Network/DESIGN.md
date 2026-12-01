@@ -121,7 +121,7 @@ The engine already has a world, transforms, an editor that mutates a scene, and 
 | K6 | **`NetworkSystem` lives on `Application`**, idle when `Idle` | Same pattern as `AudioSystem`. Sandbox, Sandbox2D, and Editor all host/join. Idle remains a no-op. **Never calls `Renderer`.** |
 | K7 | **Winsock isolated.** Public headers do **not** include `<WinSock2.h>`. `UdpSocket` stores `SOCKET` as `uintptr_t` | `WIN32_LEAN_AND_MEAN` is a public DarkEngine define; `Window.cpp` includes `<Windows.h>`. Link `ws2_32` **PRIVATE** on the static lib. |
 | K8 | **Test-owned `FakeHub`**, not thread-local queues | UnitTests are single-threaded. One hub, N `FakeTransport`s, explicit `register`/`close`. |
-| K9 | **No auth on LAN v1**, but mandatory size/rate/token/opcode checks | “No password” ≠ “trust any datagram.” Per-source **200 pkt/s** is required, not optional. `connToken` is UUID-low-32 — **not** crypto. |
+| K9 | **No auth on LAN v1**, but mandatory size/rate/token/opcode checks | “No password” ≠ “trust any datagram.” Per-source **200 pkt/s** is required, not optional. Each peer gets its own `connToken` from `BCryptGenRandom` (`Core/SecureRandom`); it is sent in clear, so it stops off-path spoofing only. |
 | K10 | **Net tick 20 Hz, sim ~60 Hz, payload cap 1200 B, 2–8 players, ≤32 replicated entities** | Snapshot of 32 uncompressed poses fits in one datagram (see Quantify). `registerEntity` fails at the cap. |
 | K11 | **Client interpolation in tick units, writeback in `flush`** | If fewer than two snapshots for that `NetId`, snap to latest. Else sample `latestRecvTick - kNetInterpDelayTicks` using **`int32_t` tick delta** (same wrap rule as seq). Missing older slot → hold latest. No extrapolation. Skip `owner == local`. `serverTick` starts at **0** in `ConnectAccept`. |
 | K12 | **Opt-in `NetworkedComponent`** | Cameras, terrain, lights stay local. |
@@ -202,7 +202,8 @@ stateDiagram-v2
 - `host()` / `join()` while not `Idle` return `false` and log. Caller must `disconnect()` first.
 - `join(const Address& server)` binds an ephemeral UDP port, sends the first `ConnectRequest`, sets `Joining`, starts an internal 5 s timer. Returns **bind success only**.
 - `poll(world, dt)` in `Joining`: retries `ConnectRequest` at **10 Hz**, accumulates `dt` toward 5 s, transitions to `Client` on Accept or `Idle` on timeout/Reject (`DE_LOG_ERROR`).
-- `ConnectAccept` is retried by the host at **10 Hz for 5 s** or until the first packet with the new `connToken` arrives (mirrors the client retry).
+- The host answers each `ConnectRequest` from a pending peer with one `ConnectAccept`; there is no host-side retry timer (the client's 10 Hz request retry covers a lost Accept, and one reply per request means no amplification).
+- A peer is **pending** until a datagram carries its `connToken`. Pending peers get only `ConnectAccept`: no Spawns, no Snapshots, no `Joined` event, and `ConnectRequest` does not refresh their timeout, so they expire after the 2 s peer timeout without a `Left` event or `Disconnect` burst. The first tokenized datagram admits the peer: join Spawns are queued and `Joined` fires.
 - UI: Sandbox logs role changes. Editor Network menu shows `Idle` / `Joining…` / `Host (n peers)` / `Client`.
 
 ### Module layout (`Network/`)
@@ -399,7 +400,7 @@ Because `kNetMaxReplicated = 32`, a full Snapshot is 1057 B and always fits in a
 **Connect (unreliable, no token yet):**
 
 - Client: `ConnectRequest` at 10 Hz for 5 s (`Joining`).
-- Host: `ConnectAccept` at 10 Hz for 5 s or until a tokenized packet. `ConnectReject` once (Full / Version / Mode). Unknown sources never get a large reply.
+- Host: one `ConnectAccept` per `ConnectRequest` until a tokenized packet admits the peer. `ConnectReject` once (Full / Version / Mode). Unknown and pending sources never get a large reply.
 
 ### Session model
 
@@ -413,7 +414,7 @@ No `Busy` reason: if the process is not `Host`, **ignore** `ConnectRequest` (no 
 
 - Max peers: **8** total (`kNetMaxClients = 8`).
 - Default port: **26160**.
-- `host(uint16_t port = 26160)`: `Idle` only; role=`Host`; local `ClientId::Host`; `connToken` = low 32 bits of a new `UUID` (**LAN uniqueness, not crypto**); assign `NetId`s to Idle-registered entities. **If `m_transport == nullptr`:** construct owned `UdpSocket`, `NetSockets::startup`, bind `INADDR_ANY:port`. **If a transport is injected:** do **not** construct `UdpSocket`, do **not** call `NetSockets::startup`, **ignore `port`**, succeed immediately, `boundAddress()` = `m_transport->localAddress()` (tests use e.g. `10.0.0.1:26160`).
+- `host(uint16_t port = 26160)`: `Idle` only; role=`Host`; local `ClientId::Host`; no session-wide token (each remote gets its own `connToken` at `ConnectRequest`); assign `NetId`s to Idle-registered entities. **If `m_transport == nullptr`:** construct owned `UdpSocket`, `NetSockets::startup`, bind `INADDR_ANY:port`. **If a transport is injected:** do **not** construct `UdpSocket`, do **not** call `NetSockets::startup`, **ignore `port`**, succeed immediately, `boundAddress()` = `m_transport->localAddress()` (tests use e.g. `10.0.0.1:26160`).
 - `join(const Address&)`: `Idle` only; send first `ConnectRequest`; role=`Joining`. **If `m_transport == nullptr`:** bind ephemeral UDP. **If injected:** skip bind / `WSAStartup`; client `boundAddress()` is the fake’s address (e.g. `10.0.0.2:0`); packets go to `server` via the hub.
 - `disconnect()`: send `Disconnect` **3×** (unreliable), then close, run despawn callbacks for **remote-mapped** entities, `destroyEntity` them, clear maps, role=`Idle`. Host continues if it disconnected one peer (per-peer close), or goes Idle if it stopped hosting.
 - Peer timeout: **2 s** of `dt` without a datagram from that address. Frozen frames **reset** `dt` to 1/60 rather than dumping 0.25 s, so a hung process does **not** fast-forward its own timers; the **other** process still ticks and will drop the hung peer.
@@ -921,7 +922,7 @@ Today gameplay is **not** ECS: `m_platforms` / `m_coins` / `m_player` + Box2D (`
 | Client upload (PawnState ~40 B × 20 Hz) | **~0.8 KB/s** | |
 | Connect timeout | **5 s** of `dt` in `Joining` | 10 Hz retries |
 | Peer timeout | **2 s** of `dt` | |
-| Recv budget / frame | **32 datagrams** | |
+| Recv budget / frame | **32 accepted datagrams**, at most 256 reads | rate-limited reads do not spend budget |
 | Per-source rate | **200 pkt/s** | mandatory |
 | Pending reliable / peer | **16 KB** | disconnect if exceeded |
 | Pawn speed | **≤ 20 m/s** | host rejects / ignores excess |
@@ -1214,11 +1215,12 @@ Would support unbounded Editor scenes. v1 instead **caps at 32** so one datagram
 | Oversized packets | Drop if `recvfrom` > 1200 or `len` exceeds remaining |
 | Truncated / garbage opcode | Drop; rate-limited warn |
 | Protocol downgrade | Header version; `ConnectReject` `Version` |
-| IP spoofing after join | 32-bit `connToken` from UUID low bits — **not crypto**, LAN bar only |
+| IP spoofing after join | Per-peer 32-bit `connToken` from the OS CSPRNG, checked against the peer found by address. Sent in clear: stops off-path spoofing and other clients, not an on-path observer |
 | Client Spawn/Despawn/Snapshot | Drop (K19) |
 | Client moving another’s pawn | `owner == sender` and speed ≤ 20 m/s |
-| Flood | 32 datagrams/frame; **200 pkt/s per Address** (required) |
-| Amplification | Unknown sources: only tiny `ConnectReject` or silence. Beacons are **unsolicited 1 Hz**, not replies to a query opcode |
+| Flood | 32 accepted datagrams/frame (256 reads); **200 pkt/s per Address** (required). 64 rate slots; a slot idle 2 s is reused, and a known peer always gets one |
+| Amplification | Unknown and pending sources: one `ConnectAccept` or `ConnectReject` per request (no larger than the request), or silence. Beacons are **unsolicited 1 Hz**, not replies to a query opcode |
+| Lobby fill by spoofed requests | Pending peers hold a slot for at most 2 s per request burst. A source that keeps re-requesting still holds one; a stateless connect cookie is the follow-up |
 | Discovery spoof | Beacons are unauthenticated LAN ads. Join still requires handshake + token. Typed IP always works |
 | Auth | **None.** Editor UI **must** show “LAN only — no authentication” |
 | Encryption / replay | None. PawnState replay on LAN is acceptable |
@@ -1235,7 +1237,7 @@ All net logs use `LogCategory::Networking`. Error/Fatal still emit when the cate
 | Event | Level |
 |-------|-------|
 | `host()` bind success | Info |
-| Client joined / left | Info (token truncated) |
+| Client pending / joined / left | Info (no token) |
 | Join timeout / reject | Warn / Error |
 | Bind failure | Error |
 | Peer timeout | Warn |

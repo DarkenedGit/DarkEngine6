@@ -84,7 +84,10 @@ namespace Dark
     {
         if (m_role != NetRole::Host)
             return 0;
-        return static_cast<uint32_t>(m_peers.size());
+        uint32_t n = 0;
+        for (const auto& p : m_peers)
+            n += (p && p->tokenSeen) ? 1u : 0u;
+        return n;
     }
 
     bool NetworkSystem::isConnected(ClientId id) const
@@ -93,7 +96,8 @@ namespace Dark
             return false;
         if (id == ClientId::Host && (m_role == NetRole::Host || m_localId != ClientId::Invalid))
             return true;
-        return findPeerById(id) != nullptr;
+        const Peer* p = findPeerById(id);
+        return p && p->tokenSeen;
     }
 
     float NetworkSystem::rttMs(ClientId) const

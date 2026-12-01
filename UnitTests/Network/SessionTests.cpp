@@ -80,6 +80,63 @@ namespace
         return true;
     }
 
+    bool writeTokenDatagram(uint8_t* buf, uint32_t cap, uint32_t& outSize, uint32_t token, uint16_t& seq, int opcode = -1, uint8_t arg = 0)
+    {
+        PacketWriter w;
+        if (!w.begin(buf, cap))
+            return false;
+        DatagramHeader h{};
+        h.magic      = kNetMagic;
+        h.version    = kNetProtocolVersion;
+        h.headerSize = kNetHeaderSize;
+        h.seq        = nextSeq(seq);
+        h.connToken  = token;
+        if (!writeDatagramHeader(w, h))
+            return false;
+        if (opcode >= 0 && (!w.writeU8(static_cast<uint8_t>(opcode)) || !w.writeU8(arg)))
+            return false;
+        outSize = w.size();
+        return true;
+    }
+
+    // Reads every queued datagram; returns how many were not beacons, and the last ConnectAccept seen.
+    uint32_t drainAccepts(FakeTransport& t, ConnectAcceptPayload& lastAccept, uint32_t& acceptCount)
+    {
+        uint32_t total = 0;
+        acceptCount    = 0;
+        Address  src{};
+        uint8_t  in[kNetMaxPayload]{};
+        uint32_t got = 0;
+        while (t.recvFrom(src, in, sizeof(in), got))
+        {
+            PacketReader   r;
+            DatagramHeader h{};
+            uint8_t        op = 0;
+            const bool     simple = r.begin(in, got) && readDatagramHeader(r, h) && h.reliableCount == 0 && r.readU8(op);
+            if (simple && op == static_cast<uint8_t>(NetOpcode::Beacon))
+                continue; // LAN broadcast, not addressed to this source
+            ++total;
+            if (!simple)
+                continue;
+            if (op != static_cast<uint8_t>(NetOpcode::ConnectAccept))
+                continue;
+            ConnectAcceptPayload acc{};
+            if (readConnectAccept(r, acc))
+            {
+                lastAccept = acc;
+                ++acceptCount;
+            }
+        }
+        return total;
+    }
+
+    bool sendRawConnect(FakeTransport& t, uint16_t& seq)
+    {
+        uint8_t  buf[kNetMaxPayload]{};
+        uint32_t n = 0;
+        return writeConnectRequestDatagram(buf, sizeof(buf), n, kNetProtocolVersion, 0, seq) && t.sendTo(kHostAddr, buf, n);
+    }
+
     struct PeerLog
     {
         std::vector<NetPeerEvent> events;
@@ -443,4 +500,247 @@ TEST(Session, ShutdownIdempotentAndDoesNotDeleteInjected)
     EXPECT_TRUE(host.isValid());
     ASSERT_TRUE(host.host());
     EXPECT_EQ(host.role(), NetRole::Host);
+}
+
+TEST(SessionSecurity, UnverifiedConnectRequestGetsOnlyAccept)
+{
+    PeerLog       log; // outlives host: ~NetworkSystem fires Left callbacks
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    FakeTransport tSpoof(hub, makeAddr(10, 0, 0, 9, 4000));
+    NetworkSystem host;
+    host.setTransport(&tHost);
+    host.setPeerCallback(peerCb, &log);
+
+    World  w;
+    Entity e = w.createEntity();
+    ASSERT_TRUE(host.host());
+    ASSERT_TRUE(host.registerEntity(w, e, NetPrefab::Cube));
+
+    uint16_t seq = 0;
+    ASSERT_TRUE(sendRawConnect(tSpoof, seq));
+    for (int i = 0; i < 10; ++i)
+    {
+        host.poll(w, 0.1f);
+        host.flush(w, 0.1f);
+    }
+
+    ConnectAcceptPayload acc{};
+    uint32_t             accepts = 0;
+    const uint32_t       total   = drainAccepts(tSpoof, acc, accepts);
+    EXPECT_EQ(accepts, 1u);
+    EXPECT_EQ(total, 1u) << "no spawns, snapshots or accept retries before the token echo";
+    EXPECT_TRUE(log.events.empty());
+    EXPECT_EQ(host.peerCount(), 0u);
+    EXPECT_FALSE(host.isConnected(static_cast<ClientId>(acc.clientId)));
+}
+
+TEST(SessionSecurity, TokenEchoAdmitsPeer)
+{
+    PeerLog       log; // outlives host: ~NetworkSystem fires Left callbacks
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    FakeTransport tRaw(hub, makeAddr(10, 0, 0, 9, 4000));
+    NetworkSystem host;
+    host.setTransport(&tHost);
+    host.setPeerCallback(peerCb, &log);
+
+    World w;
+    ASSERT_TRUE(host.host());
+    uint16_t seq = 0;
+    ASSERT_TRUE(sendRawConnect(tRaw, seq));
+    host.poll(w, 0.f);
+    ConnectAcceptPayload acc{};
+    uint32_t             accepts = 0;
+    drainAccepts(tRaw, acc, accepts);
+    ASSERT_EQ(accepts, 1u);
+
+    uint8_t  buf[kNetMaxPayload]{};
+    uint32_t n = 0;
+    ASSERT_TRUE(writeTokenDatagram(buf, sizeof(buf), n, acc.connToken ^ 1u, seq));
+    ASSERT_TRUE(tRaw.sendTo(kHostAddr, buf, n));
+    host.poll(w, 0.f);
+    EXPECT_TRUE(log.events.empty()) << "wrong token must not admit";
+
+    ASSERT_TRUE(writeTokenDatagram(buf, sizeof(buf), n, acc.connToken, seq));
+    ASSERT_TRUE(tRaw.sendTo(kHostAddr, buf, n));
+    host.poll(w, 0.f);
+    ASSERT_EQ(log.events.size(), 1u);
+    EXPECT_EQ(log.events[0], NetPeerEvent::Joined);
+    EXPECT_EQ(host.peerCount(), 1u);
+}
+
+TEST(SessionSecurity, RepeatedConnectRequestsDoNotKeepPendingPeerAlive)
+{
+    PeerLog       log; // outlives host: ~NetworkSystem fires Left callbacks
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    NetworkSystem host;
+    host.setTransport(&tHost);
+    host.setPeerCallback(peerCb, &log);
+
+    World w;
+    ASSERT_TRUE(host.host());
+
+    // kNetMaxClients - 1 spoofed sources re-send a ConnectRequest every 0.5 s for 2 s, then stop.
+    // Without a token echo they must expire kNetPeerTimeoutSec after the first request.
+    std::vector<std::unique_ptr<FakeTransport>> spoofs;
+    std::vector<uint16_t>                       seqs(kNetMaxClients - 1, 0);
+    for (uint32_t i = 0; i < kNetMaxClients - 1; ++i)
+        spoofs.push_back(std::make_unique<FakeTransport>(hub, makeAddr(10, 0, 1, static_cast<uint8_t>(i + 1), 5000)));
+    for (int step = 0; step < 4; ++step)
+    {
+        for (uint32_t i = 0; i < spoofs.size(); ++i)
+            ASSERT_TRUE(sendRawConnect(*spoofs[i], seqs[i]));
+        host.poll(w, 0.5f);
+        host.flush(w, 0.f);
+    }
+    spoofs.clear();
+    host.poll(w, 0.6f);
+
+    FakeTransport tClient(hub, kClientAddr);
+    NetworkSystem client;
+    client.setTransport(&tClient);
+    ASSERT_TRUE(client.join(kHostAddr));
+    pump(host, client, w);
+    EXPECT_EQ(client.role(), NetRole::Client);
+    EXPECT_EQ(host.peerCount(), 1u);
+    ASSERT_EQ(log.events.size(), 1u);
+}
+
+TEST(SessionSecurity, PeersGetDistinctTokens)
+{
+    PeerLog       log; // outlives host: ~NetworkSystem fires Left callbacks
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    FakeTransport tA(hub, makeAddr(10, 0, 0, 7, 4000));
+    FakeTransport tB(hub, makeAddr(10, 0, 0, 8, 4000));
+    NetworkSystem host;
+    host.setTransport(&tHost);
+
+    World w;
+    ASSERT_TRUE(host.host());
+    uint16_t seqA = 0;
+    uint16_t seqB = 0;
+    ASSERT_TRUE(sendRawConnect(tA, seqA));
+    ASSERT_TRUE(sendRawConnect(tB, seqB));
+    host.poll(w, 0.f);
+
+    ConnectAcceptPayload a{};
+    ConnectAcceptPayload b{};
+    uint32_t             na = 0;
+    uint32_t             nb = 0;
+    drainAccepts(tA, a, na);
+    drainAccepts(tB, b, nb);
+    ASSERT_EQ(na, 1u);
+    ASSERT_EQ(nb, 1u);
+    EXPECT_NE(a.connToken, 0u);
+    EXPECT_NE(b.connToken, 0u);
+    EXPECT_NE(a.connToken, b.connToken);
+}
+
+TEST(SessionSecurity, SpoofedDisconnectWithAnotherPeersTokenIsDropped)
+{
+    PeerLog       log; // outlives host: ~NetworkSystem fires Left callbacks
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    FakeTransport tVictim(hub, kClientAddr);
+    FakeTransport tAttacker(hub, makeAddr(10, 0, 0, 9, 4000));
+    NetworkSystem host;
+    NetworkSystem victim;
+    host.setTransport(&tHost);
+    victim.setTransport(&tVictim);
+    host.setPeerCallback(peerCb, &log);
+
+    World w;
+    ASSERT_TRUE(handshake(host, victim, w));
+
+    // The attacker completes its own join, so it knows a valid token.
+    uint16_t seq = 0;
+    ASSERT_TRUE(sendRawConnect(tAttacker, seq));
+    host.poll(w, 0.f);
+    ConnectAcceptPayload acc{};
+    uint32_t             accepts = 0;
+    drainAccepts(tAttacker, acc, accepts);
+    ASSERT_EQ(accepts, 1u);
+    uint8_t  buf[kNetMaxPayload]{};
+    uint32_t n = 0;
+    ASSERT_TRUE(writeTokenDatagram(buf, sizeof(buf), n, acc.connToken, seq));
+    ASSERT_TRUE(tAttacker.sendTo(kHostAddr, buf, n));
+    host.poll(w, 0.f);
+    ASSERT_EQ(host.peerCount(), 2u);
+
+    // Disconnect forged from the victim's address with the attacker's token.
+    uint16_t forgedSeq = 1000;
+    for (int i = 0; i < 3; ++i)
+    {
+        ASSERT_TRUE(writeTokenDatagram(buf, sizeof(buf), n, acc.connToken, forgedSeq, static_cast<int>(NetOpcode::Disconnect), kNetDisconnectUser));
+        hub.send(kClientAddr, kHostAddr, buf, n);
+    }
+    host.poll(w, 0.f);
+    EXPECT_EQ(host.peerCount(), 2u);
+    EXPECT_TRUE(host.isConnected(victim.localClientId()));
+}
+
+TEST(SessionSecurity, RateTableFreesIdleSlots)
+{
+    PeerLog       log; // outlives host: ~NetworkSystem fires Left callbacks
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    NetworkSystem host;
+    host.setTransport(&tHost);
+
+    World w;
+    ASSERT_TRUE(host.host());
+    {
+        std::vector<std::unique_ptr<FakeTransport>> junk;
+        for (uint32_t i = 0; i < 80; ++i)
+        {
+            junk.push_back(std::make_unique<FakeTransport>(hub, makeAddr(10, 0, 2, static_cast<uint8_t>(i + 1), 6000)));
+            const uint8_t b = 0;
+            ASSERT_TRUE(junk.back()->sendTo(kHostAddr, &b, 1));
+        }
+        for (int i = 0; i < 4; ++i)
+            host.poll(w, 0.f);
+    }
+    host.poll(w, kNetRateSlotIdleSec + 0.1f);
+
+    FakeTransport tClient(hub, kClientAddr);
+    NetworkSystem client;
+    client.setTransport(&tClient);
+    ASSERT_TRUE(client.join(kHostAddr));
+    pump(host, client, w);
+    EXPECT_EQ(client.role(), NetRole::Client);
+    EXPECT_EQ(host.peerCount(), 1u);
+}
+
+TEST(SessionSecurity, RateLimitedDatagramsDoNotSpendRecvBudget)
+{
+    PeerLog       log; // outlives host: ~NetworkSystem fires Left callbacks
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    FakeTransport tFlood(hub, makeAddr(10, 0, 3, 1, 7000));
+    FakeTransport tRaw(hub, makeAddr(10, 0, 3, 2, 7000));
+    NetworkSystem host;
+    host.setTransport(&tHost);
+
+    World w;
+    ASSERT_TRUE(host.host());
+    const uint8_t junk = 0;
+    for (uint32_t i = 0; i < kNetMaxPktPerSec; ++i)
+        ASSERT_TRUE(tFlood.sendTo(kHostAddr, &junk, 1));
+    for (int i = 0; i < 16; ++i)
+        host.poll(w, 0.f);
+
+    // The flooder is now over its per-second limit; everything else it sends is rate-dropped.
+    for (uint32_t i = 0; i < 2 * kNetRecvBudget; ++i)
+        ASSERT_TRUE(tFlood.sendTo(kHostAddr, &junk, 1));
+    uint16_t seq = 0;
+    ASSERT_TRUE(sendRawConnect(tRaw, seq));
+    host.poll(w, 0.f);
+
+    ConnectAcceptPayload acc{};
+    uint32_t             accepts = 0;
+    drainAccepts(tRaw, acc, accepts);
+    EXPECT_EQ(accepts, 1u) << "a real ConnectRequest behind rate-dropped junk is handled the same poll";
 }

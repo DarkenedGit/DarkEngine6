@@ -4,6 +4,7 @@
 #include "Network/Protocol.h"
 #include "Network/UdpSocket.h"
 #include "Core/Log.h"
+#include "Core/SecureRandom.h"
 #include "Core/UUID.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
@@ -16,7 +17,7 @@ namespace Dark
 {
     using namespace NetSysDetail;
 
-    void NetworkSystem::handleConnectRequest(World& world, const Address& src, const uint8_t* payload, uint32_t size)
+    void NetworkSystem::handleConnectRequest(const Address& src, const uint8_t* payload, uint32_t size)
     {
         if (m_role != NetRole::Host)
             return;
@@ -44,20 +45,51 @@ namespace Dark
             return;
         }
 
+        const uint32_t token = newPeerToken();
+        if (token == 0)
+        {
+            DE_LOG_ERROR(LogCategory::Networking, "NetworkSystem: secure RNG failed; ConnectRequest ignored");
+            return;
+        }
+
         auto peer         = std::make_unique<Peer>();
         peer->id          = id;
         peer->addr        = src;
         peer->playerId    = UUID{ req.playerId };
         peer->wantsPawn   = req.wantsPawn != 0;
         peer->lastRecvSec = m_now;
-        peer->channel.setToken(m_sessionToken);
+        peer->channel.setToken(token);
 
         Peer* raw = peer.get();
         m_peers.push_back(std::move(peer));
         sendAccept(*raw);
-        queueJoinSpawns(*raw, world);
-        notifyPeer(*raw, NetPeerEvent::Joined);
-        DE_LOG_INFO(LogCategory::Networking, "NetworkSystem: client {} joined (token {:04x})", static_cast<unsigned>(raw->id), m_sessionToken & 0xFFFFu);
+        DE_LOG_INFO(LogCategory::Networking, "NetworkSystem: client {} pending token echo", static_cast<unsigned>(raw->id));
+    }
+
+    void NetworkSystem::admitPeer(World& world, Peer& peer)
+    {
+        peer.tokenSeen = true;
+        queueJoinSpawns(peer, world);
+        notifyPeer(peer, NetPeerEvent::Joined);
+        DE_LOG_INFO(LogCategory::Networking, "NetworkSystem: client {} joined", static_cast<unsigned>(peer.id));
+    }
+
+    uint32_t NetworkSystem::newPeerToken() const
+    {
+        for (int attempt = 0; attempt < 4; ++attempt)
+        {
+            uint32_t token = 0;
+            if (!secureRandomU32(token))
+                return 0;
+            if (token == 0)
+                continue;
+            bool clash = false;
+            for (const auto& p : m_peers)
+                clash = clash || (p && p->channel.token() == token);
+            if (!clash)
+                return token;
+        }
+        return 0;
     }
 
     void NetworkSystem::onConnectAccept(Peer& peer, const uint8_t* payload, uint32_t size)
@@ -76,7 +108,7 @@ namespace Dark
         peer.channel.setToken(acc.connToken);
         peer.tokenSeen = true;
         m_role         = NetRole::Client;
-        DE_LOG_INFO(LogCategory::Networking, "NetworkSystem: became client {} (token {:04x})", acc.clientId, acc.connToken & 0xFFFFu);
+        DE_LOG_INFO(LogCategory::Networking, "NetworkSystem: became client {}", acc.clientId);
     }
 
     void NetworkSystem::onConnectReject(const uint8_t* payload, uint32_t size)
@@ -163,9 +195,10 @@ namespace Dark
             return;
         }
 
+        // ConnectRequest carries no token, so it never refreshes lastRecvSec. A lost Accept is
+        // covered by the client's 10 Hz request retry: one Accept per request, no host-side timer.
         if (parsed.hasUnreliable && parsed.opcode == static_cast<uint8_t>(NetOpcode::ConnectRequest) && m_role == NetRole::Host)
         {
-            peer.lastRecvSec = m_now;
             if (!peer.tokenSeen)
                 sendAccept(peer);
             return;
@@ -178,12 +211,17 @@ namespace Dark
         }
 
         const uint32_t token = peer.channel.token();
-        if (token != 0 && parsed.header.connToken == token)
-            peer.tokenSeen = true;
-        else if (token != 0 && parsed.header.connToken != token)
+        if (token == 0 || parsed.header.connToken != token)
         {
             warnDrop("token");
             return;
+        }
+        if (!peer.tokenSeen)
+        {
+            if (m_role == NetRole::Host)
+                admitPeer(world, peer);
+            else
+                peer.tokenSeen = true;
         }
 
         peer.lastRecvSec = m_now;
@@ -253,27 +291,7 @@ namespace Dark
             return;
         }
 
-        handleConnectRequest(world, src, parsed.payload, parsed.payloadSize);
-    }
-
-    void NetworkSystem::retryAccepts(float dt)
-    {
-        if (m_role != NetRole::Host)
-            return;
-        for (auto& p : m_peers)
-        {
-            if (!p || p->tokenSeen)
-                continue;
-            p->acceptElapsedSec += dt;
-            p->acceptRetrySec += dt;
-            if (p->acceptElapsedSec > kNetJoinTimeoutSec)
-                continue;
-            if (p->acceptRetrySec >= kNetAcceptRetrySec)
-            {
-                p->acceptRetrySec = 0.f;
-                sendAccept(*p);
-            }
-        }
+        handleConnectRequest(src, parsed.payload, parsed.payloadSize);
     }
 
     void NetworkSystem::checkPeerTimeouts()
@@ -288,6 +306,12 @@ namespace Dark
                 continue;
             if ((m_now - p->lastRecvSec) < kNetPeerTimeoutSec)
                 continue;
+            if (m_role == NetRole::Host && !p->tokenSeen)
+            {
+                // Never verified: no Left event and no Disconnect burst to a possibly spoofed address.
+                dropPeer(*p, false, false, kNetDisconnectTimeout);
+                continue;
+            }
             DE_LOG_WARN(LogCategory::Networking, "NetworkSystem: peer {} timed out", static_cast<unsigned>(p->id));
             dropPeer(*p, m_role == NetRole::Host, true, kNetDisconnectTimeout);
             if (m_role == NetRole::Idle)
@@ -328,14 +352,18 @@ namespace Dark
         if (m_role == NetRole::Host)
             assignIdleNetIds(world);
 
-        uint32_t recvd = 0;
-        for (; recvd < kNetRecvBudget; ++recvd)
+        // Rate-limited and empty datagrams cost a read but not budget, so one flooding source
+        // cannot starve real peers of the accepted-datagram budget.
+        uint32_t accepted = 0;
+        uint32_t reads    = 0;
+        while (accepted < kNetRecvBudget && reads < kNetRecvReadCap)
         {
             Address  src{};
             uint8_t  buf[kNetMaxPayload];
             uint32_t n = 0;
             if (!t->recvFrom(src, buf, sizeof(buf), n))
                 break;
+            ++reads;
             if (!allowPacket(src))
                 continue;
             if (n == 0)
@@ -343,14 +371,15 @@ namespace Dark
                 warnDrop("empty");
                 continue;
             }
+            ++accepted;
             ++m_packetsIn;
             m_bytesIn += n;
             handleDatagram(world, src, buf, n);
             if (m_role == NetRole::Idle)
                 break;
         }
-        if (recvd == kNetRecvBudget)
-            DE_LOG_WARN(LogCategory::Networking, "NetworkSystem: recv budget {} hit", kNetRecvBudget);
+        if (accepted == kNetRecvBudget || reads == kNetRecvReadCap)
+            DE_LOG_WARN(LogCategory::Networking, "NetworkSystem: recv budget hit ({} accepted, {} reads)", accepted, reads);
 
         if (m_role == NetRole::Joining)
         {
@@ -365,7 +394,6 @@ namespace Dark
                 failJoin("timeout");
         }
 
-        retryAccepts(dt);
         checkPeerTimeouts();
         checkPendingOverflow();
     }
@@ -426,7 +454,7 @@ namespace Dark
 
         for (auto& p : m_peers)
         {
-            if (p)
+            if (p && (m_role != NetRole::Host || p->tokenSeen))
                 flushPeer(*p);
         }
 
