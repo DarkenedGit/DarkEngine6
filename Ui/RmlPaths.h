@@ -24,6 +24,7 @@ namespace Dark::Ui
     std::string joinRmlPath(std::string_view documentPath, std::string_view path);
 
     // First regular file at roots[i] / path that, after resolving links, is still inside roots[i]
-    // and is at most maxBytes. Empty for rooted or drive paths, escapes, missing or oversize files.
+    // and is at most maxBytes. path is UTF-8. Empty for rooted or drive paths, invalid UTF-8,
+    // escapes, missing or oversize files.
     std::filesystem::path resolveConfinedFile(std::string_view path, const std::vector<std::filesystem::path>& roots, uint64_t maxBytes = kRmlMaxFileBytes);
 } // namespace Dark::Ui

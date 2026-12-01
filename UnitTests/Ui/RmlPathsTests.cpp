@@ -2,6 +2,7 @@
 
 #include "Ui/RmlPaths.h"
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -37,6 +38,18 @@ namespace
             out << text;
         }
     };
+
+#ifdef _WIN32
+    // mklink /J needs no privilege. Wide _wsystem so non-ASCII temp paths survive.
+    bool makeJunction(const fs::path& link, const fs::path& target)
+    {
+        const std::wstring command = L"mklink /J \"" + link.wstring() + L"\" \"" + target.wstring() + L"\" >NUL 2>&1";
+        if (_wsystem(command.c_str()) != 0)
+            return false;
+        std::error_code ec;
+        return fs::is_directory(link, ec) && !ec;
+    }
+#endif
 } // namespace
 
 TEST(RmlPaths, RootedAndDrivePathsAreNotContentPaths)
@@ -79,11 +92,42 @@ TEST(RmlPaths, ResolveRefusesPathsOutsideTheRoots)
 TEST(RmlPaths, ResolveRefusesLinksThatLeaveTheRoot)
 {
     const TempTree  t("de6_rml_link");
+    const fs::path  link = t.root / "ui" / "escape";
     std::error_code ec;
-    fs::create_directory_symlink(t.outside, t.root / "ui" / "escape", ec);
-    if (ec)
-        GTEST_SKIP() << "cannot create a directory symlink here: " << ec.message();
+    fs::create_directory_symlink(t.outside, link, ec);
+    bool linked = !ec;
+#ifdef _WIN32
+    // Symlinks need SeCreateSymbolicLinkPrivilege; a junction does not, and is the usual escape.
+    if (!linked)
+        linked = makeJunction(link, t.outside);
+#endif
+    if (!linked)
+        GTEST_SKIP() << "cannot create a directory symlink or junction here: " << ec.message();
+    ASSERT_TRUE(fs::is_regular_file(link / "secret.txt", ec)) << "the link must reach the outside file";
     EXPECT_TRUE(resolveConfinedFile("ui/escape/secret.txt", { t.root }).empty());
+}
+
+TEST(RmlPaths, ResolveRefusesInvalidUtf8WithoutThrowing)
+{
+    const TempTree t("de6_rml_utf8");
+    // Valid UTF-8 (U+00E9) still resolves.
+    const std::string cafe = "ui/caf\xC3\xA9.rml";
+    TempTree::write(t.root / fs::path(std::u8string(reinterpret_cast<const char8_t*>(cafe.data()), cafe.size())), "<rml/>");
+    EXPECT_FALSE(resolveConfinedFile(cafe, { t.root }).empty());
+
+    // A lone 0xFF byte, an overlong '/', and a UTF-16 surrogate are refused. MSVC's path(u8string)
+    // throws on them, which with exceptions off ends the process.
+    const char* const bads[] = { "ui/caf\xFF.rml", "ui/\xC0\xAFx.rml", "ui/\xED\xA0\x80.rml", "ui/caf\xC3" };
+    for (const char* bad : bads)
+        EXPECT_TRUE(resolveConfinedFile(bad, { t.root }).empty()) << "bad UTF-8 must be refused";
+#ifndef _WIN32
+    // POSIX names are bytes, so these names can exist on disk; they must still be refused.
+    for (const char* bad : bads)
+    {
+        TempTree::write(t.root / bad, "<rml/>");
+        EXPECT_TRUE(resolveConfinedFile(bad, { t.root }).empty()) << "bad UTF-8 on disk must be refused";
+    }
+#endif
 }
 
 TEST(RmlPaths, ResolveRefusesOversizeFiles)

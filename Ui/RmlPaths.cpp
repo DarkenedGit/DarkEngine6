@@ -16,6 +16,80 @@ namespace Dark::Ui
             }
             return f != file.end();
         }
+
+        // Strict UTF-8 to code points: no overlongs, surrogates or values past U+10FFFF.
+        bool decodeUtf8(std::string_view text, std::u32string& out)
+        {
+            out.clear();
+            for (size_t i = 0; i < text.size();)
+            {
+                const unsigned char c = static_cast<unsigned char>(text[i]);
+                size_t              n = 0;
+                char32_t            cp = 0;
+                if (c < 0x80)
+                    cp = c;
+                else if ((c & 0xE0) == 0xC0)
+                {
+                    n  = 1;
+                    cp = c & 0x1Fu;
+                }
+                else if ((c & 0xF0) == 0xE0)
+                {
+                    n  = 2;
+                    cp = c & 0x0Fu;
+                }
+                else if ((c & 0xF8) == 0xF0)
+                {
+                    n  = 3;
+                    cp = c & 0x07u;
+                }
+                else
+                    return false;
+                if (i + n >= text.size() && n != 0)
+                    return false;
+                for (size_t k = 1; k <= n; ++k)
+                {
+                    const unsigned char t = static_cast<unsigned char>(text[i + k]);
+                    if ((t & 0xC0) != 0x80)
+                        return false;
+                    cp = (cp << 6) | (t & 0x3Fu);
+                }
+                static constexpr char32_t kMin[] = { 0, 0x80, 0x800, 0x10000 };
+                if (cp < kMin[n] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
+                    return false;
+                out.push_back(cp);
+                i += n + 1;
+            }
+            return true;
+        }
+
+        // RmlUi hands over raw bytes. path(std::u8string) on MSVC throws std::system_error on bad
+        // UTF-8, which with exceptions off ends the process, so the path is built from UTF-16
+        // (Windows) or the validated bytes (elsewhere) and bad input is refused.
+        bool pathFromUtf8(std::string_view text, std::filesystem::path& out)
+        {
+            std::u32string points;
+            if (!decodeUtf8(text, points))
+                return false;
+#ifdef _WIN32
+            std::wstring wide;
+            wide.reserve(points.size());
+            for (const char32_t cp : points)
+            {
+                if (cp < 0x10000)
+                    wide.push_back(static_cast<wchar_t>(cp));
+                else
+                {
+                    wide.push_back(static_cast<wchar_t>(0xD800 + ((cp - 0x10000) >> 10)));
+                    wide.push_back(static_cast<wchar_t>(0xDC00 + ((cp - 0x10000) & 0x3FF)));
+                }
+            }
+            out = std::filesystem::path(wide);
+#else
+            out = std::filesystem::path(std::string(text));
+#endif
+            return true;
+        }
     } // namespace
 
     bool isRootedOrDrivePath(std::string_view path)
@@ -77,7 +151,9 @@ namespace Dark::Ui
         const std::string relative = normalizeContentPath(path);
         if (relative.empty())
             return {};
-        const fs::path rel(std::u8string(reinterpret_cast<const char8_t*>(relative.data()), relative.size()));
+        fs::path rel;
+        if (!pathFromUtf8(relative, rel))
+            return {};
         for (const fs::path& root : roots)
         {
             if (root.empty())
