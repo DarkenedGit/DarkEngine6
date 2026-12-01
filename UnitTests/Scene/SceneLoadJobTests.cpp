@@ -1,9 +1,12 @@
 #include <gtest/gtest.h>
 
 #include "Assets/AssetManager.h"
+#include "Content/ContentDb.h"
+#include "Content/SceneObjectSpawn.h"
 #include "Core/JobSystem.h"
 #include "Scene/SceneFile.h"
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -41,6 +44,15 @@ bool writeScene(const std::filesystem::path& path)
         return false;
     out << "{\"version\":1,\"name\":\"tiny\",\"objects\":[]}";
     return static_cast<bool>(out);
+}
+
+std::atomic<bool> gIoGate{false};
+
+JobStatus waitForGate(void*)
+{
+    while (!gIoGate.load(std::memory_order_acquire))
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    return JobStatus::Ok;
 }
 
 } // namespace
@@ -168,4 +180,99 @@ TEST(SceneLoadJob, NotStartedEnqueueFails)
     SceneLoadResult result;
     EXPECT_FALSE(pollSceneLoad(jobs, 1, result));
     EXPECT_EQ(result.status, JobStatus::Failed);
+}
+
+TEST(SceneLoadJob, WorkerParsesAgainstTheEnqueueSnapshot)
+{
+    if (!contentHasArchetype("core:stream"))
+    {
+        ASSERT_TRUE(loadContentDatabase(nullptr));
+    }
+    ASSERT_TRUE(contentHasArchetype("core:stream"));
+
+    TempTree tree("dark-scene-snapshot");
+    const std::filesystem::path scene = tree.root / "content" / "scenes" / "stream.json";
+    {
+        SceneFileData data{};
+        data.version = 3;
+        data.mode    = SceneMode::Scene3D;
+        data.name    = "snap";
+        SceneObjectData stream;
+        stream.archetype = "core:stream";
+        stream.position  = Math::Vector3f(9.0f, 8.0f, 7.0f);
+        sceneWriteStream(stream, 4.0f, 2.0f, { Math::Vector2f(1.0f, 2.0f), Math::Vector2f(3.0f, 4.0f) });
+        data.objects.push_back(stream);
+        std::string error;
+        ASSERT_TRUE(saveSceneToJson(scene, data, &error)) << error;
+    }
+    AssetManager assets;
+    ASSERT_TRUE(assets.mountDirectory(tree.root / "content"));
+
+    JobSystem jobs;
+    jobs.start();
+    // FIFO IO queue: with every IO thread parked on the gate, the scene load starts only after the gate opens.
+    gIoGate.store(false, std::memory_order_release);
+    for (int i = 0; i < 8; ++i)
+    {
+        JobDesc block{};
+        block.name = "Gate";
+        block.lane = JobLane::Io;
+        block.fn   = &waitForGate;
+        ASSERT_TRUE(jobs.enqueue(block));
+    }
+    SceneLoadRequest request;
+    request.path       = scene;
+    request.generation = 31;
+    ASSERT_TRUE(enqueueSceneLoad(jobs, assets, request));
+
+    // A hot reload between enqueue and parse. The worker must not see the cleared tables.
+    resetContentDatabase();
+    gIoGate.store(true, std::memory_order_release);
+
+    SceneLoadResult result;
+    bool terminal = false;
+    for (int i = 0; i < 2000 && !terminal; ++i)
+    {
+        terminal = pollSceneLoad(jobs, 31, result);
+        if (!terminal)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    jobs.shutdown();
+    ASSERT_TRUE(loadContentDatabase(nullptr));
+
+    ASSERT_TRUE(terminal);
+    ASSERT_EQ(result.status, JobStatus::Ok) << result.error;
+    ASSERT_EQ(result.scene.objects.size(), 1u);
+    EXPECT_EQ(result.scene.objects[0].archetype, "core:stream");
+    // A placeholder keeps position x = 9. The Stream pass, which runs only for a resolved stream archetype, moves it to the first point.
+    EXPECT_NEAR(result.scene.objects[0].position.x, 1.0f, 1.0e-4f);
+}
+
+TEST(SceneLoadJob, WeatherSnapshotPicksLikeTheLiveTable)
+{
+    Sky::WeatherPresets table;
+    Sky::WeatherState    windy;
+    windy.windSpeed = 0.9f;
+    Sky::WeatherState partly;
+    partly.cloudCoverage = 0.45f;
+    table.rows.emplace_back("windy", windy);
+    table.rows.emplace_back("partly", partly);
+    EXPECT_FLOAT_EQ(table.named("windy").windSpeed, 0.9f);
+    EXPECT_FLOAT_EQ(table.named("unknown").cloudCoverage, 0.45f) << "an unknown name uses partly";
+    EXPECT_FLOAT_EQ(table.named("").cloudCoverage, 0.45f);
+    EXPECT_FLOAT_EQ(table.named(nullptr).cloudCoverage, 0.45f);
+    table.rows.pop_back();
+    EXPECT_FLOAT_EQ(table.named("unknown").windSpeed, 0.9f) << "no partly row uses the first row";
+    EXPECT_FLOAT_EQ(Sky::WeatherPresets{}.named("storm").cloudCoverage, Sky::WeatherState{}.cloudCoverage);
+
+    const Sky::WeatherPresets live = Sky::snapshotWeatherPresets();
+    for (const char* name : { "clear", "partly", "overcast", "storm", "unknown", "" })
+    {
+        const Sky::WeatherState a = live.named(name);
+        const Sky::WeatherState b = Sky::weatherPresetNamed(name);
+        EXPECT_FLOAT_EQ(a.cloudCoverage, b.cloudCoverage) << name;
+        EXPECT_FLOAT_EQ(a.turbidity, b.turbidity) << name;
+        EXPECT_FLOAT_EQ(a.windSpeed, b.windSpeed) << name;
+        EXPECT_FLOAT_EQ(a.rain, b.rain) << name;
+    }
 }

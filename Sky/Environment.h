@@ -5,6 +5,10 @@
 #include "Render/EnvironmentProvider.h"
 #include "Sky/CloudLayer.h"
 
+#include <string>
+#include <utility>
+#include <vector>
+
 namespace Dark
 {
 namespace Sky
@@ -55,7 +59,17 @@ float sampleExposureCurve(const ExposureCurve& curve, float hour);
 int sanitizeExposureCurve(ExposureCurve& curve);
 
 // Preset from env/weather.json. An unknown name uses "partly", then the first row.
+// Main thread only: the preset table is a cache refreshed when the content set changes.
 WeatherState weatherPresetNamed(const char* name);
+
+// A copy of the preset table for an IO worker, taken on the main thread.
+struct WeatherPresets
+{
+    std::vector<std::pair<std::string, WeatherState>> rows;
+    // Same lookup as weatherPresetNamed.
+    WeatherState named(const char* name) const;
+};
+WeatherPresets snapshotWeatherPresets();
 // The one preset whose numbers match. "custom" when none match or several match.
 const char* weatherPresetName(const WeatherState& weather);
 

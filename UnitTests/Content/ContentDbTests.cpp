@@ -256,3 +256,37 @@ TEST(ContentDb, PollWatchesTheMotiveTables)
     std::error_code ec;
     std::filesystem::remove_all(root, ec);
 }
+
+TEST(ContentDb, ArchetypeSnapshotAnswersLikeTheLiveTables)
+{
+    const auto root = tempRoot("darkengine6_archetype_snapshot");
+    writeFile(root / "package.json", R"({ "id": "core", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(root / "archetypes" / "hunter.archetype.json", R"({ "id": "core:hunter", "components": { "Tag": {} }, "behaviors": [] })");
+    writeFile(root / "archetypes" / "stream.archetype.json", R"({ "id": "core:stream", "components": { "Stream": {} }, "behaviors": [] })");
+    writeFile(root / "archetypes" / "loop_a.archetype.json", R"({ "id": "core:loop_a", "base": "core:loop_b", "components": {}, "behaviors": [] })");
+    writeFile(root / "archetypes" / "loop_b.archetype.json", R"({ "id": "core:loop_b", "base": "core:loop_a", "components": {}, "behaviors": [] })");
+    writeFile(root / "archetypes" / "legacy_aliases.json", R"({ "aliases": { "enemy": "core:hunter", "lost": "core:loop_a" } })");
+
+    resetContentDatabase();
+    EXPECT_EQ(snapshotArchetypes().size(), 0u) << "nothing resolves before the database loads";
+
+    ContentError err;
+    ASSERT_TRUE(loadContentPackagesForTest({ root }, &err)) << err.message;
+    const ArchetypeSnapshot snapshot = snapshotArchetypes();
+    for (const char* id : { "core:hunter", "hunter", "enemy", "core:stream", "stream", "core:loop_a", "lost", "core:nobody", "" })
+        EXPECT_EQ(snapshot.has(id), findArchetype(id) != nullptr) << id;
+    EXPECT_TRUE(snapshot.has("enemy"));
+    EXPECT_FALSE(snapshot.has("core:loop_a")) << "a disabled archetype does not resolve";
+    EXPECT_TRUE(snapshot.hasComponent("stream", "Stream"));
+    EXPECT_FALSE(snapshot.hasComponent("core:hunter", "Stream"));
+    EXPECT_TRUE(snapshot.hasComponent("enemy", "Tag"));
+    EXPECT_FALSE(snapshot.hasComponent("core:nobody", "Tag"));
+
+    resetContentDatabase();
+    EXPECT_EQ(findArchetype("core:hunter"), nullptr);
+    EXPECT_TRUE(snapshot.has("core:hunter")) << "the copy outlives a reset of the live tables";
+    EXPECT_TRUE(snapshot.hasComponent("core:stream", "Stream"));
+
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+}

@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace Dark
@@ -178,6 +179,34 @@ namespace Dark
     void                             clearCatalogIssues();
 
     bool        contentHasArchetype(std::string_view idOrShort);
+
+    // What scene parsing reads from the archetype tables, copied on the main thread. The live tables
+    // are main-thread only: a hot reload clears and rebuilds them without a lock, so an IO worker
+    // reads this copy instead. Lookups match findArchetype: the canonical id first, then aliases;
+    // a disabled archetype does not resolve.
+    class ArchetypeSnapshot
+    {
+    public:
+        bool   has(std::string_view idOrShort) const;
+        bool   hasComponent(std::string_view idOrShort, std::string_view component) const;
+        size_t size() const { return m_entries.size(); }
+
+    private:
+        friend ArchetypeSnapshot snapshotArchetypes();
+        struct Entry
+        {
+            bool                     enabled = true;
+            std::vector<std::string> components;
+        };
+        const Entry* find(std::string_view idOrShort) const;
+
+        std::vector<Entry>                        m_entries;
+        std::unordered_map<std::string, uint32_t> m_byName;  // canonical name -> entry
+        std::unordered_map<std::string, uint32_t> m_aliases; // alias key as written -> entry
+    };
+
+    // Main thread only. Empty (nothing resolves) until the database is loaded.
+    ArchetypeSnapshot snapshotArchetypes();
     // False until loadContentDatabase succeeds. Distinct from a missing id.
     bool        contentDatabaseLoaded();
     const Archetype* archetypeMatchingModelStem(std::string_view stem);

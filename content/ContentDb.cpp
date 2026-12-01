@@ -1124,6 +1124,67 @@ namespace Dark
         return findArchetype(idOrShort) != nullptr;
     }
 
+    ArchetypeSnapshot snapshotArchetypes()
+    {
+        ArchetypeSnapshot out;
+        if (!gDb.loaded)
+            return out;
+        out.m_entries.reserve(gDb.archetypes.size());
+        for (const auto& [name, index] : gDb.byName)
+        {
+            if (index >= gDb.archetypes.size())
+                continue;
+            const Archetype&         archetype = gDb.archetypes[index];
+            ArchetypeSnapshot::Entry entry;
+            entry.enabled = archetype.enabled;
+            entry.components.reserve(archetype.components.size());
+            for (const ArchetypeComponent& component : archetype.components)
+                entry.components.push_back(component.name);
+            out.m_byName.emplace(name, static_cast<uint32_t>(out.m_entries.size()));
+            out.m_entries.push_back(std::move(entry));
+        }
+        for (const auto& [from, to] : gDb.aliases)
+        {
+            const auto target = out.m_byName.find(to);
+            if (target != out.m_byName.end())
+                out.m_aliases.emplace(from, target->second);
+        }
+        return out;
+    }
+
+    const ArchetypeSnapshot::Entry* ArchetypeSnapshot::find(std::string_view idOrShort) const
+    {
+        if (idOrShort.empty())
+            return nullptr;
+        auto it = m_byName.find(canonicalContentId(idOrShort));
+        if (it == m_byName.end())
+        {
+            it = m_aliases.find(std::string(idOrShort));
+            if (it == m_aliases.end())
+                return nullptr;
+        }
+        const Entry& entry = m_entries[it->second];
+        return entry.enabled ? &entry : nullptr;
+    }
+
+    bool ArchetypeSnapshot::has(std::string_view idOrShort) const
+    {
+        return find(idOrShort) != nullptr;
+    }
+
+    bool ArchetypeSnapshot::hasComponent(std::string_view idOrShort, std::string_view component) const
+    {
+        const Entry* entry = find(idOrShort);
+        if (!entry)
+            return false;
+        for (const std::string& name : entry->components)
+        {
+            if (name == component)
+                return true;
+        }
+        return false;
+    }
+
     bool contentDatabaseLoaded()
     {
         return gDb.loaded;

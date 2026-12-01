@@ -158,24 +158,31 @@ bool sameWeather(const WeatherState& a, const WeatherState& b)
         && std::fabs(a.windDir.y - b.windDir.y) < 1.0e-3f && std::fabs(a.rain - b.rain) < 1.0e-3f;
 }
 
-WeatherState weatherFromFile(const char* name)
+template <class Rows, class NameOf, class StateOf>
+WeatherState pickWeather(const Rows& rows, const char* name, NameOf nameOf, StateOf stateOf)
 {
     const WeatherState* partly = nullptr;
     const WeatherState* first = nullptr;
-    for (const NamedWeather& row : weatherRows())
+    for (const auto& row : rows)
     {
         if (!first)
-            first = &row.state;
-        if (name && row.name == name)
-            return row.state;
-        if (row.name == "partly")
-            partly = &row.state;
+            first = &stateOf(row);
+        if (name && nameOf(row) == name)
+            return stateOf(row);
+        if (nameOf(row) == "partly")
+            partly = &stateOf(row);
     }
     if (partly)
         return *partly;
     if (first)
         return *first;
     return WeatherState{};
+}
+
+WeatherState weatherFromFile(const char* name)
+{
+    return pickWeather(weatherRows(), name, [](const NamedWeather& row) -> const std::string& { return row.name; },
+                       [](const NamedWeather& row) -> const WeatherState& { return row.state; });
 }
 
 } // namespace
@@ -205,6 +212,21 @@ WeatherState weatherPresetNamed(const char* name)
     if (!name || name[0] == '\0')
         return weatherFromFile("partly");
     return weatherFromFile(name);
+}
+
+WeatherState WeatherPresets::named(const char* name) const
+{
+    using Row = std::pair<std::string, WeatherState>;
+    return pickWeather(rows, (!name || name[0] == '\0') ? "partly" : name, [](const Row& row) -> const std::string& { return row.first; },
+                       [](const Row& row) -> const WeatherState& { return row.second; });
+}
+
+WeatherPresets snapshotWeatherPresets()
+{
+    WeatherPresets out;
+    for (const NamedWeather& row : weatherRows())
+        out.rows.emplace_back(row.name, row.state);
+    return out;
 }
 
 const char* weatherPresetName(const WeatherState& weather)
