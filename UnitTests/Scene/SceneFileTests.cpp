@@ -3468,3 +3468,56 @@ TEST_F(SceneFile, EditorSaveKeepsDiffsAndUnknownKeys)
     EXPECT_TRUE(jsonFloatOr(emitterBag["ParticleEmitter"], "emissionRate", rate, 0.0f, "EditorSaveDiff"));
     EXPECT_NEAR(rate, 12.0f, 1.0e-3f);
 }
+
+TEST(SceneFileSave, InvalidUtf8StringIsReplacedNotFatal)
+{
+    SceneFileData in{};
+    in.version = 1;
+    in.name    = std::string("ut_bad_\xFF_name");
+    in.mode    = SceneMode::Scene3D;
+
+    const auto path = tempScenePath("darkengine6_scene_utf8_ut.json");
+    std::string err;
+    ASSERT_TRUE(saveSceneToJson(path, in, &err)) << err;
+
+    std::ifstream file(path, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    file.close();
+    const nlohmann::json parsed = nlohmann::json::parse(text, nullptr, false);
+    ASSERT_FALSE(parsed.is_discarded());
+    ASSERT_TRUE(parsed.contains("name") && parsed["name"].is_string());
+    EXPECT_EQ(parsed["name"].get<std::string>(), "ut_bad_\xEF\xBF\xBD_name");
+
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
+TEST(SceneFileSave, FailedWriteKeepsThePreviousFile)
+{
+    const auto path = tempScenePath("darkengine6_scene_atomic_ut.json");
+    std::filesystem::path tmp = path;
+    tmp += ".tmp";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp, ec);
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << "PREVIOUS";
+    }
+    // A directory where the temp file goes makes the write fail before the target is touched.
+    ASSERT_TRUE(std::filesystem::create_directory(tmp, ec)) << ec.message();
+
+    SceneFileData in{};
+    in.version = 1;
+    in.name    = "ut_atomic";
+    in.mode    = SceneMode::Scene3D;
+    std::string err;
+    EXPECT_FALSE(saveSceneToJson(path, in, &err));
+
+    std::ifstream file(path, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    file.close();
+    EXPECT_EQ(text, "PREVIOUS");
+
+    std::filesystem::remove_all(tmp, ec);
+    std::filesystem::remove(path, ec);
+}

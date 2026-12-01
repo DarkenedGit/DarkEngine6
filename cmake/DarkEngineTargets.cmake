@@ -80,6 +80,8 @@ set(DE_FOUNDATION_FOLDERS
 # Core split: foundation-safe TUs stay out of Renderer/Network/Debug coupling.
 # Application.cpp / Window.cpp / MemoryTracker.cpp live in the DarkEngine umbrella.
 set(DE_FOUNDATION_CORE_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/AtomicFile.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/AtomicFile.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/Log.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/Log.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/Json.cpp"

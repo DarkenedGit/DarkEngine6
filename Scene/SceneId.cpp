@@ -32,6 +32,14 @@ namespace Dark
             return out;
         }
 
+        // Ids are UTF-8 on every platform. generic_string() uses the Windows ANSI code page, and a
+        // non-UTF-8 byte in an id would make the save writer's dump() reject it.
+        std::string genericUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string text = path.generic_u8string();
+            return std::string(reinterpret_cast<const char*>(text.data()), text.size());
+        }
+
         bool packageIdChars(std::string_view text)
         {
             if (text.size() < 2) // one letter is a drive, as in "c:/"
@@ -84,7 +92,7 @@ namespace Dark
 
     std::string sceneContentId(const std::filesystem::path& scenePath, const std::vector<SceneIdRoot>& roots)
     {
-        const std::string path = lowerSlashes(scenePath.generic_string());
+        const std::string path = lowerSlashes(genericUtf8(scenePath));
         if (path.empty())
             return {};
 
@@ -100,7 +108,7 @@ namespace Dark
         std::string_view rest;
         for (const SceneIdRoot& root : roots)
         {
-            const std::string lowered = lowerSlashes(root.root.generic_string());
+            const std::string lowered = lowerSlashes(genericUtf8(root.root));
             std::string_view  tail; // points into path
             if (!stripRoot(path, lowered, tail) || lowered.size() < best)
                 continue;
@@ -136,7 +144,7 @@ namespace Dark
             for (const SceneIdRoot& root : roots)
             {
                 const std::string id = lowerSlashes(root.package);
-                if (!id.empty() && id != "core" && lowerSlashes(root.root.filename().generic_string()) == parent)
+                if (!id.empty() && id != "core" && lowerSlashes(genericUtf8(root.root.filename())) == parent)
                     return id + ":" + std::string(tail);
             }
             return std::string(parent) + ":" + std::string(tail);
@@ -164,7 +172,7 @@ namespace Dark
         for (const std::filesystem::path& root : contentRootCandidates())
             roots.push_back(SceneIdRoot{ canonicalOf(root), std::string{} });
         // "scenes/x.json" and "pkg:scenes/x.json" are ids already. Any other relative path is a file under the cwd.
-        const std::string text   = lowerSlashes(scenePath.generic_string());
+        const std::string text   = lowerSlashes(genericUtf8(scenePath));
         const bool        isId   = text.starts_with("scenes/") || text.find(':') != std::string::npos;
         const bool        onDisk = scenePath.is_absolute() || (!isId && !text.empty());
         return sceneContentId(onDisk ? canonicalOf(scenePath) : scenePath, roots);
