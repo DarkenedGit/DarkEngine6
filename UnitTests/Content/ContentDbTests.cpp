@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -32,6 +33,43 @@ namespace
         ASSERT_TRUE(static_cast<bool>(out));
         out << text;
     }
+
+    void setEnv(const char* name, const char* value)
+    {
+#ifdef _WIN32
+        _putenv_s(name, value);
+#else
+        if (value == nullptr || value[0] == '\0')
+            unsetenv(name);
+        else
+            setenv(name, value, 1);
+#endif
+    }
+
+    struct EnvRestore
+    {
+        std::string name;
+        std::string oldValue;
+        bool        had = false;
+
+        explicit EnvRestore(const char* varName) : name(varName)
+        {
+            char*  env = nullptr;
+            size_t len = 0;
+            if (_dupenv_s(&env, &len, varName) == 0 && env)
+            {
+                had      = true;
+                oldValue = env;
+                free(env);
+            }
+        }
+        ~EnvRestore()
+        {
+            setEnv(name.c_str(), had ? oldValue.c_str() : "");
+        }
+        EnvRestore(const EnvRestore&)            = delete;
+        EnvRestore& operator=(const EnvRestore&) = delete;
+    };
 
 } // namespace
 
@@ -325,6 +363,52 @@ TEST(ContentDb, CoreLoadsFirstSoAModOverrideSticks)
     std::error_code ec;
     std::filesystem::remove_all(core, ec);
     std::filesystem::remove_all(mod, ec);
+}
+
+
+TEST(ContentDb, DiscoveredFixturePackagesIgnoreHostModsJson)
+{
+    const auto core = tempRoot("de6_pkg_enable_core");
+    const auto mod  = tempRoot("de6_pkg_enable_mod");
+    const auto home = tempRoot("de6_pkg_enable_home");
+    writeFile(core / "package.json", R"({ "id": "core", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(mod / "package.json", R"({ "id": "better", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(core / "archetypes" / "wolf.archetype.json", R"({
+        "id": "core:wolf",
+        "components": { "Health": { "max": 10 } },
+        "behaviors": [ { "name": "ai.wolf" } ]
+    })");
+    writeFile(mod / "archetypes" / "wolf.archetype.json", R"({
+        "id": "core:wolf",
+        "components": { "Health": { "max": 60 } },
+        "behaviors": [ { "name": "ai.wolf" } ]
+    })");
+    writeFile(home / "DarkEngine6" / "mods.json", R"({ "enable": ["unrelated"] })");
+
+    EnvRestore local("LOCALAPPDATA");
+    setEnv("LOCALAPPDATA", home.string().c_str());
+    setContentModSearch({});
+
+    ContentError err;
+    ASSERT_TRUE(loadDiscoveredContentPackagesForTest({ mod, core }, &err)) << err.message;
+    const Archetype* wolf = findArchetype("core:wolf");
+    ASSERT_NE(wolf, nullptr);
+    EXPECT_EQ(wolf->packageId, "better");
+    ASSERT_FALSE(wolf->components.empty());
+    EXPECT_NE(wolf->components[0].paramsJson.find("60"), std::string::npos);
+    bool betterEnabled = false;
+    for (const ContentPackage& package : contentPackages())
+    {
+        if (package.id == "better")
+            betterEnabled = package.enabled;
+    }
+    EXPECT_TRUE(betterEnabled) << "a host mods.json must not disable fixture packages";
+
+    resetContentDatabase();
+    std::error_code ec;
+    std::filesystem::remove_all(core, ec);
+    std::filesystem::remove_all(mod, ec);
+    std::filesystem::remove_all(home, ec);
 }
 
 TEST(ContentDb, ReadyModsLoadInLexicographicIdOrder)

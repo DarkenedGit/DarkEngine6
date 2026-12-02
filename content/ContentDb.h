@@ -168,9 +168,9 @@ namespace Dark
     const ContentModSearch&   contentModSearch();
 
     // Discovers content/ plus the configured mod folders, builds the archetype table, and records
-    // overlay roots. core always loads first; other ready packages follow in lexicographic id
-    // order, then depends/loadAfter. A later package may override an archetype, but it cannot
-    // claim the id "core", and the first package with a given id is the one that is kept.
+    // overlay roots. core always loads first. Among packages whose depends and loadAfter are
+    // already satisfied, the smallest id is next. A later package may override an archetype, but
+    // it cannot claim the id "core", and the first package with a given id is the one that is kept.
     bool loadContentDatabase(ContentError* err = nullptr);
     bool reloadContentDatabase(ContentError* err = nullptr);
     // True when a watched file changed and the database was rebuilt.
@@ -180,7 +180,7 @@ namespace Dark
     // Test helper. Each directory is one package, already in load order. Later roots override.
     bool loadContentPackagesForTest(const std::vector<std::filesystem::path>& rootsInOrder, ContentError* err);
     // Test helper. Directories are discovery order only; id, core, and load-order rules match
-    // loadContentDatabase.
+    // loadContentDatabase. The host mods.json enable list is not applied.
     bool loadDiscoveredContentPackagesForTest(const std::vector<std::filesystem::path>& rootsInDiscoveryOrder, ContentError* err);
     // Test helper. Same folder scan as loadContentDatabase under the current ContentModSearch.
     std::vector<ContentPackage> discoverContentPackagesForTest();

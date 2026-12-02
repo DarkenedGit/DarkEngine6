@@ -732,7 +732,7 @@ namespace Dark
                     indegree[id] += 1;
                 }
             }
-            // core first, then lexicographic id. Ready-set iteration used to follow unordered_map.
+            // core first, then lexicographic id.
             auto readyBefore = [](const std::string& a, const std::string& b) {
                 const bool aCore = a == "core";
                 const bool bCore = b == "core";
@@ -888,7 +888,7 @@ namespace Dark
             }
         }
 
-        bool buildFromPackages(std::vector<ContentPackage> packages, ContentError* err)
+        bool buildFromPackages(std::vector<ContentPackage> packages, ContentError* err, bool applyHostEnableList = true)
         {
             if (!gDb.builtins)
             {
@@ -907,7 +907,8 @@ namespace Dark
             gDb.overlays.clear();
             gDb.setHash = 0;
             packages = orderPackages(std::move(packages));
-            applyEnableList(packages);
+            if (applyHostEnableList)
+                applyEnableList(packages);
             std::unordered_map<uint64_t, std::string> taken;
             for (ContentPackage& package : packages)
             {
@@ -1114,7 +1115,7 @@ namespace Dark
         }
         gDb = Database{};
         gDb.builtins = !gComponents.empty();
-        return buildFromPackages(std::move(packages), err);
+        return buildFromPackages(std::move(packages), err, false);
     }
 
     std::vector<ContentPackage> discoverContentPackagesForTest()
