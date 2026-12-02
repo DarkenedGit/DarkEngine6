@@ -15,6 +15,10 @@ namespace Dark::Save
     inline constexpr int      kAutoRing         = 5;
     inline constexpr int      kMaxDisplayBytes  = 64;
     inline constexpr float    kMaxAbsPosition   = 1.0e6f;
+    inline constexpr float    kMinScale         = 1.0e-4f;
+    inline constexpr float    kMaxAbsScale      = 1024.0f;
+    inline constexpr int      kMaxWarnedKeys    = 256;
+    inline constexpr int      kMaxCorruptSaves  = 8;
     inline constexpr float    kMaxTimerSeconds  = 3600.0f;
 
     enum class SaveKind : uint8_t

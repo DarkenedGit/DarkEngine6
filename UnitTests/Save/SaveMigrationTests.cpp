@@ -5,6 +5,7 @@
 #include "Character/PlayerMotorComponent.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
+#include "Save/SaveMigrations.h"
 
 using namespace Dark;
 
@@ -121,4 +122,32 @@ TEST(SaveMigration, MotorVersion1LeavesClimbFields)
     EXPECT_FLOAT_EQ(live->motor.ledgeY(), 6.25f);
     EXPECT_FLOAT_EQ(live->motor.wallDir().x, 0.0f);
     EXPECT_FLOAT_EQ(live->motor.wallDir().z, -1.0f);
+}
+
+TEST(SaveMigration, CurrentSchemaIsANoOp)
+{
+    nlohmann::ordered_json root;
+    root["schema"] = 1;
+    EXPECT_TRUE(Save::migrateEnvelope(root, Save::kSchema));
+    EXPECT_EQ(root["schema"], 1);
+}
+
+TEST(SaveMigration, OlderSchemaReturnsMigrationFailed)
+{
+    g_begin = 0;
+    World world;
+    Entity e = world.createEntity();
+    TransformComponent xf{};
+    xf.position = { 1.0f, 0.0f, 0.0f };
+    world.emplace<TransformComponent>(e, xf);
+    stampProceduralId(world, e, "unit/oldschema");
+    Save::SaveSystem save;
+    std::string json = captured(world, save);
+    nlohmann::ordered_json root;
+    ASSERT_TRUE(parseSave(json, root));
+    root["schema"] = 0;
+    world.get<TransformComponent>(e)->position.x = 9.0f;
+    EXPECT_EQ(save.applyPayloadText(world, root.dump(2)), Save::SaveResult::MigrationFailed);
+    EXPECT_EQ(g_begin, 0);
+    EXPECT_EQ(world.get<TransformComponent>(e)->position.x, 9.0f);
 }

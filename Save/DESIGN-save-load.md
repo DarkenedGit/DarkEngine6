@@ -422,7 +422,7 @@ If a step after `beginLoad` fails, apply the snapshot from step 3 and `endLoad`.
 
 Component `v` newer than `PersistFns::version`: skip that component, log, continue. Older `v`: `apply` receives it and upgrades in place. Unknown keys: skip, log once per key. Re-saving drops unknown keys. That is logged.
 
-Envelope `schema` migrations, when they exist, are pure DOM-to-DOM steps in `Save/SaveMigrations.cpp` and run before any `apply`. A component field change does **not** bump `schema` and does **not** get a row in that file. The component's own `apply` handles it.
+Envelope `schema` migrations are pure DOM-to-DOM steps in `Save/SaveMigrations.cpp` (`migrateEnvelope`) and run in `checkEnvelope` before any `apply`. `schema` 1 has no older steps yet, so an older schema returns `MigrationFailed` until a step is added there. A newer `schema` is still `SchemaTooNew`. A component field change does **not** bump `schema` and does **not** get a row in that file. The component's own `apply` handles it.
 
 ### Emplace thunk
 
