@@ -876,19 +876,15 @@ namespace Dark::Save
             std::filesystem::rename(path, corrupt, ec);
             if (ec)
             {
-                DE_LOG_ERROR("Save: could not move {} aside ({})", path.string(), ec.message());
+                // generic_u8string: path::string() throws on a non-ACP Windows character.
+                const std::u8string u8 = path.generic_u8string();
+                const std::string utf8(reinterpret_cast<const char*>(u8.data()), u8.size());
+                DE_LOG_ERROR("Save: could not move {} aside ({})", utf8, ec.message());
                 return;
             }
             DE_LOG_WARN("Save: moved {} aside (corrupt)", path.filename().string());
             trimCorruptSaves(kMaxCorruptSaves);
-            std::vector<SaveFileInfo> corruptFiles;
-            if (listCorruptSaveFiles(corruptFiles) == SaveResult::Ok && !corruptFiles.empty())
-            {
-                const size_t n = corruptFiles.size();
-                quarantineNotice = (n == 1) ? "1 save was moved aside" : (std::to_string(n) + " saves were moved aside");
-            }
-            else
-                quarantineNotice = "1 save was moved aside";
+            quarantineNotice = "1 save was moved aside";
         }
 
         void trimRing(SaveKind kind, const std::filesystem::path& keep)
@@ -1092,6 +1088,7 @@ namespace Dark::Save
 
     SaveResult SaveSystem::requestLoadNewest(SaveKind kind)
     {
+        m->quarantineNotice.clear();
         std::vector<SaveFileInfo> files;
         const SaveResult listed = listSaveFiles(files);
         if (listed != SaveResult::Ok)
@@ -1264,6 +1261,11 @@ namespace Dark::Save
         return m->quarantineNotice;
     }
 
+    void SaveSystem::clearQuarantineNotice()
+    {
+        m->quarantineNotice.clear();
+    }
+
     SaveResult SaveSystem::capturePayload(World& world, std::string& jsonOut)
     {
         return m->buildDocument(world, SaveKind::Manual, "", jsonOut);
@@ -1297,6 +1299,7 @@ namespace Dark::Save
 
     SaveResult SaveSystem::loadNow(World& world, const std::filesystem::path& path)
     {
+        m->quarantineNotice.clear();
         const auto name = path.filename().string();
         if (!validSaveFileName(name))
             return SaveResult::PathInvalid;

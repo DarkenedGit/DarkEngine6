@@ -13,6 +13,17 @@ namespace Dark::Save
         return validSaveFileName(std::string(name.substr(0, name.size() - 8)));
     }
 
+    // Timestamp (and the hex suffix) after save_/quick_/auto_. Trim drops the oldest
+    // stamp first so a just-quarantined auto_ file is not evicted ahead of an older save_.
+    std::string_view corruptStamp(std::string_view name)
+    {
+        if (name.starts_with("quick_"))
+            return name.substr(6);
+        if (name.starts_with("save_") || name.starts_with("auto_"))
+            return name.substr(5);
+        return name;
+    }
+
     SaveResult listCorruptSaveFiles(const std::filesystem::path& dir, std::vector<SaveFileInfo>& out)
     {
         out.clear();
@@ -36,7 +47,9 @@ namespace Dark::Save
             info.size = size;
             out.push_back(std::move(info));
         }
-        std::sort(out.begin(), out.end(), [](const SaveFileInfo& a, const SaveFileInfo& b) { return a.name < b.name; });
+        std::sort(out.begin(), out.end(), [](const SaveFileInfo& a, const SaveFileInfo& b) {
+            return corruptStamp(a.name) < corruptStamp(b.name);
+        });
         return SaveResult::Ok;
     }
 
