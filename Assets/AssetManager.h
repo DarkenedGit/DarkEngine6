@@ -53,6 +53,9 @@ namespace Dark
         // Returns how many mounts were newly added. Logs an error when none are mounted.
         int mountContentRoots();
 
+        // Drops every mount. Used after a content reload so overlay roots can be replaced.
+        void clearMounts();
+
         // Take ownership of a runtime-created asset; sets asset->id. Returns id or NULL_ASSET.
         // Optional cacheKey (usually TextureCache::normalizePath) enables path-based reuse like loadModel.
         AssetID registerAsset(AssetRef<Asset> asset, const std::string& cacheKey = {});

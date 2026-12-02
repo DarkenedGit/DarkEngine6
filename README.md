@@ -87,13 +87,14 @@ Archetypes, items, statuses, the starting loadout, and mods load at startup from
 
 | Folder | Role |
 |--------|------|
-| `<exe>/mods/<id>/` | Shipped or loose mods next to the executable |
-| `<cwd>/mods/<id>/` | Mods next to the working directory |
-| `%LOCALAPPDATA%/DarkEngine6/mods/<id>/` | Local mods. This folder is scanned last, so a repeated package id here replaces an earlier copy |
+| `%LOCALAPPDATA%/DarkEngine6/mods/<id>/` | User mods. Scanned by default. |
+| `<exe>/mods/<id>/` | Shipped or loose mods next to the executable. Scanned by default. |
+| `<cwd>/mods/<id>/`, `<exe>/../../mods/`, `<exe>/../../../mods/` | Nearby and parent-of-exe walks. Opt-in: `-mods-nearby`. |
+| `-mods:<dir>` | Extra `mods/` folder (repeatable), scanned after the folders above. |
 
-`depends` and `loadAfter` set load order. A cycle is logged and that package is left out. A later package replaces a whole archetype record that uses the same id. The log names the package that won.
+`depends` and `loadAfter` set load order. `core` always loads first. Other packages that are ready (no remaining dependency) load in lexicographic id order. A cycle is logged and that package is left out. A later package in that order replaces a whole archetype record that uses the same id. The log names the package that won. A mod cannot claim the id `core`. If two mods share an id, the first one discovered is kept and the rest are ignored.
 
-`mods.json` is `{ "enable": ["some_mod"] }`. The first file found beside the exe, beside the working directory, or in `%LOCALAPPDATA%/DarkEngine6/` is the filter. `core` stays enabled. With no file, every discovered package loads.
+`mods.json` is `{ "enable": ["some_mod"] }`. By default only `%LOCALAPPDATA%/DarkEngine6/mods.json` is read. With `-mods-nearby`, the first file found in that folder, beside the exe, or beside the working directory is the filter. `core` stays enabled. With no file, every discovered package loads.
 
 `engine` may be empty, or `>=` with a major of 6 or less. `>=7` is rejected. Any other text is logged and the package still loads.
 

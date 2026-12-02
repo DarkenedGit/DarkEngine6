@@ -184,6 +184,13 @@ namespace Dark
         return added;
     }
 
+
+    void AssetManager::clearMounts()
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_mounts.clear();
+    }
+
     std::filesystem::path AssetManager::resolve(const std::string& vpath) const
     {
         // Virtual paths come from content data. Rooted, drive, ':' and ".." paths are refused, and

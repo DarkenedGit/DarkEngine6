@@ -288,6 +288,8 @@ namespace Dark
                 cfg.cliDebugLevels = true;
             else if (tokenEq(tok, "-no-debug-levels"))
                 cfg.cliNoDebugLevels = true;
+            else if (tokenEq(tok, "-mods-nearby"))
+                cfg.cliModsNearby = true;
             else if (tokenEq(tok, "-forward"))
                 DE_LOG_WARN(LogCategory::Render, "parseAppCommandLine: -forward was removed; the 3D frame is always deferred");
             else if (tokenEq(tok, "-no-vsync"))
@@ -315,6 +317,20 @@ namespace Dark
             while (*end && !isAsciiSpace(static_cast<unsigned char>(*end)))
                 ++end;
             cfg.cliScene.assign(start, end);
+        }
+        if (lpCmdLine)
+        {
+            const char* at = lpCmdLine;
+            while ((at = std::strstr(at, "-mods:")) != nullptr)
+            {
+                const char* start = at + 6;
+                const char* end   = start;
+                while (*end && !isAsciiSpace(static_cast<unsigned char>(*end)))
+                    ++end;
+                if (start != end)
+                    cfg.cliModDirs.emplace_back(std::string(start, end));
+                at = end;
+            }
         }
 
         FrameCaptureArgs capture{};
@@ -445,13 +461,23 @@ namespace Dark
 
     void Application::mountDefaultContentRoots()
     {
+        ContentModSearch search;
+        search.nearby        = m_config.cliModsNearby;
+        search.extraModsDirs = m_config.cliModDirs;
+        setContentModSearch(std::move(search));
         loadContentDatabase();
         reloadItemCatalog();
         Combat::reloadStatusCatalog();
+        remountAssetRoots();
+        m_network.setContentHash(contentSetHash());
+    }
+
+    void Application::remountAssetRoots()
+    {
+        m_assets.clearMounts();
         for (const std::filesystem::path& overlay : contentOverlayRoots())
             m_assets.mountDirectory(overlay);
         m_assets.mountContentRoots();
-        m_network.setContentHash(contentSetHash());
     }
 
     bool Application::shouldShowSplash() const

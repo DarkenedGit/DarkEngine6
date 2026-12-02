@@ -1,10 +1,12 @@
 #include "Content/ContentDb.h"
 #include "Content/ContentId.h"
+#include "Core/Paths.h"
 #include "Gameplay/Item.h"
 
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -31,6 +33,43 @@ namespace
         ASSERT_TRUE(static_cast<bool>(out));
         out << text;
     }
+
+    void setEnv(const char* name, const char* value)
+    {
+#ifdef _WIN32
+        _putenv_s(name, value);
+#else
+        if (value == nullptr || value[0] == '\0')
+            unsetenv(name);
+        else
+            setenv(name, value, 1);
+#endif
+    }
+
+    struct EnvRestore
+    {
+        std::string name;
+        std::string oldValue;
+        bool        had = false;
+
+        explicit EnvRestore(const char* varName) : name(varName)
+        {
+            char*  env = nullptr;
+            size_t len = 0;
+            if (_dupenv_s(&env, &len, varName) == 0 && env)
+            {
+                had      = true;
+                oldValue = env;
+                free(env);
+            }
+        }
+        ~EnvRestore()
+        {
+            setEnv(name.c_str(), had ? oldValue.c_str() : "");
+        }
+        EnvRestore(const EnvRestore&)            = delete;
+        EnvRestore& operator=(const EnvRestore&) = delete;
+    };
 
 } // namespace
 
@@ -289,4 +328,228 @@ TEST(ContentDb, ArchetypeSnapshotAnswersLikeTheLiveTables)
 
     std::error_code ec;
     std::filesystem::remove_all(root, ec);
+}
+
+TEST(ContentDb, CoreLoadsFirstSoAModOverrideSticks)
+{
+    // Discovery lists the mod before core, and the mod does not declare loadAfter. core must
+    // still load first, so the later adopt keeps the override (DE6-044).
+    const auto core = tempRoot("de6_pkg_core_first");
+    const auto mod  = tempRoot("de6_pkg_mod_override");
+    writeFile(core / "package.json", R"({ "id": "core", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(mod / "package.json", R"({ "id": "better", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(core / "archetypes" / "wolf.archetype.json", R"({
+        "id": "core:wolf",
+        "components": { "Health": { "max": 10 } },
+        "behaviors": [ { "name": "ai.wolf" } ]
+    })");
+    writeFile(mod / "archetypes" / "wolf.archetype.json", R"({
+        "id": "core:wolf",
+        "components": { "Health": { "max": 60 } },
+        "behaviors": [ { "name": "ai.wolf" } ]
+    })");
+
+    ContentError err;
+    ASSERT_TRUE(loadDiscoveredContentPackagesForTest({ mod, core }, &err)) << err.message;
+    ASSERT_FALSE(contentPackages().empty());
+    EXPECT_EQ(contentPackages().front().id, "core");
+    const Archetype* wolf = findArchetype("core:wolf");
+    ASSERT_NE(wolf, nullptr);
+    EXPECT_EQ(wolf->packageId, "better");
+    ASSERT_FALSE(wolf->components.empty());
+    EXPECT_NE(wolf->components[0].paramsJson.find("60"), std::string::npos);
+
+    resetContentDatabase();
+    std::error_code ec;
+    std::filesystem::remove_all(core, ec);
+    std::filesystem::remove_all(mod, ec);
+}
+
+
+TEST(ContentDb, DiscoveredFixturePackagesIgnoreHostModsJson)
+{
+    const auto core = tempRoot("de6_pkg_enable_core");
+    const auto mod  = tempRoot("de6_pkg_enable_mod");
+    const auto home = tempRoot("de6_pkg_enable_home");
+    writeFile(core / "package.json", R"({ "id": "core", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(mod / "package.json", R"({ "id": "better", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(core / "archetypes" / "wolf.archetype.json", R"({
+        "id": "core:wolf",
+        "components": { "Health": { "max": 10 } },
+        "behaviors": [ { "name": "ai.wolf" } ]
+    })");
+    writeFile(mod / "archetypes" / "wolf.archetype.json", R"({
+        "id": "core:wolf",
+        "components": { "Health": { "max": 60 } },
+        "behaviors": [ { "name": "ai.wolf" } ]
+    })");
+    writeFile(home / "DarkEngine6" / "mods.json", R"({ "enable": ["unrelated"] })");
+
+    EnvRestore local("LOCALAPPDATA");
+    setEnv("LOCALAPPDATA", home.string().c_str());
+    setContentModSearch({});
+
+    ContentError err;
+    ASSERT_TRUE(loadDiscoveredContentPackagesForTest({ mod, core }, &err)) << err.message;
+    const Archetype* wolf = findArchetype("core:wolf");
+    ASSERT_NE(wolf, nullptr);
+    EXPECT_EQ(wolf->packageId, "better");
+    ASSERT_FALSE(wolf->components.empty());
+    EXPECT_NE(wolf->components[0].paramsJson.find("60"), std::string::npos);
+    bool betterEnabled = false;
+    for (const ContentPackage& package : contentPackages())
+    {
+        if (package.id == "better")
+            betterEnabled = package.enabled;
+    }
+    EXPECT_TRUE(betterEnabled) << "a host mods.json must not disable fixture packages";
+
+    resetContentDatabase();
+    std::error_code ec;
+    std::filesystem::remove_all(core, ec);
+    std::filesystem::remove_all(mod, ec);
+    std::filesystem::remove_all(home, ec);
+}
+
+TEST(ContentDb, ReadyModsLoadInLexicographicIdOrder)
+{
+    const auto core  = tempRoot("de6_pkg_order_core");
+    const auto zebra = tempRoot("de6_pkg_order_zebra");
+    const auto alpha = tempRoot("de6_pkg_order_alpha");
+    writeFile(core / "package.json", R"({ "id": "core", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(zebra / "package.json", R"({ "id": "zebra", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(alpha / "package.json", R"({ "id": "alpha", "version": "1.0.0", "engine": ">=6.0" })");
+
+    ASSERT_TRUE(loadDiscoveredContentPackagesForTest({ zebra, core, alpha }, nullptr));
+    ASSERT_EQ(contentPackages().size(), 3u);
+    EXPECT_EQ(contentPackages()[0].id, "core");
+    EXPECT_EQ(contentPackages()[1].id, "alpha");
+    EXPECT_EQ(contentPackages()[2].id, "zebra");
+
+    resetContentDatabase();
+    std::error_code ec;
+    std::filesystem::remove_all(core, ec);
+    std::filesystem::remove_all(zebra, ec);
+    std::filesystem::remove_all(alpha, ec);
+}
+
+TEST(ContentDb, ModCannotClaimCoreIdAndDuplicateKeepsTheFirst)
+{
+    const auto core  = tempRoot("de6_pkg_real_core");
+    const auto fake  = tempRoot("de6_pkg_fake_core");
+    const auto first = tempRoot("de6_pkg_dup_first");
+    const auto second = tempRoot("de6_pkg_dup_second");
+    writeFile(core / "package.json", R"({ "id": "core", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(fake / "package.json", R"({ "id": "core", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(first / "package.json", R"({ "id": "frost", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(second / "package.json", R"({ "id": "frost", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(core / "archetypes" / "wolf.archetype.json", R"({
+        "id": "core:wolf",
+        "components": { "Health": { "max": 10 } },
+        "behaviors": [ { "name": "ai.wolf" } ]
+    })");
+    writeFile(fake / "archetypes" / "wolf.archetype.json", R"({
+        "id": "core:wolf",
+        "components": { "Health": { "max": 99 } },
+        "behaviors": [ { "name": "ai.wolf" } ]
+    })");
+
+    ContentError err;
+    ASSERT_TRUE(loadDiscoveredContentPackagesForTest({ core, fake, first, second }, &err)) << err.message;
+    const Archetype* wolf = findArchetype("core:wolf");
+    ASSERT_NE(wolf, nullptr);
+    EXPECT_EQ(wolf->packageId, "core");
+    ASSERT_FALSE(wolf->components.empty());
+    EXPECT_NE(wolf->components[0].paramsJson.find("10"), std::string::npos);
+    EXPECT_EQ(wolf->components[0].paramsJson.find("99"), std::string::npos);
+
+    int cores = 0;
+    int frosts = 0;
+    std::filesystem::path frostRoot;
+    for (const ContentPackage& package : contentPackages())
+    {
+        if (package.id == "core")
+        {
+            ++cores;
+            EXPECT_EQ(package.root, core);
+        }
+        if (package.id == "frost")
+        {
+            ++frosts;
+            frostRoot = package.root;
+        }
+    }
+    EXPECT_EQ(cores, 1);
+    EXPECT_EQ(frosts, 1);
+    EXPECT_EQ(frostRoot, first);
+    bool sawCoreClaim = false;
+    bool sawDuplicate = false;
+    for (const ContentIssue& issue : contentIssues())
+    {
+        if (issue.message.find("cannot claim the core") != std::string::npos)
+            sawCoreClaim = true;
+        if (issue.message.find("duplicate package id") != std::string::npos)
+            sawDuplicate = true;
+    }
+    EXPECT_TRUE(sawCoreClaim);
+    EXPECT_TRUE(sawDuplicate);
+
+    resetContentDatabase();
+    std::error_code ec;
+    std::filesystem::remove_all(core, ec);
+    std::filesystem::remove_all(fake, ec);
+    std::filesystem::remove_all(first, ec);
+    std::filesystem::remove_all(second, ec);
+}
+
+TEST(ContentDb, DefaultScanIncludesExeModsNotCwdMods)
+{
+    const std::filesystem::path exeDir = executableDirectory();
+    ASSERT_FALSE(exeDir.empty());
+    const std::filesystem::path exeMod = exeDir / "mods" / "de6_exe_shipped";
+    const std::filesystem::path work   = tempRoot("de6_modscan_cwd");
+    const std::filesystem::path cwdMod = work / "mods" / "de6_cwd_only";
+    writeFile(exeMod / "package.json", R"({ "id": "de6_exe_shipped", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(cwdMod / "package.json", R"({ "id": "de6_cwd_only", "version": "1.0.0", "engine": ">=6.0" })");
+
+    struct Restore
+    {
+        std::filesystem::path previous = std::filesystem::current_path();
+        std::filesystem::path exeMod;
+        std::filesystem::path work;
+        ~Restore()
+        {
+            std::error_code ec;
+            setContentModSearch({});
+            std::filesystem::current_path(previous, ec);
+            std::filesystem::remove_all(exeMod, ec);
+            std::filesystem::remove(exeMod.parent_path(), ec);
+            std::filesystem::remove_all(work, ec);
+        }
+    } restore;
+    restore.exeMod = exeMod;
+    restore.work   = work;
+
+    std::error_code ec;
+    std::filesystem::current_path(work, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    auto hasId = [](const std::vector<ContentPackage>& packages, const char* id) {
+        for (const ContentPackage& package : packages)
+        {
+            if (package.id == id)
+                return true;
+        }
+        return false;
+    };
+
+    setContentModSearch({});
+    const std::vector<ContentPackage> byDefault = discoverContentPackagesForTest();
+    EXPECT_TRUE(hasId(byDefault, "de6_exe_shipped"));
+    EXPECT_FALSE(hasId(byDefault, "de6_cwd_only"));
+
+    setContentModSearch({ true, {} });
+    const std::vector<ContentPackage> nearby = discoverContentPackagesForTest();
+    EXPECT_TRUE(hasId(nearby, "de6_exe_shipped"));
+    EXPECT_TRUE(hasId(nearby, "de6_cwd_only"));
 }

@@ -16,6 +16,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace Dark
 {
@@ -51,6 +52,10 @@ namespace Dark
         bool        asyncSceneLoad = true;
         // -scene:<file> (Sandbox and Editor open it at startup). Empty = the host default.
         std::string cliScene;
+        // -mods-nearby: also scan cwd/mods and the parent-of-exe walks.
+        bool cliModsNearby = false;
+        // -mods:<dir> (repeatable). Extra mods/ folders to scan after the user folder and exe/mods.
+        std::vector<std::filesystem::path> cliModDirs;
         // -capture-frame N -camera <preset> ... (Core/FrameCapture.h). Turns the splash and the menu off.
         FrameCaptureArgs capture{};
     };
@@ -78,6 +83,8 @@ namespace Dark
         // stay alive for a few frames so the in-flight draw can finish.
         // A clip XAudio2 is still mixing stays interned until a later release.
         void releaseUnreferencedAssets();
+        // After a content reload: drop mounts and remount current overlays, then content roots.
+        void remountAssetRoots();
         void requestQuit() { m_running = false; }
         // Required 3D scene targets. Logs, shows an error and quits with exitCode() 1 if allocation fails; no fallback.
         bool createSceneTargets();
