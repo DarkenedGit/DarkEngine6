@@ -36,3 +36,32 @@ TEST(RendererFence, AllocatorResetUsesTheWaitedValue)
     EXPECT_FALSE(3ull >= 4ull);
     EXPECT_FALSE(allocatorResetAllowed(2, 3, 4));
 }
+
+TEST(RendererFence, FenceWakeIsNotSuccessUntilTheValueCompletes)
+{
+    // WAIT_OBJECT_0 (wake 0) on the shared auto-reset event is not enough.
+    EXPECT_EQ(fenceWaitStep(4, 5, 0, true), FenceWaitStatus::KeepWaiting);
+    EXPECT_EQ(fenceWaitStep(5, 5, 0, true), FenceWaitStatus::Complete);
+    EXPECT_EQ(fenceWaitStep(6, 5, 0, true), FenceWaitStatus::Complete);
+    EXPECT_EQ(fenceWaitStep(4, 5, 0, false), FenceWaitStatus::TimedOut);
+    EXPECT_EQ(fenceWaitStep(4, 5, 1, true), FenceWaitStatus::TimedOut);
+    EXPECT_EQ(fenceWaitStep(5, 5, 1, false), FenceWaitStatus::Complete);
+    EXPECT_EQ(fenceWaitStep(4, 5, 2, true), FenceWaitStatus::Failed);
+}
+
+TEST(RendererFence, FenceEventIsNotArmedAgainUntilThePriorValueCompletes)
+{
+    const void* fenceA = reinterpret_cast<const void*>(0x100);
+    EXPECT_TRUE(fenceEventMayArm(nullptr, 0, 0));
+    EXPECT_FALSE(fenceEventMayArm(fenceA, 7, 6));
+    EXPECT_TRUE(fenceEventMayArm(fenceA, 7, 7));
+    EXPECT_TRUE(fenceEventMayArm(fenceA, 7, 8));
+}
+
+TEST(RendererFence, DrainSignalsOnePastTheLastSubmittedValue)
+{
+    // moveToNextFrame has signaled 5 and advanced the index onto a slot still holding 2.
+    EXPECT_EQ(graphicsDrainSignalValue(5), 6u);
+    EXPECT_EQ(graphicsDrainSignalValue(0), 1u);
+    EXPECT_NE(graphicsDrainSignalValue(5), 2u);
+}

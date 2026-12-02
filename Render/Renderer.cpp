@@ -29,7 +29,19 @@ namespace Dark
     // Upper bound so a lost GPU cannot stall a swap or destructor on INFINITE.
     constexpr DWORD kGpuFenceWaitMs = 30000;
 
-    bool waitFenceSignaled(ID3D12Fence* fence, UINT64 value, HANDLE event, const char* what)
+    unsigned fenceWaitWakeCode(DWORD wait)
+    {
+        if (wait == WAIT_OBJECT_0)
+            return 0;
+        if (wait == WAIT_TIMEOUT)
+            return 1;
+        return 2;
+    }
+
+    // Event is a wake-up only. After WAIT_OBJECT_0, success still requires
+    // GetCompletedValue() >= value. SetEventOnCompletion is not armed again on
+    // this handle until the previous armed value has completed.
+    bool waitFenceSignaled(ID3D12Fence* fence, UINT64 value, HANDLE event, ID3D12Fence*& armedFence, UINT64& armedValue, const char* what)
     {
         if (!fence)
             return false;
@@ -40,17 +52,45 @@ namespace Dark
             DE_LOG_ERROR(LogCategory::Render, "Renderer: {} missing fence event", what);
             return false;
         }
-        const HRESULT hr = fence->SetEventOnCompletion(value, event);
-        if (FAILED(hr))
+
+        const ULONGLONG deadline = GetTickCount64() + kGpuFenceWaitMs;
+        for (;;)
         {
-            DE_LOG_ERROR(LogCategory::Render, "Renderer: {} SetEventOnCompletion failed (0x{:08X})", what, static_cast<unsigned>(hr));
+            if (fence->GetCompletedValue() >= value)
+                return true;
+            const ULONGLONG now = GetTickCount64();
+            if (now >= deadline)
+            {
+                DE_LOG_ERROR(LogCategory::Render, "Renderer: {} wait timed out", what);
+                return false;
+            }
+            const DWORD remain = static_cast<DWORD>(deadline - now);
+
+            if (fenceEventMayArm(armedFence, armedValue, armedFence ? armedFence->GetCompletedValue() : 0))
+            {
+                const HRESULT hr = fence->SetEventOnCompletion(value, event);
+                if (FAILED(hr))
+                {
+                    DE_LOG_ERROR(LogCategory::Render, "Renderer: {} SetEventOnCompletion failed (0x{:08X})", what, static_cast<unsigned>(hr));
+                    return false;
+                }
+                armedFence = fence;
+                armedValue = value;
+            }
+
+            const DWORD wait = WaitForSingleObjectEx(event, remain, FALSE);
+            const FenceWaitStatus step = fenceWaitStep(
+                fence->GetCompletedValue(), value, fenceWaitWakeCode(wait), GetTickCount64() < deadline);
+            if (step == FenceWaitStatus::Complete)
+                return true;
+            if (step == FenceWaitStatus::KeepWaiting)
+                continue;
+            if (step == FenceWaitStatus::TimedOut)
+                DE_LOG_ERROR(LogCategory::Render, "Renderer: {} wait timed out", what);
+            else
+                DE_LOG_ERROR(LogCategory::Render, "Renderer: {} wait failed ({})", what, static_cast<unsigned>(wait));
             return false;
         }
-        const DWORD wait = WaitForSingleObjectEx(event, kGpuFenceWaitMs, FALSE);
-        if (wait == WAIT_OBJECT_0)
-            return true;
-        DE_LOG_ERROR(LogCategory::Render, "Renderer: {} wait timed out or failed ({})", what, static_cast<unsigned>(wait));
-        return false;
     }
 
 
@@ -154,18 +194,31 @@ namespace Dark
     {
         if (m_testShell)
             return;
-        waitForGpu();
-        detachDebugMessageLog();
-        profileTimersShutdown();
-        if (m_copyQueue && m_copyFence)
+        bool drained = waitForGpu();
+        if (drained && m_copyQueue && m_copyFence)
         {
             const UINT64 v = m_copyFenceValue;
-            m_copyQueue->Signal(m_copyFence.Get(), v);
-            if (m_copyFence->GetCompletedValue() < v)
-                waitFenceSignaled(m_copyFence.Get(), v, m_fenceEvent, "copy fence drain");
+            if (SUCCEEDED(m_copyQueue->Signal(m_copyFence.Get(), v)) && m_copyFence->GetCompletedValue() < v)
+                drained = waitFenceSignaled(m_copyFence.Get(), v, m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "copy fence drain");
         }
-        if (m_texUpdateFence && m_texUpdateFenceValue > 0 && m_texUpdateFence->GetCompletedValue() < m_texUpdateFenceValue)
-            waitFenceSignaled(m_texUpdateFence.Get(), m_texUpdateFenceValue, m_fenceEvent, "tex-update fence drain");
+        if (drained && m_texUpdateFence && m_texUpdateFenceValue > 0 && m_texUpdateFence->GetCompletedValue() < m_texUpdateFenceValue)
+            drained = waitFenceSignaled(m_texUpdateFence.Get(), m_texUpdateFenceValue, m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "tex-update fence drain");
+        detachDebugMessageLog();
+        if (!drained)
+        {
+            // The GPU may still be in flight: do not Release deferred resources.
+            // CloseHandle only when SetEventOnCompletion is not still armed on this event.
+            const UINT64 armedDone = m_fenceEventArmedFence ? m_fenceEventArmedFence->GetCompletedValue() : 0;
+            if (m_fenceEvent && fenceEventMayArm(m_fenceEventArmedFence, m_fenceEventArmedValue, armedDone))
+            {
+                CloseHandle(m_fenceEvent);
+                m_fenceEvent = nullptr;
+                m_fenceEventArmedFence = nullptr;
+                m_fenceEventArmedValue = 0;
+            }
+            return;
+        }
+        profileTimersShutdown();
         m_deferredGpu.clear();
         if (m_gpuResources)
         {
@@ -182,6 +235,8 @@ namespace Dark
         {
             CloseHandle(m_fenceEvent);
             m_fenceEvent = nullptr;
+            m_fenceEventArmedFence = nullptr;
+            m_fenceEventArmedValue = 0;
         }
     }
 
@@ -519,7 +574,8 @@ namespace Dark
 
         // The one GPU drain per resize (render-graph plan Phase 5): swapchain buffers and every
         // graph-registered target are recreated inside this window; owners rebuild views on use.
-        waitForGpu();
+        if (!waitForGpu())
+            return false;
         ++m_resizeDrains;
         broadcastFenceValueAfterWait(m_fenceValues, kFrameCount, m_frameIndex);
 
@@ -989,7 +1045,11 @@ namespace Dark
         // submitted with this back-buffer / allocator slot.
         const UINT64 currentFenceValue = m_fenceValues[m_frameIndex];
         if (!checkHr(m_commandQueue->Signal(m_fence.Get(), currentFenceValue), "Queue Signal"))
+        {
+            m_gpuUnreachable = true;
             return false;
+        }
+        m_lastGraphicsSignal = currentFenceValue;
         // The frame's descriptor tables are free once this signal completes.
         if (m_descriptorRing)
             m_descriptorRing->endFrame(currentFenceValue);
@@ -1001,8 +1061,11 @@ namespace Dark
         // this slot's command allocator (cannot Reset it until then).
         if (m_fence->GetCompletedValue() < m_fenceValues[m_frameIndex])
         {
-            if (!waitFenceSignaled(m_fence.Get(), m_fenceValues[m_frameIndex], m_fenceEvent, "SetEventOnCompletion (next frame)"))
+            if (!waitFenceSignaled(m_fence.Get(), m_fenceValues[m_frameIndex], m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "SetEventOnCompletion (next frame)"))
+            {
+                m_gpuUnreachable = true;
                 return false;
+            }
         }
 
         // Next signal for this slot must be strictly greater than any prior signal.
@@ -1010,10 +1073,12 @@ namespace Dark
         return true;
     }
 
-    void Renderer::waitForGpu()
+    bool Renderer::waitForGpu()
     {
+        if (m_gpuUnreachable)
+            return false;
         if (!m_commandQueue || !m_fence || !m_fenceEvent)
-            return;
+            return false;
 
         // Drain the queue so teardown can destroy resources safely; the compute queue first.
         if (m_computeQueue && m_computeFence && SUCCEEDED(m_computeQueue->Signal(m_computeFence.Get(), m_computeFenceValue + 1)))
@@ -1023,17 +1088,32 @@ namespace Dark
             if (FAILED(waitHr))
             {
                 DE_LOG_ERROR(LogCategory::Render, "Renderer: compute-queue Wait failed (0x{:08X}); falling back to a CPU wait", static_cast<unsigned>(waitHr));
-                waitFenceSignaled(m_computeFence.Get(), m_computeFenceValue, m_fenceEvent, "compute fence drain");
+                if (!waitFenceSignaled(m_computeFence.Get(), m_computeFenceValue, m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "compute fence drain"))
+                {
+                    m_gpuUnreachable = true;
+                    return false;
+                }
             }
         }
-        const UINT64 fenceValue = m_fenceValues[m_frameIndex];
+        const UINT64 fenceValue = graphicsDrainSignalValue(m_lastGraphicsSignal);
         if (FAILED(m_commandQueue->Signal(m_fence.Get(), fenceValue)))
-            return;
+        {
+            m_gpuUnreachable = true;
+            return false;
+        }
+        m_lastGraphicsSignal = fenceValue;
 
         if (m_fence->GetCompletedValue() < fenceValue)
-            waitFenceSignaled(m_fence.Get(), fenceValue, m_fenceEvent, "waitForGpu");
+        {
+            if (!waitFenceSignaled(m_fence.Get(), fenceValue, m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "waitForGpu"))
+            {
+                m_gpuUnreachable = true;
+                return false;
+            }
+        }
 
         m_fenceValues[m_frameIndex] = fenceValue + 1;
+        return true;
     }
 
     void Renderer::deferRelease(IUnknown* obj)
@@ -1321,7 +1401,8 @@ namespace Dark
         // may still be referenced by in-flight lists, so that edge case drains).
         if (m_sceneBuffers)
         {
-            waitForGpu();
+            if (!waitForGpu())
+                return false;
             m_sceneBuffers.reset();
         }
         auto buffers = std::make_unique<SceneBuffers>();
