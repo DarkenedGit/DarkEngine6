@@ -1053,6 +1053,17 @@ namespace Dark
             || !checkHr(m_device->CreateCommandList(0, listType, alloc.Get(), nullptr, IID_PPV_ARGS(&list)), "CreateCommandList (buffer copy)"))
             return false;
 
+        // COPY lists stay in COMMON (#1334 rejects COPY_DEST); the copy promotes and decays.
+        // DIRECT does not decay, so the buffer is moved COPY_DEST for the copy, then to its bind state.
+        if (listType == D3D12_COMMAND_LIST_TYPE_DIRECT)
+        {
+            EnhancedBarrierList barriers(list.Get());
+            barriers.transition(dstA, Rg::ResourceKind::Buffer, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+            if (dstB)
+                barriers.transition(dstB, Rg::ResourceKind::Buffer, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+            barriers.record();
+        }
+
         list->CopyBufferRegion(dstA, 0, srcA, 0, bytesA);
         if (dstB && srcB && bytesB > 0)
             list->CopyBufferRegion(dstB, 0, srcB, 0, bytesB);

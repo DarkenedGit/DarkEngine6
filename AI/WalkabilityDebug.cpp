@@ -166,8 +166,9 @@ namespace Dark
         ID3D12Device* device = renderer.device();
         const uint64_t                         vbBytes  = cpu.vertices.size() * sizeof(DebugColorVertex);
         const uint64_t ibBytes = cpu.indices.size() * sizeof(uint32_t);
-        Microsoft::WRL::ComPtr<ID3D12Resource> vb = CreateBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COPY_DEST);
-        Microsoft::WRL::ComPtr<ID3D12Resource> ib = CreateBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COPY_DEST);
+        // A default-heap buffer is created in COMMON. COPY_DEST is ignored and warns (#1328).
+        Microsoft::WRL::ComPtr<ID3D12Resource> vb = CreateBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
+        Microsoft::WRL::ComPtr<ID3D12Resource> ib = CreateBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
         Microsoft::WRL::ComPtr<ID3D12Resource> uploadVb = CreateBuffer(device, vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
         Microsoft::WRL::ComPtr<ID3D12Resource> uploadIb = CreateBuffer(device, ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
         if (!vb || !ib || !uploadVb || !uploadIb)

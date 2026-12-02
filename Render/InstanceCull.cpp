@@ -108,7 +108,7 @@ namespace Dark
 
         bool computable(D3D12_RESOURCE_STATES state)
         {
-            return state == D3D12_RESOURCE_STATE_COPY_DEST || state == D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT || state == D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+            return state == D3D12_RESOURCE_STATE_COMMON || state == D3D12_RESOURCE_STATE_COPY_DEST || state == D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT || state == D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         }
 
         bool indexComputable(D3D12_RESOURCE_STATES state)

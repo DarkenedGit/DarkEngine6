@@ -80,7 +80,8 @@ ComPtr<ID3D12Resource> createDefault(ID3D12Device* device, UINT64 bytes, const c
     desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     desc.Flags            = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     ComPtr<ID3D12Resource> res;
-    if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&res)), what))
+    // A default-heap buffer is created in COMMON. COPY_DEST is ignored and warns (#1328).
+    if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&res)), what))
         return nullptr;
     return res;
 }
@@ -200,12 +201,12 @@ struct DrawList::GpuUploads
     ComPtr<ID3D12Resource> cullUpload;
     uint8_t* cullBytes = nullptr;
     mutable D3D12_RESOURCE_STATES argState[kUploadSlots] = {
-        D3D12_RESOURCE_STATE_COPY_DEST,
-        D3D12_RESOURCE_STATE_COPY_DEST,
+        D3D12_RESOURCE_STATE_COMMON,
+        D3D12_RESOURCE_STATE_COMMON,
     };
     mutable D3D12_RESOURCE_STATES depthArgState[kUploadSlots] = {
-        D3D12_RESOURCE_STATE_COPY_DEST,
-        D3D12_RESOURCE_STATE_COPY_DEST,
+        D3D12_RESOURCE_STATE_COMMON,
+        D3D12_RESOURCE_STATE_COMMON,
     };
 
     ~GpuUploads()
@@ -995,8 +996,8 @@ bool DrawList::setupIndirect(ID3D12Device* device, GpuUploads& gpu)
     gpu.args[0]->SetName(L"DrawListIndirectArgs0");
     gpu.args[1]->SetName(L"DrawListIndirectArgs1");
     gpu.argStaging->SetName(L"DrawListIndirectStaging");
-    gpu.argState[0] = D3D12_RESOURCE_STATE_COPY_DEST;
-    gpu.argState[1] = D3D12_RESOURCE_STATE_COPY_DEST;
+    gpu.argState[0] = D3D12_RESOURCE_STATE_COMMON;
+    gpu.argState[1] = D3D12_RESOURCE_STATE_COMMON;
 
     // Depth args are optional. A failed create keeps the camera set and the shadow worker refuses.
     gpu.depthArgs[0] = createDefault(device, slotBytes, "CreateCommittedResource (draw list indirect depth 0)");
@@ -1013,8 +1014,8 @@ bool DrawList::setupIndirect(ID3D12Device* device, GpuUploads& gpu)
     {
         gpu.depthArgs[0]->SetName(L"DrawListIndirectArgsDepth0");
         gpu.depthArgs[1]->SetName(L"DrawListIndirectArgsDepth1");
-        gpu.depthArgState[0] = D3D12_RESOURCE_STATE_COPY_DEST;
-        gpu.depthArgState[1] = D3D12_RESOURCE_STATE_COPY_DEST;
+        gpu.depthArgState[0] = D3D12_RESOURCE_STATE_COMMON;
+        gpu.depthArgState[1] = D3D12_RESOURCE_STATE_COMMON;
     }
     return true;
 }

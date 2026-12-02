@@ -57,8 +57,9 @@ namespace Dark
             mesh.m_vertexCount = static_cast<uint32_t>(data.positions.size());
             mesh.m_indexCount  = static_cast<uint32_t>(data.indices.size());
 
-            mesh.m_vb = CreateBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COPY_DEST);
-            mesh.m_ib = CreateBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COPY_DEST);
+            // A default-heap buffer is created in COMMON. COPY_DEST is ignored and warns (#1328).
+            mesh.m_vb = CreateBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
+            mesh.m_ib = CreateBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
             if (!mesh.m_vb || !mesh.m_ib)
                 return {};
 

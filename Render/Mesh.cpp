@@ -54,8 +54,9 @@ namespace Dark
 			const uint64_t ibBytes = static_cast<uint64_t>(indexCount) * sizeof(uint32_t);
 			out.m_vertexCount = static_cast<uint32_t>(vbBytes / stride);
 			out.m_indexCount  = indexCount;
-			out.m_vb = CreateBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COPY_DEST);
-			out.m_ib = CreateBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COPY_DEST);
+			// A default-heap buffer is created in COMMON. COPY_DEST is ignored and warns (#1328).
+			out.m_vb = CreateBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
+			out.m_ib = CreateBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
 			if (!out.m_vb || !out.m_ib)
 			{
 				out = Mesh{};
