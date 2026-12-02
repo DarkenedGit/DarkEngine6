@@ -48,6 +48,9 @@ namespace Dark::Math
 			        float fM31, float fM32, float fM33, float fM34,
 			        float fM41, float fM42, float fM43, float fM44);
 
+		// False when |det| <= eps or det is non-finite; out is left untouched.
+		bool TryInverse(Matrix4f& out, float eps = 1.0e-8f) const;
+		// IDENTITY when TryInverse fails, so a zero-scale file matrix cannot spread NaNs.
 		Matrix4f Inverse() const;
 
 		void RotationX(float fRadians);

@@ -189,7 +189,7 @@ namespace Dark::Math
 		m_afEntry[m44] = 1.0f;
 	}
 
-	Matrix4f Matrix4f::Inverse() const
+	bool Matrix4f::TryInverse(Matrix4f& out, float eps) const
 	{
 		float fA0 = m_afEntry[m11] * m_afEntry[m22] - m_afEntry[m12] * m_afEntry[m21];
 		float fA1 = m_afEntry[m11] * m_afEntry[m23] - m_afEntry[m13] * m_afEntry[m21];
@@ -205,6 +205,8 @@ namespace Dark::Math
 		float fB5 = m_afEntry[m33] * m_afEntry[m44] - m_afEntry[m34] * m_afEntry[m43];
 
 		float fDet = fA0 * fB5 - fA1 * fB4 + fA2 * fB3 + fA3 * fB2 - fA4 * fB1 + fA5 * fB0;
+		if (!std::isfinite(fDet) || std::fabs(fDet) <= eps)
+			return false;
 
 		Matrix4f kInv;
 		kInv(0, 0) = +m_afEntry[m22] * fB5 - m_afEntry[m23] * fB4 + m_afEntry[m24] * fB3;
@@ -225,13 +227,24 @@ namespace Dark::Math
 		kInv(3, 3) = +m_afEntry[m31] * fA3 - m_afEntry[m32] * fA1 + m_afEntry[m33] * fA0;
 
 		float fInvDet = 1.0f / fDet;
+		if (!std::isfinite(fInvDet))
+			return false;
 		for (int iRow = 0; iRow < 4; iRow++)
 		{
 			for (int iCol = 0; iCol < 4; iCol++)
 				kInv(iRow, iCol) *= fInvDet;
 		}
 
-		return kInv;
+		out = kInv;
+		return true;
+	}
+
+	Matrix4f Matrix4f::Inverse() const
+	{
+		Matrix4f inv;
+		if (!TryInverse(inv))
+			return IDENTITY;
+		return inv;
 	}
 
 	void Matrix4f::Rotation(const Vector3f& Rot)

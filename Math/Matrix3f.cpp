@@ -128,12 +128,22 @@ namespace Dark::Math
 
 	void Matrix3f::Orthonormalize()
 	{
-		// Gram-Schmidt (Wild Magic / Geometric Tools style)
+		// Gram-Schmidt (Wild Magic / Geometric Tools style). A zero column is not
+		// invertible; leave IDENTITY rather than dividing by a zero length.
+		auto columnLengthSq = [this](int col) -> double
+		{
+			return (double)(m_afEntry[col] * m_afEntry[col]
+			              + m_afEntry[col + 3] * m_afEntry[col + 3]
+			              + m_afEntry[col + 6] * m_afEntry[col + 6]);
+		};
 
-		// compute q0
-		float fInvLength = static_cast<float>(1.0 / sqrt((double)(m_afEntry[0] * m_afEntry[0]
-			                                                        + m_afEntry[3] * m_afEntry[3]
-			                                                        + m_afEntry[6] * m_afEntry[6])));
+		double lenSq = columnLengthSq(0);
+		if (!(lenSq > 0.0) || !std::isfinite(lenSq))
+		{
+			*this = IDENTITY;
+			return;
+		}
+		float fInvLength = static_cast<float>(1.0 / sqrt(lenSq));
 
 		m_afEntry[0] *= fInvLength;
 		m_afEntry[3] *= fInvLength;
@@ -146,9 +156,13 @@ namespace Dark::Math
 		m_afEntry[4] -= fDot0 * m_afEntry[3];
 		m_afEntry[7] -= fDot0 * m_afEntry[6];
 
-		fInvLength = static_cast<float>(1.0 / sqrt((double)(m_afEntry[1] * m_afEntry[1]
-			                                                    + m_afEntry[4] * m_afEntry[4]
-			                                                    + m_afEntry[7] * m_afEntry[7])));
+		lenSq = columnLengthSq(1);
+		if (!(lenSq > 0.0) || !std::isfinite(lenSq))
+		{
+			*this = IDENTITY;
+			return;
+		}
+		fInvLength = static_cast<float>(1.0 / sqrt(lenSq));
 
 		m_afEntry[1] *= fInvLength;
 		m_afEntry[4] *= fInvLength;
@@ -162,9 +176,13 @@ namespace Dark::Math
 		m_afEntry[5] -= fDot0 * m_afEntry[3] + fDot1 * m_afEntry[4];
 		m_afEntry[8] -= fDot0 * m_afEntry[6] + fDot1 * m_afEntry[7];
 
-		fInvLength = static_cast<float>(1.0 / sqrt((double)(m_afEntry[2] * m_afEntry[2]
-			                                                    + m_afEntry[5] * m_afEntry[5]
-			                                                    + m_afEntry[8] * m_afEntry[8])));
+		lenSq = columnLengthSq(2);
+		if (!(lenSq > 0.0) || !std::isfinite(lenSq))
+		{
+			*this = IDENTITY;
+			return;
+		}
+		fInvLength = static_cast<float>(1.0 / sqrt(lenSq));
 
 		m_afEntry[2] *= fInvLength;
 		m_afEntry[5] *= fInvLength;

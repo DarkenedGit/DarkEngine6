@@ -2,6 +2,7 @@
 
 #include "Content/ArchetypeParams.h"
 #include "Core/ContentRoots.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 #include "Core/Paths.h"
 #include "ECS/World.h"
@@ -189,8 +190,11 @@ namespace Dark
             if (jsonString(root, "base").empty())
                 out.baseName.clear();
             const auto ver = root.find("version");
-            if (ver != root.end() && ver->is_number())
-                out.version = ver->get<int>();
+            if (ver != root.end())
+            {
+                if (!jsonIntOr(root, "version", out.version, out.version, "archetype", &err.message))
+                    return false;
+            }
             if (root.contains("editor") && root["editor"].is_object())
             {
                 const json& editor = root["editor"];
