@@ -1,5 +1,6 @@
 #include "Media/LoadingScreenConfig.h"
 #include "Core/Application.h"
+#include "Core/ConfinedPath.h"
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
 #include "Core/Version.h"
@@ -142,28 +143,6 @@ namespace Dark
             DE_LOG_WARN(LogCategory::Render, "LoadingScreenConfig: skip layer '{}': {}", key, reason);
         }
 
-        bool pathHasDotDot(const std::filesystem::path& p)
-        {
-            for (const auto& part : p)
-            {
-                if (part == "..")
-                    return true;
-            }
-            return false;
-        }
-
-        bool pathIsInsideRoot(const std::filesystem::path& candidate, const std::filesystem::path& root)
-        {
-            const std::filesystem::path rel = candidate.lexically_relative(root);
-            if (rel.empty())
-                return false;
-            if (rel.has_root_path())
-                return false;
-            if (pathHasDotDot(rel))
-                return false;
-            return true;
-        }
-
         bool readJsonFileCapped(const std::filesystem::path& path, std::string& outText)
         {
             outText.clear();
@@ -294,34 +273,13 @@ namespace Dark
             return false;
         }
 
-        std::error_code ec;
-        for (const fs::path& root : contentRootCandidates())
-        {
-            if (root.empty())
-                continue;
-
-            const fs::path joined = root / v;
-            fs::path       canon  = fs::weakly_canonical(joined, ec);
-            if (ec)
-                canon = joined.lexically_normal();
-
-            fs::path rootCanon = fs::weakly_canonical(root, ec);
-            if (ec)
-                rootCanon = root.lexically_normal();
-
-            if (!pathIsInsideRoot(canon, rootCanon))
-            {
-                DE_LOG_WARN(LogCategory::Render, "resolveSplashAsset: '{}' escapes content root", virtualPath);
-                continue;
-            }
-
-            if (fs::exists(canon, ec) && !ec && fs::is_regular_file(canon, ec) && !ec)
-            {
-                out = canon;
-                return true;
-            }
-        }
-        return false;
+        const ConfinedFile hit = findConfinedFile(v, contentRootCandidates());
+        if (hit.escaped)
+            DE_LOG_WARN(LogCategory::Render, "resolveSplashAsset: '{}' escapes content root", virtualPath);
+        if (!hit.found())
+            return false;
+        out = hit.canonical;
+        return true;
     }
 
     bool loadLoadingScreenConfig(const AppConfig& app, LoadingScreenConfig& out)

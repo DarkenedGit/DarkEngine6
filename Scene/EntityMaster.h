@@ -31,7 +31,8 @@ namespace Dark
     EntityMaster loadEntityMasterType(std::string_view typeName);
     void         clearEntityMasterCache();
 
-    // Existing file under a content root, or empty.
+    // Regular file under a content overlay or root that stays inside that root after links are
+    // resolved, as joined. Empty for rooted, drive, ':' or ".." paths.
     std::filesystem::path resolveContentFile(std::string_view relative);
     // authoring content root + relative, whether or not the file exists yet.
     std::filesystem::path authoringContentFile(std::string_view relative);

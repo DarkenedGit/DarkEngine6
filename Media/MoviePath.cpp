@@ -1,6 +1,7 @@
 #include "Media/MoviePath.h"
 
 #include "Assets/AssetManager.h"
+#include "Core/ConfinedPath.h"
 #include "Core/Log.h"
 
 #include <filesystem>
@@ -61,15 +62,8 @@ namespace Dark
         if (text.find("://") != std::string_view::npos)
             return MovieStatus::UnsupportedContainer;
 
-        const std::filesystem::path path(virtualPath);
-        if (path.is_absolute() || path.has_root_name() || path.has_root_directory())
+        if (!isPlainRelativePath(std::filesystem::path(virtualPath)))
             return MovieStatus::FileMissing;
-
-        for (const std::filesystem::path& part : path)
-        {
-            if (part == "..")
-                return MovieStatus::FileMissing;
-        }
 
         if (!movieExtensionAllowed(virtualPath))
             return MovieStatus::UnsupportedContainer;
@@ -89,15 +83,7 @@ namespace Dark
 
     bool movieNormalizedFileUnderMount(const std::string& normalizedFile, const std::string& normalizedMount)
     {
-        const std::string file  = asciiLowerGeneric(normalizedFile);
-        const std::string mount = asciiLowerGeneric(normalizedMount);
-        if (file.empty() || mount.empty())
-            return false;
-
-        std::string prefix = mount;
-        if (prefix.back() != '/')
-            prefix.push_back('/');
-        return file.size() > prefix.size() && file.compare(0, prefix.size(), prefix) == 0;
+        return foldedKeyBelow(asciiLowerGeneric(normalizedFile), asciiLowerGeneric(normalizedMount));
     }
 
     MovieStatus moviePathStatus(AssetManager& assets, const char* virtualPath)

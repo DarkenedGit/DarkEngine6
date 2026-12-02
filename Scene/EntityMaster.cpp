@@ -1,5 +1,6 @@
 #include "Scene/EntityMaster.h"
 #include "Content/ContentDb.h"
+#include "Core/ConfinedPath.h"
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
 
@@ -125,26 +126,12 @@ namespace Dark
     {
         if (relative.empty())
             return {};
-        const std::filesystem::path rel{ std::string(relative) };
-        for (const std::filesystem::path& root : contentOverlayRoots())
-        {
-            if (root.empty())
-                continue;
-            const std::filesystem::path path = root / rel;
-            std::error_code             ec;
-            if (std::filesystem::is_regular_file(path, ec) && !ec)
-                return path;
-        }
-        for (const std::filesystem::path& root : contentRootCandidates())
-        {
-            if (root.empty())
-                continue;
-            const std::filesystem::path path = root / rel;
-            std::error_code             ec;
-            if (std::filesystem::is_regular_file(path, ec) && !ec)
-                return path;
-        }
-        return {};
+        // Names in content data build these paths. Overlays first, then the content roots; a
+        // file whose links lead outside its root is skipped, not followed.
+        std::vector<std::filesystem::path> roots = contentOverlayRoots();
+        for (std::filesystem::path& root : contentRootCandidates())
+            roots.push_back(std::move(root));
+        return findConfinedFile(std::filesystem::path(std::string(relative)), roots).path;
     }
 
     std::filesystem::path authoringContentFile(std::string_view relative)

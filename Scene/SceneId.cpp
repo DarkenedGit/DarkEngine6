@@ -1,6 +1,7 @@
 #include "Scene/SceneId.h"
 
 #include "Content/ContentDb.h"
+#include "Core/ConfinedPath.h"
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
 
@@ -41,58 +42,11 @@ namespace Dark
             return std::string(reinterpret_cast<const char*>(text.data()), text.size());
         }
 
-        bool validUtf8(std::string_view text)
-        {
-            size_t i = 0;
-            while (i < text.size())
-            {
-                const unsigned char c = static_cast<unsigned char>(text[i]);
-                size_t              n = 0;
-                uint32_t            cp = 0;
-                if (c < 0x80)
-                {
-                    ++i;
-                    continue;
-                }
-                if ((c & 0xE0) == 0xC0)
-                {
-                    n  = 1;
-                    cp = c & 0x1Fu;
-                }
-                else if ((c & 0xF0) == 0xE0)
-                {
-                    n  = 2;
-                    cp = c & 0x0Fu;
-                }
-                else if ((c & 0xF8) == 0xF0)
-                {
-                    n  = 3;
-                    cp = c & 0x07u;
-                }
-                else
-                    return false;
-                if (i + n >= text.size())
-                    return false;
-                for (size_t k = 1; k <= n; ++k)
-                {
-                    const unsigned char t = static_cast<unsigned char>(text[i + k]);
-                    if ((t & 0xC0) != 0x80)
-                        return false;
-                    cp = (cp << 6) | (t & 0x3Fu);
-                }
-                const uint32_t minimum[] = { 0, 0x80, 0x800, 0x10000 };
-                if (cp < minimum[n] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
-                    return false;
-                i += n + 1;
-            }
-            return true;
-        }
-
         // A std::string id is UTF-8, but path(std::string) decodes with the Windows ANSI code page,
         // so a non-ASCII id would change on a second pass. Invalid UTF-8 keeps the narrow decode.
         std::filesystem::path pathFromId(const std::string& text)
         {
-            if (!validUtf8(text))
+            if (!isValidUtf8(text))
                 return std::filesystem::path(text);
             return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size()));
         }

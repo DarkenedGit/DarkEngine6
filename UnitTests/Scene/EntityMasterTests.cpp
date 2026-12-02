@@ -2,6 +2,8 @@
 
 #include "Scene/EntityMaster.h"
 
+#include <filesystem>
+
 using namespace Dark;
 
 TEST(EntityMaster, ParseRoundTripFields)
@@ -65,4 +67,34 @@ TEST(EntityMaster, ContentMastersMatchAssets)
         if (!master.hsm.empty())
             EXPECT_FALSE(resolveContentFile(master.hsm).empty()) << master.hsm;
     }
+}
+
+TEST(EntityMaster, ResolveContentFileStaysInsideTheRoots)
+{
+    // content/ is next to the test exe after de_copy_content, and at the repo root when run from there.
+    // A sibling regular file is outside the content roots in both layouts (UnitTests.exe, CMakeLists.txt, ...).
+    std::error_code ec;
+    if (!std::filesystem::is_directory("content", ec) || ec)
+        GTEST_SKIP() << "needs a content/ folder in the working directory";
+
+    std::filesystem::path outside;
+    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(".", ec))
+    {
+        if (ec)
+            break;
+        std::error_code fileEc;
+        if (entry.is_regular_file(fileEc) && !fileEc)
+        {
+            outside = entry.path().filename();
+            break;
+        }
+    }
+    if (outside.empty())
+        GTEST_SKIP() << "needs a regular file beside content/";
+
+    const std::filesystem::path escaped = std::filesystem::path("..") / outside;
+    EXPECT_TRUE(resolveContentFile(escaped.generic_string()).empty());
+    EXPECT_TRUE(resolveContentFile((std::filesystem::path("entities") / ".." / ".." / outside).generic_string()).empty());
+    EXPECT_TRUE(resolveContentFile(std::filesystem::absolute(outside).string()).empty());
+    EXPECT_FALSE(resolveContentFile("sandbox.input.json").empty());
 }
