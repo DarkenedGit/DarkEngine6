@@ -10,10 +10,13 @@
 
 #include "cgltf/cgltf.h"
 
+#include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <cstring>
 #include <cmath>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -28,6 +31,142 @@ namespace Dark
             Math::Matrix4f out;
             std::memcpy(out.m_afEntry, m, sizeof(float) * 16);
             return out;
+        }
+
+        constexpr cgltf_size kMaxAnimKeys = 4096;
+
+        // File is strictly under root, part by part. A trailing separator on root is ignored.
+        bool pathBelowRoot(const std::filesystem::path& file, const std::filesystem::path& root)
+        {
+            if (root.empty())
+                return false;
+            auto f = file.begin();
+            for (auto r = root.begin(); r != root.end(); ++r)
+            {
+                if (r->empty())
+                    continue;
+                if (f == file.end() || *f != *r)
+                    return false;
+                ++f;
+            }
+            for (; f != file.end(); ++f)
+            {
+                if (!f->empty())
+                    return true;
+            }
+            return false;
+        }
+
+        std::filesystem::path resolvedPath(const std::filesystem::path& path)
+        {
+            std::error_code       ec;
+            std::filesystem::path out = std::filesystem::weakly_canonical(path, ec);
+            if (ec)
+                out = path.lexically_normal();
+            if (std::filesystem::exists(path, ec) && !ec)
+            {
+                const std::filesystem::path real = std::filesystem::canonical(path, ec);
+                if (!ec)
+                    out = real;
+            }
+            return out;
+        }
+
+        // External glTF URIs stay under the document folder. Absolute, drive, ':' and ".." are
+        // refused. When Core/ConfinedPath (DE6-032 / PR #125) lands, this can call it.
+        bool confinedUnderGltfFolder(const std::filesystem::path& path, const std::filesystem::path& gltfFolder, bool allowFolderItself, std::filesystem::path* out = nullptr)
+        {
+            if (path.empty() || gltfFolder.empty())
+                return false;
+            const std::filesystem::path file = resolvedPath(path);
+            const std::filesystem::path root = resolvedPath(gltfFolder);
+            if (allowFolderItself && file == root)
+            {
+                if (out)
+                    *out = file;
+                return true;
+            }
+            if (!pathBelowRoot(file, root))
+                return false;
+            if (out)
+                *out = file;
+            return true;
+        }
+
+        bool confinedGltfRelativeUri(const char* decodedUri, const std::filesystem::path& gltfPath, std::filesystem::path& out)
+        {
+            out.clear();
+            if (!decodedUri || decodedUri[0] == '\0')
+                return false;
+            const std::string_view text(decodedUri);
+            if (text.find("://") != std::string_view::npos)
+                return false;
+            const std::filesystem::path relative(decodedUri);
+            if (relative.empty() || relative.is_absolute() || relative.has_root_name() || relative.has_root_directory())
+                return false;
+            for (const std::filesystem::path& part : relative)
+            {
+                if (part == "..")
+                    return false;
+                for (const auto c : part.native())
+                {
+                    if (c == ':')
+                        return false;
+                }
+            }
+            return confinedUnderGltfFolder(gltfPath.parent_path() / relative, gltfPath.parent_path(), false, &out);
+        }
+
+        // cgltf joins buffer URIs onto the document path, then reads. Refuse a target that leaves
+        // the document folder (including the document itself, which parse_file also reads this way).
+        cgltf_result confinedGltfFileRead(const cgltf_memory_options* memory, const cgltf_file_options* file, const char* path, cgltf_size* size, void** data)
+        {
+            const char* folder = file && file->user_data ? static_cast<const char*>(file->user_data) : nullptr;
+            if (!path || !folder || folder[0] == '\0')
+                return cgltf_result_file_not_found;
+            if (!confinedUnderGltfFolder(std::filesystem::path(path), std::filesystem::path(folder), true, nullptr))
+                return cgltf_result_file_not_found;
+
+            void* (*allocFn)(void*, cgltf_size) = (memory && memory->alloc_func) ? memory->alloc_func : nullptr;
+            void (*freeFn)(void*, void*)        = (memory && memory->free_func) ? memory->free_func : nullptr;
+            void* allocUser                     = memory ? memory->user_data : nullptr;
+            std::FILE* fp = std::fopen(path, "rb");
+            if (!fp)
+                return cgltf_result_file_not_found;
+            if (std::fseek(fp, 0, SEEK_END) != 0)
+            {
+                std::fclose(fp);
+                return cgltf_result_io_error;
+            }
+            const long length = std::ftell(fp);
+            if (length < 0)
+            {
+                std::fclose(fp);
+                return cgltf_result_io_error;
+            }
+            std::rewind(fp);
+            const cgltf_size fileSize = static_cast<cgltf_size>(length);
+            void*            bytes    = allocFn ? allocFn(allocUser, fileSize) : std::malloc(fileSize);
+            if (!bytes)
+            {
+                std::fclose(fp);
+                return cgltf_result_out_of_memory;
+            }
+            const cgltf_size got = std::fread(bytes, 1, fileSize, fp);
+            std::fclose(fp);
+            if (got != fileSize)
+            {
+                if (freeFn)
+                    freeFn(allocUser, bytes);
+                else
+                    std::free(bytes);
+                return cgltf_result_io_error;
+            }
+            if (size)
+                *size = fileSize;
+            if (data)
+                *data = bytes;
+            return cgltf_result_success;
         }
 
         const cgltf_accessor* findAttr(const cgltf_primitive& prim, cgltf_attribute_type type, int index = 0)
@@ -130,7 +269,12 @@ namespace Dark
                 std::vector<char> decodedUri(uri.begin(), uri.end());
                 decodedUri.push_back(0);
                 cgltf_decode_uri(decodedUri.data());
-                blob.file = gltfPath.parent_path() / decodedUri.data();
+                if (!confinedGltfRelativeUri(decodedUri.data(), gltfPath, blob.file))
+                {
+                    DE_LOG_WARN("GltfLoader: image URI escaped the document folder '{}'", uri);
+                    blob.file.clear();
+                    return false;
+                }
                 return true;
             }
             if (image->buffer_view)
@@ -483,15 +627,15 @@ namespace Dark
 
                     const cgltf_accessor* inAcc = ch->sampler->input;
                     const cgltf_accessor* outAcc = ch->sampler->output;
+                    if (inAcc->count == 0 || inAcc->count > kMaxAnimKeys)
+                    {
+                        DE_LOG_ERROR("GltfLoader: channel has {} keys, max {} — skipping", static_cast<uint32_t>(inAcc->count), static_cast<uint32_t>(kMaxAnimKeys));
+                        continue;
+                    }
                     ac.times.resize(inAcc->count);
                     if (cgltf_accessor_unpack_floats(inAcc, ac.times.data(), ac.times.size()) != ac.times.size())
                     {
                         DE_LOG_WARN("GltfLoader: skipped channel with bad times");
-                        continue;
-                    }
-                    if (ac.times.size() > 4096)
-                    {
-                        DE_LOG_ERROR("GltfLoader: channel has {} keys, max 4096 — skipping", static_cast<uint32_t>(ac.times.size()));
                         continue;
                     }
 
@@ -744,7 +888,10 @@ namespace Dark
         }
 
         const std::string pathUtf8 = path.string();
+        const std::string folderUtf8 = path.parent_path().string();
         cgltf_options options{};
+        options.file.read      = &confinedGltfFileRead;
+        options.file.user_data = const_cast<char*>(folderUtf8.c_str());
         cgltf_data*   data = nullptr;
         cgltf_result  r    = cgltf_parse_file(&options, pathUtf8.c_str(), &data);
         if (r != cgltf_result_success || !data)
@@ -756,6 +903,13 @@ namespace Dark
         if (r != cgltf_result_success)
         {
             DE_LOG_ERROR("GltfLoader: load buffers failed '{}' ({})", pathUtf8, static_cast<int>(r));
+            cgltf_free(data);
+            return false;
+        }
+        r = cgltf_validate(data);
+        if (r != cgltf_result_success)
+        {
+            DE_LOG_ERROR("GltfLoader: validate failed '{}' ({})", pathUtf8, static_cast<int>(r));
             cgltf_free(data);
             return false;
         }

@@ -591,14 +591,13 @@ TEST(GltfLoader, ComputesTangentsWhenMissing)
     EXPECT_FALSE(model.primitives[0].mesh.tangents.empty());
 }
 
-TEST(GltfLoader, TangentCountMismatchComputes)
+TEST(GltfLoader, TangentCountMismatchIsRejected)
 {
+    // The TANGENT accessor does not cover the vertices. cgltf_validate refuses the file
+    // instead of letting the loader invent tangents from an out-of-range read.
     const auto path = writeTempGltf("tanmismatch.gltf", makeTriGltfJson(TangentMode::Vec4CountMismatch));
     GltfCpuModel model;
-    ASSERT_TRUE(parseGltfFile(path, model));
-    ASSERT_EQ(model.primitives.size(), 1u);
-    ASSERT_EQ(model.primitives[0].mesh.tangents.size(), 3u);
-    EXPECT_NEAR(model.primitives[0].mesh.tangents[0].w, 1.0f, 1.0e-5f);
+    EXPECT_FALSE(parseGltfFile(path, model));
 }
 
 TEST(GltfLoader, TangentNotVec4Computes)
@@ -770,4 +769,84 @@ TEST(GltfLoader, KeepsClockwiseNormalsAsEngineFront)
     EXPECT_EQ(idx[0], 0u);
     EXPECT_EQ(idx[1], 2u);
     EXPECT_EQ(idx[2], 1u);
+}
+
+TEST(GltfLoader, ValidateRejectsANodeCycle)
+{
+    const char* json = R"({
+        "asset": { "version": "2.0" },
+        "nodes": [ { "children": [1] }, { "children": [0] } ],
+        "scenes": [ { "nodes": [0] } ],
+        "scene": 0
+    })";
+    const auto path = writeTempGltf("cycle.gltf", json);
+    GltfCpuModel model;
+    EXPECT_FALSE(parseGltfFile(path, model));
+}
+
+TEST(GltfLoader, ValidateRejectsAnAccessorPastTheBuffer)
+{
+    // A 3-float VEC3 accessor with a 4-byte buffer view is invalid; without cgltf_validate
+    // unpacking that accessor would read past the buffer.
+    const char* json = R"({
+        "asset": { "version": "2.0" },
+        "buffers": [ { "uri": "data:application/octet-stream;base64,AAAAAA==", "byteLength": 4 } ],
+        "bufferViews": [ { "buffer": 0, "byteOffset": 0, "byteLength": 4 } ],
+        "accessors": [ { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" } ],
+        "meshes": [ { "primitives": [ { "attributes": { "POSITION": 0 } } ] } ],
+        "nodes": [ { "mesh": 0 } ],
+        "scenes": [ { "nodes": [0] } ],
+        "scene": 0
+    })";
+    const auto path = writeTempGltf("short-accessor.gltf", json);
+    GltfCpuModel model;
+    EXPECT_FALSE(parseGltfFile(path, model));
+}
+
+TEST(GltfLoader, ExternalImageUriStaysInTheDocumentFolder)
+{
+    const auto dir = std::filesystem::temp_directory_path() / "de_gltf_tests" / "uri_tree";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir / "model", ec);
+    std::filesystem::create_directories(dir / "outside", ec);
+    {
+        std::ofstream out(dir / "outside" / "secret.png", std::ios::binary);
+        out << "secret";
+    }
+    {
+        std::ofstream out(dir / "model" / "ok.png", std::ios::binary);
+        out << "ok";
+    }
+    const std::string json = makeTriGltfJson(TangentMode::None, R"({ "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } })");
+    const auto materialsPos = json.find("\"materials\"");
+    ASSERT_NE(materialsPos, std::string::npos);
+    const auto afterMats = json.find("],", materialsPos);
+    ASSERT_NE(afterMats, std::string::npos);
+
+    auto loadWithUri = [&](const char* name, const char* uri) {
+        std::string patched = json;
+        patched.insert(afterMats + 2, std::string("\n  \"textures\": [{ \"source\": 0 }],\n  \"images\": [{ \"uri\": \"") + uri + "\" }],");
+        const auto path = dir / "model" / name;
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << patched;
+        out.close();
+        GltfCpuModel model;
+        EXPECT_TRUE(parseGltfFile(path, model)) << uri;
+        return model;
+    };
+
+    const GltfCpuModel ok = loadWithUri("ok-uri.gltf", "ok.png");
+    ASSERT_EQ(ok.primitives.size(), 1u);
+    EXPECT_EQ(ok.primitives[0].albedo.file.filename(), "ok.png");
+
+    for (const char* uri : { "../outside/secret.png", "/tmp/secret.png", "C:/Windows/secret.png", "ok.png:stream" })
+    {
+        const GltfCpuModel escaped = loadWithUri("escape.gltf", uri);
+        ASSERT_EQ(escaped.primitives.size(), 1u) << uri;
+        EXPECT_TRUE(escaped.primitives[0].albedo.file.empty()) << uri;
+        EXPECT_TRUE(escaped.primitives[0].albedo.bytes.empty()) << uri;
+    }
+
+    std::filesystem::remove_all(dir, ec);
 }
