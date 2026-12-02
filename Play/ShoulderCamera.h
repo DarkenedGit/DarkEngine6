@@ -45,8 +45,9 @@ namespace Dark
 
     // Third-person boom. PlaySession passes shake and wetClamp for both apps.
     // A null raycast leaves the boom at full length.
+    // aim is 0 at the hip and 1 fully scoped. Scoped shortens the boom and steps in toward the sights.
     inline ShoulderView solveShoulderCamera(const Math::Vector3f& feet, float yaw, float pitch, bool crouched, float shake, float shakeTime, bool wetClamp, float waterLevel,
-                                            Collision::RayHit3D (*raycast)(void* user, const Math::Ray3f& ray, float maxDistance), void* rayUser)
+                                            Collision::RayHit3D (*raycast)(void* user, const Math::Ray3f& ray, float maxDistance), void* rayUser, float aim = 0.0f)
     {
         // Crouch lowers the entity root in the motor. The pivot stays a standing height above that root.
         (void)crouched;
@@ -58,12 +59,21 @@ namespace Dark
             right = Math::Vector3f::X_AXIS;
         right.Normalize();
 
-        constexpr float kBoom    = 2.4f;
-        constexpr float kMinBoom = 0.28f;
-        Math::Vector3f boom = look * -kBoom + right * 0.42f + Math::Vector3f{ 0.0f, 0.28f, 0.0f };
+        const float aimT = Math::Clamp(aim, 0.0f, 1.0f);
+        constexpr float kHipBoom  = 2.4f;
+        constexpr float kAimBoom  = 1.20f;
+        constexpr float kHipSide  = 0.42f;
+        constexpr float kAimSide  = 0.16f;
+        constexpr float kHipLift  = 0.28f;
+        constexpr float kAimLift  = 0.10f;
+        constexpr float kMinBoom  = 0.28f;
+        const float boomReach = Math::Lerp(kHipBoom, kAimBoom, aimT);
+        const float side      = Math::Lerp(kHipSide, kAimSide, aimT);
+        const float lift      = Math::Lerp(kHipLift, kAimLift, aimT);
+        Math::Vector3f boom = look * -boomReach + right * side + Math::Vector3f{ 0.0f, lift, 0.0f };
         float boomLen = boom.Magnitude();
         if (boomLen < 1.0e-3f)
-            boomLen = kBoom;
+            boomLen = boomReach;
         const Math::Vector3f boomDir = boom * (1.0f / boomLen);
 
         if (raycast)

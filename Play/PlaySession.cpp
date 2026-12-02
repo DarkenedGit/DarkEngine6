@@ -256,6 +256,7 @@ namespace Dark
         r.spawn             = {};
         r.lowerBodyYaw      = 0.0f;
         r.offhand.reset();
+        r.aim.reset();
         applyPlayerShieldSettings(r, m_host.world, m_host.player);
         r.attackCharge.reset();
         r.blockCharge.reset();
@@ -493,6 +494,7 @@ namespace Dark
         m_rt.hurtTimer       = 0.0f;
         m_rt.jumpAttackBuffer = 0.0f;
         m_rt.offhand.reset();
+        m_rt.aim.reset();
         applyPlayerShieldSettings(m_rt, world, body);
         if (SkillComponent* sk = body.valid() ? world->get<SkillComponent>(body) : nullptr)
             sk->seeArmed = false;
@@ -717,6 +719,14 @@ namespace Dark
         tickCarriedBody(view);
     }
 
+    bool playButtonHeld(const PlayHost& host, const char* action)
+    {
+        Input* input = host.input;
+        if (!input || !action)
+            return false;
+        return (input->actionMouseDown(action) && !host.uiMouse) || (!host.uiKeys && input->actionDown(action)) || input->actionAxisHeld(action);
+    }
+
     void PlaySession::tickSimulation(float dt)
     {
         if (!simAdvances())
@@ -813,8 +823,6 @@ namespace Dark
         const bool canSteer    = hp && hp->alive() && !ccLocked && !(jump && jump->phase() == Combat::JumpAttackPhase::Pound);
         const Combat::HitVolumesComponent* partVolumes = world->get<Combat::HitVolumesComponent>(body);
         const bool shieldBlocked = Combat::hitVolumesBlockShield(partVolumes);
-        const bool holdShield = canSteer && !shieldBlocked
-            && ((input->actionMouseDown("shield") && !m_host.uiMouse) || (!m_host.uiKeys && input->actionDown("shield")) || input->actionAxisHeld("shield"));
         const bool carriesLight = flashlightEquipped(world->get<InventoryComponent>(body));
         const bool toggleLight  = carriesLight && canSteer && !m_host.uiKeys && input->actionPressed("flashlight");
         bool       climbPressed = false;
@@ -839,12 +847,24 @@ namespace Dark
         chargeQuery.swimming  = motor && motor->state() == PlayerMoveState::Swimming;
         chargeQuery.ccLocked  = ccLocked;
         chargeQuery.jumpBusy  = jumpBusy;
+        // Apply the weapon key before aim, so switching off the rifle drops the scope this tick.
+        if (!m_host.uiKeys)
+            switchWeapons();
         WeaponLoadout* held = nullptr;
         if (WeaponLoadoutComponent* wlc = world->get<WeaponLoadoutComponent>(body))
             held = (wlc->loadout) ? wlc->loadout.get() : nullptr;
         if (held)
             classifyWeaponAttack(chargeQuery, held->activeKind());
         const WeaponAttackDecision chargeDecision = decideWeaponAttack(chargeQuery);
+        AimShieldInput hands{};
+        hands.aimHeld       = canSteer && playButtonHeld(m_host, "aim");
+        hands.shieldHeld    = canSteer && playButtonHeld(m_host, "shield");
+        hands.rifleOut      = held && held->activeKind() == WeaponKind::Projectile;
+        hands.shieldBlocked = shieldBlocked;
+        const AimShieldDecision handsOut = decideAimOrShield(hands);
+        const bool aimUp = handsOut.wantAim && !m_host.frozen && !m_facility.hiddenIn.valid();
+        m_rt.aim.tick(dt, aimUp);
+        const bool holdShield = handsOut.wantShield;
         Combat::DefenseComponent*  defense        = world->get<Combat::DefenseComponent>(body);
         if (defense)
             defense->tick(dt);
@@ -859,8 +879,6 @@ namespace Dark
         Combat::stepPlayerCharge(m_rt.attackCharge, m_rt.blockCharge, m_rt.chargeSettings, chargeIn, charge);
         m_rt.fireQuick   = charge.fireQuick;
         m_rt.fireCharged = charge.fireCharged;
-        if (!m_host.uiKeys)
-            switchWeapons();
         const bool wasBlocking = m_rt.offhand.shield.blocking();
         m_rt.offhand.tick(dt, charge.wantShield, toggleLight);
         if (defense)
@@ -896,7 +914,7 @@ namespace Dark
         const float leanTarget   = cornerLeanTarget(leanLeftDown, leanRightDown, leanAllowed);
         const bool sprintAllowed = canSteer && !jumpBusy && !m_host.uiKeys && m_rt.swingLock <= 0.0f;
         buildPlayMotorInput(motorIn, m_rt.crouchLatch, wish, flat, right, canSteer, jumpBusy, m_host.uiKeys, inAirCommit, jump, sprintAllowed, edges);
-        if (leanTarget != 0.0f)
+        if (leanTarget != 0.0f || m_rt.aim.alpha() > 0.0f)
             motorIn.sprint = false;
         if (m_host.frozen || m_facility.hiddenIn.valid())
             motorIn = PlayerMotorInput{};
@@ -907,7 +925,7 @@ namespace Dark
         const Terrain::GroundContact groundSurf = (onGround && m_host.groundContact) ? m_host.groundContact(m_host.user, xf->position.x, xf->position.z) : Terrain::GroundContact{};
         const EntityCombat& playerCombat = entityCombatProfile(*world, body);
         const float swingSlow = m_rt.blockRecoil > 0.0f ? playerCombat.swingSlowRecoil : (m_rt.swingLock <= 0.0f ? 1.0f : (m_rt.comboCount > 1 ? playerCombat.swingSlowCombo : playerCombat.swingSlowSingle));
-        float speedScale = (status ? status->moveSpeedScale() : 1.0f) * m_rt.offhand.shield.speedScale() * (onGround ? groundSurf.moveSpeed : 1.0f) * swingSlow
+        float speedScale = (status ? status->moveSpeedScale() : 1.0f) * m_rt.offhand.shield.speedScale() * m_rt.aim.speedScale() * (onGround ? groundSurf.moveSpeed : 1.0f) * swingSlow
                          * (carriedBody(*world).valid() ? playerCombat.carrySlow : 1.0f);
         if (partVolumes)
             speedScale = Combat::hitVolumesSpeedScale(partVolumes, speedScale);
@@ -1230,7 +1248,7 @@ namespace Dark
             rays.ignore = m_host.physics->bodyOf(m_host.player);
         const bool rayOk = rays.terrain != nullptr || (rays.physics && rays.physics->valid());
         ShoulderView view = solveShoulderCamera(xf->position, m_rt.lookYaw, m_rt.lookPitch, crouched, m_rt.shake, m_rt.shakeTime, surface, m_host.waterLevel,
-                                                rayOk ? &shoulderBoomRay : nullptr, rayOk ? &rays : nullptr);
+                                                rayOk ? &shoulderBoomRay : nullptr, rayOk ? &rays : nullptr, m_rt.aim.alpha());
         const Math::Vector3f pivot{ xf->position.x, xf->position.y + 1.15f, xf->position.z };
         const Math::Vector3f playRight = playBasis(m_rt.lookYaw, 0.0f, 0.0f, 0.0f).right;
         float leanApplied = m_rt.lean;
@@ -1244,7 +1262,7 @@ namespace Dark
         }
         m_rt.underAmount = underwaterAmount(m_rt.wet, view.eye.y, m_host.waterLevel);
         Camera3D& camera = *m_host.camera;
-        camera.SetLens(1.04719755f, camera.GetAspect(), camera.GetNearZ(), camera.GetFarZ());
+        camera.SetLens(m_rt.aim.fovRadians(), camera.GetAspect(), camera.GetNearZ(), camera.GetFarZ());
         camera.LookAt(view.eye, view.aim, Math::Vector3f{ 0.0f, 1.0f, 0.0f });
         if (TransformComponent* cxf = m_host.cameraEntity.valid() ? world->get<TransformComponent>(m_host.cameraEntity) : nullptr)
             cxf->position = camera.GetPosition();

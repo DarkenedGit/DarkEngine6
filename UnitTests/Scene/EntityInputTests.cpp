@@ -172,8 +172,11 @@ TEST(EntityInput, ContentFileFeedsSandboxAndEditor)
     EXPECT_TRUE(hasKey(sandbox, "ultraviolet", Key::U, 1.0f));
     EXPECT_TRUE(hasKey(sandbox, "echolocation", Key::B, 1.0f));
     EXPECT_TRUE(hasMouse(sandbox, "attack", MouseButton::Left));
-    EXPECT_TRUE(hasMouse(sandbox, "shield", MouseButton::Right));
-    EXPECT_TRUE(hasAxisHeld(sandbox, "shield", GamepadAxis::LeftTrigger, 0.45f));
+    EXPECT_TRUE(hasKey(sandbox, "shield", Key::V, 1.0f));
+    EXPECT_FALSE(hasMouse(sandbox, "shield", MouseButton::Right));
+    EXPECT_TRUE(hasMouse(sandbox, "aim", MouseButton::Right));
+    EXPECT_FALSE(hasAxisHeld(sandbox, "shield", GamepadAxis::LeftTrigger, 0.45f));
+    EXPECT_TRUE(hasAxisHeld(sandbox, "aim", GamepadAxis::LeftTrigger, 0.45f));
     const std::vector<ActionMap::Binding>* look = sandbox.bindings("look_yaw");
     ASSERT_NE(look, nullptr);
     EXPECT_EQ(look->size(), 1u);

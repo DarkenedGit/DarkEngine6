@@ -208,6 +208,7 @@ namespace Dark
                 { "lean_right", ControlList::Game, "Lean right", nullptr, nullptr },
                 { "attack", ControlList::Game, "Attack", nullptr, nullptr },
                 { "shield", ControlList::Game, "Shield", nullptr, nullptr },
+                { "aim", ControlList::Game, "Scope the rifle, or raise the shield", nullptr, nullptr },
                 { "flashlight", ControlList::Game, "Flashlight", nullptr, nullptr },
                 { "night_sight", ControlList::Game, "Night sight", nullptr, nullptr },
                 { "infrared", ControlList::Game, "Infrared", nullptr, nullptr },

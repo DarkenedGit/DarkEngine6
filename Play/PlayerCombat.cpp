@@ -238,6 +238,11 @@ namespace Dark
 
         const bool melee = wFire && wFire->activeKind() == WeaponKind::Melee;
         const bool rifle = wFire && wFire->activeKind() == WeaponKind::Projectile;
+        if (rifle)
+        {
+            req.spreadRadians = runtime.aim.spreadRadians();
+            req.recoilScale *= runtime.aim.recoilScale();
+        }
         if ((melee || rifle) && Combat::hitVolumesBlockFire(body.valid() ? world->get<Combat::HitVolumesComponent>(body) : nullptr))
             return false;
         if (melee && runtime.blockRecoil > 0.0f)

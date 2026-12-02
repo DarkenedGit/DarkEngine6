@@ -62,8 +62,40 @@ namespace Dark
             list->AddRectFilled(ImVec2(innerX, innerY), ImVec2(innerX + innerW * fill, innerY + innerH), toImU32(bar.withAlpha(0.95f)));
     }
 
+    // Edge darkening while the rifle is scoped. alpha is 0 at the hip and 1 fully raised.
+    inline void drawAimVignette(float alpha)
+    {
+        const float t = Math::Clamp(alpha, 0.0f, 1.0f);
+        if (t < 0.02f)
+            return;
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        if (!vp || vp->Size.x < 8.0f || vp->Size.y < 8.0f)
+            return;
+        ImDrawList* list = ImGui::GetForegroundDrawList(const_cast<ImGuiViewport*>(vp));
+        if (!list)
+            return;
+
+        const float x = vp->Pos.x;
+        const float y = vp->Pos.y;
+        const float w = vp->Size.x;
+        const float h = vp->Size.y;
+        float       band = Math::Min(w, h) * 0.36f;
+        if (band * 2.0f > w)
+            band = w * 0.5f;
+        if (band * 2.0f > h)
+            band = h * 0.5f;
+        const int shade = static_cast<int>(t * 210.0f);
+        const ImU32 edge = IM_COL32(0, 0, 0, shade);
+        const ImU32 clear = IM_COL32(0, 0, 0, 0);
+        list->AddRectFilledMultiColor(ImVec2(x, y), ImVec2(x + band, y + h), edge, clear, clear, edge);
+        list->AddRectFilledMultiColor(ImVec2(x + w - band, y), ImVec2(x + w, y + h), clear, edge, edge, clear);
+        list->AddRectFilledMultiColor(ImVec2(x, y), ImVec2(x + w, y + band), edge, edge, clear, clear);
+        list->AddRectFilledMultiColor(ImVec2(x, y + h - band), ImVec2(x + w, y + h), clear, clear, edge, edge);
+    }
+
     // Screen-center reticle plus the melee / gun / throwable cells under it.
-    inline void drawCrosshair(WeaponKind active, bool throwableSlot)
+    // aimAlpha tightens the reticle as the scope comes up.
+    inline void drawCrosshair(WeaponKind active, bool throwableSlot, float aimAlpha = 0.0f)
     {
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         if (!vp)
@@ -82,9 +114,10 @@ namespace Dark
             accent = UiPalette::kOk;
         const UiColor dim = UiPalette::kTextMuted;
 
-        const float arm = uiPx(11.0f);
+        const float tighten = Math::Clamp(aimAlpha, 0.0f, 1.0f);
+        const float arm = uiPx(Math::Lerp(11.0f, 7.0f, tighten));
         const float thick = uiPx(2.0f);
-        const float gap = uiPx(5.0f);
+        const float gap = uiPx(Math::Lerp(5.0f, 2.0f, tighten));
         const ImU32 mark = toImU32(accent.withAlpha(0.92f));
         fillHudRect(list, cx - gap - arm * 0.5f, cy, arm, thick, mark);
         fillHudRect(list, cx + gap + arm * 0.5f, cy, arm, thick, mark);

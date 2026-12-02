@@ -1,5 +1,6 @@
 #include "Weapons/ProjectileWeapon.h"
 
+#include "Weapons/AimCone.h"
 #include "Assets/AssetManager.h"
 #include "Audio/SoundClip.h"
 #include "Character/SkillLimits.h"
@@ -167,7 +168,13 @@ namespace Dark
     {
         if (m_cooldown > 0.0f)
             return false;
-        const Vector3f dir  = normalizeOr(req.direction, Vector3f{ 0.0f, 0.0f, 1.0f });
+        Vector3f    dir  = normalizeOr(req.direction, Vector3f{ 0.0f, 0.0f, 1.0f });
+        if (req.spreadRadians > 1.0e-5f)
+        {
+            const float radius = std::sqrt(Math::RandF(0.0f, 1.0f)) * req.spreadRadians;
+            const float around = Math::RandF(0.0f, Math::TwoPi);
+            dir                = deflectAimDirection(dir, std::cos(around) * radius, std::sin(around) * radius);
+        }
         const float    cool = clampSkill(req.cooldownScale, kCooldownScaleMin, kCooldownScaleMax);
         m_cooldown          = (m_desc.cooldown > 0.0f ? m_desc.cooldown : 0.0f) * cool;
         playFire(req.origin, dir);

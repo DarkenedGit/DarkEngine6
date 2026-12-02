@@ -90,6 +90,7 @@ namespace Dark
         float          damageScale   = 1.0f; // charged attacks pass a value above 1
         float          cooldownScale = 1.0f; // projectile only
         float          recoilScale   = 1.0f; // projectile only
+        float          spreadRadians = 0.0f; // projectile cone radius; 0 stays on direction
     };
 
     using WeaponHitFn = void (*)(void* user, const WeaponHit& hit);

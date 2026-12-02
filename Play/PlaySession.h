@@ -10,6 +10,7 @@
 #include "Gameplay/Inventory.h"
 #include "Gameplay/Item.h"
 #include "Gameplay/QuestRuntime.h"
+#include "Play/AimStance.h"
 #include "Play/Facility.h"
 #include "Play/ImpactFx.h"
 #include "Play/PlayFeedback.h"
@@ -126,6 +127,7 @@ namespace Dark
         Math::Vector3f spawn{ 0.0f, 0.5f, 0.0f };
 
         Combat::OffhandState         offhand{};
+        AimStance                    aim{};
         Combat::HoldCharge           attackCharge{};
         Combat::HoldCharge           blockCharge{};
         Combat::PlayerChargeSettings chargeSettings{};

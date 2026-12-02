@@ -1145,6 +1145,8 @@ void SandboxFrame::render()
         app().m_hud.drawGuardSpeech();
         app().m_hud.drawDialogue();
         app().m_hud.drawArmorHud();
+        if (!movieBlocks)
+            drawAimVignette(app().m_play.runtime().aim.alpha());
         if (showHealth)
             drawHealthBar(hudHp->ratio());
         if (showCrosshair)
@@ -1156,7 +1158,7 @@ void SandboxFrame::render()
                     throwableSlot = carried->belt.any();
             }
             const WeaponKind hudKind = app().localWeapons() ? app().localWeapons()->activeKind() : WeaponKind::Melee;
-            drawCrosshair(hudKind, throwableSlot);
+            drawCrosshair(hudKind, throwableSlot, app().m_play.runtime().aim.alpha());
         }
         app().m_hud.drawStaminaBar();
         app().m_hud.drawQuestHud();

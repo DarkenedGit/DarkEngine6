@@ -131,7 +131,14 @@ namespace Dark
             void (*freeFn)(void*, void*)        = (memory && memory->free_func) ? memory->free_func : nullptr;
             void* allocUser                     = memory ? memory->user_data : nullptr;
 
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4996) // MSVC /WX flags fopen. This is the confined stand-in for cgltf's own read.
+#endif
             std::FILE* fp = std::fopen(path, "rb");
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
             if (!fp)
                 return cgltf_result_file_not_found;
 

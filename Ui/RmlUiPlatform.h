@@ -6,7 +6,7 @@
 #include <string>
 
 #pragma warning(push)
-#pragma warning(disable : 4100 4127 4189 4201 4244 4267 4458 4701 4702)
+#pragma warning(disable : 4100 4127 4189 4201 4244 4267 4458 4701 4702 4996)
 #include <RmlUi/Core/FileInterface.h>
 #include <RmlUi/Core/SystemInterface.h>
 #pragma warning(pop)

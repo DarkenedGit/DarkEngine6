@@ -1178,6 +1178,8 @@ void EditorApp::drawPlayHud()
 
     if (!m_movie.blocksWorld())
     {
+        const float aim = m_play.runtime().aim.alpha();
+        drawAimVignette(aim);
         const HealthComponent* hp = m_playPlayer.valid() ? world().get<HealthComponent>(m_playPlayer) : nullptr;
         if (hp)
             drawHealthBar(hp->health.ratio());
@@ -1189,7 +1191,7 @@ void EditorApp::drawPlayHud()
             WeaponKind kind = WeaponKind::Melee;
             if (const WeaponLoadout* weapons = playWeapons())
                 kind = weapons->activeKind();
-            drawCrosshair(kind, throwableSlot);
+            drawCrosshair(kind, throwableSlot, aim);
         }
     }
 

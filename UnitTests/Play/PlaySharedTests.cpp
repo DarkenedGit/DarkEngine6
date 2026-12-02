@@ -13,6 +13,7 @@
 #include "Combat/JumpAttack.h"
 #include "Combat/DefenseComponent.h"
 #include "Combat/StatusEffectComponent.h"
+#include "Play/AimStance.h"
 #include "Play/CharacterAttach.h"
 #include "Play/ContactGrind.h"
 #include "Play/HunterTick.h"
@@ -25,6 +26,7 @@
 #include "Play/WeaponTargets.h"
 #include "Terrain/HeightMap.h"
 #include "Terrain/TerrainGround.h"
+#include "Weapons/AimCone.h"
 #include "Weapons/HittableComponent.h"
 #include "Weapons/Weapon.h"
 
@@ -826,6 +828,72 @@ TEST(ShoulderCamera, BoomShortenAndWetClamp)
 
     const Collision::RayHit3D miss = shoulderTerrainRay(nullptr, Ray3f{}, 2.0f);
     EXPECT_FALSE(miss.hit);
+
+    const ShoulderView scoped = solveShoulderCamera(feet, 0.0f, 0.0f, false, 0.0f, 0.0f, false, 0.0f, nullptr, nullptr, 1.0f);
+    EXPECT_NEAR(scoped.eye.x, -0.16f, 1.0e-4f);
+    EXPECT_NEAR(scoped.eye.y, 1.25f, 1.0e-4f);
+    EXPECT_NEAR(scoped.eye.z, -1.20f, 1.0e-4f);
+}
+
+TEST(AimStance, HoldRaisesAndRifleButtonChoosesScope)
+{
+    AimStance aim;
+    EXPECT_NEAR(aim.spreadRadians(), 2.0f * Math::DegToRad, 1.0e-5f);
+    EXPECT_FLOAT_EQ(aim.recoilScale(), 1.0f);
+    EXPECT_FLOAT_EQ(aim.speedScale(), 1.0f);
+    EXPECT_NEAR(aim.fovRadians(), 60.0f * Math::DegToRad, 1.0e-4f);
+
+    aim.tick(0.10f, true);
+    EXPECT_NEAR(aim.alpha(), 0.5f, 1.0e-4f);
+    EXPECT_NEAR(aim.spreadRadians(), 1.075f * Math::DegToRad, 1.0e-4f);
+    EXPECT_NEAR(aim.recoilScale(), 0.675f, 1.0e-4f);
+    EXPECT_FLOAT_EQ(aim.speedScale(), 0.75f);
+    EXPECT_NEAR(aim.fovRadians(), 51.0f * Math::DegToRad, 1.0e-4f);
+
+    aim.tick(0.10f, true);
+    EXPECT_FLOAT_EQ(aim.alpha(), 1.0f);
+    EXPECT_NEAR(aim.spreadRadians(), 0.15f * Math::DegToRad, 1.0e-5f);
+    EXPECT_FLOAT_EQ(aim.speedScale(), 0.5f);
+    aim.tick(0.20f, false);
+    EXPECT_FLOAT_EQ(aim.alpha(), 0.0f);
+
+    AimShieldInput rifle{};
+    rifle.aimHeld  = true;
+    rifle.rifleOut = true;
+    const AimShieldDecision scoped = decideAimOrShield(rifle);
+    EXPECT_TRUE(scoped.wantAim);
+    EXPECT_FALSE(scoped.wantShield);
+
+    AimShieldInput sword{};
+    sword.aimHeld = true;
+    const AimShieldDecision guard = decideAimOrShield(sword);
+    EXPECT_FALSE(guard.wantAim);
+    EXPECT_TRUE(guard.wantShield);
+
+    AimShieldInput both = rifle;
+    both.shieldHeld = true;
+    const AimShieldDecision shieldWins = decideAimOrShield(both);
+    EXPECT_FALSE(shieldWins.wantAim);
+    EXPECT_TRUE(shieldWins.wantShield);
+
+    AimShieldInput blocked = sword;
+    blocked.shieldBlocked = true;
+    const AimShieldDecision noGuard = decideAimOrShield(blocked);
+    EXPECT_FALSE(noGuard.wantAim);
+    EXPECT_FALSE(noGuard.wantShield);
+
+    AimShieldInput blockedRifle = rifle;
+    blockedRifle.shieldHeld     = true;
+    blockedRifle.shieldBlocked  = true;
+    const AimShieldDecision keyWins = decideAimOrShield(blockedRifle);
+    EXPECT_FALSE(keyWins.wantAim);
+    EXPECT_FALSE(keyWins.wantShield);
+
+    const Vector3f straight = deflectAimDirection(Vector3f{ 0.0f, 0.0f, 1.0f }, 0.0f, 0.0f);
+    EXPECT_NEAR(straight.z, 1.0f, 1.0e-5f);
+    const Vector3f yawed = deflectAimDirection(Vector3f{ 0.0f, 0.0f, 1.0f }, 0.10f, 0.0f);
+    EXPECT_GT(yawed.x, 0.05f);
+    EXPECT_NEAR(yawed.y, 0.0f, 1.0e-4f);
 }
 
 TEST(ShoulderCamera, BoxAndCharacterShortenBoom)
