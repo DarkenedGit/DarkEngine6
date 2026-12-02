@@ -375,7 +375,7 @@ private:
 
     ParticleEmitterDesc makeDefaultParticleDesc() const;
 
-    const Mesh* meshForObject(const SceneObjectData& object) const;
+    const Mesh* meshForObject(const SceneObjectData& object, bool netStandIn = false) const;
     static void drawPrimitiveShadowCasters(void* user, ID3D12GraphicsCommandList* cmd, const Math::Matrix4f& lightViewProj, const Frustum3f& frustum, bool recordThisView);
     EditorObjectComponent* findObject(Entity e);
     uint32_t editorObjectCount();

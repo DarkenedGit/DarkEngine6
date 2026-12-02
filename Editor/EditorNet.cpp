@@ -276,6 +276,7 @@ bool EditorApp::onNetSpawn(World& world, Entity e, NetPrefab prefab, uint16_t ar
     {
         EditorObjectComponent so{};
         so.source.archetype = archetypeId;
+        so.netStandIn       = editorNetReplicaNeedsStandIn(so.source);
         unpackRgba8(colorRgba8, so.color);
         world.emplace<EditorObjectComponent>(e, so);
     }
