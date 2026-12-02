@@ -331,3 +331,22 @@ TEST(ThrowableCatalog, SampleBottleCallsFartherAndWeighsLess)
     EXPECT_LT(bottle->weight, rock->weight);
     EXPECT_NE(rock->impactSound, bottle->impactSound);
 }
+
+TEST(ThrowableCatalog, RejectsEscapingModelAndSoundPaths)
+{
+    const char* paths[] = { "../secret.glb", "/tmp/x.glb", "C:/windows/x.glb", "models/../../etc/passwd" };
+    for (const char* path : paths)
+    {
+        const std::string json =
+            std::string("{\"version\":1,\"throwables\":[{\"id\":\"rock\",\"weight\":1,\"throwDistance\":10,")
+            + "\"impactSound\":\"audio/place.wav\",\"callDistance\":5,\"model\":\"" + path + "\"}]}";
+        ThrowableCatalog catalog;
+        EXPECT_FALSE(catalog.parse(json)) << path;
+    }
+
+    const std::string badSound =
+        "{\"version\":1,\"throwables\":[{\"id\":\"rock\",\"weight\":1,\"throwDistance\":10,"
+        "\"impactSound\":\"../audio/place.wav\",\"callDistance\":5,\"model\":\"models/unit_cube.gltf\"}]}";
+    ThrowableCatalog catalog;
+    EXPECT_FALSE(catalog.parse(badSound));
+}

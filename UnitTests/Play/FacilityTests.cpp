@@ -344,3 +344,29 @@ TEST(Facility, UpgradesApplyOnPurchaseAndDoNotRewriteTheMotorEveryFrame)
     EXPECT_NEAR(motor.settings().walkSpeed, 3.96f, 1.0e-4f);
     EXPECT_NEAR(motor.settings().sprintSpeed, 7.7f, 1.0e-4f);
 }
+
+TEST(Facility, InPlaceCubeChangeRebuildsShutDoorSolids)
+{
+    World    world;
+    AiSystem ai;
+    const Entity guard = addAgent(world, Vector3f{ 0.0f, 0.0f, 0.0f }, "Hunter");
+    const Entity door  = addDoor(world, Vector3f{ 0.0f, 0.0f, 0.0f }, "keycard_red");
+    AABox3f      cube  = AABox3f::FromCenterExtents(Vector3f{ 20.0f, 1.0f, 20.0f }, Vector3f{ 1.0f, 1.0f, 1.0f });
+    FacilityState state;
+    FacilityHost  host = hostFor(world, ai, {});
+    host.cubes         = &cube;
+    host.cubeCount     = 1;
+
+    tickFacility(state, host, 0.05f);
+    ASSERT_EQ(state.blockCount, 2);
+    EXPECT_EQ(state.blocks[0].Min, cube.Min);
+    EXPECT_EQ(state.blocks[0].Max, cube.Max);
+
+    cube = AABox3f::FromCenterExtents(Vector3f{ 4.0f, 1.0f, 4.0f }, Vector3f{ 2.0f, 2.0f, 2.0f });
+    tickFacility(state, host, 0.05f);
+    ASSERT_EQ(state.blockCount, 2);
+    EXPECT_EQ(state.blocks[0].Min, cube.Min);
+    EXPECT_EQ(state.blocks[0].Max, cube.Max);
+    (void)guard;
+    (void)door;
+}

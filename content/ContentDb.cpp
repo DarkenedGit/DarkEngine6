@@ -849,6 +849,7 @@ namespace Dark
             watch(root / "upgrades.json");
             watch(root / "ai" / "motives.json");
             watch(root / "ai" / "personalities.json");
+            watch(root / "ai" / "sound-stimuli.json");
             std::error_code ec;
             const std::filesystem::path items = root / "items";
             if (std::filesystem::is_directory(items, ec) && !ec)
