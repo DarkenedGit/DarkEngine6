@@ -31,6 +31,10 @@ namespace Dark
         // Runtime only. Not written to the scene file.
         Entity          playPickup{};
         bool            playPickupSpent = false;
+        // Networked replica whose resolved archetype has no primitive mesh (a Model creature, a
+        // light, and so on). The outliner still uses source.archetype. The 3D view and play-mode
+        // solid volumes use a cube stand-in, because replicas do not receive archetype components.
+        bool            netStandIn = false;
     };
 
     // Authored pose for Play/Stop. Written when entering Play; restored when stopping.
@@ -128,6 +132,40 @@ namespace Dark
         for (int i = 0; i < 4; ++i)
             out[i] = archetype->editor.defaultColor[i];
         return true;
+    }
+
+
+    // Built-in mesh the 3D view draws for this object: "sphere", "cube", or null. Null means a
+    // Model, particle, water, or light pass owns it, or there is no mesh.
+    inline const char* editorPrimitiveKind(const SceneObjectData& object)
+    {
+        if (sceneHasComponent(object, "ParticleEmitter") || sceneHasComponent(object, "Model") || sceneHasComponent(object, "Water")
+            || sceneHasComponent(object, "CloudVolume") || sceneHasComponent(object, "Stream"))
+            return nullptr;
+        const std::string kind = sceneLightKind(object);
+        if (kind == "point" || kind == "spot" || kind == "ambient" || kind == "directional")
+            return nullptr;
+        const std::string primitive = sceneMeshPrimitive(object);
+        if (primitive == "sphere")
+            return "sphere";
+        if (primitive == "cube" || sceneHasComponent(object, "Spawn") || sceneHasComponent(object, "Pickup")
+            || sceneHasComponent(object, "Spawner") || sceneHasComponent(object, "Movie"))
+            return "cube";
+        return nullptr;
+    }
+
+    // Replicas are not given archetype components, so a Model archetype would otherwise vanish.
+    // Keep the resolved name on source.archetype and use a cube when there is no primitive mesh.
+    inline bool editorNetReplicaNeedsStandIn(const SceneObjectData& object)
+    {
+        return editorPrimitiveKind(object) == nullptr;
+    }
+
+    inline const char* editorNetReplicaPrimitive(const SceneObjectData& object)
+    {
+        if (const char* kind = editorPrimitiveKind(object))
+            return kind;
+        return "cube";
     }
 
 } // namespace Dark

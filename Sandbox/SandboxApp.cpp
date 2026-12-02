@@ -36,6 +36,7 @@
 #include "Math/Quaternion.h"
 #include "Math/Sphere3f.h"
 #include "Math/Vector3f.h"
+#include "Network/ArchetypeNet.h"
 #include "Network/NetTypes.h"
 #include "Network/Replication.h"
 #include "Render/DebugRenderState.h"
@@ -1638,11 +1639,15 @@ void SandboxApp::ensureLocalCube()
     }
 }
 
-bool SandboxApp::onNetSpawn(World& world, Entity e, NetPrefab prefab, const TransformComponent&, uint32_t, void* user)
+bool SandboxApp::onNetSpawn(World& world, Entity e, NetPrefab wirePrefab, uint16_t archetypeIndex, const TransformComponent&, uint32_t, void* user)
 {
     auto* app = static_cast<SandboxApp*>(user);
     if (!app || !e.valid())
         return false;
+    const NetSpawnResolution spawn = resolveNetSpawnArchetype(wirePrefab, archetypeIndex);
+    if (spawn.kind == NetSpawnArchetype::Refused)
+        return false;
+    const NetPrefab prefab = spawn.prefab;
     if (!world.has<ModelComponent>(e))
         attachSandboxCubeModel(world, app->pins(), app->assets(), e, app->m_demo.cubeModelId());
     if (prefab == NetPrefab::PlayerPawn)

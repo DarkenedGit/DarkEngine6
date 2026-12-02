@@ -998,11 +998,15 @@ void Sandbox2DApp::applyNetRole()
         ensureClientPhysics();
 }
 
-bool Sandbox2DApp::onNetSpawn(World& world, Entity e, NetPrefab prefab, const TransformComponent& xf, uint32_t colorRgba8, void* user)
+bool Sandbox2DApp::onNetSpawn(World& world, Entity e, NetPrefab wirePrefab, uint16_t archetypeIndex, const TransformComponent& xf, uint32_t colorRgba8, void* user)
 {
     auto* app = static_cast<Sandbox2DApp*>(user);
     if (!app || !e.valid())
         return false;
+    const NetSpawnResolution spawn = resolveNetSpawnArchetype(wirePrefab, archetypeIndex);
+    if (spawn.kind == NetSpawnArchetype::Refused)
+        return false;
+    const NetPrefab prefab = spawn.prefab;
 
     if (prefab == NetPrefab::Platform)
     {

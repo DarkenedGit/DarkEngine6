@@ -4,6 +4,7 @@
 #include "Editor/EditorObject.h"
 #include "Scene/SceneFile.h"
 #include "ECS/Components.h"
+#include "Network/ArchetypeNet.h"
 #include "Network/Replication.h"
 #include "Core/ContentRoots.h"
 #include "Core/EntityPins.h"
@@ -250,15 +251,20 @@ void EditorApp::drawDebugMenu()
     ImGui::EndMenu();
 }
 
-bool EditorApp::onNetSpawn(World& world, Entity e, NetPrefab prefab, const TransformComponent& xf, uint32_t colorRgba8, void* user)
+bool EditorApp::onNetSpawn(World& world, Entity e, NetPrefab prefab, uint16_t archetypeIndex, const TransformComponent& xf, uint32_t colorRgba8, void* user)
 {
     (void)xf;
     auto* self = static_cast<EditorApp*>(user);
     if (!self || !e.valid())
         return false;
 
+    // An Editor host registers archetype objects as Unknown plus a table index, so the index is
+    // the only thing that names them.
+    const NetSpawnResolution spawn = resolveNetSpawnArchetype(prefab, archetypeIndex);
+    if (spawn.kind == NetSpawnArchetype::Refused)
+        return false;
     // Same contract as Sandbox: inbound replicas are drawable from ECS.
-    const std::string archetypeId = archetypeForPrefab(prefab);
+    const std::string archetypeId = spawn.archetype ? spawn.archetype->name : archetypeForPrefab(spawn.prefab);
     if (!world.has<MeshComponent>(e))
     {
         MeshComponent mc{};
@@ -270,6 +276,7 @@ bool EditorApp::onNetSpawn(World& world, Entity e, NetPrefab prefab, const Trans
     {
         EditorObjectComponent so{};
         so.source.archetype = archetypeId;
+        so.netStandIn       = editorNetReplicaNeedsStandIn(so.source);
         unpackRgba8(colorRgba8, so.color);
         world.emplace<EditorObjectComponent>(e, so);
     }

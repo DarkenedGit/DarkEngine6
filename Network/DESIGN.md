@@ -633,7 +633,7 @@ struct NetPeerInfo
     bool     wantsPawn = false; // ConnectRequest; Editor always false
 };
 
-using NetSpawnFn = bool (*)(World& world, Entity e, NetPrefab prefab,
+using NetSpawnFn = bool (*)(World& world, Entity e, NetPrefab prefab, uint16_t archetypeIndex,
                             const TransformComponent& xf, uint32_t colorRgba8, void* user);
 using NetDespawnFn = void (*)(World& world, Entity e, NetId id, void* user);
 using NetPeerFn    = void (*)(const NetPeerInfo& info, NetPeerEvent event, void* user);
@@ -1036,7 +1036,7 @@ struct NetworkedComponent
 };
 
 class World;
-using NetSpawnFn = bool (*)(World& world, Entity e, NetPrefab prefab,
+using NetSpawnFn = bool (*)(World& world, Entity e, NetPrefab prefab, uint16_t archetypeIndex,
                             const TransformComponent& xf, uint32_t colorRgba8, void* user);
 using NetDespawnFn = void (*)(World& world, Entity e, NetId id, void* user);
 using NetPeerFn    = void (*)(const NetPeerInfo& info, NetPeerEvent event, void* user);
