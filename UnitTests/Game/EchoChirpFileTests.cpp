@@ -77,3 +77,10 @@ TEST(EchoChirpFile, ContentFileLoadsTheChirp)
     EXPECT_FLOAT_EQ(loaded.speedMetersPerSec, parsed.speedMetersPerSec);
     EXPECT_FLOAT_EQ(loaded.rangeMeters, parsed.rangeMeters);
 }
+
+TEST(EchoChirpFile, VersionMustBeExactlyOne)
+{
+    EchoChirpSettings rows;
+    EXPECT_FALSE(parseEchoChirpSettings("{\"version\":1.9,\"periodSeconds\":1.25,\"speed\":50,\"rangeMeters\":40}", rows));
+    EXPECT_FALSE(parseEchoChirpSettings("{\"version\":1e38,\"periodSeconds\":1.25,\"speed\":50,\"rangeMeters\":40}", rows));
+}

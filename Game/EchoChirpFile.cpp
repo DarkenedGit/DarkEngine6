@@ -76,7 +76,7 @@ namespace Dark
         if (ver != root.end())
         {
             float version = 0.0f;
-            if (!readFloat(*ver, version) || static_cast<int>(version) != 1)
+            if (!readFloat(*ver, version) || !std::isfinite(version) || version != 1.0f)
             {
                 DE_LOG_ERROR(LogCategory::Render, "EchoChirp: unsupported version");
                 return false;

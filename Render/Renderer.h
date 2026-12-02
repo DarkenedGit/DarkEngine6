@@ -49,6 +49,42 @@ namespace Dark
         return completed >= waitedValue && storedValue == waitedValue + 1;
     }
 
+    // WaitForSingleObjectEx is only a wake-up. Success requires completed >= wanted,
+    // including after WAIT_OBJECT_0 (the shared auto-reset event can fire for another fence).
+    enum class FenceWaitStatus
+    {
+        Complete = 0,
+        KeepWaiting,
+        TimedOut,
+        Failed
+    };
+
+    // wake: 0 = WAIT_OBJECT_0, 1 = WAIT_TIMEOUT, anything else is a wait failure.
+    inline FenceWaitStatus fenceWaitStep(uint64_t completed, uint64_t wanted, unsigned wake, bool timeLeft)
+    {
+        if (completed >= wanted)
+            return FenceWaitStatus::Complete;
+        if (wake == 0)
+            return timeLeft ? FenceWaitStatus::KeepWaiting : FenceWaitStatus::TimedOut;
+        if (wake == 1 || !timeLeft)
+            return FenceWaitStatus::TimedOut;
+        return FenceWaitStatus::Failed;
+    }
+
+    // SetEventOnCompletion cannot be cancelled. A second arm on the same event is illegal
+    // until the armed fence has reached armedValue (callers then poll or leak the handle).
+    inline bool fenceEventMayArm(const void* armedFence, uint64_t armedValue, uint64_t armedCompleted)
+    {
+        return armedFence == nullptr || armedCompleted >= armedValue;
+    }
+
+    // waitForGpu signals one past the last successful graphics-queue Signal, never a
+    // smaller leftover slot value (moveToNextFrame may have advanced the index already).
+    inline uint64_t graphicsDrainSignalValue(uint64_t lastSubmitted)
+    {
+        return lastSubmitted + 1;
+    }
+
     // Native Direct3D 12 renderer: device, graphics queue, flip-model swap chain,
     // double-buffered RTVs, depth buffer, the main command list, and one shadow list per slot.
     class Renderer : public FrameQueues
@@ -125,8 +161,10 @@ namespace Dark
         // a stale smaller value can hang WaitForSingleObject on the fence.
         static void broadcastFenceValueAfterWait(uint64_t* values, uint32_t count, uint32_t currentIndex);
 
-        // Drain the graphics queue (teardown / resize). Uploads should not call this.
-        void waitForGpu();
+        // Drain the graphics and compute queues (teardown / resize). Uploads should not call this.
+        // True only when the CPU observed the signaled fence value. False leaves in-flight
+        // resources alone and sets a sticky unreachable flag; do not Release or ResizeBuffers.
+        bool waitForGpu();
 
         // GPU copy of upload→default buffers. Prefers the COPY queue, then
         // graphics-queue Wait — CPU does not stall. srcA/srcB must stay alive
@@ -386,6 +424,13 @@ namespace Dark
 
         UINT64 m_fenceValues[kFrameCount] = {};
         HANDLE m_fenceEvent               = nullptr;
+        // Last ID3D12Fence* / value passed to SetEventOnCompletion on m_fenceEvent.
+        ID3D12Fence* m_fenceEventArmedFence = nullptr;
+        UINT64       m_fenceEventArmedValue = 0;
+        // Last value successfully Signal()'d on the graphics queue to m_fence.
+        UINT64 m_lastGraphicsSignal = 0;
+        // Sticky: a bounded fence wait timed out or a graphics Signal failed.
+        bool m_gpuUnreachable = false;
 
         UINT     m_frameIndex        = 0;
         UINT     m_rtvDescriptorSize = 0;
