@@ -189,8 +189,9 @@ de_glob_folder(DE_EDITOR_SOURCES Editor)
 de_glob_folder(DE_UI_SOURCES Ui)
 de_glob_folder(DE_VISUALDEBUGGER_SOURCES VisualDebugger)
 
-# MainMenu is non-ImGui host UI (SpritePipeline); RmlPaths is the RmlUi path policy with no
-# RmlUi dependency, linked here so UnitTests can test it. Keep them out of DarkRender and compile
+# MainMenu is non-ImGui host UI (SpritePipeline); RmlPaths (path policy) and RmlUploadPool
+# (upload sub-allocation) have no RmlUi dependency and are linked here so UnitTests can test
+# them. Keep them out of DarkRender and compile
 # it once into DarkEngine so Sandbox / Sandbox2D / UnitTests / Editor all link it without
 # pulling ImGuiHost into targets that do not use Dear ImGui.
 # Other Ui/*.cpp (ImGuiHost, ImGuiGameChrome, ImGuiWidgets) stay in DE_UI_SOURCES and link
@@ -200,6 +201,8 @@ set(DE_MAINMENU_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Ui/MainMenu.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Ui/RmlPaths.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Ui/RmlPaths.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Ui/RmlUploadPool.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Ui/RmlUploadPool.h"
 )
 list(REMOVE_ITEM DE_UI_SOURCES ${DE_MAINMENU_SOURCES})
 list(APPEND DE_ENGINE_REST_SOURCES ${DE_MAINMENU_SOURCES})
