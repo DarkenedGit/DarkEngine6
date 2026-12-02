@@ -27,11 +27,31 @@ namespace Dark
             return true;
         }
 
-        void EnsureCom()
+        // CoUninitialize only when this call was the one that initialized the apartment (S_OK).
+        // S_FALSE means it was already initialized; RPC_E_CHANGED_MODE is a hard failure.
+        struct ComInit
         {
-            const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-            (void)hr;
-        }
+            bool uninit = false;
+            bool ok     = false;
+
+            ComInit()
+            {
+                const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+                if (hr == S_OK)
+                    uninit = true;
+                ok = SUCCEEDED(hr);
+                if (!ok)
+                    DE_LOG_ERROR("Image: CoInitializeEx failed (HRESULT 0x{:08X})", static_cast<unsigned>(hr));
+            }
+
+            ~ComInit()
+            {
+                if (uninit)
+                    CoUninitialize();
+            }
+
+            explicit operator bool() const { return ok; }
+        };
 
         bool DecodeWicFrame(IWICBitmapFrameDecode* frame, std::vector<uint8_t>& outPixels, uint32_t& outWidth, uint32_t& outHeight, uint32_t& outRowPitch)
         {
@@ -410,7 +430,9 @@ namespace Dark
         }
         if (IsHdrExtension(path))
             return createFromHdrFile(path);
-        EnsureCom();
+        ComInit com;
+        if (!com)
+            return false;
         ComPtr<IWICImagingFactory> factory;
         if (FailedHr(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)), "CoCreateInstance WICImagingFactory"))
             return false;
@@ -436,9 +458,17 @@ namespace Dark
     {
         if (!bytes || byteCount == 0)
             return false;
+        // InitializeFromMemory takes a DWORD; a size_t over 4 GiB-1 would truncate.
+        if (byteCount > static_cast<size_t>(0xFFFFFFFFu))
+        {
+            DE_LOG_ERROR("Image: memory blob exceeds DWORD ({} bytes)", byteCount);
+            return false;
+        }
         if (LooksLikeRadianceHdr(bytes, byteCount))
             return createFromHdrMemory(bytes, byteCount);
-        EnsureCom();
+        ComInit com;
+        if (!com)
+            return false;
         ComPtr<IWICImagingFactory> factory;
         if (FailedHr(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)), "CoCreateInstance WICImagingFactory"))
             return false;
@@ -702,7 +732,9 @@ namespace Dark
             }
         }
 
-        EnsureCom();
+        ComInit com;
+        if (!com)
+            return false;
         // Declared before the WIC objects so they close the file before a failed write deletes it.
         struct DropUncommittedFile
         {
