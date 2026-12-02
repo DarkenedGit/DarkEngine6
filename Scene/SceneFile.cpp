@@ -117,11 +117,6 @@ bool readQuat(const json& j, Math::Quaternion& out, std::string* err, const char
     return true;
 }
 
-Sky::WeatherState weatherPreset(const std::string& name)
-{
-    return Sky::weatherPresetNamed(name.c_str());
-}
-
 const char* weatherNameFor(const Sky::WeatherState& weather)
 {
     return Sky::weatherPresetName(weather);
@@ -721,6 +716,12 @@ bool saveSceneToJson(const std::filesystem::path& path, const SceneFileData& sce
 
 bool loadSceneFromJson(const std::filesystem::path& path, SceneFileData& outScene, std::string* errorOut)
 {
+    return loadSceneFromJson(path, snapshotArchetypes(), Sky::snapshotWeatherPresets(), outScene, errorOut);
+}
+
+bool loadSceneFromJson(const std::filesystem::path& path, const ArchetypeSnapshot& archetypes, const Sky::WeatherPresets& weather,
+                       SceneFileData& outScene, std::string* errorOut)
+{
     outScene = SceneFileData{};
 
     std::error_code ec;
@@ -1043,7 +1044,7 @@ bool loadSceneFromJson(const std::filesystem::path& path, SceneFileData& outScen
             SkySceneDesc sky{};
             sky.present       = true;
             sky.weather       = jsonS(s, "weather", std::string("partly"));
-            const Sky::WeatherState preset = weatherPreset(sky.weather);
+            const Sky::WeatherState preset = weather.named(sky.weather.c_str());
             sky.timeOfDay     = jsonF(s, "timeOfDay", Sky::kDefaultTimeOfDay);
             sky.dayOfYear     = jsonF(s, "dayOfYear", 172.0f);
             sky.latitude      = jsonF(s, "latitude", 47.6f);
@@ -1267,7 +1268,7 @@ bool loadSceneFromJson(const std::filesystem::path& path, SceneFileData& outScen
             continue;
         }
         o.archetype = canonicalContentId(archRaw);
-        if (!contentHasArchetype(o.archetype))
+        if (!archetypes.has(o.archetype))
         {
             o.overridesJson = jo.dump();
             std::string ignored;
@@ -1331,7 +1332,7 @@ bool loadSceneFromJson(const std::filesystem::path& path, SceneFileData& outScen
                 if (movie.contains("radius") && movie["radius"].is_number() && !(jsonAt(movie["radius"]) >= 0.0f))
                     movie["radius"] = 0.0f;
             }
-            if (sceneHasComponent(o, "Stream"))
+            if (archetypes.hasComponent(o.archetype, "Stream"))
             {
                 if (streamCount >= 16)
                 {
@@ -1587,6 +1588,9 @@ struct SceneLoadRecord
 {
     std::filesystem::path path;
     uint64_t              generation = 0;
+    // Taken on the main thread at enqueue. The worker reads these, never the live content tables.
+    ArchetypeSnapshot     archetypes;
+    Sky::WeatherPresets   weather;
     std::atomic<bool>     finished{false};
     std::atomic<bool>     superseded{false};
     JobStatus             status = JobStatus::Failed;
@@ -1642,7 +1646,7 @@ JobStatus runSceneLoad(void* user)
     SceneLoadRecord* rec = keep.get();
     SceneFileData scene;
     std::string error;
-    const bool ok = loadSceneFromJson(rec->path, scene, &error);
+    const bool ok = loadSceneFromJson(rec->path, rec->archetypes, rec->weather, scene, &error);
     JobStatus status = JobStatus::Failed;
     if (rec->superseded.load(std::memory_order_acquire))
         status = JobStatus::Cancelled;
@@ -1682,6 +1686,8 @@ bool enqueueSceneLoad(JobSystem& jobs, const AssetManager& assets, const SceneLo
     auto rec = std::make_shared<SceneLoadRecord>();
     rec->path       = request.path;
     rec->generation = request.generation;
+    rec->archetypes = snapshotArchetypes();
+    rec->weather    = Sky::snapshotWeatherPresets();
 
     SceneLoadTable& table = sceneLoads();
     {

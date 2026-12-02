@@ -13,11 +13,17 @@ namespace Dark
 {
 
     class AssetManager;
+    class ArchetypeSnapshot;
 
     // JSON scene I/O (versioned). No exceptions — returns false + fills errorOut on failure.
     bool saveSceneToJson(const std::filesystem::path& path, const SceneFileData& scene, std::string* errorOut = nullptr);
 
+    // Main thread only: reads the live content and weather tables.
     bool loadSceneFromJson(const std::filesystem::path& path, SceneFileData& outScene, std::string* errorOut = nullptr);
+
+    // Any thread: archetype and weather lookups come only from the snapshots.
+    bool loadSceneFromJson(const std::filesystem::path& path, const ArchetypeSnapshot& archetypes, const Sky::WeatherPresets& weather,
+                           SceneFileData& outScene, std::string* errorOut = nullptr);
 
     // Copy sky and fog onto an Environment. A missing block resets that group to Environment defaults.
     void applySceneAtmosphere(Sky::Environment& env, const SceneFileData& scene);
@@ -45,6 +51,7 @@ namespace Dark
         std::string   error;
     };
 
+    // Main thread only: snapshots the archetype and weather tables for the IO worker.
     // `assets` is required because mounts live on one AssetManager, not the process.
     bool enqueueSceneLoad(JobSystem& jobs, const AssetManager& assets, const SceneLoadRequest& request);
 
