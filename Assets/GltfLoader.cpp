@@ -73,7 +73,7 @@ namespace Dark
         }
 
         // External glTF URIs stay under the document folder. Absolute, drive, ':' and ".." are
-        // refused. When Core/ConfinedPath (DE6-032 / PR #125) lands, this can call it.
+        // refused.
         bool confinedUnderGltfFolder(const std::filesystem::path& path, const std::filesystem::path& gltfFolder, bool allowFolderItself, std::filesystem::path* out = nullptr)
         {
             if (path.empty() || gltfFolder.empty())
@@ -130,23 +130,40 @@ namespace Dark
             void* (*allocFn)(void*, cgltf_size) = (memory && memory->alloc_func) ? memory->alloc_func : nullptr;
             void (*freeFn)(void*, void*)        = (memory && memory->free_func) ? memory->free_func : nullptr;
             void* allocUser                     = memory ? memory->user_data : nullptr;
+
             std::FILE* fp = std::fopen(path, "rb");
             if (!fp)
                 return cgltf_result_file_not_found;
-            if (std::fseek(fp, 0, SEEK_END) != 0)
+
+            // Honor *size like cgltf_default_file_read: a non-zero size is the declared
+            // byteLength, so a short file is io_error and a long file is not fully loaded.
+            cgltf_size fileSize = size ? *size : 0;
+            if (fileSize == 0)
             {
-                std::fclose(fp);
-                return cgltf_result_io_error;
+                if (std::fseek(fp, 0, SEEK_END) != 0)
+                {
+                    std::fclose(fp);
+                    return cgltf_result_io_error;
+                }
+#ifdef _MSC_VER
+                const __int64 length = _ftelli64(fp);
+#else
+                const long length = std::ftell(fp);
+#endif
+                if (length < 0)
+                {
+                    std::fclose(fp);
+                    return cgltf_result_io_error;
+                }
+                if (std::fseek(fp, 0, SEEK_SET) != 0)
+                {
+                    std::fclose(fp);
+                    return cgltf_result_io_error;
+                }
+                fileSize = static_cast<cgltf_size>(length);
             }
-            const long length = std::ftell(fp);
-            if (length < 0)
-            {
-                std::fclose(fp);
-                return cgltf_result_io_error;
-            }
-            std::rewind(fp);
-            const cgltf_size fileSize = static_cast<cgltf_size>(length);
-            void*            bytes    = allocFn ? allocFn(allocUser, fileSize) : std::malloc(fileSize);
+
+            void* bytes = allocFn ? allocFn(allocUser, fileSize) : std::malloc(fileSize);
             if (!bytes)
             {
                 std::fclose(fp);
@@ -167,6 +184,7 @@ namespace Dark
             if (data)
                 *data = bytes;
             return cgltf_result_success;
+
         }
 
         const cgltf_accessor* findAttr(const cgltf_primitive& prim, cgltf_attribute_type type, int index = 0)
@@ -888,7 +906,18 @@ namespace Dark
         }
 
         const std::string pathUtf8 = path.string();
-        const std::string folderUtf8 = path.parent_path().string();
+        std::filesystem::path folder = path.parent_path();
+        if (folder.empty())
+        {
+            std::error_code ec;
+            folder = std::filesystem::current_path(ec);
+            if (ec || folder.empty())
+            {
+                DE_LOG_ERROR("GltfLoader: cannot resolve document folder for '{}'", pathUtf8);
+                return false;
+            }
+        }
+        const std::string folderUtf8 = folder.string();
         cgltf_options options{};
         options.file.read      = &confinedGltfFileRead;
         options.file.user_data = const_cast<char*>(folderUtf8.c_str());

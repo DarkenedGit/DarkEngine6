@@ -850,3 +850,56 @@ TEST(GltfLoader, ExternalImageUriStaysInTheDocumentFolder)
 
     std::filesystem::remove_all(dir, ec);
 }
+
+TEST(GltfLoader, ShortExternalBinIsRefused)
+{
+    // JSON sizes agree (byteLength, view, and accessor all cover 36 bytes) but the
+    // external bin is shorter. The read must fail rather than validate and unpack past the allocation.
+    const auto dir = std::filesystem::temp_directory_path() / "de_gltf_tests" / "short_bin";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+    const char* json = R"({
+        "asset": { "version": "2.0" },
+        "buffers": [ { "uri": "mesh.bin", "byteLength": 36 } ],
+        "bufferViews": [ { "buffer": 0, "byteOffset": 0, "byteLength": 36 } ],
+        "accessors": [ { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "max": [1, 1, 1], "min": [0, 0, 0] } ],
+        "meshes": [ { "primitives": [ { "attributes": { "POSITION": 0 } } ] } ],
+        "nodes": [ { "mesh": 0 } ],
+        "scenes": [ { "nodes": [0] } ],
+        "scene": 0
+    })";
+    {
+        std::ofstream bin(dir / "mesh.bin", std::ios::binary);
+        const char shortBuf[8] = {};
+        bin.write(shortBuf, sizeof(shortBuf));
+    }
+    const auto path = dir / "short-bin.gltf";
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << json;
+    }
+    GltfCpuModel model;
+    EXPECT_FALSE(parseGltfFile(path, model));
+    std::filesystem::remove_all(dir, ec);
+}
+
+TEST(GltfLoader, BareFilenameLoadsFromTheWorkingDirectory)
+{
+    const auto path = writeTempGltf("bare-name.gltf", makeTriGltfJson(TangentMode::None));
+    struct CwdRestore
+    {
+        std::filesystem::path previous = std::filesystem::current_path();
+        ~CwdRestore()
+        {
+            std::error_code ec;
+            std::filesystem::current_path(previous, ec);
+        }
+    } cwd;
+    std::error_code ec;
+    std::filesystem::current_path(path.parent_path(), ec);
+    ASSERT_FALSE(ec) << ec.message();
+    GltfCpuModel model;
+    ASSERT_TRUE(parseGltfFile(path.filename(), model));
+    EXPECT_FALSE(model.primitives.empty());
+}
