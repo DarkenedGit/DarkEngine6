@@ -1,4 +1,5 @@
 #include "Save/SaveSystem.h"
+#include "Save/SaveMigrations.h"
 #include "Scene/SceneId.h"
 #include "Content/ContentDb.h"
 
@@ -148,6 +149,9 @@ namespace Dark::Save
             Math::Vector3f scl = pose.scale;
             if (!in.vec3("pos", pos, kMaxAbsPosition) || !in.quat("rot", rot) || !in.vec3("scl", scl, kMaxAbsPosition))
                 return;
+            if (scl.x < kMinScale || scl.y < kMinScale || scl.z < kMinScale
+                || scl.x > kMaxAbsScale || scl.y > kMaxAbsScale || scl.z > kMaxAbsScale)
+                return;
             pose.position = pos;
             pose.rotation = rot;
             pose.scale    = scl;
@@ -204,8 +208,13 @@ namespace Dark::Save
                     row.pid = pid;
                     std::string origin;
                     if (readText(*it, "origin", origin))
+                    {
+                        if (origin.size() > static_cast<size_t>(kMaxStringBytes))
+                            return SaveResult::BadFormat;
                         tryParsePersistOrigin(origin, row.origin);
-                    readText(*it, "archetype", row.archetype);
+                    }
+                    if (readText(*it, "archetype", row.archetype) && row.archetype.size() > static_cast<size_t>(kMaxStringBytes))
+                        return SaveResult::BadFormat;
                     row.components = findChild(*it, "components");
                     if (row.components && !row.components->is_object())
                         return SaveResult::BadFormat;
@@ -516,7 +525,7 @@ namespace Dark::Save
             return value;
         }
 
-        SaveResult checkEnvelope(const nlohmann::ordered_json& root)
+        SaveResult checkEnvelope(nlohmann::ordered_json& root)
         {
             const auto* format = findChild(root, "format");
             const auto* formatText = format ? format->get_ptr<const std::string*>() : nullptr;
@@ -527,10 +536,14 @@ namespace Dark::Save
             double schemaValue = 0.0;
             if (!schema || !readJsonNumber(*schema, schemaValue))
                 return SaveResult::BadFormat;
-            if (schemaValue > static_cast<double>(kSchema))
-                return SaveResult::SchemaTooNew;
-            if (schemaValue != static_cast<double>(kSchema))
+            if (!std::isfinite(schemaValue) || schemaValue != std::floor(schemaValue) || schemaValue < 0.0
+                || schemaValue > 1000000.0)
                 return SaveResult::BadFormat;
+            const int fromSchema = static_cast<int>(schemaValue);
+            if (fromSchema > kSchema)
+                return SaveResult::SchemaTooNew;
+            if (!migrateEnvelope(root, fromSchema))
+                return SaveResult::MigrationFailed;
 
             std::string fileHost;
             readText(root, "host", fileHost);
@@ -589,8 +602,12 @@ namespace Dark::Save
             double byteCount = 0.0;
             if (!bytes || !readJsonNumber(*bytes, byteCount))
                 return SaveResult::BadFormat;
+            if (!std::isfinite(byteCount) || byteCount < 0.0 || byteCount != std::floor(byteCount)
+                || byteCount > static_cast<double>(kMaxFileBytes))
+                return SaveResult::ChecksumMismatch;
+            const uint64_t declaredBytes = static_cast<uint64_t>(byteCount);
             const uint64_t actual = fnv1a64(compact.data(), compact.size());
-            if (static_cast<uint64_t>(byteCount) != compact.size() || expect != toHex16(actual))
+            if (declaredBytes != compact.size() || expect != toHex16(actual))
                 return SaveResult::ChecksumMismatch;
             return SaveResult::Ok;
         }
@@ -621,7 +638,7 @@ namespace Dark::Save
                 uint64_t pid = 0;
                 fromHex16(hex, pid);
                 const auto it = live.find(pid);
-                if (it != live.end())
+                if (it != live.end() && !skipped(host, world, it->second))
                     doomed.push_back(it->second);
             }
             world.each<PersistentIdComponent>([&](Entity e, PersistentIdComponent& id) {
@@ -701,7 +718,7 @@ namespace Dark::Save
                     const SaveBinding* binding = findSaveBinding(key);
                     if (!binding || !binding->fns || !binding->getOrEmplace || !binding->remove)
                     {
-                        if (warnedKeys.insert(key).second)
+                        if (warnedKeys.size() < static_cast<size_t>(kMaxWarnedKeys) && warnedKeys.insert(key).second)
                             DE_LOG_WARN("Save: no binding for {}", key);
                         continue;
                     }
@@ -849,12 +866,25 @@ namespace Dark::Save
             return UtcPeek::Ok;
         }
 
+        std::string quarantineNotice;
+
         void quarantine(const std::filesystem::path& path)
         {
             std::filesystem::path corrupt = path;
             corrupt += L".corrupt";
             std::error_code ec;
             std::filesystem::rename(path, corrupt, ec);
+            if (ec)
+            {
+                // generic_u8string: path::string() throws on a non-ACP Windows character.
+                const std::u8string u8 = path.generic_u8string();
+                const std::string utf8(reinterpret_cast<const char*>(u8.data()), u8.size());
+                DE_LOG_ERROR("Save: could not move {} aside ({})", utf8, ec.message());
+                return;
+            }
+            DE_LOG_WARN("Save: moved {} aside (corrupt)", path.filename().string());
+            trimCorruptSaves(kMaxCorruptSaves);
+            quarantineNotice = "1 save was moved aside";
         }
 
         void trimRing(SaveKind kind, const std::filesystem::path& keep)
@@ -1058,6 +1088,7 @@ namespace Dark::Save
 
     SaveResult SaveSystem::requestLoadNewest(SaveKind kind)
     {
+        m->quarantineNotice.clear();
         std::vector<SaveFileInfo> files;
         const SaveResult listed = listSaveFiles(files);
         if (listed != SaveResult::Ok)
@@ -1225,6 +1256,16 @@ namespace Dark::Save
         return m->inflight || (m->intent.active && !m->intent.waiting);
     }
 
+    const std::string& SaveSystem::lastQuarantineNotice() const
+    {
+        return m->quarantineNotice;
+    }
+
+    void SaveSystem::clearQuarantineNotice()
+    {
+        m->quarantineNotice.clear();
+    }
+
     SaveResult SaveSystem::capturePayload(World& world, std::string& jsonOut)
     {
         return m->buildDocument(world, SaveKind::Manual, "", jsonOut);
@@ -1258,6 +1299,7 @@ namespace Dark::Save
 
     SaveResult SaveSystem::loadNow(World& world, const std::filesystem::path& path)
     {
+        m->quarantineNotice.clear();
         const auto name = path.filename().string();
         if (!validSaveFileName(name))
             return SaveResult::PathInvalid;

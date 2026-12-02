@@ -86,6 +86,9 @@ namespace Dark
             Math::Vector3f scl = xf.scale;
             if (!in.vec3("pos", pos, Save::kMaxAbsPosition) || !in.quat("rot", rot) || !in.vec3("scl", scl, Save::kMaxAbsPosition))
                 return;
+            if (scl.x < Save::kMinScale || scl.y < Save::kMinScale || scl.z < Save::kMinScale
+                || scl.x > Save::kMaxAbsScale || scl.y > Save::kMaxAbsScale || scl.z > Save::kMaxAbsScale)
+                return;
             xf.position = pos;
             xf.rotation = rot;
             xf.scale    = scl;

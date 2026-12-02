@@ -69,6 +69,11 @@ namespace Dark
 
             SaveResult lastResult() const;
             bool       busy() const;
+            // Set when quarantine successfully moves one file aside. The load menu can show
+            // this once, then call clearQuarantineNotice(). A later loadNow or requestLoadNewest
+            // that does not quarantine also clears it.
+            const std::string& lastQuarantineNotice() const;
+            void               clearQuarantineNotice();
 
             // Synchronous. No host gate. Used by tests and by the load snapshot.
             SaveResult capturePayload(World& world, std::string& jsonOut);

@@ -21,6 +21,11 @@ namespace Dark::Save
     };
 
     SaveResult listSaveFiles(std::vector<SaveFileInfo>& out);
+    // Files renamed to *.json.corrupt by quarantine. dir overload is for tests.
+    SaveResult listCorruptSaveFiles(std::vector<SaveFileInfo>& out);
+    SaveResult listCorruptSaveFiles(const std::filesystem::path& dir, std::vector<SaveFileInfo>& out);
+    void       trimCorruptSaves(int cap = kMaxCorruptSaves);
+    void       trimCorruptSaves(const std::filesystem::path& dir, int cap);
     void       deleteStaleTemps();
 
 } // namespace Dark::Save
