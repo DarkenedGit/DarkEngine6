@@ -100,14 +100,16 @@ namespace
         int                   despawns = 0;
         std::vector<NetId>    despawnIds;
         std::vector<NetPrefab> prefabs;
+        std::vector<uint16_t>  archetypeIndices;
         bool                  rejectSpawn = false;
     };
 
-    bool onSpawn(World&, Entity, NetPrefab prefab, const TransformComponent&, uint32_t, void* user)
+    bool onSpawn(World&, Entity, NetPrefab prefab, uint16_t archetypeIndex, const TransformComponent&, uint32_t, void* user)
     {
         auto* log = static_cast<ReplicaLog*>(user);
         ++log->spawns;
         log->prefabs.push_back(prefab);
+        log->archetypeIndices.push_back(archetypeIndex);
         return !log->rejectSpawn;
     }
 
@@ -147,6 +149,31 @@ TEST(Replication, IdleRegisterThenHostSpawnsOnClient)
     EXPECT_NEAR(xf->position.x, 1.f, 1.0e-4f);
     EXPECT_NEAR(xf->position.y, 2.f, 1.0e-4f);
     EXPECT_NEAR(xf->position.z, 3.f, 1.0e-4f);
+}
+
+// DE6-057: the Spawn's archetype index reaches the client's spawn callback, not just the component.
+TEST(Replication, SpawnCallbackReceivesTheArchetypeIndex)
+{
+    NetPair    n;
+    ReplicaLog log;
+    n.client.setSpawnCallback(onSpawn, &log);
+
+    Entity archetypeObject = makeCube(n.hw, 0.f, 0.f, 0.f);
+    Entity legacyCube      = makeCube(n.hw, 1.f, 0.f, 0.f);
+    ASSERT_TRUE(n.host.registerEntity(n.hw, archetypeObject, NetPrefab::Unknown, ClientId::Host, 0xFFFFFFFFu, 7));
+    ASSERT_TRUE(n.host.registerEntity(n.hw, legacyCube, NetPrefab::Cube));
+    ASSERT_TRUE(handshake(n));
+    pump(n.host, n.client, n.hw, n.cw);
+
+    ASSERT_EQ(log.spawns, 2);
+    ASSERT_EQ(log.archetypeIndices.size(), 2u);
+    for (size_t i = 0; i < log.prefabs.size(); ++i)
+    {
+        if (log.prefabs[i] == NetPrefab::Unknown)
+            EXPECT_EQ(log.archetypeIndices[i], 7u);
+        else
+            EXPECT_EQ(log.archetypeIndices[i], 0u);
+    }
 }
 
 TEST(Replication, UnregisterQueuesDespawnAndClientDestroys)

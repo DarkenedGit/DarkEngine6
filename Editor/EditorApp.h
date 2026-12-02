@@ -291,7 +291,7 @@ private:
     void drawNetworkMenu();
     void drawDebugMenu();
 
-    static bool onNetSpawn(World& world, Entity e, NetPrefab prefab, const TransformComponent& xf, uint32_t colorRgba8, void* user);
+    static bool onNetSpawn(World& world, Entity e, NetPrefab prefab, uint16_t archetypeIndex, const TransformComponent& xf, uint32_t colorRgba8, void* user);
     static void onNetDespawn(World& world, Entity e, NetId id, void* user);
     static void onNetPeer(const NetPeerInfo& info, NetPeerEvent event, void* user);
 
@@ -375,7 +375,7 @@ private:
 
     ParticleEmitterDesc makeDefaultParticleDesc() const;
 
-    const Mesh* meshForObject(const SceneObjectData& object) const;
+    const Mesh* meshForObject(const SceneObjectData& object, bool netStandIn = false) const;
     static void drawPrimitiveShadowCasters(void* user, ID3D12GraphicsCommandList* cmd, const Math::Matrix4f& lightViewProj, const Frustum3f& frustum, bool recordThisView);
     EditorObjectComponent* findObject(Entity e);
     uint32_t editorObjectCount();

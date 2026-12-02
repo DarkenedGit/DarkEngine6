@@ -23,6 +23,7 @@
 #include <cmath>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace Dark;
@@ -358,19 +359,14 @@ void EditorApp::drawSprite2D(
     m_quadMesh.draw(cmd);
 }
 
-const Mesh* EditorApp::meshForObject(const SceneObjectData& object) const
+const Mesh* EditorApp::meshForObject(const SceneObjectData& object, bool netStandIn) const
 {
-    if (sceneHasComponent(object, "ParticleEmitter") || sceneHasComponent(object, "Model") || sceneHasComponent(object, "Water")
-        || sceneHasComponent(object, "CloudVolume") || sceneHasComponent(object, "Stream"))
+    const char* kind = editorPrimitiveKind(object);
+    if (!kind && netStandIn)
+        kind = "cube";
+    if (!kind)
         return nullptr;
-    const std::string kind = sceneLightKind(object);
-    if (kind == "point" || kind == "spot" || kind == "ambient" || kind == "directional")
-        return nullptr;
-    const std::string primitive = sceneMeshPrimitive(object);
-    if (primitive == "sphere")
+    if (kind == std::string_view("sphere"))
         return m_sphereMesh.valid() ? &m_sphereMesh : &m_cubeMesh;
-    if (primitive == "cube" || sceneHasComponent(object, "Spawn") || sceneHasComponent(object, "Pickup")
-        || sceneHasComponent(object, "Spawner") || sceneHasComponent(object, "Movie"))
-        return &m_cubeMesh;
-    return nullptr;
+    return &m_cubeMesh;
 }

@@ -81,7 +81,7 @@ void EditorApp::drawPrimitiveShadowCasters(void* user, ID3D12GraphicsCommandList
         if (!editorShownInMode(so.source, "3d"))
             return;
         const auto* xf = app.world().get<TransformComponent>(e);
-        const Mesh* mesh = app.meshForObject(so.source);
+        const Mesh* mesh = app.meshForObject(so.source, so.netStandIn);
         if (!xf || !mesh || !mesh->valid() || app.world().get<LocalLightComponent>(e))
             return;
         const Matrix4f worldMat = makeWorldMatrix(*xf);
@@ -258,7 +258,7 @@ void EditorApp::renderScene3D()
             if (!editorShownInMode(so.source, "3d"))
                 return;
             const auto* xf = world().get<TransformComponent>(e);
-            const Mesh* mesh = meshForObject(so.source);
+            const Mesh* mesh = meshForObject(so.source, so.netStandIn);
             if (!xf || !mesh || !mesh->valid() || world().get<LocalLightComponent>(e))
                 return;
             RenderItem item;
@@ -486,7 +486,7 @@ void EditorApp::renderScene3D()
             const auto* xf = world().get<TransformComponent>(e);
             if (!xf)
                 return;
-            const Mesh* mesh = meshForObject(so.source);
+            const Mesh* mesh = meshForObject(so.source, so.netStandIn);
             if (!mesh || !mesh->valid() || world().get<LocalLightComponent>(e))
                 return;
             const bool selected = m_selected.valid() && m_selected.id() == e.id();

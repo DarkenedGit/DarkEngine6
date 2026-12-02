@@ -112,8 +112,10 @@ void EditorApp::ensurePlayPhysicsVolumes()
 
     world().each<EditorObjectComponent>([&](Entity e, EditorObjectComponent& so) {
         const bool player = e.id() == m_playPlayer.id();
-        const std::string solidPrimitive = sceneMeshPrimitive(so.source);
-        const bool solid  = sceneHasBehavior(so.source, "prop.solid") && (solidPrimitive == "cube" || solidPrimitive == "sphere");
+        const std::string solidPrimitive = so.netStandIn ? std::string(editorNetReplicaPrimitive(so.source))
+                                                         : sceneMeshPrimitive(so.source);
+        const bool solid  = (so.netStandIn || sceneHasBehavior(so.source, "prop.solid"))
+            && (solidPrimitive == "cube" || solidPrimitive == "sphere");
         if (!player && !solid)
             return;
         if (const PhysicsComponent* existing = world().get<PhysicsComponent>(e))
