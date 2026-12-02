@@ -15,7 +15,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
-#include <queue>
+#include <set>
 #include <sstream>
 #include <unordered_map>
 #include <utility>
@@ -46,6 +46,7 @@ namespace Dark
         Database gDb;
         std::vector<ComponentInfo> gComponents;
         std::vector<BehaviorInfo> gBehaviors;
+        ContentModSearch          gModSearch;
 
         constexpr std::uintmax_t kMaxJsonBytes = 256u * 1024u;
 
@@ -612,13 +613,24 @@ namespace Dark
             std::error_code ec;
             if (modsDir.empty() || !std::filesystem::is_directory(modsDir, ec) || ec)
                 return;
+            std::vector<std::filesystem::path> folders;
             for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(modsDir, ec))
             {
                 if (ec || !entry.is_directory())
                     continue;
+                folders.push_back(entry.path());
+            }
+            std::sort(folders.begin(), folders.end());
+            for (const std::filesystem::path& folder : folders)
+            {
                 ContentPackage package;
-                if (!parsePackageFile(entry.path(), package))
+                if (!parsePackageFile(folder, package))
                     continue;
+                if (package.id == "core")
+                {
+                    issue(package.id, "mod at '" + folder.string() + "' cannot claim the core package id");
+                    continue;
+                }
                 if (!engineAccepted(package.engine, package.id))
                     continue;
                 out.push_back(std::move(package));
@@ -642,15 +654,18 @@ namespace Dark
         std::vector<std::string> enabledFromModsJson()
         {
             std::vector<std::filesystem::path> candidates;
-            const std::filesystem::path        exe = executableDirectory();
-            std::error_code                    ec;
-            const std::filesystem::path        cwd = std::filesystem::current_path(ec);
-            candidates.push_back(exe / "mods.json");
-            if (!cwd.empty())
-                candidates.push_back(cwd / "mods.json");
-            const std::filesystem::path local = localAppData();
+            const std::filesystem::path        local = localAppData();
             if (!local.empty())
                 candidates.push_back(local / "DarkEngine6" / "mods.json");
+            if (gModSearch.nearby)
+            {
+                const std::filesystem::path exe = executableDirectory();
+                std::error_code             ec;
+                const std::filesystem::path cwd = std::filesystem::current_path(ec);
+                candidates.push_back(exe / "mods.json");
+                if (!cwd.empty())
+                    candidates.push_back(cwd / "mods.json");
+            }
             for (const std::filesystem::path& path : candidates)
             {
                 std::string text;
@@ -674,11 +689,26 @@ namespace Dark
         std::vector<ContentPackage> orderPackages(std::vector<ContentPackage> packages)
         {
             std::unordered_map<std::string, ContentPackage> byId;
+            bool haveCore = false;
             for (ContentPackage& package : packages)
             {
+                if (package.id.empty())
+                    continue;
+                if (package.id == "core")
+                {
+                    if (haveCore)
+                    {
+                        issue(package.id, "mod at '" + package.root.string() + "' cannot claim the core package id");
+                        continue;
+                    }
+                    haveCore = true;
+                }
                 if (byId.contains(package.id))
-                    issue(package.id, "duplicate package id '" + package.id + "' from " + package.root.string());
-                byId[package.id] = std::move(package);
+                {
+                    issue(package.id, "duplicate package id '" + package.id + "' from " + package.root.string() + " is ignored");
+                    continue;
+                }
+                byId.emplace(package.id, std::move(package));
             }
             std::unordered_map<std::string, int> indegree;
             std::unordered_map<std::string, std::vector<std::string>> after;
@@ -702,23 +732,31 @@ namespace Dark
                     indegree[id] += 1;
                 }
             }
-            std::queue<std::string> ready;
+            // core first, then lexicographic id. Ready-set iteration used to follow unordered_map.
+            auto readyBefore = [](const std::string& a, const std::string& b) {
+                const bool aCore = a == "core";
+                const bool bCore = b == "core";
+                if (aCore != bCore)
+                    return aCore;
+                return a < b;
+            };
+            std::set<std::string, decltype(readyBefore)> ready(readyBefore);
             for (const auto& [id, degree] : indegree)
             {
                 if (degree == 0)
-                    ready.push(id);
+                    ready.insert(id);
             }
             std::vector<ContentPackage> ordered;
             while (!ready.empty())
             {
-                const std::string id = ready.front();
-                ready.pop();
-                ordered.push_back(byId[id]);
+                const std::string id = *ready.begin();
+                ready.erase(ready.begin());
+                ordered.push_back(std::move(byId[id]));
                 for (const std::string& next : after[id])
                 {
                     indegree[next] -= 1;
                     if (indegree[next] == 0)
-                        ready.push(next);
+                        ready.insert(next);
                 }
             }
             if (ordered.size() != byId.size())
@@ -761,17 +799,22 @@ namespace Dark
                 out.push_back(core);
             }
 
-            const std::filesystem::path exe = executableDirectory();
-            std::error_code             cwdEc;
-            const std::filesystem::path cwd = std::filesystem::current_path(cwdEc);
-            addModFolders(out, exe / "mods");
-            if (!cwd.empty())
-                addModFolders(out, cwd / "mods");
-            addModFolders(out, exe / ".." / ".." / ".." / "mods");
-            addModFolders(out, exe / ".." / ".." / "mods");
             const std::filesystem::path local = localAppData();
             if (!local.empty())
                 addModFolders(out, local / "DarkEngine6" / "mods");
+            if (gModSearch.nearby)
+            {
+                const std::filesystem::path exe = executableDirectory();
+                std::error_code             cwdEc;
+                const std::filesystem::path cwd = std::filesystem::current_path(cwdEc);
+                addModFolders(out, exe / "mods");
+                if (!cwd.empty())
+                    addModFolders(out, cwd / "mods");
+                addModFolders(out, exe / ".." / ".." / ".." / "mods");
+                addModFolders(out, exe / ".." / ".." / "mods");
+            }
+            for (const std::filesystem::path& dir : gModSearch.extraModsDirs)
+                addModFolders(out, dir);
         }
 
         void applyEnableList(std::vector<ContentPackage>& packages)
@@ -954,6 +997,16 @@ namespace Dark
         return nullptr;
     }
 
+    void setContentModSearch(ContentModSearch search)
+    {
+        gModSearch = std::move(search);
+    }
+
+    const ContentModSearch& contentModSearch()
+    {
+        return gModSearch;
+    }
+
     bool loadContentDatabase(ContentError* err)
     {
         std::vector<ContentPackage> found;
@@ -1041,6 +1094,27 @@ namespace Dark
         if (err && !gDb.issues.empty())
             err->message = gDb.issues.front().message;
         return true;
+    }
+
+    bool loadDiscoveredContentPackagesForTest(const std::vector<std::filesystem::path>& rootsInDiscoveryOrder, ContentError* err)
+    {
+        std::vector<ContentPackage> packages;
+        for (const std::filesystem::path& root : rootsInDiscoveryOrder)
+        {
+            ContentPackage package;
+            if (!parsePackageFile(root, package))
+            {
+                package.id   = root.filename().string();
+                package.root = root;
+            }
+            package.root = root;
+            if (package.id.empty())
+                package.id = root.filename().string();
+            packages.push_back(std::move(package));
+        }
+        gDb = Database{};
+        gDb.builtins = !gComponents.empty();
+        return buildFromPackages(std::move(packages), err);
     }
 
     const Archetype* findArchetype(std::string_view idOrShort)

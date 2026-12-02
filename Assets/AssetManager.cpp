@@ -183,6 +183,13 @@ namespace Dark
         return added;
     }
 
+
+    void AssetManager::clearMounts()
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_mounts.clear();
+    }
+
     std::filesystem::path AssetManager::resolve(const std::string& vpath) const
     {
         std::lock_guard<std::mutex> lock(m_mutex);

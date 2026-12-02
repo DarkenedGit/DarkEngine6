@@ -537,6 +537,7 @@ void EditorApp::handleEditorCommands(float dt)
                 reloadItemCatalog();
                 Combat::reloadStatusCatalog();
                 AI::reloadMotiveTables();
+                remountAssetRoots();
                 network().setContentHash(contentSetHash());
                 DE_LOG_INFO("Editor: content reloaded");
             }

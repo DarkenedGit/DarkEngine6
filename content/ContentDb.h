@@ -156,7 +156,21 @@ namespace Dark
     const BehaviorInfo* findBehavior(std::string_view name);
     void                registerBuiltinContent();
 
-    // Discovers content/ plus mods/, builds the archetype table, and records overlay roots.
+    // Where extra mods are found. The user folder (%LOCALAPPDATA%/DarkEngine6/mods) is always
+    // scanned. exe/mods, cwd/mods and the parent-of-exe walks are off unless nearby is set.
+    struct ContentModSearch
+    {
+        bool                               nearby = false;
+        std::vector<std::filesystem::path> extraModsDirs;
+    };
+
+    void                      setContentModSearch(ContentModSearch search);
+    const ContentModSearch&   contentModSearch();
+
+    // Discovers content/ plus the configured mod folders, builds the archetype table, and records
+    // overlay roots. core always loads first; other ready packages follow in lexicographic id
+    // order, then depends/loadAfter. A later package may override an archetype, but it cannot
+    // claim the id "core", and the first package with a given id is the one that is kept.
     bool loadContentDatabase(ContentError* err = nullptr);
     bool reloadContentDatabase(ContentError* err = nullptr);
     // True when a watched file changed and the database was rebuilt.
@@ -165,6 +179,9 @@ namespace Dark
 
     // Test helper. Each directory is one package, already in load order. Later roots override.
     bool loadContentPackagesForTest(const std::vector<std::filesystem::path>& rootsInOrder, ContentError* err);
+    // Test helper. Directories are discovery order only; id, core, and load-order rules match
+    // loadContentDatabase.
+    bool loadDiscoveredContentPackagesForTest(const std::vector<std::filesystem::path>& rootsInDiscoveryOrder, ContentError* err);
 
     const Archetype*              findArchetype(std::string_view idOrShort);
     const Archetype*              findArchetype(ContentId id);

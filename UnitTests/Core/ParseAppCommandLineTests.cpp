@@ -5,6 +5,7 @@
 
 #include <cstdlib>
 #include <stdlib.h>
+#include <filesystem>
 #include <string>
 
 using namespace Dark;
@@ -417,4 +418,20 @@ TEST(ParseAppCommandLine, FrameCaptureSkipsSplashAndMenu)
     EXPECT_FALSE(parseAppCommandLine("-capture-frame 600", bad));
     EXPECT_FALSE(bad.capture.enabled);
     EXPECT_FALSE(bad.cliNoMenu);
+}
+
+TEST(ParseAppCommandLine, ModsNearbyAndModsDirs)
+{
+    AppConfig cfg{};
+    ASSERT_TRUE(parseAppCommandLine("-mods-nearby -mods:/tmp/extra-mods -scene:unused.json -mods:C:\\Mods", cfg));
+    EXPECT_TRUE(cfg.cliModsNearby);
+    ASSERT_EQ(cfg.cliModDirs.size(), 2u);
+    EXPECT_EQ(cfg.cliModDirs[0], std::filesystem::path("/tmp/extra-mods"));
+    EXPECT_EQ(cfg.cliModDirs[1], std::filesystem::path("C:\\Mods"));
+    EXPECT_EQ(cfg.cliScene, "unused.json");
+
+    AppConfig none{};
+    ASSERT_TRUE(parseAppCommandLine("-no-splash", none));
+    EXPECT_FALSE(none.cliModsNearby);
+    EXPECT_TRUE(none.cliModDirs.empty());
 }
