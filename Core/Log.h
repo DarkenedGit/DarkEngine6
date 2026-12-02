@@ -57,15 +57,17 @@ namespace Dark
 
         static bool shouldLog(LogLevel level, LogCategory category);
 
-        template <typename... Args> static void log(LogLevel level, LogCategory category, std::string_view fmt, Args&&... args)
+        // The format is checked against the arguments at compile time. A runtime format string
+        // would reach std::vformat, which throws std::format_error on a bad format or a
+        // mismatched argument; with exceptions off that terminates instead of logging.
+        template <typename... Args> static void log(LogLevel level, LogCategory category, std::format_string<Args...> fmt, Args&&... args)
         {
             if (!shouldLog(level, category))
                 return;
-            const auto msg = std::vformat(fmt, std::make_format_args(args...));
-            write(level, category, msg);
+            write(level, category, std::format(fmt, std::forward<Args>(args)...));
         }
 
-        template <typename... Args> static void log(LogLevel level, std::string_view fmt, Args&&... args)
+        template <typename... Args> static void log(LogLevel level, std::format_string<Args...> fmt, Args&&... args)
         {
             log(level, LogCategory::Core, fmt, std::forward<Args>(args)...);
         }

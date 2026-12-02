@@ -74,6 +74,13 @@ namespace Dark
             out = fallback;
             return rejectType(where, key, value, "a finite number", error);
         }
+        // Casting a double outside int's range is undefined behavior. In-range values truncate
+        // toward zero, as before; the bounds are exact doubles.
+        if (!(number > -2147483649.0 && number < 2147483648.0))
+        {
+            out = fallback;
+            return rejectType(where, key, value, "a number in int range", error);
+        }
         out = static_cast<int>(number);
         return true;
     }

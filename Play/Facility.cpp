@@ -227,7 +227,7 @@ namespace Dark
                 else if (door.wantOpen && !guardHolds && !playerHolds)
                     door.wantOpen = false;
                 if (door.wantOpen != wasOpen)
-                    DE_LOG_INFO(door.wantOpen ? "Door: a guard opened a door" : "Door: closed");
+                    DE_LOG_INFO("Door: {}", door.wantOpen ? "a guard opened a door" : "closed");
 
                 const float target = door.wantOpen ? 1.0f : 0.0f;
                 door.open          = door.open < target ? Math::Min(target, door.open + dt * 2.0f) : Math::Max(target, door.open - dt * 2.0f);
