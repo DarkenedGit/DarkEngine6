@@ -220,7 +220,11 @@ namespace Dark
         if (ec)
             canonical = abs;
 
-        std::string s = canonical.generic_string();
+        // generic_string() on MSVC converts UTF-16 through the ANSI code page and throws
+        // std::system_error when a character does not fit; nothing catches that. A DBCS
+        // trail byte folded as A-Z would also change the mount-prefix key.
+        const std::u8string utf8 = canonical.generic_u8string();
+        std::string         s(reinterpret_cast<const char*>(utf8.data()), utf8.size());
         for (char& c : s)
             c = foldAscii(c);
         return s;

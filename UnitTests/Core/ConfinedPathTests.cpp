@@ -116,6 +116,26 @@ TEST(ConfinedPath, FoldedKeysMatchOnFolderBoundaries)
     EXPECT_FALSE(foldedKeyBelow("c:/game/a", ""));
 }
 
+
+TEST(ConfinedPath, FoldedPathKeyIsUtf8AndFoldsAscii)
+{
+    const fs::path  base = fs::temp_directory_path() / "de6_fold_key";
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    const std::string cafeBytes = "Caf" "\xc3\xa9";
+    const fs::path    dir =
+        base / fs::path(std::u8string(reinterpret_cast<const char8_t*>(cafeBytes.data()), cafeBytes.size()));
+    fs::create_directories(dir, ec);
+    ASSERT_TRUE(fs::is_directory(dir, ec)) << "need a UTF-8 directory name";
+    TempTree::write(dir / "A.PNG", "x");
+    const std::string key    = foldedPathKey(dir / "A.PNG");
+    const std::string needle = "caf" "\xc3\xa9" "/a.png";
+    EXPECT_NE(key.find(needle), std::string::npos) << key;
+    EXPECT_EQ(key.find('A'), std::string::npos) << "ASCII letters are folded";
+    EXPECT_EQ(key.find('\\'), std::string::npos) << "generic separators";
+    fs::remove_all(base, ec);
+}
+
 TEST(ConfinedPath, FindsTheFirstConfinedFile)
 {
     const TempTree     first("de6_confine_first");

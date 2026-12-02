@@ -47,7 +47,8 @@ namespace Dark
     // False when either cannot be resolved.
     bool canonicalBelowRoot(const std::filesystem::path& path, const std::filesystem::path& root, PathCase pathCase = PathCase::Exact);
 
-    // absolute, weakly_canonical, generic separators, A-Z lowered. Cache keys and mount prefixes.
+    // absolute, weakly_canonical, generic UTF-8, A-Z lowered. Cache keys and mount prefixes.
+    // Uses generic_u8string so a non-ACP Windows filename cannot throw or fold a DBCS trail byte.
     std::string foldedPathKey(const std::filesystem::path& path);
 
     // rootKey plus '/' is a prefix of fileKey and fileKey is longer. *rest gets the text after it.
