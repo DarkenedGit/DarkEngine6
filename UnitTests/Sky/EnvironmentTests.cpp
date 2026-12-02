@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <cmath>
 
 #include "Math/MathDefines.h"
 #include "Math/MathHelper.h"
@@ -304,4 +305,16 @@ TEST(Environment, SanitizeExposureCurveSortsAndDropsBadPoints)
     EXPECT_EQ(sanitizeExposureCurve(c), 2);
     EXPECT_FLOAT_EQ(c.points[0].hour, 6.0f);
     EXPECT_FLOAT_EQ(c.points[1].hour, 18.0f);
+}
+
+TEST(Environment, SanitizeExposureCurveDropsNonFinite)
+{
+    ExposureCurve c;
+    c.count     = 3;
+    c.points[0] = { 6.0f, 0.2f };
+    c.points[1] = { 12.0f, INFINITY };
+    c.points[2] = { NAN, 0.1f };
+    EXPECT_EQ(sanitizeExposureCurve(c), 1);
+    EXPECT_FLOAT_EQ(c.points[0].hour, 6.0f);
+    EXPECT_FLOAT_EQ(c.points[0].metered, 0.2f);
 }

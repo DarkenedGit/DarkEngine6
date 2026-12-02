@@ -227,8 +227,10 @@ namespace Dark
         return {};
     }
 
-    bool acceptJobPath(const AssetManager& assets, const std::filesystem::path& path)
+    bool acceptJobPath(const AssetManager& assets, const std::filesystem::path& path, std::filesystem::path* canonicalOut)
     {
+        if (canonicalOut)
+            canonicalOut->clear();
         if (path.empty())
             return false;
 
@@ -256,7 +258,11 @@ namespace Dark
         for (const std::filesystem::path& mount : mounts)
         {
             if (foldedKeyBelow(norm, foldedPathKey(mount)))
+            {
+                if (canonicalOut)
+                    *canonicalOut = canonical;
                 return true;
+            }
         }
         return false;
     }

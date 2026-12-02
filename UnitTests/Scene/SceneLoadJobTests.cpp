@@ -276,3 +276,57 @@ TEST(SceneLoadJob, WeatherSnapshotPicksLikeTheLiveTable)
         EXPECT_FLOAT_EQ(a.rain, b.rain) << name;
     }
 }
+
+TEST(SceneLoadJob, OpensTheCanonicalMountedPath)
+{
+    TempTree tree("dark-scene-canonical");
+    const std::filesystem::path tiny = tree.root / "content" / "scenes" / "tiny.json";
+    ASSERT_TRUE(writeScene(tiny));
+
+    const auto decoyRoot = std::filesystem::temp_directory_path() / "de6_scene_decoy_cwd";
+    std::error_code ec;
+    std::filesystem::remove_all(decoyRoot, ec);
+    std::filesystem::create_directories(decoyRoot / "scenes", ec);
+    {
+        std::ofstream out(decoyRoot / "scenes" / "tiny.json");
+        out << "{\"version\":1,\"name\":\"decoy\",\"objects\":[]}";
+    }
+
+    AssetManager assets;
+    ASSERT_TRUE(assets.mountDirectory(tree.root / "content"));
+
+    JobSystem jobs;
+    jobs.start();
+
+    struct CwdRestore
+    {
+        std::filesystem::path previous = std::filesystem::current_path();
+        ~CwdRestore()
+        {
+            std::error_code e;
+            std::filesystem::current_path(previous, e);
+        }
+    } cwd;
+    std::filesystem::current_path(decoyRoot, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    SceneLoadRequest request;
+    request.path       = "scenes/tiny.json";
+    request.generation = 3;
+    ASSERT_TRUE(enqueueSceneLoad(jobs, assets, request));
+
+    SceneLoadResult result;
+    bool terminal = false;
+    for (int i = 0; i < 200 && !terminal; ++i)
+    {
+        terminal = pollSceneLoad(jobs, 3, result);
+        if (!terminal)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_TRUE(terminal);
+    EXPECT_EQ(result.status, JobStatus::Ok);
+    EXPECT_EQ(result.scene.name, "tiny") << "the mounted file, not the working-directory decoy";
+
+    jobs.shutdown();
+    std::filesystem::remove_all(decoyRoot, ec);
+}

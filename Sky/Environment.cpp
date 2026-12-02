@@ -362,7 +362,7 @@ int sanitizeExposureCurve(ExposureCurve& curve)
     for (int i = 0; i < n; ++i)
     {
         const ExposureCurvePoint p = curve.points[i];
-        if (p.hour >= 0.0f && p.hour <= 24.0f && p.metered > 0.0f)
+        if (std::isfinite(p.hour) && p.hour >= 0.0f && p.hour <= 24.0f && std::isfinite(p.metered) && p.metered > 0.0f)
             curve.points[kept++] = p;
     }
     // Insertion sort: at most 32 points.
