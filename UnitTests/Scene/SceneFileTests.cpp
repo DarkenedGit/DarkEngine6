@@ -3544,3 +3544,25 @@ TEST(SceneFileSave, DirectoryFailureIsReportedWithTheReason)
 
     std::filesystem::remove(blocker, ec);
 }
+
+TEST_F(SceneFile, ExposureCurveDropsNonFinitePoints)
+{
+    const auto path = tempScenePath("de6_scene_exposure_curve.json");
+    std::error_code ec;
+    {
+        std::ofstream out(path);
+        out << R"({
+            "version": 1,
+            "name": "curve",
+            "objects": [],
+            "exposure": { "auto": true, "expected": [ [0, 0.1], [12, 1e300], [24, 0.1] ] }
+        })";
+    }
+    SceneFileData scene;
+    std::string err;
+    ASSERT_TRUE(loadSceneFromJson(path, scene, &err)) << err;
+    EXPECT_EQ(scene.exposure.curve.count, 2);
+    EXPECT_FLOAT_EQ(scene.exposure.curve.points[0].metered, 0.1f);
+    EXPECT_FLOAT_EQ(scene.exposure.curve.points[1].metered, 0.1f);
+    std::filesystem::remove(path, ec);
+}

@@ -227,10 +227,11 @@ namespace Dark
         // Caller must hold m_mutex. Interns clips/skeleton names at modelKey + "#anims".
         AssetRef<class AnimationSet> internAnimationSetLocked(const std::string& modelKey, const struct GltfCpuModel& cpu);
 
-        friend bool acceptJobPath(const AssetManager& assets, const std::filesystem::path& path);
+        friend bool acceptJobPath(const AssetManager& assets, const std::filesystem::path& path, std::filesystem::path* canonical);
     };
 
     // Mount is a prefix of the canonical file. A relative path goes through resolve().
-    bool acceptJobPath(const AssetManager& assets, const std::filesystem::path& path);
+    // True when path resolves under a mount. *canonical, if set, is that weakly-canonical path.
+    bool acceptJobPath(const AssetManager& assets, const std::filesystem::path& path, std::filesystem::path* canonical = nullptr);
 
 } // namespace Dark

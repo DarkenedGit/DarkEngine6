@@ -349,17 +349,17 @@ bool jsonElemFloat(const json& value, float& out)
         if (!std::isfinite(static_cast<double>(*number)))
             return false;
         out = static_cast<float>(*number);
-        return true;
+        return std::isfinite(out);
     }
     if (const auto* number = value.get_ptr<const json::number_integer_t*>())
     {
         out = static_cast<float>(*number);
-        return true;
+        return std::isfinite(out);
     }
     if (const auto* number = value.get_ptr<const json::number_unsigned_t*>())
     {
         out = static_cast<float>(*number);
-        return true;
+        return std::isfinite(out);
     }
     return false;
 }
@@ -764,7 +764,7 @@ bool loadSceneFromJson(const std::filesystem::path& path, const ArchetypeSnapsho
         }
         return true;
     };
-    const json root = json::parse(text, depthCap, false);
+    json root = json::parse(text, depthCap, false);
     if (tooDeep)
     {
         if (errorOut)
@@ -1160,9 +1160,13 @@ bool loadSceneFromJson(const std::filesystem::path& path, const ArchetypeSnapsho
                 {
                     if (exposure.curve.count >= Sky::kMaxExposureCurvePoints)
                         break;
-                    if (!p.is_array() || p.size() != 2 || !p[0].is_number() || !p[1].is_number())
+                    if (!p.is_array() || p.size() != 2)
                         continue;
-                    exposure.curve.points[exposure.curve.count++] = { p[0].get<float>(), p[1].get<float>() };
+                    float hour = 0.0f;
+                    float metered = 0.0f;
+                    if (!jsonElemFloat(p[0], hour) || !jsonElemFloat(p[1], metered))
+                        continue;
+                    exposure.curve.points[exposure.curve.count++] = { hour, metered };
                 }
                 const int read = exposure.curve.count;
                 if (Sky::sanitizeExposureCurve(exposure.curve) != read || read != static_cast<int>(curve.size()))
@@ -1246,7 +1250,7 @@ bool loadSceneFromJson(const std::filesystem::path& path, const ArchetypeSnapsho
 
     int streamCount = 0;
     bool streamCapWarned = false;
-    for (const json& jo : root["objects"])
+    for (json& jo : root["objects"])
     {
         if (!jo.is_object())
             continue;
@@ -1312,7 +1316,7 @@ bool loadSceneFromJson(const std::filesystem::path& path, const ArchetypeSnapsho
         json bag = json::object();
         const bool overridesObject = !jo.contains("overrides") || jo["overrides"].is_object();
         if (jo.contains("overrides") && jo["overrides"].is_object())
-            bag = jo["overrides"];
+            bag = std::move(jo["overrides"]);
         else if (jo.contains("overrides"))
             o.overridesJson = jo["overrides"].dump();
 
@@ -1399,7 +1403,7 @@ bool loadSceneFromJson(const std::filesystem::path& path, const ArchetypeSnapsho
             o.scale.y = 1.0f;
         if (o.scale.z == 0.0f)
             o.scale.z = 1.0f;
-        outScene.objects.push_back(o);
+        outScene.objects.push_back(std::move(o));
     }
 
     DE_LOG_INFO("SceneFile: loaded {} objects ({}) ← {}", outScene.objects.size(), toString(outScene.mode), path.string());
@@ -1680,11 +1684,12 @@ bool enqueueSceneLoad(JobSystem& jobs, const AssetManager& assets, const SceneLo
     // Generation 0 is not a slot. Poll of an unknown id fails instead of succeeding.
     if (request.generation == 0 || request.path.empty())
         return false;
-    if (!acceptJobPath(assets, request.path))
+    std::filesystem::path accepted;
+    if (!acceptJobPath(assets, request.path, &accepted))
         return false;
 
     auto rec = std::make_shared<SceneLoadRecord>();
-    rec->path       = request.path;
+    rec->path       = std::move(accepted);
     rec->generation = request.generation;
     rec->archetypes = snapshotArchetypes();
     rec->weather    = Sky::snapshotWeatherPresets();
@@ -1744,6 +1749,7 @@ void cancelSceneLoad(uint64_t generation)
 
 bool pollSceneLoad(JobSystem& jobs, uint64_t generation, SceneLoadResult& out)
 {
+    (void)jobs;
     out = SceneLoadResult{};
     if (generation == 0)
     {
@@ -1769,30 +1775,6 @@ bool pollSceneLoad(JobSystem& jobs, uint64_t generation, SceneLoadResult& out)
 
     if (!rec->finished.load(std::memory_order_acquire))
     {
-        out.status = JobStatus::NotReady;
-        return false;
-    }
-
-    if (rec->status == JobStatus::Budget)
-    {
-        rec->finished.store(false, std::memory_order_release);
-        JobDesc desc{};
-        desc.name       = "SceneLoad";
-        desc.lane       = JobLane::Io;
-        desc.stream     = JobStream::Scene;
-        desc.reads      = AccessFileRead;
-        desc.generation = generation;
-        desc.fn         = &runSceneLoad;
-        desc.user       = rec.get();
-        if (!jobs.enqueue(desc))
-        {
-            rec->status = JobStatus::Failed;
-            rec->error  = "scheduler stopped";
-            rec->finished.store(true, std::memory_order_release);
-            out.status = JobStatus::Failed;
-            out.error  = rec->error;
-            return false;
-        }
         out.status = JobStatus::NotReady;
         return false;
     }
