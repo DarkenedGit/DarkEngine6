@@ -52,9 +52,9 @@ namespace Dark
         bool        asyncSceneLoad = true;
         // -scene:<file> (Sandbox and Editor open it at startup). Empty = the host default.
         std::string cliScene;
-        // -mods-nearby: also scan exe/mods, cwd/mods and the parent-of-exe walks.
+        // -mods-nearby: also scan cwd/mods and the parent-of-exe walks.
         bool cliModsNearby = false;
-        // -mods:<dir> (repeatable). Extra mods/ folders to scan after the user folder.
+        // -mods:<dir> (repeatable). Extra mods/ folders to scan after the user folder and exe/mods.
         std::vector<std::filesystem::path> cliModDirs;
         // -capture-frame N -camera <preset> ... (Core/FrameCapture.h). Turns the splash and the menu off.
         FrameCaptureArgs capture{};

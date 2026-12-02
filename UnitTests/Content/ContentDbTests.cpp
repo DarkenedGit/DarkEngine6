@@ -1,5 +1,6 @@
 #include "Content/ContentDb.h"
 #include "Content/ContentId.h"
+#include "Core/Paths.h"
 #include "Gameplay/Item.h"
 
 #include <gtest/gtest.h>
@@ -415,4 +416,56 @@ TEST(ContentDb, ModCannotClaimCoreIdAndDuplicateKeepsTheFirst)
     std::filesystem::remove_all(fake, ec);
     std::filesystem::remove_all(first, ec);
     std::filesystem::remove_all(second, ec);
+}
+
+TEST(ContentDb, DefaultScanIncludesExeModsNotCwdMods)
+{
+    const std::filesystem::path exeDir = executableDirectory();
+    ASSERT_FALSE(exeDir.empty());
+    const std::filesystem::path exeMod = exeDir / "mods" / "de6_exe_shipped";
+    const std::filesystem::path work   = tempRoot("de6_modscan_cwd");
+    const std::filesystem::path cwdMod = work / "mods" / "de6_cwd_only";
+    writeFile(exeMod / "package.json", R"({ "id": "de6_exe_shipped", "version": "1.0.0", "engine": ">=6.0" })");
+    writeFile(cwdMod / "package.json", R"({ "id": "de6_cwd_only", "version": "1.0.0", "engine": ">=6.0" })");
+
+    struct Restore
+    {
+        std::filesystem::path previous = std::filesystem::current_path();
+        std::filesystem::path exeMod;
+        std::filesystem::path work;
+        ~Restore()
+        {
+            std::error_code ec;
+            setContentModSearch({});
+            std::filesystem::current_path(previous, ec);
+            std::filesystem::remove_all(exeMod, ec);
+            std::filesystem::remove(exeMod.parent_path(), ec);
+            std::filesystem::remove_all(work, ec);
+        }
+    } restore;
+    restore.exeMod = exeMod;
+    restore.work   = work;
+
+    std::error_code ec;
+    std::filesystem::current_path(work, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    auto hasId = [](const std::vector<ContentPackage>& packages, const char* id) {
+        for (const ContentPackage& package : packages)
+        {
+            if (package.id == id)
+                return true;
+        }
+        return false;
+    };
+
+    setContentModSearch({});
+    const std::vector<ContentPackage> byDefault = discoverContentPackagesForTest();
+    EXPECT_TRUE(hasId(byDefault, "de6_exe_shipped"));
+    EXPECT_FALSE(hasId(byDefault, "de6_cwd_only"));
+
+    setContentModSearch({ true, {} });
+    const std::vector<ContentPackage> nearby = discoverContentPackagesForTest();
+    EXPECT_TRUE(hasId(nearby, "de6_exe_shipped"));
+    EXPECT_TRUE(hasId(nearby, "de6_cwd_only"));
 }

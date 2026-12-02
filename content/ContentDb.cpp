@@ -800,14 +800,14 @@ namespace Dark
             }
 
             const std::filesystem::path local = localAppData();
+            const std::filesystem::path exe   = executableDirectory();
             if (!local.empty())
                 addModFolders(out, local / "DarkEngine6" / "mods");
+            addModFolders(out, exe / "mods");
             if (gModSearch.nearby)
             {
-                const std::filesystem::path exe = executableDirectory();
                 std::error_code             cwdEc;
                 const std::filesystem::path cwd = std::filesystem::current_path(cwdEc);
-                addModFolders(out, exe / "mods");
                 if (!cwd.empty())
                     addModFolders(out, cwd / "mods");
                 addModFolders(out, exe / ".." / ".." / ".." / "mods");
@@ -1115,6 +1115,13 @@ namespace Dark
         gDb = Database{};
         gDb.builtins = !gComponents.empty();
         return buildFromPackages(std::move(packages), err);
+    }
+
+    std::vector<ContentPackage> discoverContentPackagesForTest()
+    {
+        std::vector<ContentPackage> found;
+        discover(found);
+        return found;
     }
 
     const Archetype* findArchetype(std::string_view idOrShort)

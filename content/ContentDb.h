@@ -156,8 +156,8 @@ namespace Dark
     const BehaviorInfo* findBehavior(std::string_view name);
     void                registerBuiltinContent();
 
-    // Where extra mods are found. The user folder (%LOCALAPPDATA%/DarkEngine6/mods) is always
-    // scanned. exe/mods, cwd/mods and the parent-of-exe walks are off unless nearby is set.
+    // Where extra mods are found. The user folder (%LOCALAPPDATA%/DarkEngine6/mods) and
+    // <exe>/mods are always scanned. cwd/mods and the parent-of-exe walks are off unless nearby is set.
     struct ContentModSearch
     {
         bool                               nearby = false;
@@ -182,6 +182,8 @@ namespace Dark
     // Test helper. Directories are discovery order only; id, core, and load-order rules match
     // loadContentDatabase.
     bool loadDiscoveredContentPackagesForTest(const std::vector<std::filesystem::path>& rootsInDiscoveryOrder, ContentError* err);
+    // Test helper. Same folder scan as loadContentDatabase under the current ContentModSearch.
+    std::vector<ContentPackage> discoverContentPackagesForTest();
 
     const Archetype*              findArchetype(std::string_view idOrShort);
     const Archetype*              findArchetype(ContentId id);

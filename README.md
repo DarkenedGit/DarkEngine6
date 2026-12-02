@@ -87,8 +87,8 @@ Archetypes, items, statuses, the starting loadout, and mods load at startup from
 
 | Folder | Role |
 |--------|------|
-| `%LOCALAPPDATA%/DarkEngine6/mods/<id>/` | User mods. This is the only folder scanned by default. |
-| `<exe>/mods/<id>/` | Shipped or loose mods next to the executable. Opt-in: `-mods-nearby`. |
+| `%LOCALAPPDATA%/DarkEngine6/mods/<id>/` | User mods. Scanned by default. |
+| `<exe>/mods/<id>/` | Shipped or loose mods next to the executable. Scanned by default. |
 | `<cwd>/mods/<id>/`, `<exe>/../../mods/`, `<exe>/../../../mods/` | Nearby and parent-of-exe walks. Opt-in: `-mods-nearby`. |
 | `-mods:<dir>` | Extra `mods/` folder (repeatable), scanned after the folders above. |
 
