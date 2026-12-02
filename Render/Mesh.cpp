@@ -45,6 +45,11 @@ namespace Dark
 
 	bool Mesh::uploadBuffers(Renderer& renderer, const void* verts, uint64_t vbBytes, uint32_t stride, const uint32_t* indices, uint32_t indexCount, Mesh& out)
 	{
+		if (stride == 0)
+		{
+			DE_LOG_ERROR("Mesh::uploadBuffers: stride is 0");
+			return false;
+		}
 			ID3D12Device* device = renderer.device();
 			if (!device)
 			{

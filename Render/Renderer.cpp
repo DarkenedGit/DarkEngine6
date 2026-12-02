@@ -26,6 +26,33 @@
 
 namespace Dark
 {
+    // Upper bound so a lost GPU cannot stall a swap or destructor on INFINITE.
+    constexpr DWORD kGpuFenceWaitMs = 30000;
+
+    bool waitFenceSignaled(ID3D12Fence* fence, UINT64 value, HANDLE event, const char* what)
+    {
+        if (!fence)
+            return false;
+        if (fence->GetCompletedValue() >= value)
+            return true;
+        if (!event)
+        {
+            DE_LOG_ERROR(LogCategory::Render, "Renderer: {} missing fence event", what);
+            return false;
+        }
+        const HRESULT hr = fence->SetEventOnCompletion(value, event);
+        if (FAILED(hr))
+        {
+            DE_LOG_ERROR(LogCategory::Render, "Renderer: {} SetEventOnCompletion failed (0x{:08X})", what, static_cast<unsigned>(hr));
+            return false;
+        }
+        const DWORD wait = WaitForSingleObjectEx(event, kGpuFenceWaitMs, FALSE);
+        if (wait == WAIT_OBJECT_0)
+            return true;
+        DE_LOG_ERROR(LogCategory::Render, "Renderer: {} wait timed out or failed ({})", what, static_cast<unsigned>(wait));
+        return false;
+    }
+
 
     static_assert(kProfileGpuSlots == Renderer::kFrameCount, "timestamp slots match the swap-chain frame count");
 
@@ -134,17 +161,11 @@ namespace Dark
         {
             const UINT64 v = m_copyFenceValue;
             m_copyQueue->Signal(m_copyFence.Get(), v);
-            if (m_copyFence->GetCompletedValue() < v && m_fenceEvent)
-            {
-                m_copyFence->SetEventOnCompletion(v, m_fenceEvent);
-                WaitForSingleObjectEx(m_fenceEvent, INFINITE, FALSE);
-            }
+            if (m_copyFence->GetCompletedValue() < v)
+                waitFenceSignaled(m_copyFence.Get(), v, m_fenceEvent, "copy fence drain");
         }
-        if (m_texUpdateFence && m_texUpdateFenceValue > 0 && m_fenceEvent && m_texUpdateFence->GetCompletedValue() < m_texUpdateFenceValue)
-        {
-            m_texUpdateFence->SetEventOnCompletion(m_texUpdateFenceValue, m_fenceEvent);
-            WaitForSingleObjectEx(m_fenceEvent, INFINITE, FALSE);
-        }
+        if (m_texUpdateFence && m_texUpdateFenceValue > 0 && m_texUpdateFence->GetCompletedValue() < m_texUpdateFenceValue)
+            waitFenceSignaled(m_texUpdateFence.Get(), m_texUpdateFenceValue, m_fenceEvent, "tex-update fence drain");
         m_deferredGpu.clear();
         if (m_gpuResources)
         {
@@ -980,9 +1001,8 @@ namespace Dark
         // this slot's command allocator (cannot Reset it until then).
         if (m_fence->GetCompletedValue() < m_fenceValues[m_frameIndex])
         {
-            if (!checkHr(m_fence->SetEventOnCompletion(m_fenceValues[m_frameIndex], m_fenceEvent), "SetEventOnCompletion (next frame)"))
+            if (!waitFenceSignaled(m_fence.Get(), m_fenceValues[m_frameIndex], m_fenceEvent, "SetEventOnCompletion (next frame)"))
                 return false;
-            WaitForSingleObjectEx(m_fenceEvent, INFINITE, FALSE);
         }
 
         // Next signal for this slot must be strictly greater than any prior signal.
@@ -999,17 +1019,19 @@ namespace Dark
         if (m_computeQueue && m_computeFence && SUCCEEDED(m_computeQueue->Signal(m_computeFence.Get(), m_computeFenceValue + 1)))
         {
             ++m_computeFenceValue;
-            m_commandQueue->Wait(m_computeFence.Get(), m_computeFenceValue);
+            const HRESULT waitHr = m_commandQueue->Wait(m_computeFence.Get(), m_computeFenceValue);
+            if (FAILED(waitHr))
+            {
+                DE_LOG_ERROR(LogCategory::Render, "Renderer: compute-queue Wait failed (0x{:08X}); falling back to a CPU wait", static_cast<unsigned>(waitHr));
+                waitFenceSignaled(m_computeFence.Get(), m_computeFenceValue, m_fenceEvent, "compute fence drain");
+            }
         }
         const UINT64 fenceValue = m_fenceValues[m_frameIndex];
         if (FAILED(m_commandQueue->Signal(m_fence.Get(), fenceValue)))
             return;
 
         if (m_fence->GetCompletedValue() < fenceValue)
-        {
-            m_fence->SetEventOnCompletion(fenceValue, m_fenceEvent);
-            WaitForSingleObjectEx(m_fenceEvent, INFINITE, FALSE);
-        }
+            waitFenceSignaled(m_fence.Get(), fenceValue, m_fenceEvent, "waitForGpu");
 
         m_fenceValues[m_frameIndex] = fenceValue + 1;
     }
