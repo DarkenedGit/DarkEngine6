@@ -188,7 +188,7 @@ namespace Dark
         return true;
     }
 
-    bool ReliabilityChannel::flush(ITransport& transport, const Address& dest, float nowSeconds)
+    bool ReliabilityChannel::flush(ITransport& transport, const Address& dest, double nowSeconds)
     {
         const bool     hasUnr   = m_hasUnreliableOut;
         const uint32_t unrBytes = hasUnr ? (1u + static_cast<uint32_t>(m_unreliableOut.size())) : 0u;
@@ -196,10 +196,10 @@ namespace Dark
         size_t start = 0;
         if (!m_pending.empty())
         {
-            const bool headDue = m_pending[0].lastSendTime < 0.f || (nowSeconds - m_pending[0].lastSendTime) >= kNetResendIntervalSec;
+            const bool headDue = m_pending[0].lastSendTime < 0.0 || (nowSeconds - m_pending[0].lastSendTime) >= kNetResendIntervalSec;
             if (!headDue)
             {
-                while (start < m_pending.size() && m_pending[start].lastSendTime >= 0.f)
+                while (start < m_pending.size() && m_pending[start].lastSendTime >= 0.0)
                     ++start;
             }
         }
@@ -330,21 +330,13 @@ namespace Dark
             return false;
 
         const uint32_t extra = static_cast<uint32_t>(h.headerSize) - kNetHeaderSize;
-        if (extra)
-        {
-            uint8_t skip[256];
-            if (extra > sizeof(skip) || !r.readBytes(skip, extra))
-                return false;
-        }
+        if (extra && !r.skip(extra))
+            return false;
 
-        struct ParsedReliable
-        {
-            uint16_t             id     = 0;
-            uint8_t              opcode = 0;
-            std::vector<uint8_t> payload;
-        };
-
-        std::vector<ParsedReliable> msgs;
+        // Parsed in full before anything is applied, so a malformed datagram changes nothing.
+        // The message list and the unreliable payload are member scratch reused across calls.
+        std::vector<ParsedReliable>& msgs = m_rxMsgs;
+        msgs.clear();
         msgs.reserve(h.reliableCount);
         for (uint8_t i = 0; i < h.reliableCount; ++i)
         {
@@ -368,9 +360,10 @@ namespace Dark
             msgs.push_back(std::move(m));
         }
 
-        const bool           hasUnr = r.remaining() > 0;
-        uint8_t              unrOp  = 0;
-        std::vector<uint8_t> unrPayload;
+        const bool            hasUnr     = r.remaining() > 0;
+        uint8_t               unrOp      = 0;
+        std::vector<uint8_t>& unrPayload = m_rxUnreliable;
+        unrPayload.clear();
         if (hasUnr)
         {
             if (!r.readU8(unrOp))
@@ -411,7 +404,7 @@ namespace Dark
         m_hasUnreliableIn    = hasUnr;
         m_unreliableInOpcode = hasUnr ? unrOp : 0;
         if (hasUnr)
-            m_unreliableIn = std::move(unrPayload);
+            m_unreliableIn.swap(unrPayload);
         else
             m_unreliableIn.clear();
         return true;

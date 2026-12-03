@@ -50,7 +50,7 @@ namespace Dark
         bool queueReliable(uint8_t opcode, const void* payload, uint32_t len);
         bool setUnreliable(uint8_t opcode, const void* payload, uint32_t len);
 
-        bool flush(ITransport& transport, const Address& dest, float nowSeconds);
+        bool flush(ITransport& transport, const Address& dest, double nowSeconds);
         bool receive(const uint8_t* datagram, uint32_t size);
 
         bool popReliable(uint8_t& opcode, std::vector<uint8_t>& payload);
@@ -78,8 +78,15 @@ namespace Dark
         struct PendingReliable
         {
             uint16_t             id           = 0;
-            float                lastSendTime = -1.f;
+            double               lastSendTime = -1.0;
             uint8_t              opcode       = 0;
+            std::vector<uint8_t> payload;
+        };
+
+        struct ParsedReliable
+        {
+            uint16_t             id     = 0;
+            uint8_t              opcode = 0;
             std::vector<uint8_t> payload;
         };
 
@@ -115,6 +122,10 @@ namespace Dark
         bool                 m_hasUnreliableIn    = false;
         uint8_t              m_unreliableInOpcode = 0;
         std::vector<uint8_t> m_unreliableIn;
+
+        // receive() scratch.
+        std::vector<ParsedReliable> m_rxMsgs;
+        std::vector<uint8_t>        m_rxUnreliable;
     };
 
 } // namespace Dark

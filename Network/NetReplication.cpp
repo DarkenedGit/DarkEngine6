@@ -40,7 +40,9 @@ namespace Dark
             return;
         }
 
-        std::vector<EntityID> ids;
+        // Runs twice a frame on the host, so the id list is member scratch.
+        std::vector<EntityID>& ids = m_idScratch;
+        ids.clear();
         ids.reserve(m_entityToNet.size());
         for (const auto& kv : m_entityToNet)
             ids.push_back(kv.first);

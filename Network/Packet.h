@@ -35,6 +35,8 @@ namespace Dark
         bool readU64(uint64_t& v);
         bool readF32(float& v);
         bool readBytes(void* p, uint32_t n);
+        // Advances past n bytes without copying them. Same bounds rule as readBytes.
+        bool skip(uint32_t n);
         uint32_t remaining() const { return (m_pos <= m_size) ? (m_size - m_pos) : 0; }
 
     private:

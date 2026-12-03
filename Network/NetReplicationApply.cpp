@@ -209,7 +209,7 @@ namespace Dark
         PawnAccepted& last = m_pawnLast[p.netId];
         if (last.has)
         {
-            const float dt = m_now - last.timeSec;
+            const float dt = static_cast<float>(m_now - last.timeSec);
             const Math::Vector3f delta(p.px - last.px, p.py - last.py, p.pz - last.pz);
             const float dist = delta.Magnitude();
             if (dt <= 1.0e-6f)
@@ -236,8 +236,9 @@ namespace Dark
         rememberPawnPose(p.netId, p.px, p.py, p.pz);
     }
 
-    bool NetworkSystem::sendSnapshot(Peer& peer, World& world)
+    bool NetworkSystem::buildSnapshot(World& world, uint8_t* buf, uint32_t cap, uint32_t& outSize)
     {
+        outSize = 0;
         struct Rec
         {
             uint32_t netId;
@@ -259,16 +260,21 @@ namespace Dark
             recs[count++] = Rec{ nc.netId, xf->position.x, xf->position.y, xf->position.z, qw, qx, qy, qz };
         });
 
-        uint8_t      buf[kNetMaxPayload];
         PacketWriter w;
-        if (!w.begin(buf, sizeof(buf)) || !writeSnapshotHeader(w, m_serverTick, count))
+        if (!w.begin(buf, cap) || !writeSnapshotHeader(w, m_serverTick, count))
             return false;
         for (uint8_t i = 0; i < count; ++i)
         {
             if (!writeSnapshotPose(w, recs[i].netId, recs[i].px, recs[i].py, recs[i].pz, recs[i].qw, recs[i].qx, recs[i].qy, recs[i].qz))
                 return false;
         }
-        return peer.channel.setUnreliable(static_cast<uint8_t>(NetOpcode::Snapshot), buf, w.size());
+        outSize = w.size();
+        return true;
+    }
+
+    bool NetworkSystem::sendSnapshot(Peer& peer, const uint8_t* snapshot, uint32_t size)
+    {
+        return peer.channel.setUnreliable(static_cast<uint8_t>(NetOpcode::Snapshot), snapshot, size);
     }
 
     bool NetworkSystem::sendPawnState(Peer& peer, World& world)

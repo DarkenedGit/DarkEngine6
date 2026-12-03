@@ -107,6 +107,28 @@ TEST(Packet, ReadUnderrunLeavesRemaining)
     EXPECT_EQ(r.remaining(), 1u);
 }
 
+TEST(Packet, SkipAdvancesAndRespectsBounds)
+{
+    uint8_t buf[4]{1, 2, 3, 4};
+    PacketReader r;
+    ASSERT_TRUE(r.begin(buf, sizeof(buf)));
+    EXPECT_TRUE(r.skip(0));
+    EXPECT_EQ(r.remaining(), 4u);
+    EXPECT_TRUE(r.skip(3));
+    EXPECT_EQ(r.remaining(), 1u);
+    EXPECT_FALSE(r.skip(2));
+    EXPECT_EQ(r.remaining(), 1u);
+    uint8_t v = 0;
+    ASSERT_TRUE(r.readU8(v));
+    EXPECT_EQ(v, 4);
+    EXPECT_TRUE(r.skip(0));
+    EXPECT_FALSE(r.skip(1));
+
+    PacketReader unbound;
+    EXPECT_FALSE(unbound.skip(0));
+    EXPECT_FALSE(unbound.skip(1));
+}
+
 TEST(Packet, BeginRejectsNull)
 {
     PacketWriter w;
