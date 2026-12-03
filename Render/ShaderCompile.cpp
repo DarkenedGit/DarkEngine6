@@ -98,11 +98,10 @@ namespace Dark
 
         std::filesystem::path shaderCacheDirectory()
         {
-            wchar_t      buf[MAX_PATH]{};
-            const DWORD  n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH);
-            if (n == 0 || n >= MAX_PATH)
+            const std::filesystem::path dir = userDataDirectory();
+            if (dir.empty())
                 return {};
-            return std::filesystem::path(buf) / L"DarkEngine6" / L"ShaderCache";
+            return dir / L"ShaderCache";
         }
 
         void chooseBackend(ShaderCompileState& s)

@@ -5,6 +5,8 @@
 #endif
 #include <Windows.h>
 
+#include <string>
+
 namespace Dark
 {
 
@@ -27,6 +29,25 @@ namespace Dark
                 return {};
             const size_t next = buf.size() > kCap / 2 ? static_cast<size_t>(kCap) : buf.size() * 2;
             buf.assign(next, L'\0');
+        }
+    }
+
+    std::filesystem::path userDataDirectory()
+    {
+        // GetEnvironmentVariableW returns the required size (with NUL) when the buffer is too small.
+        constexpr DWORD kCap = 32768;
+        std::wstring    buf(MAX_PATH, L'\0');
+        for (;;)
+        {
+            const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf.data(), static_cast<DWORD>(buf.size()));
+            if (n == 0 || n > kCap)
+                return {};
+            if (n < buf.size())
+            {
+                buf.resize(n);
+                return std::filesystem::path(buf) / L"DarkEngine6";
+            }
+            buf.assign(n, L'\0');
         }
     }
 

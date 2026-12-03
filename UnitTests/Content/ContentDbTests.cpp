@@ -554,3 +554,22 @@ TEST(ContentDb, DefaultScanIncludesExeModsNotCwdMods)
     EXPECT_TRUE(hasId(nearby, "de6_exe_shipped"));
     EXPECT_TRUE(hasId(nearby, "de6_cwd_only"));
 }
+
+TEST(ContentDb, DefaultScanIncludesUserDataMods)
+{
+    const std::filesystem::path home = tempRoot("de6_modscan_home");
+    writeFile(home / "DarkEngine6" / "mods" / "de6_user_mod" / "package.json",
+              R"({ "id": "de6_user_mod", "version": "1.0.0", "engine": ">=6.0" })");
+
+    EnvRestore local("LOCALAPPDATA");
+    setEnv("LOCALAPPDATA", home.string().c_str());
+    setContentModSearch({});
+
+    bool found = false;
+    for (const ContentPackage& package : discoverContentPackagesForTest())
+        found = found || package.id == "de6_user_mod";
+    EXPECT_TRUE(found);
+
+    std::error_code ec;
+    std::filesystem::remove_all(home, ec);
+}
