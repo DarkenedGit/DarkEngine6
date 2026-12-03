@@ -408,10 +408,10 @@ Because `kNetMaxReplicated = 32`, a full Snapshot is 1057 B and always fits in a
 ```cpp
 enum class NetRole : uint8_t { Idle = 0, Joining, Host, Client };
 enum class ClientId : uint8_t { Host = 0, Invalid = 0xFF /* remotes 1..7 */ };
-enum class ConnectRejectReason : uint8_t { Version = 1, Full = 2, Mode = 3 };
+enum class ConnectRejectReason : uint8_t { Version = 1, Full = 2, Mode = 3, Content = 4 };
 ```
 
-No `Busy` reason: if the process is not `Host`, **ignore** `ConnectRequest` (no reply). `Full` = already 7 remotes. `Mode` = `ConnectRequest.sceneMode` does not match the host (`Scene3D` vs `Scene2D`).
+No `Busy` reason: if the process is not `Host`, **ignore** `ConnectRequest` (no reply). `Full` = already 7 remotes. `Mode` = `ConnectRequest.sceneMode` does not match the host (`Scene3D` vs `Scene2D`). `Content` = `ConnectRequest.contentHash` does not match the host's content hash.
 
 - Max peers: **8** total (`kNetMaxClients = 8`).
 - Default port: **26160**.
@@ -751,20 +751,19 @@ NetworkSystem m_network; // after audio: destroyed first (reverse order); socket
 | Value | Name | Channel | Direction | Purpose |
 |------:|------|---------|-----------|---------|
 | 0 | `Invalid` | — | — | Drop |
-| 1 | `ConnectRequest` | unreliable, client 10 Hz / 5 s | C→H | name + `PlayerId` + `wantsPawn` |
-| 2 | `ConnectAccept` | unreliable, host 10 Hz / 5 s | H→C | `ClientId`, token, tick Hz, max clients, `serverTick` |
-| 3 | `ConnectReject` | unreliable, once | H→C | `Version`, `Full`, or `Mode` |
+| 1 | `ConnectRequest` | unreliable, client 10 Hz / 5 s | C→H | name + `PlayerId` + `wantsPawn` + `sceneMode` + `contentHash` + `cookie` (60 B) |
+| 2 | `ConnectAccept` | unreliable, host 10 Hz / 5 s | H→C | `ClientId`, token, tick Hz, max clients, `serverTick`, `sceneMode` (20 B) |
+| 3 | `ConnectReject` | unreliable, once | H→C | `Version`, `Full`, `Mode`, or `Content` |
 | 4 | `Disconnect` | unreliable, send 3× | both | `reason u8` (0 user, 1 timeout) |
 | 5 | `Heartbeat` | unreliable | both | `{serverTick u32}` (client echoes last) |
-| 6 | `Spawn` | reliable | H→C | prefab + transform + owner + color |
-| 7 | `Despawn` | reliable | H→C | `NetId` |
+| 6 | `Spawn` | reliable | H→C | prefab + transform + owner + color + `archetypeIndex` (54 B) |
+| 7 | `Despawn` | reliable | H→C | `NetId` (4 B) |
 | 8 | `Snapshot` | unreliable | H→C | batched pos/rot |
-| 9 | `PawnState` | unreliable | C→H | owned pawn pose |
-
+| 9 | `PawnState` | unreliable | C→H | owned pawn pose (32 B) |
 | 10 | `Beacon` | unreliable, host 1 Hz | H→LAN | Discovery: host port, `sceneMode`, peer count, name. **No token.** Sent to `255.255.255.255:26161` |
-| 11 | `ConnectChallenge` | unreliable, one per cookieless request | H→C | `cookie u64`. Protocol 3 |
+| 11 | `ConnectChallenge` | unreliable, one per cookieless request | H→C | `cookie u64` (8 B). Protocol 3 |
 
-Reserve 12–31. Bump `kProtocolVersion` on layout change. Beacons are **not** reliable and are **not** answered (listen-only, no query opcode — avoids amplification).
+Reserve 12–31. Bump `kNetProtocolVersion` on layout change. Current version: **3**. History: 2 added `contentHash` to `ConnectRequest`, `archetypeIndex` to `Spawn`, and the `Content` reject reason; 3 added the `ConnectChallenge` cookie (`ConnectRequest` grew by 8 B). A host drops datagrams whose header version differs, and answers a `ConnectRequest` of another version with `ConnectReject` `Version`. Beacons are **not** reliable and are **not** answered (listen-only, no query opcode — avoids amplification).
 
 **ConnectRequest payload:**
 
@@ -778,7 +777,7 @@ contentHash u64 // host ConnectReject Content on mismatch
 cookie u64      // protocol 3: 0 = none yet, else echo of the last ConnectChallenge
 ```
 
-60 B. A `ConnectChallenge` payload is 8 B, so the host never answers an unverified source with more bytes than it sent.
+60 B (`kConnectRequestBytes`). A `ConnectChallenge` payload is 8 B, so the host never answers an unverified source with more bytes than it sent.
 
 **ConnectAccept payload:**
 
@@ -793,6 +792,8 @@ serverTick u32   // starts at 0; increments once per host net tick
 sceneMode  u8    // 0 = 3D, 1 = 2D
 pad3[3]
 ```
+
+20 B (`kConnectAcceptBytes`).
 
 **Beacon payload** (unreliable, no `connToken`, dest `255.255.255.255:26161`):
 
@@ -815,7 +816,14 @@ px py pz f32
 qw qx qy qz f32   // normalized
 sx sy sz f32      // spawn only
 color rgba8 u32
+archetypeIndex u16 // protocol 2: 1-based index into the session's replication table, 0 = none
 ```
+
+54 B (`kSpawnBytes`).
+
+**Despawn payload:** `netId u32` (4 B).
+
+**PawnState payload** (32 B): `netId u32`, `px py pz f32`, `qw qx qy qz f32`.
 
 **Snapshot payload:**
 
@@ -977,7 +985,7 @@ namespace Dark
     enum class ClientId : uint8_t { Host = 0, Invalid = 0xFF };
     enum class NetRole : uint8_t { Idle = 0, Joining, Host, Client };
     enum class NetPrefab : uint8_t { Unknown = 0, Cube, Sphere, PlayerPawn, Platform, Coin, Player2D };
-    enum class ConnectRejectReason : uint8_t { Version = 1, Full = 2, Mode = 3 };
+    enum class ConnectRejectReason : uint8_t { Version = 1, Full = 2, Mode = 3, Content = 4 };
     enum class NetPeerEvent : uint8_t { Joined = 0, Left };
 
     struct Address
@@ -1006,20 +1014,30 @@ namespace Dark
         float   ageSec    = 0.f;
     };
 
-    constexpr uint32_t kNetMagic           = 0x314E4544u;
-    constexpr uint8_t  kNetProtocolVersion = 1;
-    constexpr uint8_t  kNetHeaderSize      = 24;
-    constexpr uint16_t kNetDefaultPort     = 26160;
-    constexpr uint16_t kNetBeaconPort      = 26161;
-    constexpr uint32_t kNetMaxPayload      = 1200;
-    constexpr uint32_t kNetMaxClients      = 8;
-    constexpr uint32_t kNetMaxReplicated   = 32;
-    constexpr float    kNetTickHz          = 20.0f;
-    constexpr uint32_t kNetInterpDelayTicks = 2; // used only when ≥2 snapshots exist; int32 delta
-    constexpr float    kNetJoinTimeoutSec  = 5.0f;
-    constexpr float    kNetPeerTimeoutSec  = 2.0f;
-    constexpr float    kNetPawnMaxSpeed    = 20.0f;
-    constexpr uint32_t kNetMaxPktPerSec    = 200;
+    constexpr uint32_t kNetMagic            = 0x314E4544u;
+    constexpr uint8_t  kNetProtocolVersion  = 3; // 3: ConnectChallenge cookie before any host state
+    constexpr uint8_t  kNetHeaderSize       = 24;
+    constexpr uint16_t kNetDefaultPort      = 26160;
+    constexpr uint16_t kNetBeaconPort       = 26161;
+    constexpr uint32_t kNetMaxClients       = 8;
+    constexpr float    kNetTickHz           = 20.0f;
+    constexpr float    kNetJoinTimeoutSec   = 5.0f;
+    constexpr float    kNetPeerTimeoutSec   = 2.0f;
+    constexpr float    kNetConnectRetrySec  = 0.1f; // 10 Hz
+    constexpr uint32_t kNetMaxPktPerSec     = 200;
+    constexpr uint32_t kNetRecvBudget       = 32;  // accepted datagrams per poll
+    constexpr uint32_t kNetRecvReadCap      = 256; // socket reads per poll, accepted or dropped
+    constexpr float    kNetRateSlotIdleSec  = 2.0f;
+    constexpr float    kNetCookieSlotSec    = 4.0f; // a cookie is valid for its slot and the next: 4-8 s
+    constexpr uint8_t  kNetDisconnectBurst   = 3;
+    constexpr uint8_t  kNetDisconnectUser    = 0;
+    constexpr uint8_t  kNetDisconnectTimeout = 1;
+    constexpr uint32_t kNetMaxReplicated     = 32;
+    constexpr uint32_t kNetInterpDelayTicks  = 2; // used only when ≥2 snapshots exist; int32 delta
+    constexpr float    kNetPawnMaxSpeed       = 20.0f;
+    constexpr float    kNetBeaconIntervalSec  = 1.0f;
+    constexpr float    kNetSessionAgeOutSec   = 3.0f;
+    // kNetMaxPayload (1200) is in Network/Transport.h.
 }
 ```
 
@@ -1221,6 +1239,7 @@ Would support unbounded Editor scenes. v1 instead **caps at 32** so one datagram
 | Oversized packets | Drop if `recvfrom` > 1200 or `len` exceeds remaining |
 | Truncated / garbage opcode | Drop; rate-limited warn |
 | Protocol downgrade | Header version; `ConnectReject` `Version` |
+| Mismatched content | `contentHash` in `ConnectRequest`; `ConnectReject` `Content` before a peer is created |
 | IP spoofing after join | Per-peer 32-bit `connToken` from the OS CSPRNG, checked against the peer found by address. Sent in clear: stops off-path spoofing and other clients, not an on-path observer |
 | Client Spawn/Despawn/Snapshot | Drop (K19) |
 | Client moving another’s pawn | `owner == sender` and speed ≤ 20 m/s |

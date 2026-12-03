@@ -1197,14 +1197,14 @@ Incremental, each PR reviewable and independently mergeable.
 ### PR 3 — LoadingScreen presenter (fallback path only)
 
 - **Title:** `Render: LoadingScreen fullscreen-triangle presenter`
-- **Files / components:** `Render/LoadingScreen.h/.cpp`, `content/shaders/LoadingScreen.hlsl`
+- **Files / components:** `Media/LoadingScreen.h/.cpp`, `content/shaders/LoadingScreen.hlsl`
 - **Depends on:** PR1
 - **Description:** Frozen GPU contract (16-float constants **including `pass`**, 2-SRV table, LINEAR CLAMP, blend on, `bindColorTargetOnly`, DSV UNKNOWN, 4-descriptor heap, two draws **same PSO**). Embedded HLSL branches on `pass > 0.5` for font vs logo/spinner. 1×1 textures. `create` / `draw` / `shutdown`. `draw` does **not** re-clear. **Not wired to Application.** Names objects for PIX. Disk-shader hot-swap path may be stubbed (`waitForGpu` before PSO replace).
 
 ### PR 4 — Config schema + textures + bitmap version line
 
 - **Title:** `Render: loading-screen JSON config, logos, version blit`
-- **Files / components:** `Render/LoadingScreenConfig.h/.cpp`; `content/loading/engine.json` (empty `host.image`); host JSON stubs; placeholder PNGs; `UnitTests/Render/LoadingScreenConfigTests.cpp`
+- **Files / components:** `Media/LoadingScreenConfig.h/.cpp`; `content/loading/engine.json` (empty `host.image`); host JSON stubs; placeholder PNGs; `UnitTests/Media/LoadingScreenConfigTests.cpp`
 - **Depends on:** PR2, PR3
 - **Description:** Deep-merge overlay. `schemaVersion` / `versionText` (`showGit` default true). K8 readers (`contains` + `is_*` + `get_ptr`; **no** `.get<T>()`, `.at()`, `value()`). K16 path resolver. Logo cap 1024. RGBA8 font atlas (ASCII + `©` + `·`). **Placeholders:** simple DE6 wordmark `engine_logo.png` plus per-host stub PNGs under `content/textures/loading/` (replaceable without a code PR). Tests: clamp `minSeconds`; discarded JSON; `"minSeconds":"fast"` / `"background":"red"`; overlay of `host.image` without wiping `minSeconds`; `C:\...` and `../` rejected.
 

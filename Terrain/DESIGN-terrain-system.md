@@ -9,11 +9,13 @@
 | **Date** | 2026-09-18 |
 | **Status** | Draft (rev 2 — look track only; review pass: `k<=0` splat branch, world tiling, TBN + triplanar-(a), Editor punch-list) |
 | **Priority** | P1 — quality of HybridDeferred terrain G-buffer (sibling of maps/IBL, not a geo rewrite) |
-| **Area** | `Terrain/*` (including `Terrain/TerrainPipeline.*`), `Render/PackedSrvHeap.*`, `content/shaders/TerrainGBuffer.hlsl`, `content/shaders/Terrain.hlsl`, `Sandbox/SandboxApp.cpp`, `Editor/*` (new terrain panel + scene I/O), `Scene/SceneTypes.h`, `Scene/SceneFile.*`, `content/terrain/`, UnitTests |
+| **Area** | `Terrain/*` (including `Terrain/TerrainPipeline.*`), `Render/PackedSrvHeap.*`, `content/shaders/TerrainGBuffer.hlsl`, `Sandbox/SandboxApp.cpp`, `Editor/*` (new terrain panel + scene I/O), `Scene/SceneTypes.h`, `Scene/SceneFile.*`, `content/terrain/`, UnitTests |
 | **Audience** | Engine, Sandbox, Editor owners who already know this tree |
 | **Depends on** | [DESIGN-pbr-material-maps.md](../Render/DESIGN-pbr-material-maps.md) (**landed** — G-buffer MRT3 AO, RT1 oct/rough/metal). [DESIGN-ibl.md](../Render/DESIGN-ibl.md) (**landed** — HybridDeferred lights G-buffer attrib + AO; terrain already participates). [DESIGN-color-management.md](../Render/DESIGN-color-management.md) (**landed** — albedo `_SRGB`, data Linear). Does **not** depend on CDLOD, SSAO, or a new lighting model. |
 | **Supersedes** | In-tree `DESIGN-terrain-system.md` rev 1 and `DESIGN-terrain-cheatsheet.md` Plan A one-pager. Maps RFC **M13** “terrain splat out of scope / later RFC” — this is that RFC; still not `Dark::Material`. |
 | **Does not** | CDLOD, tile streaming, VS height fetch, coarse physics HF, POM, RVT, bindless, texture arrays, BC7/BC5, 8 layers, world tessellation, VT/Nanite/Cesium, a terrain-only BRDF. |
+
+> **Update 2026-11-21: forward is gone (render graph plan D2, Phase 1).** `content/shaders/Terrain.hlsl`, the forward terrain PSO and the forward root signature were deleted; terrain is drawn into the G-buffer only. Sections below that mention them are history.
 
 Companion one-pager (look-track only): [Cheatsheet](#cheatsheet) at the end of this file. PR5 overwrites both `Terrain/DESIGN-terrain-system.md` and `Terrain/DESIGN-terrain-cheatsheet.md` from this document. Streaming follow-up is [`DESIGN-terrain-streaming.md`](./DESIGN-terrain-streaming.md).
 
@@ -63,7 +65,7 @@ flowchart LR
 | PackedSrvHeap | `Render/PackedSrvHeap.h` | Generic. `packFromCpuHandles` takes `count`. `copyShadow` writes `heap.shadowSlot`. Default comment `shadowSlot = 4` (GpuMaterial); terrain sets 5. Growing `NumDescriptors` is **heap size, not a root-signature DWORD**. |
 | TerrainPipeline | `Render/TerrainPipeline.h` | `kSrvCount = 6`. G-buffer CB **56 floats** (`static_assert`). Forward CB **60 floats**, lighting at byte 224. G-buffer RS: 56 + 1 table = **57/64**, **no** shadow CBV, 1 wrap sampler. Forward RS: 60 + 1 table + shadow CBV = **63/64** — **cannot grow the forward CB**. Both passes use `NumDescriptors = kSrvCount` (G-buffer table includes unused shadow; MeshPipeline already splits `kMapSrvCount` vs `kSrvCount`). PSO G-buffer: 4 RTs (`UNORM_SRGB`, UNORM, `R16G16_FLOAT`, `R8_UNORM`). |
 | TerrainGBuffer.hlsl | `content/shaders/TerrainGBuffer.hlsl` | Sample t0–t3 albedo + t4 splat. Soft lerp. `o.albedo = (rgb, 0)`, `o.attrib = (EncodeOct(geomN), 1, 0)`, `o.ao = 1`. No world-pos interpolator (needed for triplanar). |
-| Terrain.hlsl | `content/shaders/Terrain.hlsl` | Same albedo lerp. `#define SHADOW_T t5`. Lambert `* DE_PBR_PI` in-shader (IBL PR3; CB cannot hold `pbrLightColor`). FogIntegrate native `lightColor`. |
+| Terrain.hlsl | (removed) | Deleted with the forward path (render graph plan D2). `TerrainGBuffer.hlsl` is the only terrain shader. Other mentions of `Terrain.hlsl`, the forward RS and `SHADOW_T` in this RFC describe that deleted path. |
 | G-buffer contract | `content/shaders/GBuffer.hlsli` | RT0 albedo+emis A, RT1 oct/rough/metal, RT2 velocity, MRT3 AO. DeferredLighting + IBL already light whatever attrib/AO terrain writes. |
 | IBL | `Render/DESIGN-ibl.md` | HybridDeferred: `ibl * ao + PbrDirectional * CSM + emis`. Terrain G-buffer pixels already receive IBL. Debug views sample bound SRVs. **No terrain-only lighting model.** |
 | GpuMaterial defaults | `GpuResourceCache.cpp` ~127–134 | Flat normal `(128,128,255)`, ORM **white `(255,255,255,255)`** (multipliers; metal=1 is OK because mesh scalars multiply). Terrain has **no metallic scalar** — must not reuse white ORM (would make missing maps chrome). |
