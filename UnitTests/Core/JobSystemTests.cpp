@@ -519,3 +519,84 @@ TEST(JobSystem, RenderQueueCapIs8)
     EXPECT_TRUE(jobs.joinRender(0));
     jobs.shutdown();
 }
+
+namespace
+{
+    struct HeldGate
+    {
+        Gate gate;
+    };
+
+    JobStatus heldGateJob(void* user)
+    {
+        static_cast<HeldGate*>(user)->gate.wait();
+        return JobStatus::Ok;
+    }
+} // namespace
+
+TEST(JobSystem, ShutdownDropsQueuedIoJobs)
+{
+    JobSystem         jobs;
+    Gate              gate;
+    std::atomic<int>  ran{0};
+    jobs.start();
+    // Both IO workers block on the gate, so the counter job stays queued.
+    ASSERT_TRUE(jobs.enqueue(makeDesc("blocked-a", JobLane::Io, gateJob, &gate)));
+    ASSERT_TRUE(jobs.enqueue(makeDesc("blocked-b", JobLane::Io, gateJob, &gate)));
+    ASSERT_TRUE(waitUntil([&] { return gate.popped.load() >= 2; }));
+    ASSERT_TRUE(jobs.enqueue(makeDesc("queued", JobLane::Io, okJob, &ran)));
+
+    std::thread stopper([&] { jobs.shutdown(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    gate.open();
+    stopper.join();
+    EXPECT_EQ(ran.load(), 0);
+}
+
+TEST(JobSystem, KeepAliveHoldsObjectUntilJobReturns)
+{
+    JobSystem jobs;
+    jobs.start();
+
+    auto                  held = std::make_shared<HeldGate>();
+    std::weak_ptr<HeldGate> weak = held;
+    JobDesc               desc = makeDesc("held", JobLane::Io, heldGateJob, held.get());
+    desc.keepAlive             = held;
+    ASSERT_TRUE(jobs.enqueue(desc));
+    ASSERT_TRUE(waitUntil([&] { return held->gate.popped.load() >= 1; }));
+
+    // The caller lets go while the job is still inside fn.
+    HeldGate* raw = held.get();
+    desc.keepAlive.reset();
+    held.reset();
+    EXPECT_FALSE(weak.expired());
+
+    raw->gate.open();
+    EXPECT_TRUE(waitUntil([&] { return weak.expired(); }));
+    jobs.shutdown();
+}
+
+TEST(JobSystem, ShutdownReleasesKeepAliveOfDroppedJob)
+{
+    JobSystem jobs;
+    Gate      gate;
+    jobs.start();
+    ASSERT_TRUE(jobs.enqueue(makeDesc("blocked-a", JobLane::Io, gateJob, &gate)));
+    ASSERT_TRUE(jobs.enqueue(makeDesc("blocked-b", JobLane::Io, gateJob, &gate)));
+    ASSERT_TRUE(waitUntil([&] { return gate.popped.load() >= 2; }));
+
+    auto                    payload = std::make_shared<int>(0);
+    std::weak_ptr<int>      weak    = payload;
+    JobDesc                 desc    = makeDesc("queued", JobLane::Io, okJob, nullptr);
+    desc.keepAlive                  = payload;
+    ASSERT_TRUE(jobs.enqueue(desc));
+    desc.keepAlive.reset();
+    payload.reset();
+    EXPECT_FALSE(weak.expired());
+
+    std::thread stopper([&] { jobs.shutdown(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    gate.open();
+    stopper.join();
+    EXPECT_TRUE(weak.expired());
+}
