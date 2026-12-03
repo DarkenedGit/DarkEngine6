@@ -2086,8 +2086,9 @@ void SandboxApp::applyRmlSettingsInput()
     const float gap   = delta < 0.0f ? -delta : delta;
     if (!input().mouseDown(Dark::MouseButton::Left) && gap > 0.0001f)
     {
-        if (Dark::saveMasterVolume(audio().masterVolume()))
-            savedVolume = audio().masterVolume();
+        // A failed write is remembered as this value so the menu does not retry every frame.
+        (void)Dark::saveMasterVolume(audio().masterVolume());
+        savedVolume = audio().masterVolume();
     }
     if (event.back || event.cancel)
         m_hud.m_menuPage = MainMenuPage::Front;

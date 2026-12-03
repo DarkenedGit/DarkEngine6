@@ -367,6 +367,18 @@ TEST(Facility, InPlaceCubeChangeRebuildsShutDoorSolids)
     ASSERT_EQ(state.blockCount, 2);
     EXPECT_EQ(state.blocks[0].Min, cube.Min);
     EXPECT_EQ(state.blocks[0].Max, cube.Max);
+
+    // A few centimeters is inside Vector3f::operator== (~0.1); the cache must still follow.
+    cube.Min.x += 0.05f;
+    cube.Max.x += 0.05f;
+    tickFacility(state, host, 0.05f);
+    ASSERT_EQ(state.blockCount, 2);
+    EXPECT_FLOAT_EQ(state.blocks[0].Min.x, cube.Min.x);
+    EXPECT_FLOAT_EQ(state.blocks[0].Min.y, cube.Min.y);
+    EXPECT_FLOAT_EQ(state.blocks[0].Min.z, cube.Min.z);
+    EXPECT_FLOAT_EQ(state.blocks[0].Max.x, cube.Max.x);
+    EXPECT_FLOAT_EQ(state.blocks[0].Max.y, cube.Max.y);
+    EXPECT_FLOAT_EQ(state.blocks[0].Max.z, cube.Max.z);
     (void)guard;
     (void)door;
 }

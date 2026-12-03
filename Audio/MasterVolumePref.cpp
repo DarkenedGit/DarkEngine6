@@ -65,7 +65,7 @@ namespace Dark
         double number = fallback;
         if (!jsonDoubleOr(root, "masterVolume", number, fallback, "settings", nullptr))
             return clampVolume(fallback);
-        // jsonFloatOr range-check lands in a parallel core PR; do not narrow 1e300 here.
+        // A finite double outside the float range must not be narrowed; use the fallback.
         if (!std::isfinite(number) || number < -static_cast<double>(FLT_MAX) || number > static_cast<double>(FLT_MAX))
             return clampVolume(fallback);
         return clampVolume(static_cast<float>(number));

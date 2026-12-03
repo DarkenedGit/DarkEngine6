@@ -161,8 +161,11 @@ namespace Dark
             {
                 for (int i = 0; i < host.cubeCount; ++i)
                 {
-                    if (host.cubes[i].Min != state.solids[static_cast<size_t>(i)].Min
-                        || host.cubes[i].Max != state.solids[static_cast<size_t>(i)].Max)
+                    // Vector3f::operator== is a ~0.1-unit tolerance; a gizmo nudge must still miss the cache.
+                    const Math::AABox3f& now  = host.cubes[i];
+                    const Math::AABox3f& kept = state.solids[static_cast<size_t>(i)];
+                    if (now.Min.x != kept.Min.x || now.Min.y != kept.Min.y || now.Min.z != kept.Min.z
+                        || now.Max.x != kept.Max.x || now.Max.y != kept.Max.y || now.Max.z != kept.Max.z)
                     {
                         cubesSame = false;
                         break;
