@@ -4,6 +4,7 @@
 #include "Math/Color.h"
 
 #include <cstdint>
+#include <limits>
 #include <filesystem>
 #include <system_error>
 
@@ -187,4 +188,12 @@ TEST(Image, DecodeSizeCapRejectsHugeDeclaredSizes)
     EXPECT_FALSE(imageDecodeSizeAllowed(16384, 16384, 4u, pitch, bytes));
     EXPECT_TRUE(imageDecodeSizeAllowed(16384, 8192, 2u, pitch, bytes)); // a 16-bit height map
     EXPECT_EQ(bytes, 16384ull * 8192ull * 2ull);
+}
+
+TEST(Image, MemoryBlobOverDwordIsRejected)
+{
+    Image             img;
+    const unsigned char byte = 0;
+    EXPECT_FALSE(img.createFromMemory(&byte, static_cast<size_t>(0xFFFFFFFFull) + 1ull));
+    EXPECT_FALSE(img.valid());
 }
