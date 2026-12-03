@@ -205,7 +205,11 @@ namespace Dark::Math
 		float fB5 = m_afEntry[m33] * m_afEntry[m44] - m_afEntry[m34] * m_afEntry[m43];
 
 		float fDet = fA0 * fB5 - fA1 * fB4 + fA2 * fB3 + fA3 * fB2 - fA4 * fB1 + fA5 * fB0;
-		if (!std::isfinite(fDet) || std::fabs(fDet) <= eps)
+		const float detMag = std::fabs(fA0 * fB5) + std::fabs(fA1 * fB4) + std::fabs(fA2 * fB3)
+		                   + std::fabs(fA3 * fB2) + std::fabs(fA4 * fB1) + std::fabs(fA5 * fB0);
+		// A small well-conditioned scale or a large ortho view-projection can have |det|
+		// under 1e-8 and still invert accurately. Compare |det| to the cofactor terms.
+		if (!std::isfinite(fDet) || !std::isfinite(detMag) || std::fabs(fDet) <= eps * detMag)
 			return false;
 
 		Matrix4f kInv;

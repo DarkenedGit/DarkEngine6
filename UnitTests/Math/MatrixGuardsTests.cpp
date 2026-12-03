@@ -3,7 +3,9 @@
 #include "Math/Matrix3f.h"
 #include "Math/Matrix4f.h"
 #include "Math/Quaternion.h"
+#include "Math/Vector2f.h"
 #include "Math/Vector3f.h"
+#include "Sprite/Camera2D.h"
 
 using Dark::Math::Matrix3f;
 using Dark::Math::Matrix4f;
@@ -59,4 +61,38 @@ TEST(Quaternion, FromAxisAngleZeroAxisIsIdentity)
     EXPECT_FLOAT_EQ(q.x, 0.0f);
     EXPECT_FLOAT_EQ(q.y, 0.0f);
     EXPECT_FLOAT_EQ(q.z, 0.0f);
+}
+
+TEST(Matrix4f, InverseOfSmallUniformScale)
+{
+    const Matrix4f s   = Matrix4f::ScaleMatrix(0.001f);
+    const Matrix4f inv = s.Inverse();
+    const Matrix4f expect = Matrix4f::ScaleMatrix(1000.0f);
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c)
+            EXPECT_NEAR(inv(r, c), expect(r, c), 1.0e-3f) << r << "," << c;
+    Matrix4f out;
+    ASSERT_TRUE(s.TryInverse(out));
+}
+
+TEST(Matrix4f, EditorOrthoViewProjInverseMapsNdcToWorld)
+{
+    Dark::Camera2D cam;
+    cam.SetOrthoHeight(16.0f);
+    cam.SetClipPlanes(0.0f, 80.0f);
+    cam.SetAspect(16.0f / 9.0f);
+    // Visible height 1700: |det| of the view-projection is under the old 1e-8 cutoff.
+    cam.SetZoom(16.0f / 1700.0f);
+
+    Matrix4f out;
+    ASSERT_TRUE(cam.GetViewProj().TryInverse(out));
+    const Matrix4f inv = cam.GetViewProj().Inverse();
+    const Matrix4f id{Matrix4f::IDENTITY};
+    EXPECT_FALSE(inv(0, 0) == id(0, 0) && inv(1, 1) == id(1, 1) && inv(3, 3) == id(3, 3) && inv(0, 3) == 0.0f);
+
+    const Dark::Math::Vector2f world(10.0f, 20.0f);
+    const Dark::Math::Vector2f screen = cam.WorldToScreen(world, 1920.0f, 1080.0f);
+    const Dark::Math::Vector2f back   = cam.ScreenToWorld(screen, 1920.0f, 1080.0f);
+    EXPECT_NEAR(back.x, world.x, 0.05f);
+    EXPECT_NEAR(back.y, world.y, 0.05f);
 }
