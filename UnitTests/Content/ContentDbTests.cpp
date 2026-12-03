@@ -278,10 +278,11 @@ TEST(ContentDb, PollWatchesTheMotiveTables)
     writeFile(root / "combat" / "statuses.json", R"({ "statuses": [] })");
     writeFile(root / "ai" / "motives.json", R"({ "applyOutputs": false })");
     writeFile(root / "ai" / "personalities.json", R"({ "archetypes": { "guard": {} } })");
+    writeFile(root / "ai" / "sound-stimuli.json", R"({ "version": 1, "cues": [] })");
     ASSERT_TRUE(loadContentPackagesForTest({ root }, nullptr));
     EXPECT_FALSE(pollContentChanges()) << "nothing changed yet";
 
-    for (const char* file : { "motives.json", "personalities.json" })
+    for (const char* file : { "motives.json", "personalities.json", "sound-stimuli.json" })
     {
         ASSERT_TRUE(loadContentPackagesForTest({ root }, nullptr));
         const auto path = root / "ai" / file;

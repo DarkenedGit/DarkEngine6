@@ -5,6 +5,7 @@
 #include "Content/ContentDb.h"
 #include "Editor/EditorInternals.h"
 #include "Gameplay/Item.h"
+#include "Play/CharacterAudio.h"
 #include "Editor/EditorObject.h"
 #include "Scene/Building.h"
 #include "Media/MovieCue.h"
@@ -537,6 +538,7 @@ void EditorApp::handleEditorCommands(float dt)
                 reloadItemCatalog();
                 Combat::reloadStatusCatalog();
                 AI::reloadMotiveTables();
+                reloadCueStimuli();
                 remountAssetRoots();
                 network().setContentHash(contentSetHash());
                 DE_LOG_INFO("Editor: content reloaded");

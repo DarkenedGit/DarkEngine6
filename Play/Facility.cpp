@@ -153,7 +153,26 @@ namespace Dark
 
         void publishBlocks(FacilityState& state, const FacilityHost& host, const std::vector<EntityID>& shutIds, const std::vector<Math::AABox3f>& shutBoxes)
         {
-            const bool same = shutIds == state.shutIds && host.cubes == state.solidsSource && host.cubeCount == state.solidsSourceCount;
+            // Pointer + count alone miss a cube that is edited in place; compare the cached
+            // solids copy (first cubeCount boxes) when a shut door forced that copy.
+            bool cubesSame = host.cubes == state.solidsSource && host.cubeCount == state.solidsSourceCount;
+            if (cubesSame && !state.shutIds.empty() && host.cubes && host.cubeCount > 0
+                && static_cast<int>(state.solids.size()) >= host.cubeCount)
+            {
+                for (int i = 0; i < host.cubeCount; ++i)
+                {
+                    // Vector3f::operator== is a ~0.1-unit tolerance; a gizmo nudge must still miss the cache.
+                    const Math::AABox3f& now  = host.cubes[i];
+                    const Math::AABox3f& kept = state.solids[static_cast<size_t>(i)];
+                    if (now.Min.x != kept.Min.x || now.Min.y != kept.Min.y || now.Min.z != kept.Min.z
+                        || now.Max.x != kept.Max.x || now.Max.y != kept.Max.y || now.Max.z != kept.Max.z)
+                    {
+                        cubesSame = false;
+                        break;
+                    }
+                }
+            }
+            const bool same = shutIds == state.shutIds && cubesSame;
             if (!same)
             {
                 state.shutIds            = shutIds;

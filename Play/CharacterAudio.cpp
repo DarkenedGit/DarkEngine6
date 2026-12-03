@@ -345,7 +345,10 @@ namespace Dark
 
     Audio::SoundStimulus stimulusForCue(CueOwner owner, const char* name)
     {
-        refreshCueStimuli();
+        // After the first load, further lookups use the cached table. reloadCueStimuli()
+        // (Editor content poll) is the path that re-stats the file.
+        if (!g_cues.manual && !g_cues.haveStamp)
+            refreshCueStimuli();
         return lookupCue(owner, name);
     }
 

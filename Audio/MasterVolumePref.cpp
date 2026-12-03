@@ -1,13 +1,18 @@
 #include "Audio/MasterVolumePref.h"
 
+#include "Core/AtomicFile.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 
 #include "third_party/nlohmann/json.hpp"
 
+#include <cfloat>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <string>
 
 namespace Dark
 {
@@ -36,6 +41,12 @@ namespace Dark
             return volume;
         }
 
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+        }
+
     } // namespace
 
     float loadMasterVolume(float fallback)
@@ -51,10 +62,13 @@ namespace Dark
         const nlohmann::json root = nlohmann::json::parse(text.str(), nullptr, false);
         if (root.is_discarded() || !root.is_object())
             return clampVolume(fallback);
-        const auto it = root.find("masterVolume");
-        if (it == root.end() || !it->is_number())
+        double number = fallback;
+        if (!jsonDoubleOr(root, "masterVolume", number, fallback, "settings", nullptr))
             return clampVolume(fallback);
-        return clampVolume(it->get<float>());
+        // A finite double outside the float range must not be narrowed; use the fallback.
+        if (!std::isfinite(number) || number < -static_cast<double>(FLT_MAX) || number > static_cast<double>(FLT_MAX))
+            return clampVolume(fallback);
+        return clampVolume(static_cast<float>(number));
     }
 
     bool saveMasterVolume(float volume)
@@ -62,21 +76,28 @@ namespace Dark
         const std::filesystem::path path = settingsPath();
         if (path.empty())
             return false;
-        std::error_code ec;
-        std::filesystem::create_directories(path.parent_path(), ec);
-        if (ec)
+        nlohmann::json root = nlohmann::json::object();
         {
-            DE_LOG_WARN(LogCategory::Audio, "Settings: could not create {}", path.parent_path().string());
+            std::ifstream in(path, std::ios::binary);
+            if (in)
+            {
+                std::ostringstream text;
+                text << in.rdbuf();
+                nlohmann::json parsed = nlohmann::json::parse(text.str(), nullptr, false);
+                if (!parsed.is_discarded() && parsed.is_object())
+                    root = std::move(parsed);
+            }
+        }
+        root["masterVolume"] = clampVolume(volume);
+        const std::string bytes = root.dump(2) + "\n";
+        std::string       error;
+        const AtomicWriteResult result = writeFileAtomic(path, bytes, &error);
+        if (result != AtomicWriteResult::Ok)
+        {
+            DE_LOG_WARN(LogCategory::Audio, "Settings: could not write '{}': {}", pathUtf8(path), error);
             return false;
         }
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        if (!out)
-        {
-            DE_LOG_WARN(LogCategory::Audio, "Settings: could not write {}", path.string());
-            return false;
-        }
-        out << "{\n  \"masterVolume\": " << clampVolume(volume) << "\n}\n";
-        return static_cast<bool>(out);
+        return true;
     }
 
 } // namespace Dark

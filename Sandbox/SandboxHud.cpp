@@ -172,8 +172,9 @@ void SandboxHud::drawMainMenu()
         savedVolume = app().audio().masterVolume();
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && std::fabs(app().audio().masterVolume() - savedVolume) > 0.0001f)
     {
-        if (Dark::saveMasterVolume(app().audio().masterVolume()))
-            savedVolume = app().audio().masterVolume();
+        // A failed write is remembered as this value so the menu does not retry every frame.
+        (void)Dark::saveMasterVolume(app().audio().masterVolume());
+        savedVolume = app().audio().masterVolume();
     }
 }
 

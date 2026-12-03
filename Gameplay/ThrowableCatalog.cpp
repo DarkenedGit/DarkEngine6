@@ -1,6 +1,7 @@
 #include "Gameplay/ThrowableCatalog.h"
 
 #include "Content/ContentDb.h"
+#include "Core/ConfinedPath.h"
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
 
@@ -115,6 +116,20 @@ namespace Dark
             return true;
         }
 
+        // Model and impact sound are content-relative; a rooted or .. path is rejected.
+        bool requireConfinedRelative(const json& obj, const char* key, const std::string& id, const char* label, std::string& out)
+        {
+            if (!requireText(obj, key, id, label, out))
+                return false;
+            std::filesystem::path rel;
+            if (!pathFromUtf8(out, rel) || !isPlainRelativePath(rel))
+            {
+                DE_LOG_ERROR(LogCategory::Core, "ThrowableCatalog: entry '{}' has a {} that is not a confined relative path", id, label);
+                return false;
+            }
+            return true;
+        }
+
         const json* parseRoot(std::string_view jsonText, json& root)
         {
             if (jsonText.empty() || jsonText.size() > kMaxJsonBytes)
@@ -165,11 +180,11 @@ namespace Dark
                 return false;
             if (!requirePositive(item, "throwDistance", def.id, "throw distance", def.throwDistance))
                 return false;
-            if (!requireText(item, "impactSound", def.id, "impact sound", def.impactSound))
+            if (!requireConfinedRelative(item, "impactSound", def.id, "impact sound", def.impactSound))
                 return false;
             if (!requirePositive(item, "callDistance", def.id, "call distance", def.callDistance))
                 return false;
-            if (!requireText(item, "model", def.id, "model", def.model))
+            if (!requireConfinedRelative(item, "model", def.id, "model", def.model))
                 return false;
             return true;
         }
