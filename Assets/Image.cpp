@@ -27,8 +27,8 @@ namespace Dark
             return true;
         }
 
-        // CoUninitialize only when this call was the one that initialized the apartment (S_OK).
-        // S_FALSE means it was already initialized; RPC_E_CHANGED_MODE is a hard failure.
+        // Every successful CoInitializeEx, including S_FALSE, takes a ref and must be
+        // matched with CoUninitialize. RPC_E_CHANGED_MODE and other failures do not.
         struct ComInit
         {
             bool uninit = false;
@@ -37,9 +37,8 @@ namespace Dark
             ComInit()
             {
                 const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-                if (hr == S_OK)
-                    uninit = true;
-                ok = SUCCEEDED(hr);
+                uninit = SUCCEEDED(hr);
+                ok     = uninit;
                 if (!ok)
                     DE_LOG_ERROR("Image: CoInitializeEx failed (HRESULT 0x{:08X})", static_cast<unsigned>(hr));
             }
@@ -49,6 +48,11 @@ namespace Dark
                 if (uninit)
                     CoUninitialize();
             }
+
+            ComInit(const ComInit&)            = delete;
+            ComInit& operator=(const ComInit&) = delete;
+            ComInit(ComInit&&)                 = delete;
+            ComInit& operator=(ComInit&&)      = delete;
 
             explicit operator bool() const { return ok; }
         };

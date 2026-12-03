@@ -10,13 +10,10 @@
 #include "Render/Texture2D.h"
 #include "Assets/Image.h"
 #include "Render/BrdfLutCache.h"
-#include "Core/ContentRoots.h"
 #include "Core/Window.h"
 #include "Core/Log.h"
 
-#include <cstdio>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <vector>
 #include <wchar.h>
