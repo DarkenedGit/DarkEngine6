@@ -133,6 +133,13 @@ namespace Dark
     constexpr uint8_t  kNetDisconnectTimeout = 1;
     constexpr uint32_t kNetMaxReplicated     = 32;
     constexpr uint32_t kNetInterpDelayTicks  = 2;
+    // Snap the client render clock when it is more than this many ticks from
+    // latestRecvTick - kNetInterpDelayTicks. Smaller errors are eased.
+    constexpr float    kNetInterpSnapTicks   = 3.0f;
+    // Per-frame gain toward the target when inside the snap window. Kept small so
+    // the clock still advances almost one tick in a 1/kNetTickHz interval when the
+    // target is unchanged (a 50 ms snapshot gap at 20 Hz).
+    constexpr float    kNetInterpEase        = 0.1f;
     constexpr float    kNetPawnMaxSpeed       = 20.0f;
     constexpr float    kNetBeaconIntervalSec  = 1.0f;
     constexpr float    kNetSessionAgeOutSec   = 3.0f;

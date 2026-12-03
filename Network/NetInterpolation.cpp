@@ -9,6 +9,37 @@
 
 namespace Dark
 {
+
+    void NetworkSystem::resetRenderClock()
+    {
+        m_renderTick    = 0.0;
+        m_hasRenderTick = false;
+    }
+
+    void NetworkSystem::advanceRenderClock(float dt)
+    {
+        if (m_role != NetRole::Client || !m_hasRecvTick)
+            return;
+
+        const double target = static_cast<double>(m_latestRecvTick) - static_cast<double>(kNetInterpDelayTicks);
+        if (!m_hasRenderTick)
+        {
+            m_renderTick    = target;
+            m_hasRenderTick = true;
+            return;
+        }
+
+        if (dt > 0.f)
+            m_renderTick += static_cast<double>(dt) * static_cast<double>(kNetTickHz);
+
+        const double err = target - m_renderTick;
+        const double lim = static_cast<double>(kNetInterpSnapTicks);
+        if (err > lim || err < -lim)
+            m_renderTick = target;
+        else
+            m_renderTick += err * static_cast<double>(kNetInterpEase);
+    }
+
     void NetworkSystem::pushInterpSlot(NetId id, uint32_t tick, float px, float py, float pz, float qw, float qx, float qy, float qz)
     {
         InterpTrack& tr = m_interp[id];
@@ -49,7 +80,7 @@ namespace Dark
         }
     }
 
-    bool NetworkSystem::sampleInterp(const InterpTrack& tr, uint32_t latestRecv, InterpPose& out) const
+    bool NetworkSystem::sampleInterp(const InterpTrack& tr, double renderTick, InterpPose& out) const
     {
         if (tr.count == 0)
             return false;
@@ -66,15 +97,19 @@ namespace Dark
                 latest = &tr.slots[i];
         }
 
-        const int32_t     delay = static_cast<int32_t>(kNetInterpDelayTicks);
+        // Slot ticks as doubles relative to latestRecv, so wrap uses the same int32 rule as seq.
+        const auto slotTime = [this](uint32_t tick) -> double {
+            return static_cast<double>(m_latestRecvTick) + static_cast<double>(static_cast<int32_t>(tick - m_latestRecvTick));
+        };
+
         const InterpPose* older = nullptr;
         const InterpPose* newer = nullptr;
-        int32_t           olderDelta = 0;
-        int32_t           newerDelta = 0;
+        double            olderDelta = 0.0;
+        double            newerDelta = 0.0;
         for (uint8_t i = 0; i < tr.count; ++i)
         {
-            const int32_t d = static_cast<int32_t>(latestRecv - tr.slots[i].tick);
-            if (d >= delay)
+            const double d = renderTick - slotTime(tr.slots[i].tick);
+            if (d >= 0.0)
             {
                 if (!older || d < olderDelta)
                 {
@@ -82,12 +117,12 @@ namespace Dark
                     olderDelta = d;
                 }
             }
-            if (d <= delay)
+            if (d <= 0.0)
             {
-                if (!newer || d > newerDelta)
+                if (!newer || -d < newerDelta)
                 {
                     newer      = &tr.slots[i];
-                    newerDelta = d;
+                    newerDelta = -d;
                 }
             }
         }
@@ -103,14 +138,14 @@ namespace Dark
             return true;
         }
 
-        const int32_t span = static_cast<int32_t>(newer->tick - older->tick);
-        if (span <= 0)
+        const double span = slotTime(newer->tick) - slotTime(older->tick);
+        if (span <= 0.0)
         {
             out = *older;
             return true;
         }
 
-        float t = static_cast<float>(olderDelta - delay) / static_cast<float>(span);
+        float t = static_cast<float>(olderDelta / span);
         if (t < 0.f)
             t = 0.f;
         if (t > 1.f)
@@ -157,7 +192,7 @@ namespace Dark
                 continue;
 
             InterpPose pose{};
-            if (!sampleInterp(it->second, m_latestRecvTick, pose))
+            if (!sampleInterp(it->second, m_renderTick, pose))
                 continue;
             xf->position = Math::Vector3f(pose.px, pose.py, pose.pz);
             xf->rotation = Math::Quaternion(pose.qw, pose.qx, pose.qy, pose.qz);

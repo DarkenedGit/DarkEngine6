@@ -160,6 +160,7 @@ namespace Dark
         m_playerId         = UUID{ 0ull };
         m_latestRecvTick   = 0;
         m_hasRecvTick      = false;
+        resetRenderClock();
         if (previous == NetRole::Client)
             destroyRemoteReplicas();
         else if (previous == NetRole::Host)

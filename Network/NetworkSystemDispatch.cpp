@@ -481,7 +481,10 @@ namespace Dark
 
         // Writeback after onUpdate so local pawn motion is not overwritten this frame.
         if (m_role == NetRole::Client)
+        {
+            advanceRenderClock(dt);
             writeInterp(world);
+        }
 
         m_netAccum += dt;
         const float interval = 1.f / kNetTickHz;

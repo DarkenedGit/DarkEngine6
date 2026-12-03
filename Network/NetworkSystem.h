@@ -79,6 +79,10 @@ namespace Dark
         float   rttMs(ClientId id) const;
         Address boundAddress() const;
 
+        // Fractional tick the client samples at. Valid after the first snapshot of a session.
+        double renderTick() const { return m_renderTick; }
+        bool   hasRenderTick() const { return m_hasRenderTick; }
+
         uint64_t packetsIn() const { return m_packetsIn; }
         uint64_t packetsOut() const { return m_packetsOut; }
         uint64_t bytesIn() const { return m_bytesIn; }
@@ -197,8 +201,10 @@ namespace Dark
         void applySnapshot(World& world, const uint8_t* payload, uint32_t size);
         void applyPawnState(World& world, Peer& peer, const uint8_t* payload, uint32_t size);
         void writeInterp(World& world);
+        void advanceRenderClock(float dt);
+        void resetRenderClock();
         void pushInterpSlot(NetId id, uint32_t tick, float px, float py, float pz, float qw, float qx, float qy, float qz);
-        bool sampleInterp(const InterpTrack& tr, uint32_t latestRecv, InterpPose& out) const;
+        bool sampleInterp(const InterpTrack& tr, double renderTick, InterpPose& out) const;
         void rememberPawnPose(NetId id, float px, float py, float pz);
         void teardownEntity(World& world, Entity e, NetId id, bool queueDespawn);
 
@@ -258,6 +264,9 @@ namespace Dark
         std::unordered_map<NetId, PawnAccepted> m_pawnLast;
         uint32_t                             m_latestRecvTick = 0;
         bool                                 m_hasRecvTick    = false;
+        // Playback tick: latestRecvTick - delay, advanced by dt * kNetTickHz each flush.
+        double                               m_renderTick     = 0.0;
+        bool                                 m_hasRenderTick  = false;
 
         float    m_now               = 0.f;
         float    m_joinTimeoutAccum  = 0.f;
