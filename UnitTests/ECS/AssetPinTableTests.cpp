@@ -74,6 +74,32 @@ TEST(AssetPinTable, NullAndMissingAreNoOps)
     EXPECT_TRUE(pins.get(999999) == nullptr);
 }
 
+TEST(AssetPinTable, PinMissingIdIsBalanced)
+{
+    AssetManager  assets;
+    AssetPinTable pins;
+    const AssetID missing = 999999;
+    pins.pin(assets, missing);
+    EXPECT_TRUE(pins.get(missing) == nullptr);
+    pins.unpin(missing);
+    EXPECT_TRUE(pins.get(missing) == nullptr);
+    pins.unpin(missing); // unknown path once the placeholder is gone
+    EXPECT_TRUE(pins.get(missing) == nullptr);
+
+    // First allocID is 1. A placeholder pin of that id is filled when the asset is registered.
+    pins.pin(assets, 1);
+    EXPECT_TRUE(pins.get(1) == nullptr);
+    const AssetID id = internSolid(assets, 4, 5, 6);
+    ASSERT_EQ(id, 1u);
+    pins.pin(assets, id);
+    EXPECT_TRUE(pins.get(id) != nullptr);
+    pins.unpin(id);
+    pins.unpin(id);
+    EXPECT_TRUE(pins.get(id) == nullptr);
+    assets.collectGarbage();
+    EXPECT_TRUE(assets.get(id) == nullptr);
+}
+
 TEST(EntityPins, SetMeshComponentReplaceDoesNotLeak)
 {
     AssetManager assets;

@@ -23,11 +23,11 @@ namespace Dark
             return;
         AssetRef<Asset> asset = assets.get(id);
         if (!asset)
-        {
             DE_LOG_ERROR("AssetPinTable: pin missing id={}", id);
-            return;
-        }
-        pin(std::move(asset));
+        Entry& e = m_entries[id];
+        if (!e.asset && asset)
+            e.asset = std::move(asset);
+        ++e.count;
     }
 
     void AssetPinTable::unpin(AssetID id)
@@ -38,7 +38,6 @@ namespace Dark
         if (it == m_entries.end())
         {
             DE_LOG_ERROR("AssetPinTable: unpin unknown id={}", id);
-            DE_ASSERT(false);
             return;
         }
         --it->second.count;

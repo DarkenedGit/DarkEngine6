@@ -2,6 +2,7 @@
 
 #include "Core/Log.h"
 
+#include <cfloat>
 #include <cmath>
 
 namespace Dark
@@ -115,6 +116,12 @@ namespace Dark
         {
             out = fallback;
             return false;
+        }
+        // Casting a finite double outside float's range is undefined (e.g. 1e300).
+        if (number < -static_cast<double>(FLT_MAX) || number > static_cast<double>(FLT_MAX))
+        {
+            out = fallback;
+            return rejectType(where, key, object[key], "a number in float range", error);
         }
         out = static_cast<float>(number);
         return true;

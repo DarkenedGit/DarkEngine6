@@ -33,8 +33,15 @@ namespace Dark
         }
     } // namespace
 
-    UUID::UUID() : m_id(nextId())
-    {}
+    UUID::UUID()
+    {
+        uint64_t value = 0;
+        if (!secureRandomBytes(&value, sizeof(value)) || value == 0)
+            value = nextId();
+        if (value == 0)
+            value = 1;
+        m_id = value;
+    }
 
     UUID::UUID(uint64_t id) : m_id(id)
     {}

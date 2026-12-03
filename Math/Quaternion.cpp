@@ -99,6 +99,9 @@ namespace Dark::Math
 
 	Quaternion Quaternion::FromAxisAngle(const Vector3f& axis, float radians)
 	{
+		const float lenSq = axis.x * axis.x + axis.y * axis.y + axis.z * axis.z;
+		if (!(lenSq > 0.0f) || !std::isfinite(lenSq))
+			return IDENTITY;
 		Vector3f n = axis;
 		n.Normalize();
 		float half = radians * 0.5f;
