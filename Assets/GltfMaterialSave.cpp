@@ -2,6 +2,7 @@
 #include "Assets/Image.h"
 #include "Assets/Material.h"
 #include "Assets/Model.h"
+#include "Core/AtomicFile.h"
 #include "Core/Log.h"
 
 #include "third_party/nlohmann/json.hpp"
@@ -10,6 +11,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -195,18 +197,16 @@ bool readAllBytes(const std::filesystem::path& path, std::vector<uint8_t>& out, 
     return static_cast<bool>(in) || len == 0;
 }
 
+// The model file is replaced through a temp file, so a failed or interrupted write leaves the original intact.
 bool writeAllBytes(const std::filesystem::path& path, const uint8_t* data, size_t len, std::string* errorOut)
 {
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out)
-    {
-        if (errorOut)
-            *errorOut = "failed to write " + path.string();
-        return false;
-    }
-    if (len > 0)
-        out.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(len));
-    return static_cast<bool>(out);
+    std::string reason;
+    const std::string_view bytes(reinterpret_cast<const char*>(data), len);
+    if (writeFileAtomic(path, bytes, &reason) == AtomicWriteResult::Ok)
+        return true;
+    if (errorOut)
+        *errorOut = "failed to write " + path.string() + (reason.empty() ? std::string() : ": " + reason);
+    return false;
 }
 
 bool iequalsExt(const std::filesystem::path& path, const char* ext)
@@ -265,7 +265,7 @@ bool saveGltfMaterials(const std::filesystem::path& path, const Model& model, st
         }
         const uint32_t jsonLen = readU32(bytes.data() + 12);
         const uint32_t jsonType = readU32(bytes.data() + 16);
-        if (jsonType != kGlbJsonChunk || bytes.size() < 20u + jsonLen)
+        if (jsonType != kGlbJsonChunk || bytes.size() < uint64_t{ 20 } + jsonLen)
         {
             if (errorOut)
                 *errorOut = "GLB JSON chunk missing";
@@ -287,7 +287,16 @@ bool saveGltfMaterials(const std::filesystem::path& path, const Model& model, st
         if (bytes.size() > binOffset)
             binTail.assign(bytes.begin() + static_cast<std::ptrdiff_t>(binOffset), bytes.end());
 
-        std::vector<uint8_t> out(20 + newJson.size() + binTail.size());
+        // GLB lengths are 32-bit fields.
+        const uint64_t outBytes = uint64_t{ 20 } + newJson.size() + binTail.size();
+        if (outBytes > UINT32_MAX)
+        {
+            if (errorOut)
+                *errorOut = "GLB is larger than 4 GiB";
+            return false;
+        }
+
+        std::vector<uint8_t> out(static_cast<size_t>(outBytes));
         writeU32(out.data() + 0, kGlbMagic);
         writeU32(out.data() + 4, 2);
         writeU32(out.data() + 8, static_cast<uint32_t>(out.size()));

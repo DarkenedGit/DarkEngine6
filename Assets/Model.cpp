@@ -70,10 +70,10 @@ namespace Dark
                 key = ImageCache::fileKey(blob.file);
                 img = assets.loadImageFile(blob.file);
             }
-            else if (!blob.bytes.empty())
+            else if (blob.hasBytes())
             {
                 key = ImageCache::gltfKey(pathKey, blob.imageIndex);
-                img = assets.loadMemoryImage(key, blob.bytes.data(), blob.bytes.size());
+                img = assets.loadMemoryImage(key, blob.bytes->data(), blob.bytes->size());
             }
             if (!img || !img->valid())
                 return {};

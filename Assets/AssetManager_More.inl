@@ -4,11 +4,11 @@
             return {};
         if (AssetRef<Image> existing = tryGetInterned<Image>(key, InternLookup::KeepStale))
             return existing;
-        std::vector<uint8_t> copy(static_cast<const uint8_t*>(bytes), static_cast<const uint8_t*>(bytes) + byteCount);
+        // decodeOnce runs the factory before it returns, so the caller's buffer outlives the decode.
         AssetRef<Image> decoded = m_images.decodeOnce(key,
-                                                      [copy]() -> AssetRef<Image> {
+                                                      [bytes, byteCount]() -> AssetRef<Image> {
                                                           auto img = std::make_shared<Image>();
-                                                          if (!img->createFromMemory(copy.data(), copy.size()))
+                                                          if (!img->createFromMemory(bytes, byteCount))
                                                               return {};
                                                           return img;
                                                       });

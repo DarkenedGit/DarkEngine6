@@ -322,3 +322,63 @@ TEST(GltfMaterialSave, ModelWithoutMaterialsFails)
     EXPECT_FALSE(patchGltfMaterialsJson(R"({"asset":{"version":"2.0"}})", model, patched, &err));
     EXPECT_FALSE(err.empty());
 }
+
+TEST(GltfMaterialSave, FailedWriteLeavesTheSourceModelIntact)
+{
+    const auto src = findContentFile("models/unit_cube.gltf");
+    ASSERT_FALSE(src.empty());
+
+    const auto dest = std::filesystem::temp_directory_path() / "darkengine6_mat_save_atomic.gltf";
+    auto       temp = dest;
+    temp += ".tmp";
+    std::error_code ec;
+    std::filesystem::remove_all(temp, ec);
+    std::filesystem::copy_file(src, dest, std::filesystem::copy_options::overwrite_existing, ec);
+    ASSERT_FALSE(ec);
+
+    AssetManager assets;
+    auto         model = std::make_shared<Model>();
+    ASSERT_TRUE(model->createFromFile(assets, dest));
+    ASSERT_NE(model->partAt(0), nullptr);
+    model->partAt(0)->material->setBaseColor(0.2f, 0.4f, 0.6f, 1.0f);
+
+    // A directory in the way of the temp file makes the write fail before anything replaces the model.
+    const std::string before = readText(dest);
+    ASSERT_TRUE(std::filesystem::create_directory(temp, ec));
+    std::string err;
+    EXPECT_FALSE(saveGltfMaterials(dest, *model, &err));
+    EXPECT_FALSE(err.empty());
+    EXPECT_EQ(readText(dest), before);
+
+    std::filesystem::remove_all(temp, ec);
+    ASSERT_TRUE(saveGltfMaterials(dest, *model, &err)) << err;
+    EXPECT_NE(readText(dest), before);
+    EXPECT_FALSE(std::filesystem::exists(temp, ec));
+
+    std::filesystem::remove(dest, ec);
+}
+
+TEST(GltfMaterialSave, GlbJsonChunkLengthPastTheFileIsRejected)
+{
+    const auto dest = std::filesystem::temp_directory_path() / "darkengine6_mat_save_badlen.glb";
+    // Header, then a JSON chunk header whose length wraps 20 + length in 32 bits.
+    const uint8_t bytes[] = {
+        'g', 'l', 'T', 'F', 2, 0, 0, 0, 28, 0, 0, 0,
+        0xF8, 0xFF, 0xFF, 0xFF, 'J', 'S', 'O', 'N',
+        '{', '}', ' ', ' ',
+    };
+    {
+        std::ofstream out(dest, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(bytes), sizeof(bytes));
+    }
+
+    AssetManager assets;
+    Model        model;
+    ASSERT_TRUE(makeIndexedModel(assets, model));
+    std::string err;
+    EXPECT_FALSE(saveGltfMaterials(dest, model, &err));
+    EXPECT_EQ(err, "GLB JSON chunk missing");
+
+    std::error_code ec;
+    std::filesystem::remove(dest, ec);
+}
