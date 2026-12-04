@@ -177,6 +177,23 @@ template <typename Pred> bool waitUntil(Pred&& pred, int timeoutMs = 2000)
     return true;
 }
 
+// enqueue returns false once shutdown has set m_stopping. Each accepted probe
+// waits a millisecond so the stopper can take the mutex before the 64-job IO cap
+// fills. A full queue is not treated as stopping.
+bool waitUntilIoEnqueueRejected(JobSystem& jobs)
+{
+    int extra = 0;
+    return waitUntil([&] {
+        if (extra >= 32)
+            return false;
+        if (!jobs.enqueue(makeDesc("probe", JobLane::Io, okJob, nullptr)))
+            return true;
+        ++extra;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return false;
+    });
+}
+
 float msSince(std::chrono::steady_clock::time_point start)
 {
     return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -522,14 +539,14 @@ TEST(JobSystem, RenderQueueCapIs8)
 
 namespace
 {
-    struct HeldGate
+    struct HeldPayload
     {
-        Gate gate;
+        Gate* gate = nullptr;
     };
 
     JobStatus heldGateJob(void* user)
     {
-        static_cast<HeldGate*>(user)->gate.wait();
+        static_cast<HeldPayload*>(user)->gate->wait();
         return JobStatus::Ok;
     }
 } // namespace
@@ -547,9 +564,10 @@ TEST(JobSystem, ShutdownDropsQueuedIoJobs)
     ASSERT_TRUE(jobs.enqueue(makeDesc("queued", JobLane::Io, okJob, &ran)));
 
     std::thread stopper([&] { jobs.shutdown(); });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const bool stopping = waitUntilIoEnqueueRejected(jobs);
     gate.open();
     stopper.join();
+    ASSERT_TRUE(stopping);
     EXPECT_EQ(ran.load(), 0);
 }
 
@@ -558,45 +576,51 @@ TEST(JobSystem, KeepAliveHoldsObjectUntilJobReturns)
     JobSystem jobs;
     jobs.start();
 
-    auto                  held = std::make_shared<HeldGate>();
-    std::weak_ptr<HeldGate> weak = held;
-    JobDesc               desc = makeDesc("held", JobLane::Io, heldGateJob, held.get());
-    desc.keepAlive             = held;
+    // The gate stays on the stack until after shutdown joins, so notify_all and
+    // ~condition_variable both run on the test thread.
+    Gate                    gate;
+    auto                    held = std::make_shared<HeldPayload>();
+    held->gate                   = &gate;
+    std::weak_ptr<HeldPayload> weak = held;
+    JobDesc                 desc = makeDesc("held", JobLane::Io, heldGateJob, held.get());
+    desc.keepAlive               = held;
     ASSERT_TRUE(jobs.enqueue(desc));
-    ASSERT_TRUE(waitUntil([&] { return held->gate.popped.load() >= 1; }));
+    ASSERT_TRUE(waitUntil([&] { return gate.popped.load() >= 1; }));
 
     // The caller lets go while the job is still inside fn.
-    HeldGate* raw = held.get();
     desc.keepAlive.reset();
     held.reset();
     EXPECT_FALSE(weak.expired());
 
-    raw->gate.open();
+    gate.open();
     EXPECT_TRUE(waitUntil([&] { return weak.expired(); }));
     jobs.shutdown();
 }
 
 TEST(JobSystem, ShutdownReleasesKeepAliveOfDroppedJob)
 {
-    JobSystem jobs;
-    Gate      gate;
+    JobSystem        jobs;
+    Gate             gate;
+    std::atomic<int> ran{0};
     jobs.start();
     ASSERT_TRUE(jobs.enqueue(makeDesc("blocked-a", JobLane::Io, gateJob, &gate)));
     ASSERT_TRUE(jobs.enqueue(makeDesc("blocked-b", JobLane::Io, gateJob, &gate)));
     ASSERT_TRUE(waitUntil([&] { return gate.popped.load() >= 2; }));
 
-    auto                    payload = std::make_shared<int>(0);
-    std::weak_ptr<int>      weak    = payload;
-    JobDesc                 desc    = makeDesc("queued", JobLane::Io, okJob, nullptr);
-    desc.keepAlive                  = payload;
+    auto               payload = std::make_shared<int>(0);
+    std::weak_ptr<int> weak    = payload;
+    JobDesc            desc    = makeDesc("queued", JobLane::Io, okJob, &ran);
+    desc.keepAlive             = payload;
     ASSERT_TRUE(jobs.enqueue(desc));
     desc.keepAlive.reset();
     payload.reset();
     EXPECT_FALSE(weak.expired());
 
     std::thread stopper([&] { jobs.shutdown(); });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const bool stopping = waitUntilIoEnqueueRejected(jobs);
     gate.open();
     stopper.join();
+    ASSERT_TRUE(stopping);
+    EXPECT_EQ(ran.load(), 0);
     EXPECT_TRUE(weak.expired());
 }
