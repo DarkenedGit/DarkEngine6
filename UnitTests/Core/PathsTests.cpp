@@ -1,56 +1,19 @@
 #include <gtest/gtest.h>
 
 #include "Core/Paths.h"
+#include "EnvRestore.h"
 
-#include <cstdlib>
 #include <filesystem>
 #include <string>
 
 #if defined(_WIN32)
-#include <stdlib.h>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
 #endif
 
 using Dark::userDataDirectory;
-
-namespace
-{
-    void setEnv(const char* name, const char* value)
-    {
-#ifdef _WIN32
-        _putenv_s(name, value);
-#else
-        if (value == nullptr || value[0] == '\0')
-            unsetenv(name);
-        else
-            setenv(name, value, 1);
-#endif
-    }
-
-    struct EnvRestore
-    {
-        std::string name;
-        std::string oldValue;
-        bool        had = false;
-
-        explicit EnvRestore(const char* varName) : name(varName)
-        {
-            char*  env = nullptr;
-            size_t len = 0;
-            if (_dupenv_s(&env, &len, varName) == 0 && env)
-            {
-                had      = true;
-                oldValue = env;
-                free(env);
-            }
-        }
-        ~EnvRestore()
-        {
-            setEnv(name.c_str(), had ? oldValue.c_str() : "");
-        }
-        EnvRestore(const EnvRestore&)            = delete;
-        EnvRestore& operator=(const EnvRestore&) = delete;
-    };
-} // namespace
 
 TEST(UserDataDirectory, AppendsProductFolderToLocalAppData)
 {
@@ -75,3 +38,25 @@ TEST(UserDataDirectory, KeepsValueLongerThanMaxPath)
     setEnv("LOCALAPPDATA", longDir.c_str());
     EXPECT_EQ(userDataDirectory(), std::filesystem::path(longDir) / "DarkEngine6");
 }
+
+#if defined(_WIN32)
+TEST(UserDataDirectory, RestoreKeepsWideLocalAppData)
+{
+    EnvRestore process("LOCALAPPDATA");
+    const std::wstring original = L"C:\\Users\\\u30C6\u30B9\u30C8\\AppData\\Local";
+    ASSERT_TRUE(SetEnvironmentVariableW(L"LOCALAPPDATA", original.c_str()));
+    {
+        EnvRestore restore("LOCALAPPDATA");
+        setEnv("LOCALAPPDATA", "C:/tmp/local");
+        EXPECT_EQ(userDataDirectory(), std::filesystem::path("C:/tmp/local") / "DarkEngine6");
+    }
+
+    std::wstring buf(1024, L'\0');
+    SetLastError(0);
+    const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf.data(), static_cast<DWORD>(buf.size()));
+    ASSERT_NE(n, 0u);
+    ASSERT_LT(n, buf.size());
+    buf.resize(n);
+    EXPECT_EQ(buf, original);
+}
+#endif

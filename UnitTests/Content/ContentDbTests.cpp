@@ -1,6 +1,7 @@
 #include "Content/ContentDb.h"
 #include "Content/ContentId.h"
 #include "Core/Paths.h"
+#include "EnvRestore.h"
 #include "Gameplay/Item.h"
 
 #include <gtest/gtest.h>
@@ -33,43 +34,6 @@ namespace
         ASSERT_TRUE(static_cast<bool>(out));
         out << text;
     }
-
-    void setEnv(const char* name, const char* value)
-    {
-#ifdef _WIN32
-        _putenv_s(name, value);
-#else
-        if (value == nullptr || value[0] == '\0')
-            unsetenv(name);
-        else
-            setenv(name, value, 1);
-#endif
-    }
-
-    struct EnvRestore
-    {
-        std::string name;
-        std::string oldValue;
-        bool        had = false;
-
-        explicit EnvRestore(const char* varName) : name(varName)
-        {
-            char*  env = nullptr;
-            size_t len = 0;
-            if (_dupenv_s(&env, &len, varName) == 0 && env)
-            {
-                had      = true;
-                oldValue = env;
-                free(env);
-            }
-        }
-        ~EnvRestore()
-        {
-            setEnv(name.c_str(), had ? oldValue.c_str() : "");
-        }
-        EnvRestore(const EnvRestore&)            = delete;
-        EnvRestore& operator=(const EnvRestore&) = delete;
-    };
 
 } // namespace
 
