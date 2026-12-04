@@ -183,18 +183,15 @@ bool EchoPipeline::ensureTargets(Renderer& renderer)
         m_snap = targets->registerTarget(kSnapshotName, colorTargetDesc(DXGI_FORMAT_R16G16_FLOAT, Rg::TargetSize::OutputFloor, kSnapshotDivisor, D3D12_RESOURCE_STATE_RENDER_TARGET, zero4));
     }
     if (!m_copy.id.valid())
-        m_copy = targets->registerTarget(kBeautyCopyName, copyTargetDesc(DXGI_FORMAT_R16G16B16A16_FLOAT, D3D12_RESOURCE_STATE_COMMON));
+        m_copy = targets->registerTarget(kHdrName, colorTargetDesc(DXGI_FORMAT_R16G16B16A16_FLOAT, Rg::TargetSize::OutputFloor, 1, D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr));
     return m_snap.id.valid() && m_copy.id.valid();
 }
 
-ID3D12Resource* EchoPipeline::beautyCopy(Renderer& renderer)
+Rg::TextureHandle EchoPipeline::importHdr(Rg::RenderGraph& g, Renderer& renderer)
 {
-    return ensureTargets(renderer) ? m_targets->resource(m_copy.id) : nullptr;
-}
-
-D3D12_CPU_DESCRIPTOR_HANDLE EchoPipeline::beautyCopySrv(Renderer& renderer)
-{
-    return ensureTargets(renderer) ? m_targets->srv(m_copy.id) : D3D12_CPU_DESCRIPTOR_HANDLE{};
+    if (!ensureTargets(renderer))
+        return {};
+    return importTracked(g, kHdrName, m_targets->resource(m_copy.id), textureViews(m_targets->srv(m_copy.id), m_targets->rtv(m_copy.id)));
 }
 
 Rg::TextureHandle EchoPipeline::importSnapshot(Rg::RenderGraph& g, Renderer& renderer)
@@ -214,14 +211,14 @@ EchoSnapshotPass EchoPipeline::declareSnapshot(Rg::PassBuilder& pb, Rg::TextureH
     return d;
 }
 
-EchoCompositePass EchoPipeline::declareComposite(Rg::PassBuilder& pb, Rg::TextureHandle snapshot, Rg::TextureHandle depth, Rg::TextureHandle copy, Rg::TextureHandle hdr)
+EchoCompositePass EchoPipeline::declareComposite(Rg::PassBuilder& pb, Rg::TextureHandle snapshot, Rg::TextureHandle depth, Rg::TextureHandle beauty, Rg::TextureHandle target)
 {
     pb.scope("Echo Composite", kEchoProfileColor);
     EchoCompositePass d;
     d.snapshot = pb.read(snapshot, Rg::Use::PixelSrv);
     d.depth    = pb.read(depth, Rg::Use::PixelSrv);
-    d.copy     = pb.read(copy, Rg::Use::PixelSrv);
-    d.hdr      = pb.readWrite(hdr, Rg::Use::RenderTarget);
+    d.beauty   = pb.read(beauty, Rg::Use::PixelSrv);
+    d.hdr      = pb.write(target, Rg::Use::RenderTarget);
     return d;
 }
 
@@ -268,26 +265,30 @@ bool EchoPipeline::drawSnapshot(Rg::PassContext& c, const EchoSnapshotPass& d, c
     return true;
 }
 
-void EchoPipeline::drawComposite(Rg::PassContext& c, const EchoCompositePass& d, const Renderer& renderer, const EchoCompositeFrame& frame) const
+bool EchoPipeline::drawComposite(Rg::PassContext& c, const EchoCompositePass& d, const Renderer& renderer, const EchoCompositeFrame& frame) const
 {
     ID3D12GraphicsCommandList* const cmd = c.cmd();
-    if (!cmd || !m_compositePso || !m_compositeRoot || !hasSnapshot())
-        return;
-    const D3D12_GPU_DESCRIPTOR_HANDLE table = rgSrvTable(c, { d.snapshot, d.depth, d.copy });
+    if (!cmd || !m_compositePso || !m_compositeRoot)
+        return false;
+    const D3D12_GPU_DESCRIPTOR_HANDLE table = rgSrvTable(c, { d.snapshot, d.depth, d.beauty });
     if (table.ptr == 0 || rgRtv(c, d.hdr).ptr == 0)
-        return;
+        return false;
+    // Pass-through: strength 0 and a zero chirp matrix (clip.w == 0 skips the snapshot taps, which
+    // may be uninitialized) leave lerp(beauty, 0, 0) == beauty.
+    const bool live = hasSnapshot() && frame.strength > 0.0f;
     bindHdr(c, renderer, d.hdr);
 
     const float fullW = static_cast<float>(Math::Max(renderer.width(), 1u));
     const float fullH = static_cast<float>(Math::Max(renderer.height(), 1u));
     float constants[kViewConstantCount]{};
     std::memcpy(constants, frame.currInvViewProj, sizeof(float) * 16);
-    std::memcpy(constants + 16, frame.chirpViewProj, sizeof(float) * 16);
+    if (live)
+        std::memcpy(constants + 16, frame.chirpViewProj, sizeof(float) * 16);
     constants[32] = frame.chirpCamera[0];
     constants[33] = frame.chirpCamera[1];
     constants[34] = frame.chirpCamera[2];
     constants[35] = frame.radius;
-    constants[36] = frame.strength;
+    constants[36] = live ? frame.strength : 0.0f;
     constants[37] = fullW;
     constants[38] = fullH;
     constants[39] = kRangeTolerance;
@@ -302,6 +303,7 @@ void EchoPipeline::drawComposite(Rg::PassContext& c, const EchoCompositePass& d,
     cmd->SetGraphicsRootDescriptorTable(kRootSrv, table);
     cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     cmd->DrawInstanced(3, 1, 0, 0);
+    return true;
 }
 
 } // namespace Dark

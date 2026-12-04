@@ -1436,6 +1436,7 @@ namespace
         bool                     camoAdded = false, translucentAdded = false, overlaysAdded = false, particlesAdded = false;
         bool                     transientUnderwaterCopy = false; // the copy is created by the copy pass
         bool                     transientCamouflageCopy = false; // likewise for Camouflage
+        bool                     pingPongUnderwater      = false; // the fog writes a second HDR target, no copy
 
         bool run(bool capture, bool underwater = false, bool camouflage = false)
         {
@@ -1584,6 +1585,14 @@ namespace
                                           ran.push_back("Underwater");
                                           under = d;
                                       };
+                                      if (pingPongUnderwater)
+                                      {
+                                          HdrTransientCopy target;
+                                          target.name        = "DE.Underwater.Hdr";
+                                          target.desc.format = kRgba;
+                                          underAdded         = addUnderwaterPingPongPass(fb, target, drawExec);
+                                          return;
+                                      }
                                       if (transientUnderwaterCopy)
                                       {
                                           HdrTransientCopy transient;
@@ -1869,6 +1878,54 @@ TEST(FrameFeatures, UnderwaterCopyAsATransientIsCreatedByTheCopyPassAndDiscarded
     ASSERT_EQ(dstDraw.size(), 1u);
     EXPECT_EQ(dstDraw[0].before.layout, Rg::Layout::CopyDest);
     EXPECT_EQ(dstDraw[0].after.layout, Rg::Layout::ShaderResource);
+}
+
+TEST(FrameFeatures, UnderwaterPingPongWritesASecondHdrWithNoCopy)
+{
+    DeclaredHdrDrawFrame f;
+    f.pingPongUnderwater = true;
+    ASSERT_TRUE(f.run(true, true));
+    EXPECT_TRUE(f.host.features.orderOk());
+    ASSERT_TRUE(f.underAdded);
+    EXPECT_FALSE(f.hasPass("Underwater.Copy"));
+    EXPECT_LT(f.at("Underwater"), f.at("Post"));
+    // The fog samples the HDR version the passes before it left, and writes a different resource.
+    EXPECT_EQ(f.under.copy.index, f.clouds.hdr.index);
+    EXPECT_NE(f.under.hdr.index, f.under.copy.index);
+    EXPECT_EQ(f.under.sceneColor, f.captured);
+    const uint16_t target = f.host.graph.findResource("DE.Underwater.Hdr");
+    ASSERT_NE(target, Rg::kInvalidIndex);
+    EXPECT_EQ(f.under.hdr.index, target);
+    const Rg::ResourceInfo info = f.host.graph.resourceInfo(target);
+    EXPECT_EQ(info.lifetime, Rg::Lifetime::Transient);
+    // No copy anywhere: HDR goes RenderTarget -> ShaderResource for the fog, the target is a discard into RenderTarget.
+    for (const Rg::BarrierRec& b : f.host.graph.barriers())
+    {
+        EXPECT_NE(b.after.layout, Rg::Layout::CopySource) << f.host.graph.passName(b.pass);
+        EXPECT_NE(b.after.layout, Rg::Layout::CopyDest) << f.host.graph.passName(b.pass);
+    }
+    const std::vector<Rg::BarrierRec> hdrRead = f.into("Hdr", "Underwater");
+    ASSERT_EQ(hdrRead.size(), 1u);
+    EXPECT_EQ(hdrRead[0].after.layout, Rg::Layout::ShaderResource);
+    const std::vector<Rg::BarrierRec> dst = f.into("DE.Underwater.Hdr", "Underwater");
+    ASSERT_EQ(dst.size(), 1u);
+    EXPECT_EQ(dst[0].before.layout, Rg::Layout::Undefined);
+    EXPECT_EQ(dst[0].after.layout, Rg::Layout::RenderTarget);
+    EXPECT_TRUE(dst[0].discard);
+    // Post reads the second target, not the HDR the fog sampled.
+    const std::string post = f.accesses("Post");
+    EXPECT_FALSE(accessOf(post, target).empty()) << post;
+    EXPECT_TRUE(accessOf(post, f.host.graph.findResource("Hdr")).empty()) << post;
+}
+
+TEST(FrameFeatures, UnderwaterPingPongTargetIsAbsentWithoutTheUnderwaterView)
+{
+    // Core passes still run on HDR with no second target.
+    DeclaredHdrDrawFrame f;
+    f.pingPongUnderwater = true;
+    ASSERT_TRUE(f.run(true, false));
+    EXPECT_EQ(f.host.graph.findResource("DE.Underwater.Hdr"), Rg::kInvalidIndex);
+    EXPECT_LT(f.at("Particles"), f.at("Post"));
 }
 
 TEST(FrameFeatures, CamouflageCopyAsATransientIsCreatedByTheCopyPassAndDiscarded)

@@ -226,6 +226,52 @@ namespace Dark
         return addHdrCopyPassesImpl(b, copyName, drawName, copy, nullptr, uses, std::forward<CopyExec>(copyExec), std::forward<Exec>(exec));
     }
 
+    // HDR ping-pong: one pass samples HDR (`copy` in the targets) and writes a second HDR target
+    // (`hdr`), which becomes HDR for every pass after it, so no full-resolution copy is made.
+    // `target` is a graph transient the pass creates; `name` must outlive the frame (a literal).
+    // `exec` must write every pixel of `hdr` before anything else draws into it, including on
+    // frames where its effect contributes nothing. Returns false (and adds nothing) without HDR or
+    // depth; the caller then keeps its fallback so the frame still renders.
+    template <class Exec> bool addHdrPingPongPass(FeatureBuilder& b, const char* name, const HdrTransientCopy& target, const HdrDrawUses& uses, Exec&& exec)
+    {
+        HdrCopyTargets in;
+        in.hdr   = b.handle(RenderResource::Hdr);
+        in.depth = b.handle(RenderResource::Depth);
+        if (uses.sceneColor)
+            in.sceneColor = publishedSceneColor(b);
+        if (uses.shadow)
+            in.shadow = b.handle(RenderResource::Shadow);
+        if (!in.hdr.valid() || !in.depth.valid())
+            return false;
+        HdrDrawUses drawUses   = uses;
+        drawUses.computeDepth  = false;
+        drawUses.computeAttrib = false;
+        HdrCopyTargets out;
+        b.addPass<HdrCopyTargets>(
+            name,
+            [&](Rg::PassBuilder& pb, HdrCopyTargets& d)
+            {
+                d.copy       = pb.read(in.hdr, Rg::Use::PixelSrv);
+                d.depth      = HdrDraw::declareDepth(pb, in.depth, drawUses);
+                d.sceneColor = in.sceneColor.valid() ? pb.read(in.sceneColor, Rg::Use::PixelSrv) : Rg::TextureHandle{};
+                d.shadow     = uses.shadow ? readShadowMap(b, pb, in.shadow) : Rg::TextureHandle{};
+                d.hdr        = pb.write(pb.create(target.name, target.desc), Rg::Use::RenderTarget);
+                out          = d;
+            },
+            std::forward<Exec>(exec));
+        b.set(RenderResource::Hdr, out.hdr);
+        if (drawUses.depthWrite)
+            b.set(RenderResource::Depth, out.depth);
+        return true;
+    }
+
+    // The underwater entry with HDR ping-pong: the fog reads HDR and depth and writes every pixel of
+    // the second target, then the water ceiling draws onto it.
+    template <class Exec> bool addUnderwaterPingPongPass(FeatureBuilder& b, const HdrTransientCopy& target, Exec&& exec)
+    {
+        return addHdrPingPongPass(b, "Underwater", target, waterUses(), std::forward<Exec>(exec));
+    }
+
     // The underwater entry: the fog samples the copy and depth, then the water ceiling draws onto HDR
     // (sampling this frame's capture when there is one, and the shadow map).
     template <class CopyExec, class Exec> bool addUnderwaterPasses(FeatureBuilder& b, Rg::TextureHandle copy, CopyExec&& copyExec, Exec&& exec)

@@ -17,8 +17,8 @@ namespace
     struct EchoFrame
     {
         RenderGraph   g;
-        TextureHandle hdr, depth, attrib, snapshot, copy;
-        uint32_t      snapPass = kNoPass, copyPass = kNoPass, compositePass = kNoPass, gtao = kNoPass, meter = kNoPass;
+        TextureHandle hdr, depth, attrib, snapshot, target, sceneHdr;
+        uint32_t      snapPass = kNoPass, compositePass = kNoPass, gtao = kNoPass, meter = kNoPass;
 
         // `opaqueEcho`: the old Post.Echo shape (one OwnBarriers pass on Hdr and Depth) in place of
         // the declared passes.
@@ -32,7 +32,8 @@ namespace
             depth    = g.importTexture("Depth", absTex(1280, 720, kD32), nullptr, Layout::ShaderResource, Layout::ShaderResource);
             attrib   = g.importTexture("Attrib", absTex(1280, 720, kRgba8), nullptr, Layout::ShaderResource, Layout::ShaderResource);
             snapshot = g.importTexture(EchoPipeline::kSnapshotName, absTex(160, 90, 34), nullptr, Layout::ShaderResource, Layout::Undefined);
-            copy     = g.importTexture(EchoPipeline::kBeautyCopyName, absTex(1280, 720), nullptr, Layout::Common, Layout::Undefined);
+            target   = g.importTexture(EchoPipeline::kHdrName, absTex(1280, 720), nullptr, Layout::RenderTarget, Layout::Undefined);
+            sceneHdr = hdr;
 
             // GTAO (Depth) and the auto-exposure meter (Hdr and Depth, after the echo) on the compute queue.
             gtao = pass(g, "Gtao",
@@ -79,19 +80,12 @@ namespace
                     snap = d.snapshot;
                 },
                 [](PassContext&, const EchoSnapshotPass&) {});
-            snapPass         = g.passCount() - 1;
-            TextureHandle cp = copy;
-            copyPass         = pass(g, "Post.Echo.Copy",
-                                    [&](PassBuilder& b)
-                                    {
-                                b.read(hdr, Use::CopySrc);
-                                cp = b.write(copy, Use::CopyDst);
-                            });
+            snapPass = g.passCount() - 1;
             g.addPass<EchoCompositePass>(
                 "Post.Echo",
                 [&](PassBuilder& pb, EchoCompositePass& d)
                 {
-                    d   = EchoPipeline::declareComposite(pb, snap, depth, cp, hdr);
+                    d   = EchoPipeline::declareComposite(pb, snap, depth, hdr, target);
                     hdr = d.hdr;
                 },
                 [](PassContext&, const EchoCompositePass&) {});
@@ -119,20 +113,42 @@ TEST(EchoDeclared, EchoPassesDeclareEveryResourceTheyTouch)
         EXPECT_FALSE(br.tracked) << f.g.passName(br.pass);
     EXPECT_EQ(f.layoutBefore(f.snapPass, EchoPipeline::kSnapshotName), Layout::RenderTarget);
     EXPECT_EQ(f.layoutBefore(f.compositePass, EchoPipeline::kSnapshotName), Layout::ShaderResource);
-    EXPECT_EQ(f.layoutBefore(f.compositePass, EchoPipeline::kBeautyCopyName), Layout::ShaderResource);
-    EXPECT_EQ(f.layoutBefore(f.compositePass, "Hdr"), Layout::RenderTarget);
+    // Ping-pong: the composite samples HDR and renders into the second target; nothing is copied.
+    EXPECT_EQ(f.layoutBefore(f.compositePass, "Hdr"), Layout::ShaderResource);
+    EXPECT_EQ(f.layoutBefore(f.compositePass, EchoPipeline::kHdrName), Layout::Undefined); // already a render target
+    for (const BarrierRec& br : f.g.barriers())
+    {
+        EXPECT_NE(br.after.layout, Layout::CopySource) << f.g.passName(br.pass);
+        EXPECT_NE(br.after.layout, Layout::CopyDest) << f.g.passName(br.pass);
+    }
     // Depth and Attrib arrive as shader resources and stay there: a read with no barrier of its own.
     EXPECT_EQ(f.layoutBefore(f.snapPass, "Depth"), Layout::Undefined);
     EXPECT_EQ(f.layoutBefore(f.snapPass, "Attrib"), Layout::Undefined);
 }
 
-TEST(EchoDeclared, CompositeRunsAfterTheSnapshotAndTheCopyAndBeforePost)
+TEST(EchoDeclared, CompositeWritesTheSecondHdrThatPostReads)
+{
+    EchoFrame f(false);
+    ASSERT_TRUE(compiles(f.g));
+    EXPECT_EQ(f.g.findPass("Post.Echo.Copy"), kNoPass);
+    // After the composite, HDR is the second target: Post (and the meter) read it, not the scene HDR.
+    EXPECT_EQ(f.hdr.index, f.target.index);
+    EXPECT_NE(f.hdr.index, f.sceneHdr.index);
+    // The composite's render target is moved to a read layout for its readers.
+    const uint16_t r       = f.g.findResource(EchoPipeline::kHdrName);
+    bool           toRead  = false;
+    for (const BarrierRec& br : f.g.barriers())
+        if (br.resource == r && br.before.layout == Layout::RenderTarget && br.after.layout != Layout::RenderTarget)
+            toRead = f.g.passOrder(br.pass) > f.g.passOrder(f.compositePass);
+    EXPECT_TRUE(toRead);
+}
+
+TEST(EchoDeclared, CompositeRunsAfterTheSnapshotAndBeforePost)
 {
     EchoFrame f(false);
     ASSERT_TRUE(compiles(f.g));
     const uint32_t post = f.g.findPass("Post");
     EXPECT_LT(f.g.passOrder(f.snapPass), f.g.passOrder(f.compositePass));
-    EXPECT_LT(f.g.passOrder(f.copyPass), f.g.passOrder(f.compositePass));
     EXPECT_LT(f.g.passOrder(f.compositePass), f.g.passOrder(post));
     EXPECT_FALSE(f.g.passCulled(f.snapPass));
     EXPECT_FALSE(f.g.passCulled(f.compositePass));
@@ -173,12 +189,12 @@ TEST(EchoDeclared, EachEchoPassDeclaresItsDepthRead)
         const TextureHandle depth    = g.importTexture("Depth", absTex(1280, 720, kD32), nullptr, Layout::DepthStencilWrite, Layout::DepthStencilWrite);
         const TextureHandle attrib   = g.importTexture("Attrib", absTex(1280, 720, kRgba8), nullptr, Layout::ShaderResource, Layout::ShaderResource);
         const TextureHandle snapshot = g.importTexture(EchoPipeline::kSnapshotName, absTex(160, 90, 34), nullptr, Layout::ShaderResource, Layout::Undefined);
-        const TextureHandle copy     = g.importTexture(EchoPipeline::kBeautyCopyName, absTex(1280, 720), nullptr, Layout::ShaderResource, Layout::Undefined);
+        const TextureHandle target   = g.importTexture(EchoPipeline::kHdrName, absTex(1280, 720), nullptr, Layout::RenderTarget, Layout::Undefined);
         const TextureHandle hdr      = g.importTexture("Hdr", absTex(1280, 720), nullptr, Layout::RenderTarget, Layout::RenderTarget);
         uint32_t            echo     = kNoPass;
         if (composite)
             g.addPass<EchoCompositePass>(
-                "Post.Echo", [&](PassBuilder& pb, EchoCompositePass& d) { d = EchoPipeline::declareComposite(pb, snapshot, depth, copy, hdr); }, [](PassContext&, const EchoCompositePass&) {});
+                "Post.Echo", [&](PassBuilder& pb, EchoCompositePass& d) { d = EchoPipeline::declareComposite(pb, snapshot, depth, hdr, target); }, [](PassContext&, const EchoCompositePass&) {});
         else
             g.addPass<EchoSnapshotPass>(
                 "Post.Echo.Snapshot", [&](PassBuilder& pb, EchoSnapshotPass& d) { d = EchoPipeline::declareSnapshot(pb, attrib, depth, snapshot); }, [](PassContext&, const EchoSnapshotPass&) {});

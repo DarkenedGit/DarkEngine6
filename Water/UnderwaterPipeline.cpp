@@ -112,7 +112,8 @@ namespace Dark
 
     void UnderwaterPipeline::draw(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE table, const UnderwaterFrame& frame) const
     {
-        if (!cmd || !m_pso || table.ptr == 0 || !(frame.amount > 0.0f))
+        // Every pixel is written at any amount (0 passes HDR through): the target may have no other writer.
+        if (!cmd || !m_pso || table.ptr == 0)
             return;
         const GpuScope scope(cmd, "Underwater", ProfileColor::Underwater);
         float constants[kConstantCount]{};
