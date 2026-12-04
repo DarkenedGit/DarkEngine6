@@ -641,26 +641,12 @@ namespace Dark
             }
         }
 
-        std::filesystem::path localAppData()
-        {
-            char*  env = nullptr;
-            size_t len = 0;
-            if (_dupenv_s(&env, &len, "LOCALAPPDATA") != 0 || !env || env[0] == '\0')
-            {
-                free(env);
-                return {};
-            }
-            std::filesystem::path path(env);
-            free(env);
-            return path;
-        }
-
         std::vector<std::string> enabledFromModsJson()
         {
             std::vector<std::filesystem::path> candidates;
-            const std::filesystem::path        local = localAppData();
+            const std::filesystem::path        local = userDataDirectory();
             if (!local.empty())
-                candidates.push_back(local / "DarkEngine6" / "mods.json");
+                candidates.push_back(local / "mods.json");
             if (gModSearch.nearby)
             {
                 const std::filesystem::path exe = executableDirectory();
@@ -803,10 +789,10 @@ namespace Dark
                 out.push_back(core);
             }
 
-            const std::filesystem::path local = localAppData();
+            const std::filesystem::path local = userDataDirectory();
             const std::filesystem::path exe   = executableDirectory();
             if (!local.empty())
-                addModFolders(out, local / "DarkEngine6" / "mods");
+                addModFolders(out, local / "mods");
             addModFolders(out, exe / "mods");
             if (gModSearch.nearby)
             {

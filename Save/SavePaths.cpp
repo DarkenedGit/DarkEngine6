@@ -37,20 +37,15 @@ namespace Dark::Save
 
         std::filesystem::path localAppDataSaves()
         {
-            PWSTR                   known = nullptr;
-            std::filesystem::path   dir;
+            const std::filesystem::path user = userDataDirectory();
+            if (!user.empty())
+                return user / "Saves";
+            // LOCALAPPDATA unset: ask the shell for the known folder.
+            PWSTR known = nullptr;
+            std::filesystem::path dir;
             if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &known)) && known)
-            {
                 dir = std::filesystem::path(known) / "DarkEngine6" / "Saves";
-                CoTaskMemFree(known);
-            }
-            if (dir.empty())
-            {
-                wchar_t buf[MAX_PATH]{};
-                const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH);
-                if (n > 0 && n < MAX_PATH)
-                    dir = std::filesystem::path(buf) / "DarkEngine6" / "Saves";
-            }
+            CoTaskMemFree(known);
             return dir;
         }
 

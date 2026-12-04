@@ -1,6 +1,7 @@
 #include "Content/ContentDb.h"
 #include "Content/ContentId.h"
 #include "Core/Paths.h"
+#include "EnvRestore.h"
 #include "Gameplay/Item.h"
 
 #include <gtest/gtest.h>
@@ -33,43 +34,6 @@ namespace
         ASSERT_TRUE(static_cast<bool>(out));
         out << text;
     }
-
-    void setEnv(const char* name, const char* value)
-    {
-#ifdef _WIN32
-        _putenv_s(name, value);
-#else
-        if (value == nullptr || value[0] == '\0')
-            unsetenv(name);
-        else
-            setenv(name, value, 1);
-#endif
-    }
-
-    struct EnvRestore
-    {
-        std::string name;
-        std::string oldValue;
-        bool        had = false;
-
-        explicit EnvRestore(const char* varName) : name(varName)
-        {
-            char*  env = nullptr;
-            size_t len = 0;
-            if (_dupenv_s(&env, &len, varName) == 0 && env)
-            {
-                had      = true;
-                oldValue = env;
-                free(env);
-            }
-        }
-        ~EnvRestore()
-        {
-            setEnv(name.c_str(), had ? oldValue.c_str() : "");
-        }
-        EnvRestore(const EnvRestore&)            = delete;
-        EnvRestore& operator=(const EnvRestore&) = delete;
-    };
 
 } // namespace
 
@@ -553,4 +517,23 @@ TEST(ContentDb, DefaultScanIncludesExeModsNotCwdMods)
     const std::vector<ContentPackage> nearby = discoverContentPackagesForTest();
     EXPECT_TRUE(hasId(nearby, "de6_exe_shipped"));
     EXPECT_TRUE(hasId(nearby, "de6_cwd_only"));
+}
+
+TEST(ContentDb, DefaultScanIncludesUserDataMods)
+{
+    const std::filesystem::path home = tempRoot("de6_modscan_home");
+    writeFile(home / "DarkEngine6" / "mods" / "de6_user_mod" / "package.json",
+              R"({ "id": "de6_user_mod", "version": "1.0.0", "engine": ">=6.0" })");
+
+    EnvRestore local("LOCALAPPDATA");
+    setEnv("LOCALAPPDATA", home.string().c_str());
+    setContentModSearch({});
+
+    bool found = false;
+    for (const ContentPackage& package : discoverContentPackagesForTest())
+        found = found || package.id == "de6_user_mod";
+    EXPECT_TRUE(found);
+
+    std::error_code ec;
+    std::filesystem::remove_all(home, ec);
 }
