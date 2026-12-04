@@ -5,8 +5,10 @@
 namespace Dark
 {
 
-    bool GpuMaterial::pack(ID3D12Device* device, const Texture2D& albedo, const Texture2D& normal, const Texture2D& orm, const Texture2D& emissive, const Texture2D& uv)
+    bool GpuMaterial::pack(ID3D12Device* device, const Texture2D& albedo, const Texture2D& normal, const Texture2D& orm, const Texture2D& emissive, const Texture2D& uv, Renderer* retire)
     {
+        if (!retirePackedHeap(m_heap, retire))
+            return false;
         m_heap = PackedSrvHeap{};
         m_heap.shadowSlot = kShadowSlot;
         m_heap.srvCount   = kSrvCount;
@@ -25,7 +27,7 @@ namespace Dark
         src[kEmissiveSlot] = emissive.cpuHandle();
         src[kUvSlot]       = uv.cpuHandle();
         // Shadow is the last slot, filled later by copyShadow.
-        if (!packFromCpuHandles(device, m_heap, src, kSrvCount))
+        if (!packFromCpuHandles(device, m_heap, src, kSrvCount, retire))
             return false;
         m_heap.shadowSlot = kShadowSlot;
         return true;

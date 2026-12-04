@@ -7,6 +7,7 @@
 namespace Dark
 {
 
+    class Renderer;
     using Microsoft::WRL::ComPtr;
 
     // Shader-visible CBV_SRV_UAV heap packed from FLAG_NONE CPU sources.
@@ -22,7 +23,12 @@ namespace Dark
         D3D12_CPU_DESCRIPTOR_HANDLE  splatCpu{};
     };
 
-    bool packFromCpuHandles(ID3D12Device* device, PackedSrvHeap& out, const D3D12_CPU_DESCRIPTOR_HANDLE* src, UINT count);
+    // A live heap may still be bound by a command list in flight: it goes to retire->deferRelease.
+    // With no retire, a live heap is left alone and the call fails. Then heap and gpu are empty.
+    bool retirePackedHeap(PackedSrvHeap& heap, Renderer* retire);
+
+    // Replaces out.heap through retirePackedHeap, then packs src into a new shader-visible heap.
+    bool packFromCpuHandles(ID3D12Device* device, PackedSrvHeap& out, const D3D12_CPU_DESCRIPTOR_HANDLE* src, UINT count, Renderer* retire);
     void copyShadow(ID3D12Device* device, PackedSrvHeap& heap, D3D12_CPU_DESCRIPTOR_HANDLE shadowCpu);
     void copySplat(ID3D12Device* device, PackedSrvHeap& heap, D3D12_CPU_DESCRIPTOR_HANDLE splatCpu);
 

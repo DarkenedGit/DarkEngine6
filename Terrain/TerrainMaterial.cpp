@@ -150,6 +150,8 @@ namespace Dark
     bool TerrainMaterial::packSrvHeap(Renderer& renderer)
     {
         unbindCache();
+        if (!retirePackedHeap(m_heap, &renderer))
+            return false;
         m_heap = PackedSrvHeap{};
         for (int i = 0; i < Terrain::kMaxTerrainLayers; ++i)
             m_albedoSrv[i] = nullptr;
@@ -196,7 +198,7 @@ namespace Dark
         src[kSplatSlot] = m_splat.cpuHandle();
         // Slot 13 (shadow) filled by GpuResourceCache::setShadowSrv.
         std::memcpy(m_packedSrc, src, sizeof(m_packedSrc));
-        if (!packFromCpuHandles(device, m_heap, src, TerrainPipeline::kSrvCount))
+        if (!packFromCpuHandles(device, m_heap, src, TerrainPipeline::kSrvCount, &renderer))
             return false;
         m_heap.shadowSlot = kShadowSlot;
         m_heap.splatSlot  = kSplatSlot;
@@ -219,8 +221,9 @@ namespace Dark
         return true;
     }
 
-    bool TerrainMaterial::packTileHeap(ID3D12Device* device, PackedSrvHeap& out, D3D12_CPU_DESCRIPTOR_HANDLE splatCpu) const
+    bool TerrainMaterial::packTileHeap(Renderer* renderer, PackedSrvHeap& out, D3D12_CPU_DESCRIPTOR_HANDLE splatCpu) const
     {
+        ID3D12Device* device = renderer ? renderer->device() : nullptr;
         out.shadowSlot = kShadowSlot;
         out.splatSlot  = kSplatSlot;
         out.srvCount   = kSrvCount;
@@ -232,7 +235,7 @@ namespace Dark
 
         if (device && haveTemplate)
         {
-            if (!packFromCpuHandles(device, out, src, kSrvCount))
+            if (!packFromCpuHandles(device, out, src, kSrvCount, renderer))
                 return false;
             out.shadowSlot = kShadowSlot;
             out.splatSlot  = kSplatSlot;

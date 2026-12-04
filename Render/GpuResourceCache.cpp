@@ -272,7 +272,7 @@ namespace Dark
             packed  = created.get();
         }
 
-        if (!packed->pack(m_renderer->device(), *albedoTex, *normalTex, *ormTex, *emisTex, *uvTex))
+        if (!packed->pack(m_renderer->device(), *albedoTex, *normalTex, *ormTex, *emisTex, *uvTex, m_renderer))
             return false;
         packed->setPackedMapIds(albedoId, normalId, ormId, emisId, uvId);
 

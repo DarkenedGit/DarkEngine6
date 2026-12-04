@@ -24,7 +24,8 @@ namespace Dark
         static constexpr UINT kMapSrvCount  = 5; // G-buffer table (maps + UV, no shadow)
         static constexpr UINT kSrvCount     = 6; // forward table
 
-        bool pack(ID3D12Device* device, const Texture2D& albedo, const Texture2D& normal, const Texture2D& orm, const Texture2D& emissive, const Texture2D& uv);
+        // A live heap is retired through retire (see retirePackedHeap); with no retire, re-packing fails.
+        bool pack(ID3D12Device* device, const Texture2D& albedo, const Texture2D& normal, const Texture2D& orm, const Texture2D& emissive, const Texture2D& uv, Renderer* retire);
         void bind(ID3D12GraphicsCommandList* cmd, UINT albedoSrvRootIndex) const;
         void setShadowSrv(ID3D12Device* device, D3D12_CPU_DESCRIPTOR_HANDLE shadowCpu);
 

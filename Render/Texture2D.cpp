@@ -335,6 +335,12 @@ namespace Dark
 
     bool Texture2D::createUavTyped(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format)
     {
+        // No renderer to defer the old objects to: a live texture is never replaced here.
+        if (m_resource || m_srvHeap || m_cpuSrvHeap)
+        {
+            DE_LOG_ERROR(LogCategory::Render, "Texture2D::createUavTyped: texture already holds GPU objects; create into a new Texture2D");
+            return false;
+        }
         m_resource.Reset();
         m_cpuSrvHeap.Reset();
         m_srvHeap.Reset();

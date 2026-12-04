@@ -64,6 +64,7 @@ namespace Dark
 
         // Bake-only UAV+SRV. ALLOW_UNORDERED_ACCESS on this resource only — not a flag on createFromRaw.
         // Empty (no CPU upload). Initial state UNORDERED_ACCESS. Null device / zero size → false.
+        // Only into an empty Texture2D: one that already holds GPU objects → false, untouched.
         bool createUavR32Float(ID3D12Device* device, uint32_t width, uint32_t height);
         bool createUavRgba32Float(ID3D12Device* device, uint32_t width, uint32_t height);
 
