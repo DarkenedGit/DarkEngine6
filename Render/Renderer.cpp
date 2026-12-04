@@ -5,6 +5,7 @@
 #include "Render/GraphTargets.h"
 #include "Render/GpuResourceCache.h"
 #include "Render/IblBake.h"
+#include "Render/MipGenerator.h"
 #include "Render/Profile.h"
 #include "Render/SceneBuffers.h"
 #include "Render/Texture2D.h"
@@ -166,6 +167,7 @@ namespace Dark
             m_gpuResources->clear();
             m_gpuResources.reset();
         }
+        m_mipGen.reset();
         // GPU is idle: release the scene targets, then every graph target and the D3D12MA allocator.
         m_sceneBuffers.reset();
         if (m_targets)
@@ -401,6 +403,13 @@ namespace Dark
         updateViewport();
 
         m_gpuResources = std::make_unique<GpuResourceCache>(*this);
+        {
+            auto mipGen = std::make_unique<MipGenerator>();
+            if (mipGen->init(m_device.Get()))
+                m_mipGen = std::move(mipGen);
+            else
+                DE_LOG_WARN(LogCategory::Render, "GPU mip generation unavailable; textures use CPU mip chains");
+        }
         if (!profileTimersInit(m_device.Get(), m_commandQueue.Get()))
             DE_LOG_WARN(LogCategory::Render, "GPU timestamp queries unavailable; profiler GPU times stay empty");
         else if (asyncComputeReady())
@@ -1184,6 +1193,43 @@ namespace Dark
             *queued = true;
         deferRelease(alloc.Get());
         deferRelease(list.Get());
+        return true;
+    }
+
+    bool Renderer::gpuMipGenReady() const
+    {
+        return m_mipGen && m_mipGen->ready();
+    }
+
+    bool Renderer::typedUavStoreSupported(DXGI_FORMAT viewFormat)
+    {
+        return m_mipGen && m_device && m_mipGen->typedUavStoreSupported(m_device.Get(), viewFormat);
+    }
+
+    bool Renderer::generateTextureMips(ID3D12Resource* texture, DXGI_FORMAT viewFormat, MipFilter filter, uint32_t width, uint32_t height)
+    {
+        if (!m_mipGen || !m_device || !m_commandQueue || !texture)
+            return false;
+        const std::vector<MipGenStep> steps = planMipGen(width, height, filter);
+        if (steps.empty())
+            return false;
+
+        ComPtr<ID3D12CommandAllocator>    alloc;
+        ComPtr<ID3D12GraphicsCommandList> list;
+        if (!checkHr(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc)), "CreateCommandAllocator (mip gen)")
+            || !checkHr(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.Get(), nullptr, IID_PPV_ARGS(&list)), "CreateCommandList (mip gen)"))
+            return false;
+
+        ComPtr<ID3D12DescriptorHeap> heap;
+        if (!m_mipGen->record(m_device.Get(), list.Get(), texture, viewFormat, mipGenKernel(filter), steps, heap))
+            return false;
+        if (!checkHr(list->Close(), "Close mip gen list"))
+            return false;
+        ID3D12CommandList* lists[] = { list.Get() };
+        m_commandQueue->ExecuteCommandLists(1, lists);
+        deferRelease(alloc.Get());
+        deferRelease(list.Get());
+        deferRelease(heap.Get());
         return true;
     }
 

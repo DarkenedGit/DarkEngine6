@@ -92,6 +92,11 @@ LocalLightVolume.hlsl VSMain vs
 LocalLightVolume.hlsl VSFullscreen vs
 LocalLightVolume.hlsl PSMain ps
 
+MipGen.hlsl CSMain cs
+MipGen.hlsl CSMain cs MIP_FLOAT=1
+MipGen.hlsl CSMain cs MIP_NORMAL=1
+MipGen.hlsl CSMain cs MIP_SRGB=1
+
 MotionBlur.hlsl VSMain vs
 MotionBlur.hlsl PSMain ps
 
