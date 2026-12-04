@@ -8,6 +8,7 @@
 #include "Media/MoviePresentMath.h"
 #include "Media/MovieFrameTexture.h"
 #include "Media/MoviePresentPipeline.h"
+#include "Media/MovieSource.h"
 #include "Render/Renderer.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -19,6 +20,7 @@
 #include <Windows.h>
 
 #include <chrono>
+#include <deque>
 #include <filesystem>
 #include <utility>
 
@@ -901,8 +903,8 @@ namespace Dark
             if (fence)
                 fence->AddRef();
             m_decodeFence = fence;
-            m_hardware    = info.hardware;
-            m_queue.with([&](QueueState& q) { q.hasAudio = info.hasAudio; });
+            m_hardware           = info.hardware;
+            // runOpen already published hasAudio. After the ack, only the decode thread changes it.
             m_flip180            = info.flip180;
             m_width              = info.width;
             m_height             = info.height;

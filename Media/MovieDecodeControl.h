@@ -15,6 +15,7 @@
 namespace Dark
 {
 
+    struct MovieDecodeControlTestAccess;
     class MovieFrameQueue;
 
     // Commands from the present side to the decode worker, and what the worker reports back:
@@ -25,6 +26,8 @@ namespace Dark
     // with this lock released.
     class MovieDecodeControl
     {
+        friend struct MovieDecodeControlTestAccess;
+
     public:
         static constexpr size_t   kCommandCap = 8;
         static constexpr uint32_t kSurfaces   = 3;

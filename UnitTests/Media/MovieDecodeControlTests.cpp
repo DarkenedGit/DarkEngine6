@@ -10,6 +10,14 @@
 
 using namespace Dark;
 
+struct Dark::MovieDecodeControlTestAccess
+{
+    static bool dropReaderFlag(const MovieDecodeControl& control)
+    {
+        return control.m_dropReader.load(std::memory_order_acquire);
+    }
+};
+
 namespace
 {
 
@@ -169,17 +177,25 @@ TEST(MovieDecodeControl, OpenHandshakeReleasesTheWorker)
 {
     Rig rig;
     rig.control.startOpen(openCmd(3));
+    std::atomic<bool> entered{ false };
     std::atomic<bool> acked{ false };
     std::thread       worker([&] {
         MovieDecodeControl::OpenResult posted;
-        posted.status   = MovieStatus::Ok;
-        posted.videos   = 3;
-        posted.audioSec = 0.08;
+        posted.status     = MovieStatus::Ok;
+        posted.videos     = 3;
+        posted.audioSec   = 0.08;
         posted.info.width = 64;
         ASSERT_TRUE(rig.control.publishOpen(3, posted));
+        entered = true;
         rig.control.waitOpenAck(3);
         acked = true;
     });
+    const auto deadline = std::chrono::steady_clock::now() + kLong;
+    while (!entered && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    ASSERT_TRUE(entered);
+    // Still inside waitOpenAck until this thread takes the result.
+    EXPECT_FALSE(acked);
     MovieDecodeControl::OpenResult result;
     EXPECT_EQ(rig.control.waitOpen(3, kLong, result), MovieDecodeControl::OpenWait::Posted);
     worker.join();
@@ -198,8 +214,10 @@ TEST(MovieDecodeControl, DropReaderStopsTheGenerationOnce)
     rig.control.dropReader();
     EXPECT_TRUE(rig.control.stopped(1));
     EXPECT_FALSE(rig.control.live(1));
+    EXPECT_TRUE(MovieDecodeControlTestAccess::dropReaderFlag(rig.control));
     EXPECT_TRUE(rig.control.takeAbandon(1));
-    // Cleared by takeAbandon. The next open starts clean.
+    // Cleared by takeAbandon, before the next open.
+    EXPECT_FALSE(MovieDecodeControlTestAccess::dropReaderFlag(rig.control));
     rig.control.startOpen(openCmd(2));
     EXPECT_FALSE(rig.control.stopped(2));
     EXPECT_FALSE(rig.control.takeAbandon(2));
