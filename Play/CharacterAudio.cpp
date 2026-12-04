@@ -13,8 +13,6 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <string>
 #include <vector>
 
@@ -241,17 +239,8 @@ namespace Dark
 
         bool readCueFile(const std::filesystem::path& path, std::string& text, std::string* error)
         {
-            namespace fs = std::filesystem;
-
-            std::error_code ec;
-            const auto      sz = fs::file_size(path, ec);
-            if (ec || sz == 0 || sz > kMaxJsonBytes)
+            if (readTextFileCapped(path, kMaxJsonBytes, text) != TextFileStatus::Ok || text.empty())
                 return failCue(error, "unreadable or oversized '" + path.string() + "'");
-
-            std::ifstream in(path, std::ios::binary);
-            if (!in)
-                return failCue(error, "failed to open '" + path.string() + "'");
-            text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
             return true;
         }
 

@@ -3,7 +3,9 @@
 #include "Core/Log.h"
 
 #include <cfloat>
+#include <algorithm>
 #include <cmath>
+#include <fstream>
 
 namespace Dark
 {
@@ -125,6 +127,46 @@ namespace Dark
         }
         out = static_cast<float>(number);
         return true;
+    }
+
+    TextFileStatus readTextFileCapped(const std::filesystem::path& path, uint64_t maxBytes, std::string& out)
+    {
+        out.clear();
+        std::error_code ec;
+        if (path.empty() || !std::filesystem::is_regular_file(path, ec) || ec)
+            return TextFileStatus::NotAFile;
+        const uint64_t size = std::filesystem::file_size(path, ec);
+        if (ec)
+            return TextFileStatus::ReadFailed;
+        if (size > maxBytes)
+            return TextFileStatus::TooLarge;
+
+        std::ifstream in(path, std::ios::binary);
+        if (!in)
+            return TextFileStatus::ReadFailed;
+
+        // Stop one byte past the cap so a file that grew since file_size() is still rejected.
+        char buffer[4096];
+        for (;;)
+        {
+            const uint64_t room = maxBytes + 1 - out.size();
+            in.read(buffer, static_cast<std::streamsize>(std::min<uint64_t>(sizeof(buffer), room)));
+            const std::streamsize got = in.gcount();
+            out.append(buffer, static_cast<size_t>(got));
+            if (out.size() > maxBytes)
+            {
+                out.clear();
+                return TextFileStatus::TooLarge;
+            }
+            if (!in)
+                break;
+        }
+        if (in.bad())
+        {
+            out.clear();
+            return TextFileStatus::ReadFailed;
+        }
+        return TextFileStatus::Ok;
     }
 
 } // namespace Dark

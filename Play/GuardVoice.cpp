@@ -15,9 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
-#include <fstream>
 #include <memory>
-#include <sstream>
 
 namespace Dark
 {
@@ -166,26 +164,22 @@ namespace Dark
 
     bool loadGuardBarks(const std::filesystem::path& path, GuardBarks& out, std::string* error)
     {
-        std::error_code ec;
-        if (path.empty() || !std::filesystem::is_regular_file(path, ec) || ec)
+        std::string text;
+        switch (readTextFileCapped(path, kMaxBarkBytes, text))
         {
+        case TextFileStatus::Ok:
+            return parseGuardBarks(text, out, error);
+        case TextFileStatus::NotAFile:
             if (error)
                 *error = "file not found: " + path.string();
             return false;
+        case TextFileStatus::TooLarge:
+        case TextFileStatus::ReadFailed:
+            break;
         }
-        const uintmax_t size = std::filesystem::file_size(path, ec);
-        if (ec || size > kMaxBarkBytes)
-        {
-            if (error)
-                *error = "unreadable or too large: " + path.string();
-            return false;
-        }
-        std::ifstream in(path, std::ios::binary);
-        if (!in)
-            return false;
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        return parseGuardBarks(ss.str(), out, error);
+        if (error)
+            *error = "unreadable or too large: " + path.string();
+        return false;
     }
 
     void GuardVoice::start(GuardBarks barks)

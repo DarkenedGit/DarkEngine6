@@ -1,6 +1,7 @@
 #include "AI/Motive.h"
 
 #include "Core/ContentRoots.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
 
@@ -8,8 +9,6 @@
 
 #include <cmath>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 
 namespace Dark::AI
 {
@@ -287,22 +286,11 @@ namespace Dark::AI
 
         bool readTextFile(const std::filesystem::path& path, std::string& text)
         {
-            std::error_code ec;
-            const auto      size = std::filesystem::file_size(path, ec);
-            if (ec || size == 0 || size > kMaxJsonBytes)
+            if (readTextFileCapped(path, kMaxJsonBytes, text) != TextFileStatus::Ok || text.empty())
             {
                 DE_LOG_ERROR(LogCategory::AI, "Motive: unreadable '{}'", path.string());
                 return false;
             }
-            std::ifstream in(path, std::ios::binary);
-            if (!in)
-            {
-                DE_LOG_ERROR(LogCategory::AI, "Motive: failed to open '{}'", path.string());
-                return false;
-            }
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            text = ss.str();
             return true;
         }
 
