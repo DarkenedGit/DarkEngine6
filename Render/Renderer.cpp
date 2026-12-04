@@ -614,10 +614,12 @@ namespace Dark
 
         // m_frameIndex was advanced in moveToNextFrame(), which already waited until
         // this slot's prior GPU work finished. Safe to reset its allocator now.
-        if (!checkHr(m_commandAllocators[m_frameIndex]->Reset(), "CommandAllocator Reset"))
+        if (!checkHr(m_commandAllocators[m_frameIndex]->Reset(), "CommandAllocator Reset")
+            || !checkHr(m_commandList->Reset(m_commandAllocators[m_frameIndex].Get(), nullptr), "CommandList Reset"))
+        {
+            logDeviceRemoved("beginFrame");
             return false;
-        if (!checkHr(m_commandList->Reset(m_commandAllocators[m_frameIndex].Get(), nullptr), "CommandList Reset"))
-            return false;
+        }
 
         m_commandList->RSSetViewports(1, &m_viewport);
         m_commandList->RSSetScissorRects(1, &m_scissor);
@@ -761,6 +763,7 @@ namespace Dark
         if (!checkHr(m_commandList->Close(), "CommandList Close"))
         {
             m_shadowListRecorded = false;
+            logDeviceRemoved("endFrame");
             return false;
         }
 
@@ -988,6 +991,7 @@ namespace Dark
         if (!checkHr(m_commandQueue->Signal(m_fence.Get(), currentFenceValue), "Queue Signal"))
         {
             m_gpuUnreachable = true;
+            logDeviceRemoved("frame Signal");
             return false;
         }
         m_lastGraphicsSignal = currentFenceValue;
@@ -1005,6 +1009,7 @@ namespace Dark
             if (!waitFenceSignaled(m_fence.Get(), m_fenceValues[m_frameIndex], m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "SetEventOnCompletion (next frame)"))
             {
                 m_gpuUnreachable = true;
+                logDeviceRemoved("next-frame wait");
                 return false;
             }
         }
@@ -1032,6 +1037,7 @@ namespace Dark
                 if (!waitFenceSignaled(m_computeFence.Get(), m_computeFenceValue, m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "compute fence drain"))
                 {
                     m_gpuUnreachable = true;
+                    logDeviceRemoved("waitForGpu");
                     return false;
                 }
             }
@@ -1040,6 +1046,7 @@ namespace Dark
         if (FAILED(m_commandQueue->Signal(m_fence.Get(), fenceValue)))
         {
             m_gpuUnreachable = true;
+            logDeviceRemoved("waitForGpu");
             return false;
         }
         m_lastGraphicsSignal = fenceValue;
@@ -1049,6 +1056,7 @@ namespace Dark
             if (!waitFenceSignaled(m_fence.Get(), fenceValue, m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "waitForGpu"))
             {
                 m_gpuUnreachable = true;
+                logDeviceRemoved("waitForGpu");
                 return false;
             }
         }
