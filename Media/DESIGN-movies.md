@@ -34,7 +34,7 @@ Rules that keep the lock small:
 
 ## Commands, generations and epochs
 
-The decode thread takes `Open`, `Seek` and `Shutdown` commands (queue cap 8). A new `Open` drops queued seeks. A new `Seek` replaces a queued one. The queue is capped at 8; when it is full a queued seek is dropped to make room.
+The decode thread takes `Open`, `Seek` and `Shutdown` commands. A new `Open` drops queued seeks and is always appended, so the queue can grow past 8. A new `Seek` replaces a queued seek; if none is queued and the queue is already at 8, the seek is dropped. `Shutdown` is always appended.
 
 - A **generation** identifies one `open`. `close()` sets the live generation to 0, so a worker result for an old generation (`publishOpen`, `postSeek`, a decode loop) sees the mismatch and stops.
 - An **epoch** identifies one stretch of continuous decode. `open` and every seek bump it. Video slots and audio packets carry the epoch they were decoded in. The main thread ignores and discards packets from an older epoch, so a seek never plays stale audio or picture.
@@ -68,7 +68,7 @@ The voice is opened on the main thread (`openVoice`) when playback starts or a s
 
 `Closed → Opening → Ready → Playing ⇄ Paused`, `Seeking` (seek, stop, loop restart), `Ended`, `Failed`. `blocksWorld()` is true while Playing, Paused, Seeking, and while an Ended movie is still fading out (0.25 s).
 
-`Failed` is entered on: device lost or removed, a texture upload or NV12 convert failure, a seek that exceeds 3 s, a decode error, or no new picture for 2 s while video is still expected. It stays until `close()`.
+`Failed` is entered on: device lost or removed, a texture upload or NV12 convert failure, a seek that exceeds 3 s, a seek whose source is missing or whose `setPosition` is not `Ok` (posted as `SeekFailed`, with no log line), a decode error (`PlayFailed`), or no new picture for 2 s while video is still expected. It stays until `close()`; `seek` / `play` / `stop` return without leaving `Failed`.
 
 `open()` blocks the main thread while the decode thread opens the file and prerolls (3 video frames and 80 ms of audio, or a 0.4 s budget once one frame is decoded), with a 0.5 s cap on the wait. A timeout closes the player and returns `DecodeError`; a later `open` can retry.
 
@@ -77,4 +77,4 @@ The voice is opened on the main thread (`openVoice`) when playback starts or a s
 ## Not covered
 
 - The loading screen and Sandbox presenters call this API; their rules are in `Render/DESIGN-loading-screen.md`.
-- `MoviePlayer.cpp` is one large file around one mutex. Splitting it into a decode worker, a frame queue, and the present side is a possible later change and would need its own design.
+- `MoviePlayer.cpp` is one large file around one mutex, as described above. The split into a decode worker, a frame queue, and the present side (each with its own leaf lock) is in PR #142 (`media/movieplayer-split`, DE6-042) and is not in this tree. After that lands, this file must be rewritten: the single `m_mutex` / `m_cv` rules become the three leaf locks (queue, control, present stats) and `queue.notify()`; command coalescing moves to `MovieDecodeControl`; slot handoff is `take` / `requeue` / `markConverting` / `release` / `reclaim`; `drainAudio` lives on the worker; `close()` is `requestShutdown`, `join`, and `queue.reset()`. The command coalescing and Failed causes in this file stay true after the split; only the type names change. The README Media bullet's "threads, lock" should then say "locks".

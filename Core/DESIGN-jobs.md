@@ -10,7 +10,7 @@ This file records the threading rules the code already follows. If the code and 
 
 ## Threads
 
-`JobSystem` owns three threads: two IO workers (`kIoThreadCount`) and one render worker. `start()` creates them and is idempotent. `Application` starts the scheduler only when `asyncSceneLoad` is on; the shadow worker starts it on first use (`host.jobs->start()`). Nothing else spawns them, so a splash or a scene with no jobs runs with no worker threads.
+`JobSystem` owns three threads: two IO workers (`kIoThreadCount`) and one render worker. `start()` creates them and is idempotent. `Application::run` starts the scheduler whenever `asyncSceneLoad` is on (the default), including through the splash, whether or not any job is ever enqueued. Otherwise only the shadow worker starts it, on first use (`host.jobs->start()`).
 
 `shutdown()` (also run by the destructor) refuses new work, joins all workers, and resets the queues. Join waits out a job that is still inside `fn`. Queued IO jobs that no worker has taken are dropped and never run. Queued render jobs still run before the render worker exits.
 
@@ -52,7 +52,7 @@ This file records the threading rules the code already follows. If the code and 
 
 ## Main-thread token
 
-`Application::run` calls `bindMainThread()`. After that, `World` mutators and a few audio calls run `assertMainThread()`, which is a debug assert (compiled out in Release). Before a bind, or in tests that never bind, it stays quiet. A job's `fn` runs on a worker and must not call those. Hand the main thread a result (a record the caller polls) instead.
+`Application::run` calls `bindMainThread()`. After that, `World::emplace`, `remove`, `get`, and `each`, `ComponentPool::insert`, and a few audio calls run `assertMainThread()`, a `DE_ASSERT` that stays in the build unless `DE_ENABLE_ASSERTS` is turned off (it defaults to on, including in Release). `World::createEntity` and `World::destroyEntity` do not run it. Before a bind, or in tests that never bind, it stays quiet. A job's `fn` runs on a worker and must not call those. Hand the main thread a result (a record the caller polls) instead.
 
 Scene load is the pattern: `enqueueSceneLoad` snapshots the archetype and weather tables on the main thread, the IO job parses into a record that `keepAlive` holds, and the main thread calls `pollSceneLoad(generation)` each pump until the status is terminal. `cancelSceneLoad` supersedes a generation; an in-flight load finishes as `Cancelled`.
 
@@ -81,7 +81,7 @@ The shadow worker is the only off-thread pass today. It is off by default (`setS
 
 - Pick the lane. File or CPU parse work is `Io`; command-list recording is `Render`.
 - Name the bits it writes. Anything main-only stays on the main thread.
-- Do not touch `World`, the renderer, or the audio system from `fn`. Read a snapshot and publish a record.
+- Do not touch `World` or the audio system from `fn`. A render-lane `fn` may record the command list it was handed (today, the shadow list) and must not touch the main list or other renderer state the main thread owns. Read a snapshot and publish a record.
 - Own the data: `keepAlive` on the job, or a `user` that outlives `shutdown()`.
 - Treat `enqueue() == false` as a normal outcome and fall back or retry.
 - A job that can block holds `shutdown()` and `joinRender()` until it returns. Keep it bounded.
