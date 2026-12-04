@@ -3,6 +3,7 @@
 #include "Content/ContentDb.h"
 #include "Core/ConfinedPath.h"
 #include "Core/ContentRoots.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 
 #include "third_party/nlohmann/json.hpp"
@@ -10,8 +11,6 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -214,25 +213,14 @@ namespace Dark
                 std::error_code ec;
                 if (!fs::is_regular_file(path, ec) || ec)
                     continue;
-                const auto sz = fs::file_size(path, ec);
-                if (ec || sz > kMaxJsonBytes)
+                out.path = path;
+                if (readTextFileCapped(path, kMaxJsonBytes, out.text) != TextFileStatus::Ok)
                 {
                     DE_LOG_ERROR(LogCategory::Core, "ThrowableCatalog: unreadable or oversized '{}'", path.string());
                     out.state = ContentFile::Invalid;
-                    out.path  = path;
                     return out;
                 }
-                std::ifstream in(path, std::ios::binary);
-                if (!in)
-                {
-                    DE_LOG_ERROR(LogCategory::Core, "ThrowableCatalog: failed to open '{}'", path.string());
-                    out.state = ContentFile::Invalid;
-                    out.path  = path;
-                    return out;
-                }
-                out.text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
                 out.state = ContentFile::Ok;
-                out.path  = path;
                 return out;
             }
             return out;

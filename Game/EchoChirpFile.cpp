@@ -1,6 +1,7 @@
 #include "Game/EchoChirpFile.h"
 
 #include "Core/ContentRoots.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 #include "Game/EchoPipeline.h"
 
@@ -9,8 +10,6 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 
 namespace Dark
 {
@@ -115,18 +114,13 @@ namespace Dark
             std::error_code             ec;
             if (!std::filesystem::is_regular_file(path, ec) || ec)
                 continue;
-            const auto sz = std::filesystem::file_size(path, ec);
-            if (ec || sz == 0 || sz > kMaxJsonBytes)
+            std::string text;
+            if (readTextFileCapped(path, kMaxJsonBytes, text) != TextFileStatus::Ok || text.empty())
             {
                 DE_LOG_ERROR(LogCategory::Render, "EchoChirp: unreadable '{}'", path.string());
                 return false;
             }
-            std::ifstream in(path, std::ios::binary);
-            if (!in)
-                return false;
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            if (!parseEchoChirpSettings(ss.str(), out))
+            if (!parseEchoChirpSettings(text, out))
             {
                 DE_LOG_ERROR(LogCategory::Render, "EchoChirp: parse failed '{}'", path.string());
                 return false;

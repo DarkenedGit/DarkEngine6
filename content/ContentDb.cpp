@@ -15,9 +15,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
-#include <fstream>
 #include <set>
-#include <sstream>
 #include <unordered_map>
 #include <utility>
 
@@ -59,19 +57,7 @@ namespace Dark
 
         bool readFile(const std::filesystem::path& path, std::string& out)
         {
-            std::error_code ec;
-            if (path.empty() || !std::filesystem::is_regular_file(path, ec) || ec)
-                return false;
-            const auto sz = std::filesystem::file_size(path, ec);
-            if (ec || sz > kMaxJsonBytes)
-                return false;
-            std::ifstream in(path, std::ios::binary);
-            if (!in)
-                return false;
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            out = ss.str();
-            return true;
+            return readTextFileCapped(path, kMaxJsonBytes, out) == TextFileStatus::Ok;
         }
 
         void watch(const std::filesystem::path& path)

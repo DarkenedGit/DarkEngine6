@@ -2,6 +2,8 @@
 
 #include "third_party/nlohmann/json.hpp"
 
+#include <cstdint>
+#include <filesystem>
 #include <string>
 
 namespace Dark
@@ -17,5 +19,18 @@ namespace Dark
     bool jsonIntOr(const nlohmann::json& object, const char* key, int& out, int fallback, const char* where, std::string* error = nullptr);
     bool jsonFloatOr(const nlohmann::json& object, const char* key, float& out, float fallback, const char* where, std::string* error = nullptr);
     bool jsonDoubleOr(const nlohmann::json& object, const char* key, double& out, double fallback, const char* where, std::string* error = nullptr);
+
+    enum class TextFileStatus
+    {
+        Ok,
+        NotAFile,   // empty path, missing, or not a regular file
+        TooLarge,   // more than maxBytes
+        ReadFailed, // open or read error
+    };
+
+    // Reads a whole regular file as bytes. `out` is empty unless the result is Ok. An empty
+    // file is Ok with empty text. The cap holds even if the file grows after the size check.
+    // Does not log; the caller names the file and the reason.
+    TextFileStatus readTextFileCapped(const std::filesystem::path& path, uint64_t maxBytes, std::string& out);
 
 } // namespace Dark

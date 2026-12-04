@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -218,6 +220,40 @@ TEST(Quest, ShippedNorthLabQuestLoads)
         break;
     }
     EXPECT_TRUE(loaded);
+}
+
+// DE6-002: loadQuestFile reads through the shared capped reader and keeps its three messages.
+TEST(Quest, LoadQuestFileReportsMissingOversizedAndValidFiles)
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "de6_quest_file_caps";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+
+    QuestDef    def;
+    std::string error;
+    EXPECT_FALSE(loadQuestFile(dir / "missing.quest.json", def, &error));
+    EXPECT_NE(error.find("file not found"), std::string::npos) << error;
+
+    {
+        std::ofstream out(dir / "big.quest.json", std::ios::binary);
+        const std::string pad(256 * 1024 + 1, ' ');
+        out.write(pad.data(), static_cast<std::streamsize>(pad.size()));
+    }
+    error.clear();
+    EXPECT_FALSE(loadQuestFile(dir / "big.quest.json", def, &error));
+    EXPECT_NE(error.find("too large"), std::string::npos) << error;
+
+    {
+        std::ofstream out(dir / "ok.quest.json", std::ios::binary);
+        out << kQuest;
+    }
+    error.clear();
+    EXPECT_TRUE(loadQuestFile(dir / "ok.quest.json", def, &error)) << error;
+    EXPECT_EQ(def.id, "test");
+
+    fs::remove_all(dir, ec);
 }
 
 // DE6-003: the id comes from scene and save files and is joined under content/quests.

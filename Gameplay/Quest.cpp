@@ -5,8 +5,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <fstream>
-#include <sstream>
 
 namespace Dark
 {
@@ -135,18 +133,19 @@ namespace Dark
 
     bool loadQuestFile(const std::filesystem::path& path, QuestDef& out, std::string* error)
     {
-        std::error_code ec;
-        if (path.empty() || !std::filesystem::is_regular_file(path, ec) || ec)
+        std::string text;
+        switch (readTextFileCapped(path, kMaxQuestBytes, text))
+        {
+        case TextFileStatus::Ok:
+            return parseQuest(text, out, error);
+        case TextFileStatus::NotAFile:
             return fail(error, "file not found: " + path.string());
-        const uintmax_t size = std::filesystem::file_size(path, ec);
-        if (ec || size > kMaxQuestBytes)
+        case TextFileStatus::TooLarge:
             return fail(error, "unreadable or too large: " + path.string());
-        std::ifstream in(path, std::ios::binary);
-        if (!in)
-            return fail(error, "cannot open: " + path.string());
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        return parseQuest(ss.str(), out, error);
+        case TextFileStatus::ReadFailed:
+            break;
+        }
+        return fail(error, "cannot open: " + path.string());
     }
 
     void QuestTracker::start(QuestDef def)
