@@ -65,3 +65,31 @@ TEST(RendererFence, DrainSignalsOnePastTheLastSubmittedValue)
     EXPECT_EQ(graphicsDrainSignalValue(0), 1u);
     EXPECT_NE(graphicsDrainSignalValue(5), 2u);
 }
+
+namespace
+{
+    struct CountedUnknown : IUnknown
+    {
+        ULONG refs = 1;
+        HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void** out) override
+        {
+            if (out)
+                *out = nullptr;
+            return E_NOINTERFACE;
+        }
+        ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
+        ULONG STDMETHODCALLTYPE Release() override { return --refs; }
+    };
+} // namespace
+
+TEST(RendererFence, DeferredReleaseFollowsTheFenceNotAFrameCount)
+{
+    // No device means no fence and nothing in flight: the first pump releases.
+    Renderer r{ RendererTestDevice{} };
+    EXPECT_EQ(r.completedGraphicsFence(), UINT64_MAX);
+    CountedUnknown obj;
+    r.deferRelease(&obj);
+    EXPECT_EQ(obj.refs, 2u);
+    r.pumpDeferredReleases();
+    EXPECT_EQ(obj.refs, 1u);
+}

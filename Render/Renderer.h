@@ -2,6 +2,7 @@
 #include "Render/DebugRenderState.h"
 #include "Render/DepthState.h"
 #include "Render/FrameQueues.h"
+#include "Render/GpuRetireQueue.h"
 #include "Render/LightingViews.h"
 #include "Render/RenderTargetPool.h"
 #include "Render/ResourceStateTracker.h"
@@ -168,7 +169,9 @@ namespace Dark
 
         // GPU copy of upload→default buffers. Prefers the COPY queue, then
         // graphics-queue Wait — CPU does not stall. srcA/srcB must stay alive
-        // until pumpDeferredReleases (caller should deferRelease them).
+        // until pumpDeferredReleases (caller should deferRelease them). The
+        // allocator/list pair comes from a pool and is reused only after the fence
+        // signaled behind it (copy fence, or texUpdateFence without a copy queue).
         bool submitBufferCopies(ID3D12Resource* dstA, ID3D12Resource* srcA, uint64_t bytesA, ID3D12Resource* dstB, ID3D12Resource* srcB, uint64_t bytesB);
 
         // Copy upload footprints into a texture created in COMMON. Records on the
@@ -177,6 +180,7 @@ namespace Dark
         // CPU does not stall. upload must stay alive until pumpDeferredReleases
         // (caller should deferRelease it). *queued is set once the GPU may reference
         // dst or upload; on false with queued, keep both alive via deferRelease.
+        // The pooled pair is reused only after the texUpdateFence value signaled behind it.
         bool submitTextureCopies(ID3D12Resource* dst, ID3D12Resource* upload, const D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprints, UINT count, bool* queued = nullptr);
 
         // Per-frame upload into a texture left in COMMON (first use of the slot) or
@@ -207,6 +211,8 @@ namespace Dark
         // and signal m_texUpdateFence. Does not Reset the allocator.
         bool executeTexUpdateDirect();
 
+        // Graphics-queue upload fence: submitTextureUpdate, executeTexUpdateDirect and the
+        // DIRECT copies of submitTextureCopies / submitBufferCopies signal it. Values only grow.
         ID3D12Fence* texUpdateFence() const
         {
             return m_texUpdateFence.Get();
@@ -217,9 +223,17 @@ namespace Dark
             return m_texUpdateFenceValue;
         }
 
-        // Keep a resource/allocator/list until in-flight GPU work that used it is done.
+        // Keep a resource/allocator/list until in-flight GPU work that used it is done:
+        // held until the graphics fence passes this frame's signal (nextGraphicsSignal()).
+        // Copy-queue work recorded before that signal is waited on by the graphics queue.
         void deferRelease(IUnknown* obj);
+        // Releases what the graphics fence has passed. Does not depend on frames advancing.
         void pumpDeferredReleases();
+        // The value this frame's graphics-queue Signal will use. 0 without a device.
+        uint64_t nextGraphicsSignal() const;
+        // Graphics fence completed value; UINT64_MAX without a fence (nothing can be in flight)
+        // and after device removal.
+        uint64_t completedGraphicsFence() const;
 
         ID3D12Device* device()
         {
@@ -346,6 +360,16 @@ namespace Dark
         void updateViewport();
         bool moveToNextFrame();
         bool signalTexUpdate(ID3D12CommandQueue* queue, const char* what);
+        // A recording allocator/list pair from pool, or a one-off pair (slot kNone) when the pool is full.
+        struct UploadList
+        {
+            size_t                            slot = UploadListPool::kNone;
+            ComPtr<ID3D12CommandAllocator>    alloc;
+            ComPtr<ID3D12GraphicsCommandList> list;
+        };
+        bool acquireUploadList(UploadListPool& pool, ID3D12Fence* fence, D3D12_COMMAND_LIST_TYPE type, const char* what, UploadList& out);
+        // Executed. fenceValue is the value signaled behind it, or 0 when that Signal failed.
+        void submitUploadList(UploadListPool& pool, UploadList& ul, uint64_t fenceValue);
         void closeProfileFrame();
         void createComputeQueue(); // optional: logs once and leaves async compute off on failure
         void resetComputeQueue();  // creation failure only: nothing was submitted yet
@@ -370,12 +394,9 @@ namespace Dark
         ComPtr<ID3D12CommandQueue>        m_copyQueue;
         ComPtr<ID3D12Fence>               m_copyFence;
         UINT64                            m_copyFenceValue = 1;
-        struct DeferredGpu
-        {
-            Microsoft::WRL::ComPtr<IUnknown> obj;
-            int                              framesLeft = 0;
-        };
-        std::vector<DeferredGpu>          m_deferredGpu;
+        GpuRetireQueue                    m_deferredGpu;       // graphics fence values
+        UploadListPool                    m_copyUploadLists;   // COPY lists; m_copyFence values
+        UploadListPool                    m_directUploadLists; // DIRECT upload lists; m_texUpdateFence values
         ComPtr<IDXGISwapChain3>           m_swapChain;
         ComPtr<ID3D12DescriptorHeap>      m_rtvHeap;
         // Enhanced-barrier state of the back buffers and every graph target (Phase 6); the main thread's

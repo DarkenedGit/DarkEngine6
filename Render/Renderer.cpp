@@ -161,6 +161,8 @@ namespace Dark
         }
         profileTimersShutdown();
         m_deferredGpu.clear();
+        m_copyUploadLists.clear();
+        m_directUploadLists.clear();
         if (m_gpuResources)
         {
             m_gpuResources->clear();
@@ -1057,28 +1059,74 @@ namespace Dark
         return true;
     }
 
+    uint64_t Renderer::nextGraphicsSignal() const
+    {
+        return m_frameIndex < kFrameCount ? m_fenceValues[m_frameIndex] : 0;
+    }
+
+    uint64_t Renderer::completedGraphicsFence() const
+    {
+        return m_fence ? m_fence->GetCompletedValue() : UINT64_MAX;
+    }
+
     void Renderer::deferRelease(IUnknown* obj)
     {
-        if (!obj)
-            return;
-        DeferredGpu d;
-        d.obj        = obj;
-        d.framesLeft = static_cast<int>(kFrameCount) + 1;
-        m_deferredGpu.push_back(std::move(d));
+        m_deferredGpu.retire(obj, nextGraphicsSignal());
     }
 
     void Renderer::pumpDeferredReleases()
     {
-        for (size_t i = 0; i < m_deferredGpu.size();)
+        m_deferredGpu.collect(completedGraphicsFence());
+    }
+
+    bool Renderer::acquireUploadList(UploadListPool& pool, ID3D12Fence* fence, D3D12_COMMAND_LIST_TYPE type, const char* what, UploadList& out)
+    {
+        out = UploadList{};
+        out.slot = fence ? pool.acquire(fence->GetCompletedValue()) : UploadListPool::kNone;
+        if (out.slot != UploadListPool::kNone && pool.slot(out.slot).ready)
         {
-            if (--m_deferredGpu[i].framesLeft <= 0)
+            UploadListPool::Slot& slot = pool.slot(out.slot);
+            if (checkHr(slot.alloc->Reset(), what) && checkHr(slot.list->Reset(slot.alloc.Get(), nullptr), what))
             {
-                m_deferredGpu[i] = std::move(m_deferredGpu.back());
-                m_deferredGpu.pop_back();
+                out.alloc = slot.alloc;
+                out.list  = slot.list;
+                return true;
             }
-            else
-                ++i;
+            // A pair that will not reset is dropped from reuse; the GPU is done with it.
+            pool.lost(out.slot);
+            out.slot = UploadListPool::kNone;
         }
+
+        if (!checkHr(m_device->CreateCommandAllocator(type, IID_PPV_ARGS(&out.alloc)), what)
+            || !checkHr(m_device->CreateCommandList(0, type, out.alloc.Get(), nullptr, IID_PPV_ARGS(&out.list)), what))
+        {
+            if (out.slot != UploadListPool::kNone)
+                pool.abandon(out.slot);
+            out = UploadList{};
+            return false;
+        }
+        if (out.slot != UploadListPool::kNone)
+        {
+            UploadListPool::Slot& slot = pool.slot(out.slot);
+            slot.alloc = out.alloc;
+            slot.list  = out.list;
+            slot.ready = true;
+        }
+        return true;
+    }
+
+    void Renderer::submitUploadList(UploadListPool& pool, UploadList& ul, uint64_t fenceValue)
+    {
+        if (ul.slot == UploadListPool::kNone)
+        {
+            deferRelease(ul.alloc.Get());
+            deferRelease(ul.list.Get());
+        }
+        else if (fenceValue == 0)
+            pool.lost(ul.slot);
+        else
+            pool.submitted(ul.slot, fenceValue);
+        ul = UploadList{};
     }
 
     bool Renderer::submitBufferCopies(ID3D12Resource* dstA, ID3D12Resource* srcA, uint64_t bytesA, ID3D12Resource* dstB, ID3D12Resource* srcB, uint64_t bytesB)
@@ -1089,18 +1137,19 @@ namespace Dark
         const D3D12_COMMAND_LIST_TYPE listType = m_copyQueue ? D3D12_COMMAND_LIST_TYPE_COPY : D3D12_COMMAND_LIST_TYPE_DIRECT;
         if (!q)
             return false;
+        UploadListPool& pool  = m_copyQueue ? m_copyUploadLists : m_directUploadLists;
+        ID3D12Fence*    fence = m_copyQueue ? m_copyFence.Get() : m_texUpdateFence.Get();
 
-        ComPtr<ID3D12CommandAllocator>    alloc;
-        ComPtr<ID3D12GraphicsCommandList> list;
-        if (!checkHr(m_device->CreateCommandAllocator(listType, IID_PPV_ARGS(&alloc)), "CreateCommandAllocator (buffer copy)")
-            || !checkHr(m_device->CreateCommandList(0, listType, alloc.Get(), nullptr, IID_PPV_ARGS(&list)), "CreateCommandList (buffer copy)"))
+        UploadList ul;
+        if (!acquireUploadList(pool, fence, listType, "Upload list (buffer copy)", ul))
             return false;
+        ID3D12GraphicsCommandList* list = ul.list.Get();
 
         // COPY lists stay in COMMON (#1334 rejects COPY_DEST); the copy promotes and decays.
         // DIRECT does not decay, so the buffer is moved COPY_DEST for the copy, then to its bind state.
         if (listType == D3D12_COMMAND_LIST_TYPE_DIRECT)
         {
-            EnhancedBarrierList barriers(list.Get());
+            EnhancedBarrierList barriers(list);
             barriers.transition(dstA, Rg::ResourceKind::Buffer, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
             if (dstB)
                 barriers.transition(dstB, Rg::ResourceKind::Buffer, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -1113,7 +1162,7 @@ namespace Dark
 
         if (listType == D3D12_COMMAND_LIST_TYPE_DIRECT)
         {
-            EnhancedBarrierList barriers(list.Get());
+            EnhancedBarrierList barriers(list);
             barriers.transition(dstA, Rg::ResourceKind::Buffer, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
             if (dstB)
                 barriers.transition(dstB, Rg::ResourceKind::Buffer, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_INDEX_BUFFER);
@@ -1121,22 +1170,36 @@ namespace Dark
         }
 
         if (!checkHr(list->Close(), "Close buffer copy list"))
+        {
+            // A failed Close leaves the list unusable: never reset it.
+            if (ul.slot != UploadListPool::kNone)
+                pool.lost(ul.slot);
             return false;
-        ID3D12CommandList* lists[] = { list.Get() };
+        }
+        ID3D12CommandList* lists[] = { list };
         q->ExecuteCommandLists(1, lists);
 
+        uint64_t retireValue = 0;
+        bool     ok          = true;
         if (m_copyQueue && m_copyFence && m_commandQueue)
         {
             const UINT64 v = m_copyFenceValue++;
             if (FAILED(m_copyQueue->Signal(m_copyFence.Get(), v)))
-                return false;
-            if (FAILED(m_commandQueue->Wait(m_copyFence.Get(), v)))
-                return false;
+                ok = false;
+            else
+            {
+                retireValue = v;
+                if (FAILED(m_commandQueue->Wait(m_copyFence.Get(), v)))
+                    ok = false;
+            }
         }
-
-        deferRelease(alloc.Get());
-        deferRelease(list.Get());
-        return true;
+        else if (!m_copyQueue)
+        {
+            if (signalTexUpdate(m_commandQueue.Get(), "Buffer copy direct Signal"))
+                retireValue = m_texUpdateFenceValue;
+        }
+        submitUploadList(pool, ul, retireValue);
+        return ok;
     }
 
     bool Renderer::submitTextureCopies(ID3D12Resource* dst, ID3D12Resource* upload, const D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprints, UINT count, bool* queued)
@@ -1151,16 +1214,15 @@ namespace Dark
             recordTransition(list, resource, before, after); // untracked upload target: legacy states translated
         };
 
-        ComPtr<ID3D12CommandAllocator>    alloc;
-        ComPtr<ID3D12GraphicsCommandList> list;
-        if (!checkHr(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc)), "CreateCommandAllocator (texture copy)")
-            || !checkHr(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.Get(), nullptr, IID_PPV_ARGS(&list)), "CreateCommandList (texture copy)"))
+        UploadList ul;
+        if (!acquireUploadList(m_directUploadLists, m_texUpdateFence.Get(), D3D12_COMMAND_LIST_TYPE_DIRECT, "Upload list (texture copy)", ul))
             return false;
+        ID3D12GraphicsCommandList* list = ul.list.Get();
 
         // Graphics queue, not COPY. COPY lists must stay in COMMON (#1334 rejects
         // COPY_DEST) and that upload did not leave texels a shader could sample.
         // DIRECT does not decay, so the COPY_DEST barrier is legal. dst starts in COMMON.
-        transition(list.Get(), dst, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+        transition(list, dst, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
         for (UINT mip = 0; mip < count; ++mip)
         {
             D3D12_TEXTURE_COPY_LOCATION dstLoc{};
@@ -1174,16 +1236,20 @@ namespace Dark
             srcLoc.PlacedFootprint = footprints[mip];
             list->CopyTextureRegion(&dstLoc, 0, 0, 0, &srcLoc, nullptr);
         }
-        transition(list.Get(), dst, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        transition(list, dst, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
         if (!checkHr(list->Close(), "Close texture copy list"))
+        {
+            if (ul.slot != UploadListPool::kNone)
+                m_directUploadLists.lost(ul.slot);
             return false;
-        ID3D12CommandList* lists[] = { list.Get() };
+        }
+        ID3D12CommandList* lists[] = { list };
         m_commandQueue->ExecuteCommandLists(1, lists);
         if (queued)
             *queued = true;
-        deferRelease(alloc.Get());
-        deferRelease(list.Get());
+        const uint64_t retireValue = signalTexUpdate(m_commandQueue.Get(), "Texture copy Signal") ? m_texUpdateFenceValue : 0;
+        submitUploadList(m_directUploadLists, ul, retireValue);
         return true;
     }
 
