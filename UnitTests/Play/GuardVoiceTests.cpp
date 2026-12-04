@@ -15,6 +15,9 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <thread>
 
 using namespace Dark;
@@ -38,6 +41,40 @@ TEST(GuardBarks, WrongTypeFailsWithoutCrashing)
     std::string error;
     EXPECT_FALSE(parseGuardBarks(R"({ "volume": "loud" })", barks, &error));
     EXPECT_NE(error.find("volume"), std::string::npos);
+}
+
+// DE6-002: loadGuardBarks reads through the shared capped reader and keeps its messages.
+TEST(GuardBarks, LoadFileReportsMissingOversizedAndValidFiles)
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "de6_guard_barks_caps";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+
+    GuardBarks  barks;
+    std::string error;
+    EXPECT_FALSE(loadGuardBarks(dir / "missing.json", barks, &error));
+    EXPECT_NE(error.find("file not found"), std::string::npos) << error;
+
+    {
+        std::ofstream out(dir / "big.json", std::ios::binary);
+        const std::string pad(256 * 1024 + 1, ' ');
+        out.write(pad.data(), static_cast<std::streamsize>(pad.size()));
+    }
+    error.clear();
+    EXPECT_FALSE(loadGuardBarks(dir / "big.json", barks, &error));
+    EXPECT_NE(error.find("too large"), std::string::npos) << error;
+
+    {
+        std::ofstream out(dir / "ok.json", std::ios::binary);
+        out << R"({ "volume": 0.5, "lines": { "idle": ["Long night."] } })";
+    }
+    error.clear();
+    EXPECT_TRUE(loadGuardBarks(dir / "ok.json", barks, &error)) << error;
+    ASSERT_EQ(barks.idle.size(), 1u);
+
+    fs::remove_all(dir, ec);
 }
 
 TEST(GuardBarks, ShippedFileLoads)
