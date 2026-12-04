@@ -30,6 +30,7 @@ namespace Dark
         m_nextNetId      = 1;
         m_latestRecvTick = 0;
         m_hasRecvTick    = false;
+        resetRenderClock();
     }
 
     void NetworkSystem::destroyRemoteReplicas()
@@ -75,6 +76,7 @@ namespace Dark
         m_nextNetId      = 1;
         m_latestRecvTick = 0;
         m_hasRecvTick    = false;
+        resetRenderClock();
     }
 
     void NetworkSystem::assignIdleNetIds(World& world)

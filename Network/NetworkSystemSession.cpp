@@ -47,6 +47,7 @@ namespace Dark
         m_echoTick       = 0;
         m_latestRecvTick = 0;
         m_hasRecvTick    = false;
+        resetRenderClock();
         m_peers.clear();
         m_interp.clear();
         m_pawnLast.clear();
