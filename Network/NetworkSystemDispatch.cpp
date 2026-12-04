@@ -180,7 +180,7 @@ namespace Dark
         }
         if (parsed.header.magic != kNetMagic)
         {
-            if (m_lastMagicWarnSec < 0.f || (m_now - m_lastMagicWarnSec) >= 1.f)
+            if (m_lastMagicWarnSec < 0.0 || (m_now - m_lastMagicWarnSec) >= 1.f)
             {
                 m_lastMagicWarnSec = m_now;
                 DE_LOG_WARN(LogCategory::Networking, "NetworkSystem: unknown magic");
@@ -232,7 +232,7 @@ namespace Dark
         }
         if (parsed.header.magic != kNetMagic)
         {
-            if (m_lastMagicWarnSec < 0.f || (m_now - m_lastMagicWarnSec) >= 1.f)
+            if (m_lastMagicWarnSec < 0.0 || (m_now - m_lastMagicWarnSec) >= 1.f)
             {
                 m_lastMagicWarnSec = m_now;
                 DE_LOG_WARN(LogCategory::Networking, "NetworkSystem: unknown magic");
@@ -317,7 +317,7 @@ namespace Dark
         }
         if (parsed.header.magic != kNetMagic)
         {
-            if (m_lastMagicWarnSec < 0.f || (m_now - m_lastMagicWarnSec) >= 1.f)
+            if (m_lastMagicWarnSec < 0.0 || (m_now - m_lastMagicWarnSec) >= 1.f)
             {
                 m_lastMagicWarnSec = m_now;
                 DE_LOG_WARN(LogCategory::Networking, "NetworkSystem: unknown magic");
@@ -496,6 +496,12 @@ namespace Dark
             if (m_role == NetRole::Host)
                 ++m_serverTick;
 
+            // Every peer gets the same snapshot for a tick, so it is built once, on the first peer that needs it.
+            uint8_t  snapshot[kNetMaxPayload];
+            uint32_t snapshotSize  = 0;
+            bool     snapshotBuilt = false;
+            bool     snapshotOk    = false;
+
             for (auto& p : m_peers)
             {
                 if (!p)
@@ -503,7 +509,15 @@ namespace Dark
                 if (m_role == NetRole::Host && !p->tokenSeen)
                     continue;
                 if (m_role == NetRole::Host)
-                    sendSnapshot(*p, world);
+                {
+                    if (!snapshotBuilt)
+                    {
+                        snapshotOk    = buildSnapshot(world, snapshot, sizeof(snapshot), snapshotSize);
+                        snapshotBuilt = true;
+                    }
+                    if (snapshotOk)
+                        sendSnapshot(*p, snapshot, snapshotSize);
+                }
                 else if (localPawn().valid())
                     sendPawnState(*p, world);
                 else

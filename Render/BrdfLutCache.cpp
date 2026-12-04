@@ -2,9 +2,9 @@
 
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
+#include "Core/Paths.h"
 
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -30,18 +30,12 @@ namespace Dark
 
     std::filesystem::path brdfLutUserCachePath(uint32_t size, uint32_t samples)
     {
-        char*  env = nullptr;
-        size_t len = 0;
-        if (_dupenv_s(&env, &len, "LOCALAPPDATA") != 0 || !env || env[0] == '\0')
-        {
-            free(env);
+        const std::filesystem::path dir = userDataDirectory();
+        if (dir.empty())
             return {};
-        }
-        std::filesystem::path path(env);
-        free(env);
         char name[64];
         lutFileName(name, sizeof(name), size, samples);
-        return path / "DarkEngine6" / "cache" / name;
+        return dir / "cache" / name;
     }
 
     std::filesystem::path brdfLutLegacyCachePath(uint32_t size, uint32_t samples)

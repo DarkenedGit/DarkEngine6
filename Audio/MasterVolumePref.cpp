@@ -3,12 +3,12 @@
 #include "Core/AtomicFile.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/Paths.h"
 
 #include "third_party/nlohmann/json.hpp"
 
 #include <cfloat>
 #include <cmath>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -20,16 +20,10 @@ namespace Dark
     {
         std::filesystem::path settingsPath()
         {
-            char*  env = nullptr;
-            size_t len = 0;
-            if (_dupenv_s(&env, &len, "LOCALAPPDATA") != 0 || !env || env[0] == '\0')
-            {
-                free(env);
+            const std::filesystem::path dir = userDataDirectory();
+            if (dir.empty())
                 return {};
-            }
-            std::filesystem::path path(env);
-            free(env);
-            return path / "DarkEngine6" / "settings.json";
+            return dir / "settings.json";
         }
 
         float clampVolume(float volume)

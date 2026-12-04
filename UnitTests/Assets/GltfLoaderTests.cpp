@@ -631,7 +631,7 @@ TEST(GltfLoader, LoadsMrNormalEmissiveOcclusion)
     EXPECT_EQ(p.normal.file.filename(), "normal.png");
     EXPECT_EQ(p.occlusion.file.filename(), "occ.png");
     EXPECT_EQ(p.emissive.file.filename(), "emis.png");
-    EXPECT_TRUE(p.albedo.bytes.empty());
+    EXPECT_FALSE(p.albedo.hasBytes());
     EXPECT_NEAR(p.normalScale, 1.5f, 1.0e-5f);
     EXPECT_NEAR(p.ao, 0.7f, 1.0e-5f);
     EXPECT_NEAR(p.alphaCutoff, 0.3f, 1.0e-5f);
@@ -683,9 +683,30 @@ TEST(GltfLoader, BadDataUriTextureStillLoadsMesh)
     ASSERT_TRUE(parseGltfFile(path, model));
     ASSERT_EQ(model.primitives.size(), 1u);
     EXPECT_EQ(model.primitives[0].albedoImageIndex, 0);
-    EXPECT_TRUE(model.primitives[0].albedo.bytes.empty());
+    EXPECT_FALSE(model.primitives[0].albedo.hasBytes());
     EXPECT_TRUE(model.primitives[0].albedo.file.empty());
     EXPECT_EQ(model.primitives[0].mesh.positions.size(), 3u);
+}
+
+TEST(GltfLoader, EmbeddedImageIsSharedAcrossTextureSlots)
+{
+    const std::string json = makeTriGltfJson(TangentMode::None,
+        R"({ "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 }, "metallicRoughnessTexture": { "index": 0 } }, "normalTexture": { "index": 0 } })");
+    const auto materialsPos = json.find("\"materials\"");
+    ASSERT_NE(materialsPos, std::string::npos);
+    const auto afterMats = json.find("],", materialsPos);
+    ASSERT_NE(afterMats, std::string::npos);
+    std::string patched = json;
+    patched.insert(afterMats + 2, "\n  \"textures\": [{ \"source\": 0 }],\n  \"images\": [{ \"uri\": \"data:application/octet-stream;base64,AAECAw==\" }],");
+    const auto path = writeTempGltf("shared-embedded.gltf", patched);
+    GltfCpuModel model;
+    ASSERT_TRUE(parseGltfFile(path, model));
+    ASSERT_EQ(model.primitives.size(), 1u);
+    const auto& p = model.primitives[0];
+    ASSERT_TRUE(p.albedo.hasBytes());
+    EXPECT_EQ(p.albedo.bytes->size(), 4u);
+    EXPECT_EQ(p.albedo.bytes.get(), p.metallicRoughness.bytes.get());
+    EXPECT_EQ(p.albedo.bytes.get(), p.normal.bytes.get());
 }
 
 TEST(GltfLoader, EmissiveTextureUriDoesNotSetScalarWithoutFactor)
@@ -727,7 +748,7 @@ TEST(GltfLoader, CubeWithoutMapsLeavesBlobsEmpty)
     ASSERT_EQ(model.primitives.size(), 1u);
     const auto& p = model.primitives[0];
     EXPECT_TRUE(p.albedo.file.empty());
-    EXPECT_TRUE(p.albedo.bytes.empty());
+    EXPECT_FALSE(p.albedo.hasBytes());
     EXPECT_TRUE(p.normal.file.empty());
     EXPECT_TRUE(p.metallicRoughness.file.empty());
     EXPECT_TRUE(p.occlusion.file.empty());
@@ -845,7 +866,7 @@ TEST(GltfLoader, ExternalImageUriStaysInTheDocumentFolder)
         const GltfCpuModel escaped = loadWithUri("escape.gltf", uri);
         ASSERT_EQ(escaped.primitives.size(), 1u) << uri;
         EXPECT_TRUE(escaped.primitives[0].albedo.file.empty()) << uri;
-        EXPECT_TRUE(escaped.primitives[0].albedo.bytes.empty()) << uri;
+        EXPECT_FALSE(escaped.primitives[0].albedo.hasBytes()) << uri;
     }
 
     std::filesystem::remove_all(dir, ec);

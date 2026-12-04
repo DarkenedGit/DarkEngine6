@@ -108,12 +108,8 @@ namespace NetSysDetail
             return out;
 
         const uint32_t extra = static_cast<uint32_t>(out.header.headerSize) - kNetHeaderSize;
-        if (extra)
-        {
-            uint8_t skip[256];
-            if (extra > sizeof(skip) || !r.readBytes(skip, extra))
-                return out;
-        }
+        if (extra && !r.skip(extra))
+            return out;
 
         for (uint8_t i = 0; i < out.header.reliableCount; ++i)
         {
@@ -125,12 +121,8 @@ namespace NetSysDetail
             if (len == 0 || len > kNetMaxReliableLen)
                 return out;
             const uint32_t payloadLen = static_cast<uint32_t>(len) - 1u;
-            if (payloadLen)
-            {
-                uint8_t skip[kNetMaxReliableLen];
-                if (!r.readBytes(skip, payloadLen))
-                    return out;
-            }
+            if (payloadLen && !r.skip(payloadLen))
+                return out;
         }
 
         if (r.remaining() > 0)

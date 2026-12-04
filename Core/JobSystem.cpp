@@ -271,7 +271,8 @@ namespace Dark
             {
                 std::unique_lock lock(m_mutex);
                 m_cv.wait(lock, [&] { return m_stopping || !m_ioQueue.empty(); });
-                if (m_ioQueue.empty())
+                // Queued IO jobs are dropped at shutdown. Only a job a worker already holds runs to the end.
+                if (m_stopping || m_ioQueue.empty())
                     break;
                 desc = m_ioQueue.front();
                 m_ioQueue.pop_front();

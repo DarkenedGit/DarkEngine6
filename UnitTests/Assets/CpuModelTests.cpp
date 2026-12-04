@@ -111,7 +111,7 @@ TEST(CpuModel, GltfBadAlbedoBytesFallsBackToWhiteLinearTint)
     GltfCpuModel cpu;
     GltfCpuPrimitive p;
     p.mesh         = makeTri();
-    p.albedo.bytes      = { 0, 1, 2, 3 };
+    p.albedo.bytes      = std::make_shared<const std::vector<uint8_t>>(std::vector<uint8_t>{ 0, 1, 2, 3 });
     p.albedo.imageIndex = 0;
     p.baseColor[0] = 0.5f;
     p.baseColor[1] = 0.25f;

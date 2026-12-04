@@ -83,6 +83,9 @@ namespace Dark
         double renderTick() const { return m_renderTick; }
         bool   hasRenderTick() const { return m_hasRenderTick; }
 
+        // Seconds since the current session started; 0 while idle.
+        double sessionSeconds() const { return m_now; }
+
         uint64_t packetsIn() const { return m_packetsIn; }
         uint64_t packetsOut() const { return m_packetsOut; }
         uint64_t bytesIn() const { return m_bytesIn; }
@@ -104,15 +107,15 @@ namespace Dark
             // refreshes lastRecvSec, so they expire kNetJoinTimeoutSec after the first request.
             bool               tokenSeen        = false;
             ReliabilityChannel channel;
-            float              lastRecvSec      = 0.f;
+            double             lastRecvSec      = 0.0;
         };
 
         struct RateSlot
         {
             Address  addr{};
             uint32_t count       = 0;
-            float    windowStart = 0.f;
-            float    lastSec     = 0.f;
+            double   windowStart = 0.0;
+            double   lastSec     = 0.0;
         };
 
         struct InterpPose
@@ -140,7 +143,7 @@ namespace Dark
             float px      = 0.f;
             float py      = 0.f;
             float pz      = 0.f;
-            float timeSec = 0.f;
+            double timeSec = 0.0;
             bool  has     = false;
         };
 
@@ -171,7 +174,8 @@ namespace Dark
         bool sendChallenge(const Address& dest, uint64_t cookie);
         bool sendDisconnectBurst(Peer& peer, uint8_t reason);
         bool sendHeartbeat(Peer& peer, uint32_t tick);
-        bool sendSnapshot(Peer& peer, World& world);
+        bool buildSnapshot(World& world, uint8_t* buf, uint32_t cap, uint32_t& outSize);
+        bool sendSnapshot(Peer& peer, const uint8_t* snapshot, uint32_t size);
         bool sendPawnState(Peer& peer, World& world);
 
         void bindWorld(World& world);
@@ -262,20 +266,22 @@ namespace Dark
         std::unordered_map<EntityID, NetId>  m_entityToNet;
         std::unordered_map<NetId, InterpTrack>   m_interp;
         std::unordered_map<NetId, PawnAccepted> m_pawnLast;
+        std::vector<EntityID>               m_idScratch;
         uint32_t                             m_latestRecvTick = 0;
         bool                                 m_hasRecvTick    = false;
         // Playback tick: latestRecvTick - delay, advanced by dt * kNetTickHz each flush.
         double                               m_renderTick     = 0.0;
         bool                                 m_hasRenderTick  = false;
 
-        float    m_now               = 0.f;
+        // Seconds since this session started. Double so the step stays sub-millisecond; reset with the session.
+        double   m_now               = 0.0;
         float    m_joinTimeoutAccum  = 0.f;
         float    m_joinRetryAccum    = 0.f;
         float    m_netAccum          = 0.f;
         float    m_beaconAccum       = 0.f;
-        float    m_lastMagicWarnSec  = -1.f;
-        float    m_lastDropWarnSec   = -1.f;
-        float    m_lastNanWarnSec    = -1.f;
+        double   m_lastMagicWarnSec  = -1.0;
+        double   m_lastDropWarnSec   = -1.0;
+        double   m_lastNanWarnSec    = -1.0;
         uint16_t m_beaconHostPort    = 0;
         bool     m_browsing          = false;
         bool     m_beaconing         = false;

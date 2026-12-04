@@ -1081,3 +1081,26 @@ TEST(SessionCookie, Version2RequestIsRejected)
     EXPECT_EQ(op, static_cast<uint8_t>(NetOpcode::ConnectReject));
     EXPECT_EQ(reason, static_cast<uint8_t>(ConnectRejectReason::Version));
 }
+
+TEST(Session, SessionClockRestartsWithEachSession)
+{
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    NetworkSystem host;
+    host.setTransport(&tHost);
+    World w;
+
+    EXPECT_EQ(host.sessionSeconds(), 0.0);
+    ASSERT_TRUE(host.host(9999));
+    for (int i = 0; i < 5; ++i)
+        host.poll(w, 1000.f);
+    EXPECT_NEAR(host.sessionSeconds(), 5000.0, 1e-6);
+
+    host.shutdown();
+    EXPECT_EQ(host.sessionSeconds(), 0.0);
+
+    ASSERT_TRUE(host.host(9999));
+    EXPECT_EQ(host.sessionSeconds(), 0.0);
+    host.poll(w, 0.25f);
+    EXPECT_NEAR(host.sessionSeconds(), 0.25, 1e-9);
+}

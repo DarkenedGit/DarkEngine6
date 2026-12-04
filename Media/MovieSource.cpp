@@ -177,6 +177,8 @@ namespace Dark
 
         uint32_t codedW      = 0;
         uint32_t codedH      = 0;
+        // MF_MT_DEFAULT_STRIDE of the software output type; refreshed when the type changes.
+        int32_t  softStride  = 0;
         uint32_t cropLeft    = 0;
         uint32_t cropTop     = 0;
         uint32_t audioBits   = 16;
@@ -198,6 +200,7 @@ namespace Dark
         void configureAudio();
         bool tryOutput(const GUID& subtype, bool nominalFull);
         bool readPictureFormat(IMFMediaType* type);
+        int32_t defaultStride(IMFMediaType* type) const;
         bool apertureEven() const;
         bool createPool();
         void releasePool();
@@ -579,6 +582,14 @@ namespace Dark
         return true;
     }
 
+    int32_t MovieSource::Impl::defaultStride(IMFMediaType* type) const
+    {
+        UINT32 bits = 0;
+        if (type && SUCCEEDED(type->GetUINT32(MF_MT_DEFAULT_STRIDE, &bits)))
+            return static_cast<int32_t>(bits);
+        return static_cast<int32_t>(codedW * 4u);
+    }
+
     bool MovieSource::Impl::readPictureFormat(IMFMediaType* type)
     {
         IMFMediaType* native = nativeVideo.Get();
@@ -822,6 +833,7 @@ namespace Dark
             return MovieStatus::DecodeError;
         }
         info.hardware = hardware;
+        softStride    = defaultStride(current.Get());
         if (!hardware && (info.width == 0 || info.height == 0 || !movieSoftwareFallbackAllowed(info.width, info.height)))
         {
             DE_LOG_ERROR(LogCategory::Media, "Movie: software RGB32 type failed");
@@ -950,21 +962,11 @@ namespace Dark
 
         const uint32_t width  = info.width;
         const uint32_t height = info.height;
-        if (width == 0 || height == 0 || cropLeft > codedW || cropTop > codedH || width > codedW - cropLeft || height > codedH - cropTop)
+        if (width == 0 || height == 0)
             return false;
 
-        const size_t tightBytes = static_cast<size_t>(width) * height * 4u;
-        std::vector<uint8_t> tight(tightBytes);
-        dst.assign(tightBytes, 0);
-        for (uint32_t y = 0; y < height; ++y)
-        {
-            const uint32_t srcY = stride >= 0 ? (cropTop + y) : (codedH - 1u - (cropTop + y));
-            const size_t   off  = static_cast<size_t>(srcY) * absStride + static_cast<size_t>(cropLeft) * 4u;
-            if (off + static_cast<size_t>(width) * 4u > bytes)
-                return false;
-            std::memcpy(tight.data() + static_cast<size_t>(y) * width * 4u, data + off, static_cast<size_t>(width) * 4u);
-        }
-        if (!copyMovieFrameBgra(tight.data(), tight.size(), static_cast<int32_t>(width * 4u), width, height, dst.data(), dst.size()))
+        dst.resize(static_cast<size_t>(width) * height * 4u);
+        if (!copyMovieFrameBgraCrop(data, bytes, stride, codedW, codedH, cropLeft, cropTop, width, height, dst.data(), dst.size()))
             return false;
         if (cpuFlip180)
             flip180(dst, width, height);
@@ -1041,12 +1043,16 @@ namespace Dark
             ComPtr<IMFMediaType> current;
             UINT32 w = 0;
             UINT32 h = 0;
-            if (SUCCEEDED(reader->GetCurrentMediaType(videoStream, &current)) && current && SUCCEEDED(MFGetAttributeSize(current.Get(), MF_MT_FRAME_SIZE, &w, &h)) && (w != codedW || h != codedH))
+            if (SUCCEEDED(reader->GetCurrentMediaType(videoStream, &current)) && current)
             {
-                DE_LOG_ERROR(LogCategory::Media, "Movie: frame size changed");
-                out.kind   = MovieReadKind::Error;
-                noteDecode(std::chrono::duration<float, std::milli>(Clock::now() - t0).count(), out);
-                return;
+                if (SUCCEEDED(MFGetAttributeSize(current.Get(), MF_MT_FRAME_SIZE, &w, &h)) && (w != codedW || h != codedH))
+                {
+                    DE_LOG_ERROR(LogCategory::Media, "Movie: frame size changed");
+                    out.kind   = MovieReadKind::Error;
+                    noteDecode(std::chrono::duration<float, std::milli>(Clock::now() - t0).count(), out);
+                    return;
+                }
+                softStride = defaultStride(current.Get());
             }
         }
 
@@ -1142,12 +1148,7 @@ namespace Dark
                     noteDecode(std::chrono::duration<float, std::milli>(Clock::now() - t0).count(), out);
                     return;
                 }
-                INT32 stride = static_cast<INT32>(codedW * 4u);
-                ComPtr<IMFMediaType> currentType;
-                UINT32 strideBits = 0;
-                if (SUCCEEDED(reader->GetCurrentMediaType(videoStream, &currentType)) && currentType && SUCCEEDED(currentType->GetUINT32(MF_MT_DEFAULT_STRIDE, &strideBits)))
-                    stride = static_cast<INT32>(strideBits);
-                const bool packed = packSoftware(data, current, stride, out.video.bgra);
+                const bool packed = packSoftware(data, current, softStride, out.video.bgra);
                 contiguous->Unlock();
                 if (!packed)
                 {
