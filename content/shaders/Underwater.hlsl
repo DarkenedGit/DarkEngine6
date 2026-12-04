@@ -1,4 +1,4 @@
-// Scene-referred underwater column. Travel matches Render/Underwater.h.
+// Scene-referred underwater column. Travel matches Water/Underwater.h.
 // Sigma and the in-scatter stay here. They are linear Rec.709, not a display tint.
 #pragma pack_matrix(row_major)
 
