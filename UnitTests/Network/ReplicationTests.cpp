@@ -391,3 +391,64 @@ TEST(Replication, LocalPawnRequiresPawnPrefab)
     ASSERT_TRUE(n.host.registerEntity(n.hw, pawn, NetPrefab::PlayerPawn, ClientId::Host));
     EXPECT_EQ(n.host.localPawn(), pawn);
 }
+
+TEST(Replication, EveryPeerReceivesTheHostSnapshot)
+{
+    const Address kSecondClient = makeAddr(10, 0, 0, 3, 0);
+
+    FakeHub       hub;
+    FakeTransport tHost(hub, kHostAddr);
+    FakeTransport tA(hub, kClientAddr);
+    FakeTransport tB(hub, kSecondClient);
+    NetworkSystem host;
+    NetworkSystem a;
+    NetworkSystem b;
+    host.setTransport(&tHost);
+    a.setTransport(&tA);
+    b.setTransport(&tB);
+    World hw;
+    World aw;
+    World bw;
+
+    Entity cube = makeCube(hw, 0.f, 0.f, 0.f);
+    ASSERT_TRUE(host.registerEntity(hw, cube, NetPrefab::Cube));
+    ASSERT_TRUE(host.host(9999));
+    ASSERT_TRUE(a.join(kHostAddr));
+    ASSERT_TRUE(b.join(kHostAddr));
+    for (int i = 0; i < 8; ++i)
+    {
+        host.poll(hw, 0.f);
+        a.poll(aw, 0.f);
+        b.poll(bw, 0.f);
+        host.flush(hw, 0.f);
+        a.flush(aw, 0.f);
+        b.flush(bw, 0.f);
+    }
+    ASSERT_EQ(host.peerCount(), 2u);
+
+    const NetId cubeId = host.netIdFor(cube);
+    Entity      ea     = a.entityFor(cubeId);
+    Entity      eb     = b.entityFor(cubeId);
+    ASSERT_TRUE(ea.valid());
+    ASSERT_TRUE(eb.valid());
+
+    TransformComponent* hostXf = xfOf(hw, cube);
+    ASSERT_NE(hostXf, nullptr);
+    for (int i = 1; i <= 6; ++i)
+    {
+        hostXf->position = Math::Vector3f(static_cast<float>(i) * 10.f, 0.f, 0.f);
+        host.poll(hw, kTick);
+        a.poll(aw, kTick);
+        b.poll(bw, kTick);
+        host.flush(hw, kTick);
+        a.flush(aw, kTick);
+        b.flush(bw, kTick);
+    }
+
+    TransformComponent* xa = xfOf(aw, ea);
+    TransformComponent* xb = xfOf(bw, eb);
+    ASSERT_NE(xa, nullptr);
+    ASSERT_NE(xb, nullptr);
+    EXPECT_GT(xa->position.x, 10.f);
+    EXPECT_FLOAT_EQ(xa->position.x, xb->position.x);
+}

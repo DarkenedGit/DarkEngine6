@@ -79,7 +79,9 @@ namespace Dark
 
     void NetworkSystem::assignIdleNetIds(World& world)
     {
-        std::vector<EntityID> ids;
+        // Host poll and flush both call this, so the id list is member scratch.
+        std::vector<EntityID>& ids = m_idScratch;
+        ids.clear();
         ids.reserve(m_entityToNet.size());
         for (const auto& kv : m_entityToNet)
             ids.push_back(kv.first);

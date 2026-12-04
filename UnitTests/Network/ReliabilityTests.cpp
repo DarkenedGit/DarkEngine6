@@ -475,3 +475,121 @@ TEST(Reliability, PendingCapFailsQueue)
     EXPECT_TRUE(ch.pendingOverflow());
     EXPECT_FALSE(ch.queueReliable(6, blob.data(), static_cast<uint32_t>(blob.size())));
 }
+
+TEST(Reliability, UnreliablePayloadsDoNotLeakBetweenDatagrams)
+{
+    FakeHub            hub;
+    const Address      addrA = makeAddr(10, 0, 0, 1, 1);
+    const Address      addrB = makeAddr(10, 0, 0, 2, 2);
+    FakeTransport      ta(hub, addrA);
+    FakeTransport      tb(hub, addrB);
+    ReliabilityChannel a;
+    ReliabilityChannel b;
+
+    std::vector<uint8_t> big(40);
+    for (size_t i = 0; i < big.size(); ++i)
+        big[i] = static_cast<uint8_t>(100 + i);
+    const uint8_t small[] = { 7, 8, 9 };
+
+    ASSERT_TRUE(a.setUnreliable(5, big.data(), static_cast<uint32_t>(big.size())));
+    ASSERT_TRUE(a.flush(ta, addrB, 0.0));
+    recvAll(tb, b);
+    ASSERT_TRUE(b.hasUnreliable());
+    EXPECT_EQ(b.unreliableOpcode(), 5);
+    EXPECT_EQ(b.unreliablePayload(), big);
+
+    ASSERT_TRUE(a.setUnreliable(6, small, sizeof(small)));
+    ASSERT_TRUE(a.flush(ta, addrB, 0.0));
+    recvAll(tb, b);
+    ASSERT_TRUE(b.hasUnreliable());
+    EXPECT_EQ(b.unreliableOpcode(), 6);
+    EXPECT_EQ(b.unreliablePayload(), std::vector<uint8_t>(small, small + sizeof(small)));
+
+    ASSERT_TRUE(a.setUnreliable(7, nullptr, 0));
+    ASSERT_TRUE(a.flush(ta, addrB, 0.0));
+    recvAll(tb, b);
+    ASSERT_TRUE(b.hasUnreliable());
+    EXPECT_EQ(b.unreliableOpcode(), 7);
+    EXPECT_TRUE(b.unreliablePayload().empty());
+
+    ASSERT_TRUE(a.queueReliable(6, small, sizeof(small)));
+    ASSERT_TRUE(a.flush(ta, addrB, 0.0));
+    recvAll(tb, b);
+    EXPECT_FALSE(b.hasUnreliable());
+    EXPECT_TRUE(b.unreliablePayload().empty());
+}
+
+TEST(Reliability, MalformedDatagramLeavesReceivedStateUntouched)
+{
+    FakeHub            hub;
+    const Address      addrA = makeAddr(10, 0, 0, 1, 1);
+    const Address      addrB = makeAddr(10, 0, 0, 2, 2);
+    FakeTransport      ta(hub, addrA);
+    FakeTransport      tb(hub, addrB);
+    ReliabilityChannel a;
+    ReliabilityChannel b;
+
+    const uint8_t good[] = { 1, 2, 3, 4 };
+    ASSERT_TRUE(a.setUnreliable(5, good, sizeof(good)));
+    ASSERT_TRUE(a.flush(ta, addrB, 0.0));
+    recvAll(tb, b);
+    ASSERT_TRUE(b.hasUnreliable());
+
+    // A reliable message cut short is rejected after its unreliable-free prefix was parsed.
+    const uint8_t msg[] = { 9, 9, 9, 9, 9, 9, 9, 9 };
+    ASSERT_TRUE(a.queueReliable(6, msg, sizeof(msg)));
+    ASSERT_TRUE(a.setUnreliable(8, msg, sizeof(msg)));
+    ASSERT_TRUE(a.flush(ta, addrB, 0.0));
+
+    Address  src{};
+    uint8_t  buf[kNetMaxPayload]{};
+    uint32_t n = 0;
+    ASSERT_TRUE(tb.recvFrom(src, buf, sizeof(buf), n));
+    ASSERT_GT(n, kNetHeaderSize + 5u);
+    EXPECT_FALSE(b.receive(buf, kNetHeaderSize + 6u));
+
+    EXPECT_TRUE(b.hasUnreliable());
+    EXPECT_EQ(b.unreliableOpcode(), 5);
+    EXPECT_EQ(b.unreliablePayload(), std::vector<uint8_t>(good, good + sizeof(good)));
+    uint8_t              op = 0;
+    std::vector<uint8_t> pl;
+    EXPECT_FALSE(b.popReliable(op, pl));
+
+    // The same datagram, whole, still applies.
+    EXPECT_TRUE(b.receive(buf, n));
+    EXPECT_EQ(b.unreliableOpcode(), 8);
+    EXPECT_EQ(b.unreliablePayload(), std::vector<uint8_t>(msg, msg + sizeof(msg)));
+    ASSERT_TRUE(b.popReliable(op, pl));
+    EXPECT_EQ(pl, std::vector<uint8_t>(msg, msg + sizeof(msg)));
+}
+
+TEST(Reliability, ResendIntervalHoldsAtLargeSessionTime)
+{
+    FakeHub            hub;
+    const Address      addrA = makeAddr(10, 0, 0, 1, 1);
+    const Address      addrB = makeAddr(10, 0, 0, 2, 2);
+    FakeTransport      ta(hub, addrA);
+    FakeTransport      tb(hub, addrB);
+    ReliabilityChannel a;
+
+    const uint8_t msg[] = { 1 };
+    ASSERT_TRUE(a.queueReliable(6, msg, sizeof(msg)));
+
+    // About 11.6 days into a session, where a float clock has a 0.0625 s step.
+    const double t0 = 1000000.04;
+    ASSERT_TRUE(a.flush(ta, addrB, t0));
+    ASSERT_TRUE(a.flush(ta, addrB, t0 + 0.05));
+
+    Address  src{};
+    uint8_t  buf[kNetMaxPayload]{};
+    uint32_t n     = 0;
+    int      count = 0;
+    while (tb.recvFrom(src, buf, sizeof(buf), n))
+        ++count;
+    EXPECT_EQ(count, 1);
+
+    ASSERT_TRUE(a.flush(ta, addrB, t0 + kNetResendIntervalSec + 0.001));
+    while (tb.recvFrom(src, buf, sizeof(buf), n))
+        ++count;
+    EXPECT_EQ(count, 2);
+}

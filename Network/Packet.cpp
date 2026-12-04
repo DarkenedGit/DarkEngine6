@@ -153,6 +153,16 @@ namespace Dark
         return true;
     }
 
+    bool PacketReader::skip(uint32_t n)
+    {
+        if (n == 0)
+            return m_buf != nullptr;
+        if (!ensure(n))
+            return false;
+        m_pos += n;
+        return true;
+    }
+
     bool PacketReader::readBytes(void* p, uint32_t n)
     {
         if (n == 0)

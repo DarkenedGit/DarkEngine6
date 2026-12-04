@@ -125,7 +125,7 @@ namespace Dark
     void NetworkSystem::warnDrop(const char* why)
     {
         ++m_packetsDropped;
-        if (m_lastDropWarnSec < 0.f || (m_now - m_lastDropWarnSec) >= 1.f)
+        if (m_lastDropWarnSec < 0.0 || (m_now - m_lastDropWarnSec) >= 1.f)
         {
             m_lastDropWarnSec = m_now;
             DE_LOG_WARN(LogCategory::Networking, "NetworkSystem: dropped packet ({})", why);
@@ -134,7 +134,7 @@ namespace Dark
 
     void NetworkSystem::warnNan(const char* why)
     {
-        if (m_lastNanWarnSec < 0.f || (m_now - m_lastNanWarnSec) >= 1.f)
+        if (m_lastNanWarnSec < 0.0 || (m_now - m_lastNanWarnSec) >= 1.f)
         {
             m_lastNanWarnSec = m_now;
             DE_LOG_WARN(LogCategory::Networking, "NetworkSystem: non-finite pose ({})", why);
@@ -156,6 +156,11 @@ namespace Dark
         m_joinTimeoutAccum = 0.f;
         m_joinRetryAccum   = 0.f;
         m_netAccum         = 0.f;
+        // Every stored timestamp is relative to m_now, so they restart together.
+        m_now              = 0.0;
+        m_lastMagicWarnSec = -1.0;
+        m_lastDropWarnSec  = -1.0;
+        m_lastNanWarnSec   = -1.0;
         m_serverAddr       = {};
         m_playerId         = UUID{ 0ull };
         m_latestRecvTick   = 0;
