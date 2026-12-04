@@ -185,7 +185,7 @@ namespace Dark::Audio
 
         struct Device;
         std::unique_ptr<Device> m_device;
-        // Stream voice, write index, SubmitSourceBuffer, and GetState. Not held with MoviePlayer::m_mutex.
+        // Stream voice, write index, SubmitSourceBuffer, and GetState. Not held with the MovieFrameQueue, MovieDecodeControl or MoviePlayer stats locks.
         mutable std::mutex m_streamMutex;
         std::vector<std::unique_ptr<VoiceSlot>> m_voices;
 
