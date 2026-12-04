@@ -5,8 +5,8 @@
 #include "ECS/Components.h"
 #include "ECS/World.h"
 #include "Particles/ParticleComponents.h"
-#include "Content/ContentDb.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/ContentDb.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Particles/ParticleScene.h"
 #include "Scene/SceneFile.h"
 

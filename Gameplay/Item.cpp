@@ -1,6 +1,6 @@
 #include "Gameplay/Item.h"
 
-#include "Content/ContentDb.h"
+#include "ContentDb/ContentDb.h"
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
 #include "Scene/EntityMaster.h"

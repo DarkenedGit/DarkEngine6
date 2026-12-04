@@ -1,6 +1,6 @@
 #include "Scene/SceneFile.h"
-#include "Content/ContentDb.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/ContentDb.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Assets/AssetManager.h"
 #include "Core/AtomicFile.h"
 #include "Core/ContentRoots.h"

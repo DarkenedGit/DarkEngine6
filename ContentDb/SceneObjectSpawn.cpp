@@ -1,6 +1,6 @@
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/SceneObjectSpawn.h"
 
-#include "Content/ContentDb.h"
+#include "ContentDb/ContentDb.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
 #include "ECS/Components.h"

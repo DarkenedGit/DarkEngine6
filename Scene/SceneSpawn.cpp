@@ -19,7 +19,7 @@
 #include "Save/PersistentId.h"
 #include "Scene/Building.h"
 #include "Scene/EntityMaster.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Scene/SceneTypes.h"
 #include "Scene/WalkObstacles.h"
 

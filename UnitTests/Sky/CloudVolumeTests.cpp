@@ -5,8 +5,8 @@
 #include "Math/Vector3f.h"
 #include "Sky/CloudVolumePipeline.h"
 #include "Render/ShaderCompile.h"
-#include "Content/ContentDb.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/ContentDb.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Scene/SceneFile.h"
 #include "Sky/CloudVolume.h"
 

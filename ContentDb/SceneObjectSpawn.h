@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Content/ArchetypeSpawn.h"
+#include "ContentDb/ArchetypeSpawn.h"
 #include "Math/Vector2f.h"
 #include "Particles/ParticleTypes.h"
 #include "Play/Spawner.h"

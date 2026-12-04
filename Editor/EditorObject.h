@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "ECS/Entity.h"
 #include "Math/Quaternion.h"
 #include "Math/Vector3f.h"

@@ -140,7 +140,7 @@ Behaviors run once at spawn. They attach components. They are not tick systems.
 
 The 19 scene types and crow have explicit archetype files. `content/archetypes/legacy_aliases.json` maps old names (`enemy` → `core:hunter`, `gltf` → `core:model`, `emitter` / `particle` → `core:particle_emitter`, and the light and cloud aliases). `content/entities/*.entity.json` still loads. A type that has no archetype file yet becomes one. Types outside the legacy set get `ai.animal`. A file that already has an archetype is left alone. `*.entity.combat.json` is not an entity master.
 
-Editor and Sandbox still spawn those legacy types through the existing place and boot paths. A scene object whose archetype is not one of them is spawned with `instantiateArchetype` (`Content/ArchetypeSpawn.h`). Sandbox2D keeps the legacy 2D types.
+Editor and Sandbox still spawn those legacy types through the existing place and boot paths. A scene object whose archetype is not one of them is spawned with `instantiateArchetype` (`ContentDb/ArchetypeSpawn.h`). Sandbox2D keeps the legacy 2D types.
 
 `editor.icon` uses a Font Awesome name already in the UI atlas (`cube`, `circle`, `bolt`, `bug`, `cloud`, `lightbulb`, `layer-group`, `forward`, and a few aliases such as `sun` and `water`). `editor.hotkey` is one character (`9`, `a`). It selects that place brush. Keys 1–8 stay the legacy place types. `matchModel` is the glTF stem the asset browser uses when a drop is not a legacy pawn. The Create menu and the palette show archetypes that are not the legacy types, filtered by `modes` (`3d` or `2d`). An empty `modes` list is shown in both. Panels → Content lists packages and load errors.
 

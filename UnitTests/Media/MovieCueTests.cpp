@@ -3,7 +3,7 @@
 #include "Core/Log.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Media/MovieCue.h"
 #include "Media/MoviePlayer.h"
 #include "Scene/SceneTypes.h"

@@ -15,7 +15,7 @@
 #include "Media/MovieCue.h"
 #include "Scene/SceneId.h"
 #include "Scene/SceneSpawn.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Play/PhysicsGround.h"
 #include "Play/PlayBody.h"
 #include "Play/ShoulderCamera.h"

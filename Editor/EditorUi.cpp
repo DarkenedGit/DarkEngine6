@@ -1,6 +1,6 @@
 #include "EditorApp.h"
 
-#include "Content/ContentDb.h"
+#include "ContentDb/ContentDb.h"
 
 #include "Play/DialogueFacts.h"
 #include "Play/EnvironmentTick.h"

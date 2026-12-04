@@ -25,14 +25,14 @@
 #include "Render/GpuUpload.h"
 #include "AI/AiComponents.h"
 #include "AI/HunterJump.h"
-#include "Content/ContentDb.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/ContentDb.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Core/Json.h"
 #include "Scene/EntityCombat.h"
 #include "Scene/EntityMaster.h"
 #include "Scene/EntityMovement.h"
 
-#include "Content/ArchetypeParams.h"
+#include "ContentDb/ArchetypeParams.h"
 
 #include "third_party/nlohmann/json.hpp"
 

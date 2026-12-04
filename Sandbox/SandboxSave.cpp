@@ -9,7 +9,7 @@
 #include "AI/AiSystem.h"
 #include "Assets/Model.h"
 #include "Audio/SoundComponents.h"
-#include "Content/ArchetypeSpawn.h"
+#include "ContentDb/ArchetypeSpawn.h"
 #include "Character/HealthComponent.h"
 #include "Character/PlayerMotorComponent.h"
 #include "Combat/JumpAttackComponent.h"
