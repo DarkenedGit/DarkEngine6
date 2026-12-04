@@ -266,10 +266,22 @@ namespace Dark
             return out.size() >= 3;
         }
 
-        bool loadImageBytes(const cgltf_image* image, const std::filesystem::path& gltfPath, GltfImageBlob& blob)
+        bool loadImageBytes(const cgltf_image* image, const std::filesystem::path& gltfPath, const cgltf_data* data, std::vector<GltfImageBytes>& decodedImages, GltfImageBlob& blob)
         {
             if (!image)
                 return true;
+            const cgltf_size imageSlot = cgltf_image_index(data, image);
+            if (imageSlot < decodedImages.size() && decodedImages[imageSlot])
+            {
+                blob.bytes = decodedImages[imageSlot];
+                return true;
+            }
+            auto keep = [&](std::vector<uint8_t> bytes) {
+                auto shared = std::make_shared<const std::vector<uint8_t>>(std::move(bytes));
+                if (imageSlot < decodedImages.size())
+                    decodedImages[imageSlot] = shared;
+                blob.bytes = std::move(shared);
+            };
             if (image->uri)
             {
                 std::string uri = image->uri;
@@ -287,8 +299,9 @@ namespace Dark
                     void*            decoded = nullptr;
                     if (outLen == 0 || cgltf_load_buffer_base64(&opt, outLen, b64, &decoded) != cgltf_result_success || !decoded)
                         return false;
-                    blob.bytes.assign(static_cast<uint8_t*>(decoded), static_cast<uint8_t*>(decoded) + outLen);
+                    std::vector<uint8_t> bytes(static_cast<uint8_t*>(decoded), static_cast<uint8_t*>(decoded) + outLen);
                     std::free(decoded);
+                    keep(std::move(bytes));
                     return true;
                 }
                 std::vector<char> decodedUri(uri.begin(), uri.end());
@@ -304,23 +317,23 @@ namespace Dark
             }
             if (image->buffer_view)
             {
-                const uint8_t* data = cgltf_buffer_view_data(image->buffer_view);
-                if (!data)
+                const uint8_t* bytesIn = cgltf_buffer_view_data(image->buffer_view);
+                if (!bytesIn)
                     return false;
-                blob.bytes.assign(data, data + image->buffer_view->size);
+                keep(std::vector<uint8_t>(bytesIn, bytesIn + image->buffer_view->size));
                 return true;
             }
             return true;
         }
 
-        void tryLoadTexture(const cgltf_texture_view& view, const std::filesystem::path& gltfPath, const cgltf_data* data, GltfImageBlob& blob, int& imageIndex, const char* label)
+        void tryLoadTexture(const cgltf_texture_view& view, const std::filesystem::path& gltfPath, const cgltf_data* data, std::vector<GltfImageBytes>& decodedImages, GltfImageBlob& blob, int& imageIndex, const char* label)
         {
             imageIndex = -1;
             if (!view.texture || !view.texture->image)
                 return;
             imageIndex      = static_cast<int>(cgltf_image_index(data, view.texture->image));
             blob.imageIndex = imageIndex;
-            if (!loadImageBytes(view.texture->image, gltfPath, blob))
+            if (!loadImageBytes(view.texture->image, gltfPath, data, decodedImages, blob))
                 DE_LOG_WARN("GltfLoader: failed to read {} texture", label);
         }
 
@@ -752,7 +765,7 @@ namespace Dark
             }
         }
 
-        bool extractPrimitive(const cgltf_primitive& gp, const Math::Matrix4f& localToRoot, const std::filesystem::path& gltfPath, const cgltf_data* data, bool skinned, uint32_t jointCount, bool& warnedJoints1, GltfCpuPrimitive& out)
+        bool extractPrimitive(const cgltf_primitive& gp, const Math::Matrix4f& localToRoot, const std::filesystem::path& gltfPath, const cgltf_data* data, std::vector<GltfImageBytes>& decodedImages, bool skinned, uint32_t jointCount, bool& warnedJoints1, GltfCpuPrimitive& out)
         {
             if (gp.type != cgltf_primitive_type_triangles)
             {
@@ -833,16 +846,16 @@ namespace Dark
                     out.baseColor[3] = pbr.base_color_factor[3];
                     out.metallic     = pbr.metallic_factor;
                     out.roughness    = pbr.roughness_factor;
-                    tryLoadTexture(pbr.base_color_texture, gltfPath, data, out.albedo, out.albedoImageIndex, "baseColor");
-                    tryLoadTexture(pbr.metallic_roughness_texture, gltfPath, data, out.metallicRoughness, out.mrImageIndex, "metallicRoughness");
+                    tryLoadTexture(pbr.base_color_texture, gltfPath, data, decodedImages, out.albedo, out.albedoImageIndex, "baseColor");
+                    tryLoadTexture(pbr.metallic_roughness_texture, gltfPath, data, decodedImages, out.metallicRoughness, out.mrImageIndex, "metallicRoughness");
                 }
                 if (mat->normal_texture.texture)
                     out.normalScale = mat->normal_texture.scale;
-                tryLoadTexture(mat->normal_texture, gltfPath, data, out.normal, out.normalImageIndex, "normal");
+                tryLoadTexture(mat->normal_texture, gltfPath, data, decodedImages, out.normal, out.normalImageIndex, "normal");
                 if (mat->occlusion_texture.texture)
                     out.ao = mat->occlusion_texture.scale;
-                tryLoadTexture(mat->occlusion_texture, gltfPath, data, out.occlusion, out.occImageIndex, "occlusion");
-                tryLoadTexture(mat->emissive_texture, gltfPath, data, out.emissive, out.emisImageIndex, "emissive");
+                tryLoadTexture(mat->occlusion_texture, gltfPath, data, decodedImages, out.occlusion, out.occImageIndex, "occlusion");
+                tryLoadTexture(mat->emissive_texture, gltfPath, data, decodedImages, out.emissive, out.emisImageIndex, "emissive");
                 const bool anyFactor = out.emissiveColor[0] > 0.0f || out.emissiveColor[1] > 0.0f || out.emissiveColor[2] > 0.0f;
                 out.emissiveScalar   = anyFactor ? 1.0f : 0.0f;
             }
@@ -852,7 +865,7 @@ namespace Dark
             return true;
         }
 
-        void walkNode(const cgltf_node* node, const std::filesystem::path& gltfPath, const cgltf_data* data, const cgltf_skin* primarySkin, uint32_t jointCount, bool& warnedJoints1, bool& warnedExtraSkin, GltfCpuModel& out)
+        void walkNode(const cgltf_node* node, const std::filesystem::path& gltfPath, const cgltf_data* data, std::vector<GltfImageBytes>& decodedImages, const cgltf_skin* primarySkin, uint32_t jointCount, bool& warnedJoints1, bool& warnedExtraSkin, GltfCpuModel& out)
         {
             if (!node)
                 return;
@@ -887,7 +900,7 @@ namespace Dark
                     for (cgltf_size i = 0; i < node->mesh->primitives_count; ++i)
                     {
                         GltfCpuPrimitive prim;
-                        if (extractPrimitive(node->mesh->primitives[i], localToRoot, gltfPath, data, skinned, jointCount, warnedJoints1, prim))
+                        if (extractPrimitive(node->mesh->primitives[i], localToRoot, gltfPath, data, decodedImages, skinned, jointCount, warnedJoints1, prim))
                         {
                             if (node->mesh->name && node->mesh->name[0])
                                 prim.meshName = node->mesh->name;
@@ -899,7 +912,7 @@ namespace Dark
                 }
             }
             for (cgltf_size i = 0; i < node->children_count; ++i)
-                walkNode(node->children[i], gltfPath, data, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, out);
+                walkNode(node->children[i], gltfPath, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, out);
         }
     } // namespace
 
@@ -964,18 +977,19 @@ namespace Dark
         const uint32_t jointCount = static_cast<uint32_t>(out.skeleton.joints.size());
         bool warnedJoints1 = false;
         bool warnedExtraSkin = false;
+        std::vector<GltfImageBytes> decodedImages(data->images_count);
 
         if (data->scene)
         {
             for (cgltf_size i = 0; i < data->scene->nodes_count; ++i)
-                walkNode(data->scene->nodes[i], path, data, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, out);
+                walkNode(data->scene->nodes[i], path, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, out);
         }
         else
         {
             for (cgltf_size i = 0; i < data->nodes_count; ++i)
             {
                 if (!data->nodes[i].parent)
-                    walkNode(&data->nodes[i], path, data, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, out);
+                    walkNode(&data->nodes[i], path, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, out);
             }
         }
 
@@ -988,7 +1002,7 @@ namespace Dark
                 for (cgltf_size p = 0; p < data->meshes[m].primitives_count; ++p)
                 {
                     GltfCpuPrimitive prim;
-                    if (extractPrimitive(data->meshes[m].primitives[p], identity, path, data, false, 0, dummy, prim))
+                    if (extractPrimitive(data->meshes[m].primitives[p], identity, path, data, decodedImages, false, 0, dummy, prim))
                         out.primitives.push_back(std::move(prim));
                 }
             }

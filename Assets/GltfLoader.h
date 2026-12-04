@@ -8,17 +8,23 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace Dark
 {
 
+    // Encoded bytes of an embedded image. Primitives that use the same glTF image share one buffer.
+    using GltfImageBytes = std::shared_ptr<const std::vector<uint8_t>>;
+
     struct GltfImageBlob
     {
         std::filesystem::path file;
-        std::vector<uint8_t>  bytes;
+        GltfImageBytes        bytes;
         int                   imageIndex = -1;
+
+        bool hasBytes() const { return bytes && !bytes->empty(); }
     };
 
     struct GltfCpuPrimitive
