@@ -1,21 +1,16 @@
 #pragma once
 
-#include "Media/MovieSource.h"
+#include "Media/MovieDecodeControl.h"
+#include "Media/MovieDecodeWorker.h"
+#include "Media/MovieFrameQueue.h"
 #include "Media/MovieStatus.h"
 
-#include <condition_variable>
 #include <cstdint>
-#include <deque>
 #include <memory>
 #include <mutex>
-#include <string>
-#include <thread>
-#include <vector>
 
 namespace Dark
 {
-
-    struct MovieDecodePcmTestAccess;
 
     class Renderer;
     class AssetManager;
@@ -55,11 +50,11 @@ namespace Dark
         float    decodeMsAvg        = 0.0f;
     };
 
-    // One movie. IMFSourceReader stays on the decode thread. Does not own the host.
+    // One movie, present side. MovieDecodeWorker owns IMFSourceReader on its thread and fills
+    // MovieFrameQueue; MovieDecodeControl carries commands and results between the two.
+    // Every public call is main thread. Does not own the host.
     class MoviePlayer
     {
-        friend struct MovieDecodePcmTestAccess;
-
     public:
         MoviePlayer();
         ~MoviePlayer();
@@ -99,13 +94,6 @@ namespace Dark
         uint32_t       height() const;
 
     private:
-        enum class SlotState : uint8_t
-        {
-            Free = 0,
-            Queued,
-            HeldByMain,
-        };
-
         enum class SeekIntent : uint8_t
         {
             Play = 0,
@@ -113,81 +101,18 @@ namespace Dark
             Ready,
         };
 
-        enum class CommandKind : uint8_t
+        // Present-side counters. Written by the main thread, read by stats().
+        struct PresentStats
         {
-            Open = 0,
-            Seek,
-            Shutdown,
-        };
-
-        enum class EventKind : uint8_t
-        {
-            SeekDone = 0,
-            SeekFailed,
-            PlayFailed,
-        };
-
-        struct VideoSlot
-        {
-            SlotState            state          = SlotState::Free;
-            uint64_t             epoch          = 0;
-            double               pts            = 0.0;
-            uint32_t             surface        = 0;
-            uint64_t             decodeFence    = 0;
-            uint64_t             convertFence   = 0;
-            bool                 waitingConvert = false;
-            bool                 hardware       = false;
-            std::vector<uint8_t> bgra;
-        };
-
-        struct AudioPacket
-        {
-            std::vector<int16_t> pcm;
-            uint64_t             epoch = 0;
-            bool                 end   = false;
-        };
-
-        struct Command
-        {
-            CommandKind   kind        = CommandKind::Open;
-            uint64_t      generation  = 0;
-            uint64_t      epoch       = 0;
-            uint64_t      seekSerial  = 0;
-            double        seconds     = 0.0;
-            std::wstring  absolutePath;
-            int32_t adapterLow  = 0;
-            int32_t adapterHigh = 0;
-            void*   device      = nullptr;
-        };
-
-        struct WorkerEvent
-        {
-            EventKind   kind       = EventKind::PlayFailed;
-            uint64_t serial = 0;
-            double   pts    = 0.0;
-        };
-
-        enum class Pump : uint8_t
-        {
-            Continue = 0,
-            Command,
-            Stop,
-            Fail,
-            Idle,
+            uint64_t framesPresented    = 0;
+            uint64_t framesDropped      = 0;
+            uint32_t audioUnderruns     = 0;
+            uint32_t audioBuffersQueued = 0;
+            double   clockSeconds       = 0.0;
+            double   lastPresentPts     = 0.0;
         };
 
         void pull();
-        void ensureThread();
-        void enqueue(Command cmd); // Caller holds m_mutex.
-        void workerMain();
-        void runOpen(const Command& cmd);
-        void runSeek(const Command& cmd);
-        void decodeLoop(uint64_t generation, uint64_t epoch);
-        Pump pumpOne(uint64_t generation, uint64_t epoch, bool& preferVideo, uint32_t& videos, double& audioSec, bool reportFailure);
-        bool publishOpen(uint64_t generation, MovieStatus status, uint32_t videos, double audioSec);
-        void postSeek(uint64_t generation, uint64_t serial, double pts, bool failed);
-        void postPlayFailed();
-        void waitOpenAck(uint64_t generation);
         void consumeEvents();
         void beginSeek(double seconds, SeekIntent intent);
         void finishSeek(double pts);
@@ -197,15 +122,11 @@ namespace Dark
         void presentFrame(double targetPts);
         void reclaimSlots(Renderer& renderer);
         void submitAudio();
-        void drainAudio();
         void releaseNv12(Renderer* renderer, bool defer);
         bool adoptGpu(Renderer& renderer);
-        int  findFreeSlot() const; // Caller holds m_mutex.
-        void clearQueued(); // Caller holds m_mutex.
-        bool queuedAhead(double targetPts) const; // Caller holds m_mutex.
-        bool queuedVideo() const; // Caller holds m_mutex.
         float fadeOpacity() const;
         void noteUnderrun(double now);
+        void resetPresentStats();
 
         static double steadyNow();
 
@@ -224,14 +145,8 @@ namespace Dark
         bool     m_presentedSlotValid = false;
         uint32_t m_presentedSlot      = 0;
         bool     m_hardware      = false;
-        bool     m_hasAudio      = false;
         bool     m_flip180       = false;
         bool     m_audioMaster   = false;
-        bool     m_videoEos      = false;
-        bool     m_audioEos      = false;
-        bool     m_eosSubmitted     = false;
-        bool     m_decodeSubmitsPcm = false; // true only while MovieDecode is the PCM submitter
-        bool     m_streamDropped    = false; // Voice for this epoch will not take PCM.
         bool     m_loggedWall    = false;
         bool     m_feederArmed   = false;
         bool     m_feederAsserted = false;
@@ -239,7 +154,7 @@ namespace Dark
         uint32_t m_height        = 0;
         uint32_t m_colorMode     = 1;
         uint32_t m_sampleRate    = 48000;
-        uint32_t m_stream        = 0;
+        uint32_t m_stream        = 0; // Main copy. The queue holds the one decode submits to.
         double   m_duration      = 0.0;
         double   m_frameDuration = 1.0 / 30.0;
         double   m_seekOrigin    = 0.0;
@@ -256,36 +171,23 @@ namespace Dark
 
         std::unique_ptr<MovieFrameTexture>   m_frames;
         std::unique_ptr<MoviePresentPipeline> m_present;
-        std::unique_ptr<MovieSource>         m_source;
 
         void* m_nv12[3]{};
         void* m_decodeFence = nullptr;
 
-        mutable std::mutex      m_mutex;
-        std::condition_variable m_cv;
-        std::thread             m_thread;
-        std::deque<Command>     m_commands;
-        std::deque<AudioPacket> m_audioQueue;
-        std::deque<WorkerEvent> m_events;
-        VideoSlot               m_slot[3]{};
-
-        bool     m_shutdown       = false;
-        bool     m_dropReader     = false;
-        bool     m_openPosted     = false;
-        uint64_t m_liveGeneration = 0;
         uint64_t m_generationSerial = 0;
-        uint64_t m_epoch          = 0;
-        uint64_t m_epochSerial    = 0;
-        uint64_t m_seekSerial     = 0;
-        uint64_t m_openGeneration = 0;
-        uint32_t    m_openVideos   = 0;
-        double      m_openAudioSec = 0.0;
-        MovieStatus     m_openStatus = MovieStatus::Ok;
-        MovieSourceInfo m_openInfo{};
-        void* m_openNv12Wait[3]{};
-        void* m_openFenceWait = nullptr;
+        uint64_t m_liveGeneration   = 0; // Main copy of the generation this player opened.
+        uint64_t m_epochSerial      = 0;
+        uint64_t m_seekSerial       = 0;
 
-        MovieStats m_stats{};
+        // Declared in this order: the worker refers to both and is destroyed first.
+        MovieFrameQueue    m_queue;
+        MovieDecodeControl m_control{ m_queue };
+        MovieDecodeWorker  m_worker{ m_queue, m_control };
+
+        // Leaf lock for m_presentStats. Never held with the queue or control lock.
+        mutable std::mutex m_statsMutex;
+        PresentStats       m_presentStats{};
     };
 
 } // namespace Dark

@@ -6,9 +6,9 @@
 #include "Media/MovieClock.h"
 #include "Media/MoviePath.h"
 #include "Media/MoviePresentMath.h"
-#include "Media/MovieSource.h"
 #include "Media/MovieFrameTexture.h"
 #include "Media/MoviePresentPipeline.h"
+#include "Media/MovieSource.h"
 #include "Render/Renderer.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -20,6 +20,7 @@
 #include <Windows.h>
 
 #include <chrono>
+#include <deque>
 #include <filesystem>
 #include <utility>
 
@@ -29,34 +30,16 @@ namespace Dark
     namespace
     {
 
-        constexpr uint32_t kVideoSlots           = 3;
-        constexpr size_t   kAudioCap             = 8;
-        constexpr bool     kDecodeSubmitsPcm     = true;
-        // Shorter than one 20 ms packet. Wakes a full XAudio ring without a voice callback.
-        constexpr int      kAudioCapWaitMs       = 10;
-        constexpr size_t   kCommandCap           = 8;
-        constexpr int      kSeekDiscardFrames   = 120;
-        constexpr double   kSeekDiscardSeconds  = 2.0;
+        using QueueState = MovieFrameQueue::State;
+
+        constexpr uint32_t kVideoSlots          = MovieFrameQueue::kVideoSlots;
         constexpr double   kSeekDeadlineSeconds = 3.0;
         constexpr double   kOpenWaitSeconds     = 0.5;
-        constexpr double   kPrerollBudgetSeconds = 0.4;
         constexpr double   kStallSeconds        = 2.0;
         constexpr double   kFadeSeconds         = 0.25;
         constexpr double   kAudioPrerollSeconds = 0.080;
         constexpr uint32_t kVideoPreroll        = 3;
         constexpr double   kFeederSeconds       = 0.5;
-
-        using SetThreadDescriptionFn = HRESULT(WINAPI*)(HANDLE, PCWSTR);
-
-        void nameDecodeThread()
-        {
-            const HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
-            if (!kernel)
-                return;
-            auto setDesc = reinterpret_cast<SetThreadDescriptionFn>(GetProcAddress(kernel, "SetThreadDescription"));
-            if (setDesc)
-                setDesc(GetCurrentThread(), L"MovieDecode");
-        }
 
     } // namespace
 
@@ -91,9 +74,9 @@ namespace Dark
             audio    = host.audio;
         }
         m_renderer = renderer;
-        // Decode reads m_audio under m_mutex. Do not call the host while holding it.
-        std::lock_guard<std::mutex> lock(m_mutex);
-        m_audio = audio;
+        m_audio    = audio;
+        // Decode reads the sink under the queue lock. Do not call the host while holding it.
+        m_queue.setSink(audio);
     }
 
     float MoviePlayer::fadeOpacity() const
@@ -132,7 +115,8 @@ namespace Dark
 
     bool MoviePlayer::hasAudio() const
     {
-        return m_hasAudio;
+        // Decode clears this if the source loses its audio stream.
+        return m_queue.with([](const QueueState& q) { return q.hasAudio; });
     }
 
     double MoviePlayer::duration() const
@@ -152,21 +136,27 @@ namespace Dark
 
     MovieStats MoviePlayer::stats() const
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        MovieStats out          = m_stats;
-        out.videoQueueDepth     = 0;
-        out.audioQueueDepth     = 0;
-        for (const VideoSlot& slot : m_slot)
-        {
-            if (slot.state == SlotState::Queued && slot.epoch == m_epoch)
-                ++out.videoQueueDepth;
-        }
-        for (const AudioPacket& packet : m_audioQueue)
-        {
-            if (packet.epoch == m_epoch)
-                ++out.audioQueueDepth;
-        }
+        MovieStats out;
+        m_queue.with([&](const QueueState& q) {
+            out.framesDecoded   = q.framesDecoded;
+            out.decodeMsAvg     = q.decodeMsAvg;
+            out.videoQueueDepth = q.videoDepth();
+            out.audioQueueDepth = q.audioDepth();
+        });
+        std::lock_guard<std::mutex> lock(m_statsMutex);
+        out.framesPresented    = m_presentStats.framesPresented;
+        out.framesDropped      = m_presentStats.framesDropped;
+        out.audioUnderruns     = m_presentStats.audioUnderruns;
+        out.audioBuffersQueued = m_presentStats.audioBuffersQueued;
+        out.clockSeconds       = m_presentStats.clockSeconds;
+        out.lastPresentPts     = m_presentStats.lastPresentPts;
         return out;
+    }
+
+    void MoviePlayer::resetPresentStats()
+    {
+        std::lock_guard<std::mutex> lock(m_statsMutex);
+        m_presentStats = {};
     }
 
     void MoviePlayer::setVolume(float volume)
@@ -183,100 +173,7 @@ namespace Dark
 
     void MoviePlayer::setLoop(bool loop)
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
         m_loop = loop;
-    }
-
-    int MoviePlayer::findFreeSlot() const
-    {
-        for (uint32_t i = 0; i < kVideoSlots; ++i)
-        {
-            if (m_slot[i].state == SlotState::Free)
-                return static_cast<int>(i);
-        }
-        return -1;
-    }
-
-    void MoviePlayer::clearQueued()
-    {
-        for (VideoSlot& slot : m_slot)
-        {
-            if (slot.state != SlotState::HeldByMain)
-                slot = VideoSlot{};
-        }
-        m_audioQueue.clear();
-    }
-
-    bool MoviePlayer::queuedAhead(double targetPts) const
-    {
-        for (const VideoSlot& slot : m_slot)
-        {
-            if (slot.state == SlotState::Queued && slot.epoch == m_epoch && slot.pts > targetPts)
-                return true;
-        }
-        return false;
-    }
-
-    bool MoviePlayer::queuedVideo() const
-    {
-        for (const VideoSlot& slot : m_slot)
-        {
-            if (slot.state == SlotState::Queued && slot.epoch == m_epoch)
-                return true;
-        }
-        return false;
-    }
-
-    void MoviePlayer::enqueue(Command cmd)
-    {
-        if (cmd.kind == CommandKind::Open)
-        {
-            for (auto it = m_commands.begin(); it != m_commands.end();)
-            {
-                if (it->kind == CommandKind::Seek)
-                    it = m_commands.erase(it);
-                else
-                    ++it;
-            }
-        }
-        if (cmd.kind == CommandKind::Seek)
-        {
-            for (Command& queued : m_commands)
-            {
-                if (queued.kind == CommandKind::Seek)
-                {
-                    queued = std::move(cmd);
-                    return;
-                }
-            }
-        }
-        if (m_commands.size() >= kCommandCap && cmd.kind != CommandKind::Open && cmd.kind != CommandKind::Shutdown)
-        {
-            auto drop = m_commands.end();
-            for (auto it = m_commands.begin(); it != m_commands.end(); ++it)
-            {
-                if (it->kind == CommandKind::Seek)
-                {
-                    drop = it;
-                    break;
-                }
-            }
-            if (drop != m_commands.end())
-                m_commands.erase(drop);
-        }
-        if (m_commands.size() >= kCommandCap && cmd.kind != CommandKind::Open && cmd.kind != CommandKind::Shutdown)
-            return;
-        m_commands.push_back(std::move(cmd));
-    }
-
-    void MoviePlayer::ensureThread()
-    {
-        if (m_thread.joinable())
-            return;
-        m_shutdown = false;
-        // Written before the thread starts, cleared after join. Tick must not submit while this is set.
-        m_decodeSubmitsPcm = kDecodeSubmitsPcm;
-        m_thread           = std::thread([this] { workerMain(); });
     }
 
     void MoviePlayer::releaseNv12(Renderer* renderer, bool defer)
@@ -340,51 +237,38 @@ namespace Dark
         return m_present->isValid();
     }
 
+
     void MoviePlayer::enterFailed(const char* message)
     {
         if (m_state == MoviePlayState::Failed)
             return;
-        uint32_t            id    = 0;
-        Audio::AudioSystem* audio = nullptr;
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (m_state == MoviePlayState::Failed)
-                return;
-            id              = m_stream;
-            m_stream        = 0;
-            m_audioMaster   = false;
-            m_streamDropped = true;
-            audio           = m_audio;
-            m_state         = MoviePlayState::Failed;
-            m_seekDeadline  = 0.0;
-        }
+        const uint32_t      id    = m_stream;
+        Audio::AudioSystem* audio = m_audio;
+        m_stream                  = 0;
+        m_audioMaster             = false;
+        m_state                   = MoviePlayState::Failed;
+        m_seekDeadline            = 0.0;
+        m_queue.setStream(0, true);
         if (id != 0 && audio)
             audio->stopStream(id);
-        m_cv.notify_all();
         if (message && message[0] != '\0')
             DE_LOG_ERROR(LogCategory::Media, "{}", message);
     }
 
     void MoviePlayer::openVoice()
     {
-        Audio::AudioSystem* audio    = nullptr;
-        bool                hasAudio = false;
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_stream      = 0;
-            m_audioMaster = false;
-            audio         = m_audio;
-            hasAudio      = m_hasAudio;
-        }
+        Audio::AudioSystem* audio    = m_audio;
+        m_stream                     = 0;
+        m_audioMaster                = false;
+        const bool hasAudio          = m_queue.with([](QueueState& q) {
+            q.stream = 0;
+            return q.hasAudio;
+        });
         if (!hasAudio)
             return;
         if (!audio)
         {
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                m_streamDropped = true;
-            }
-            m_cv.notify_all();
+            m_queue.setStream(0, true);
             if (!m_loggedWall)
             {
                 DE_LOG_WARN(LogCategory::Media, "Movie: audio stream unavailable, using the wall clock");
@@ -401,11 +285,7 @@ namespace Dark
         const uint32_t id = audio->openStream(desc);
         if (id == 0)
         {
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                m_streamDropped = true;
-            }
-            m_cv.notify_all();
+            m_queue.setStream(0, true);
             if (!m_loggedWall)
             {
                 DE_LOG_WARN(LogCategory::Media, "Movie: audio stream unavailable, using the wall clock");
@@ -415,15 +295,11 @@ namespace Dark
         }
         audio->setStreamVolume(id, m_volume);
         const uint64_t base = audio->streamSamplesPlayed(id);
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_stream        = id;
-            m_segmentBase   = base;
-            m_audioMaster   = true;
-            m_streamDropped = false;
-        }
+        m_stream            = id;
+        m_segmentBase       = base;
+        m_audioMaster       = true;
         // Decode may be waiting to submit preroll that arrived before the voice existed.
-        m_cv.notify_all();
+        m_queue.setStream(id, false);
     }
 
     void MoviePlayer::startPlayback()
@@ -467,32 +343,24 @@ namespace Dark
 
     void MoviePlayer::beginSeek(double seconds, SeekIntent intent)
     {
-        uint32_t id = 0;
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            id              = m_stream;
-            m_stream        = 0;
-            m_audioMaster   = false;
-            m_streamDropped = false;
-            m_seekIntent    = intent;
-            ++m_seekSerial;
-            m_epoch = ++m_epochSerial;
-            m_videoEos     = false;
-            m_audioEos     = false;
-            m_eosSubmitted = false;
-            m_feederArmed  = false;
-            clearQueued();
-            Command cmd;
-            cmd.kind       = CommandKind::Seek;
-            cmd.generation = m_liveGeneration;
-            cmd.epoch      = m_epoch;
-            cmd.seekSerial = m_seekSerial;
-            cmd.seconds    = seconds;
-            enqueue(std::move(cmd));
-            m_state        = MoviePlayState::Seeking;
-            m_seekDeadline = steadyNow() + kSeekDeadlineSeconds;
-        }
-        m_cv.notify_all();
+        const uint32_t id = m_stream;
+        m_stream          = 0;
+        m_audioMaster     = false;
+        m_seekIntent      = intent;
+        ++m_seekSerial;
+        const uint64_t epoch = ++m_epochSerial;
+        m_feederArmed        = false;
+        // New epoch first: decode refuses fills for the old one from here on.
+        m_queue.beginEpoch(epoch);
+        MovieDecodeControl::Command cmd;
+        cmd.kind       = MovieDecodeControl::CommandKind::Seek;
+        cmd.generation = m_liveGeneration;
+        cmd.epoch      = epoch;
+        cmd.seekSerial = m_seekSerial;
+        cmd.seconds    = seconds;
+        m_control.startSeek(std::move(cmd));
+        m_state        = MoviePlayState::Seeking;
+        m_seekDeadline = steadyNow() + kSeekDeadlineSeconds;
         if (id != 0 && m_audio)
             m_audio->stopStream(id);
     }
@@ -562,14 +430,12 @@ namespace Dark
         beginSeek(seconds, intent);
     }
 
+
     void MoviePlayer::consumeEvents()
     {
-        std::deque<WorkerEvent> events;
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            events.swap(m_events);
-        }
-        for (const WorkerEvent& event : events)
+        using EventKind                                   = MovieDecodeControl::EventKind;
+        const std::deque<MovieDecodeControl::Event> events = m_control.takeEvents();
+        for (const MovieDecodeControl::Event& event : events)
         {
             if (event.kind == EventKind::SeekDone)
             {
@@ -596,85 +462,30 @@ namespace Dark
 
         for (int n = 0; n < 8; ++n)
         {
-            AudioPacket packet;
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                while (!m_audioQueue.empty() && m_audioQueue.front().epoch != m_epoch)
-                    m_audioQueue.pop_front();
-                if (m_audioQueue.empty())
-                    break;
-                packet = std::move(m_audioQueue.front());
-                m_audioQueue.pop_front();
-                m_cv.notify_all();
-            }
+            MovieFrameQueue::AudioPacket packet;
+            const bool                   took = m_queue.with([&](QueueState& q) {
+                q.dropStaleAudio();
+                if (q.audio.empty())
+                    return false;
+                packet = std::move(q.audio.front());
+                q.audio.pop_front();
+                return true;
+            });
+            if (!took)
+                break;
+            m_queue.notify();
             if (packet.pcm.size() < 2)
                 continue;
             const uint32_t frames = static_cast<uint32_t>(packet.pcm.size() / 2u);
             if (!m_audio->submitStreamPcm(m_stream, packet.pcm.data(), frames))
             {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                m_audioQueue.push_front(std::move(packet));
-                m_cv.notify_all();
+                m_queue.with([&](QueueState& q) { q.audio.push_front(std::move(packet)); });
+                m_queue.notify();
                 return;
             }
             if (packet.end)
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                m_eosSubmitted = true;
-            }
-            m_cv.notify_all();
-        }
-    }
-
-    void MoviePlayer::drainAudio()
-    {
-        if (!m_decodeSubmitsPcm)
-            return;
-
-        for (int n = 0; n < 8; ++n)
-        {
-            AudioPacket         packet;
-            Audio::AudioSystem* audio  = nullptr;
-            uint32_t            stream = 0;
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                bool dropped = false;
-                while (!m_audioQueue.empty() && m_audioQueue.front().epoch != m_epoch)
-                {
-                    m_audioQueue.pop_front();
-                    dropped = true;
-                }
-                if (m_audioQueue.empty() || m_stream == 0 || m_audio == nullptr)
-                {
-                    if (dropped)
-                        m_cv.notify_all();
-                    return;
-                }
-                audio  = m_audio;
-                stream = m_stream;
-                packet = std::move(m_audioQueue.front());
-                m_audioQueue.pop_front();
-                m_cv.notify_all();
-            }
-
-            if (packet.pcm.size() < 2)
-                continue;
-
-            const uint32_t frames = static_cast<uint32_t>(packet.pcm.size() / 2u);
-            const bool     ok     = audio->submitStreamPcm(stream, packet.pcm.data(), frames);
-            if (!ok)
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                // Seek may have retired this epoch while SubmitSourceBuffer ran.
-                if (packet.epoch == m_epoch)
-                    m_audioQueue.push_front(std::move(packet));
-                m_cv.notify_all();
-                return;
-            }
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (packet.end && packet.epoch == m_epoch)
-                m_eosSubmitted = true;
-            m_cv.notify_all();
+                m_queue.with([](QueueState& q) { q.eosSubmitted = true; });
+            m_queue.notify();
         }
     }
 
@@ -685,18 +496,16 @@ namespace Dark
             m_feederArmed = false;
             return;
         }
-        const uint32_t queued = m_audio->streamBuffersQueued(m_stream);
+        const uint32_t queued       = m_audio->streamBuffersQueued(m_stream);
         bool           cpuQueued    = false;
         bool           eosSubmitted = false;
+        m_queue.with([&](const QueueState& q) {
+            eosSubmitted = q.eosSubmitted;
+            cpuQueued    = q.audioQueuedPcm();
+        });
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            eosSubmitted               = m_eosSubmitted;
-            m_stats.audioBuffersQueued = queued;
-            for (const AudioPacket& packet : m_audioQueue)
-            {
-                if (packet.epoch == m_epoch && packet.pcm.size() >= 2)
-                    cpuQueued = true;
-            }
+            std::lock_guard<std::mutex> lock(m_statsMutex);
+            m_presentStats.audioBuffersQueued = queued;
         }
         if (eosSubmitted)
         {
@@ -710,10 +519,13 @@ namespace Dark
         }
         if (!cpuQueued)
         {
-            m_feederArmed = false;
-            std::lock_guard<std::mutex> lock(m_mutex);
-            ++m_stats.audioUnderruns;
-            if (m_stats.audioUnderruns == 1 || (m_stats.audioUnderruns % 64u) == 0)
+            m_feederArmed     = false;
+            uint32_t underruns = 0;
+            {
+                std::lock_guard<std::mutex> lock(m_statsMutex);
+                underruns = ++m_presentStats.audioUnderruns;
+            }
+            if (underruns == 1 || (underruns % 64u) == 0)
                 DE_LOG_WARN(LogCategory::Media, "Movie: audio underrun");
             return;
         }
@@ -741,20 +553,7 @@ namespace Dark
             enterFailed("Movie: device removed");
             return;
         }
-        bool freed = false;
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            for (VideoSlot& slot : m_slot)
-            {
-                if (slot.state == SlotState::HeldByMain && slot.waitingConvert && done >= slot.convertFence)
-                {
-                    slot               = VideoSlot{};
-                    freed              = true;
-                }
-            }
-        }
-        if (freed)
-            m_cv.notify_all();
+        m_queue.reclaim(done);
     }
 
     void MoviePlayer::presentFrame(double targetPts)
@@ -762,61 +561,21 @@ namespace Dark
         if (!m_renderer || !m_frames || !m_frames->valid())
             return;
 
-        int                  present = -1;
-        bool                 ahead   = false;
-        std::vector<uint8_t> bgra;
-        bool                 hardware = false;
-        uint64_t             fenceValue = 0;
-        uint32_t             surface = 0;
-        double               pts     = 0.0;
-        uint64_t             epoch   = 0;
+        MovieFrameQueue::Taken taken = m_queue.take(targetPts, m_frameDuration, m_havePresented);
+        if (taken.dropped != 0)
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            MovieQueuedFrame frames[kVideoSlots];
-            int              count = 0;
-            for (uint32_t i = 0; i < kVideoSlots; ++i)
-            {
-                if (m_slot[i].state == SlotState::Queued && m_slot[i].epoch == m_epoch)
-                {
-                    frames[count].pts   = m_slot[i].pts;
-                    frames[count].index = static_cast<int>(i);
-                    ++count;
-                }
-            }
-            const MovieFrameChoice choice = selectMovieFrame(frames, count, targetPts, m_frameDuration, m_havePresented);
-            for (int d = 0; d < choice.dropCount && d < 8; ++d)
-            {
-                const int index = choice.droppedIndex[d];
-                if (index < 0 || static_cast<uint32_t>(index) >= kVideoSlots || index == choice.presentIndex)
-                    continue;
-                VideoSlot& slot = m_slot[index];
-                if (slot.state == SlotState::Queued && slot.epoch == m_epoch)
-                {
-                    slot = VideoSlot{};
-                    ++m_stats.framesDropped;
-                }
-            }
-            ahead = queuedAhead(targetPts);
-            if (choice.presentIndex < 0)
-            {
-                if (ahead)
-                    m_lastPicture = steadyNow();
-                m_cv.notify_all();
-                return;
-            }
-            present = choice.presentIndex;
-            VideoSlot& slot = m_slot[present];
-            slot.state      = SlotState::HeldByMain;
-            hardware        = slot.hardware;
-            fenceValue      = slot.decodeFence;
-            surface         = slot.surface;
-            pts             = slot.pts;
-            epoch           = slot.epoch;
-            bgra            = std::move(slot.bgra);
+            std::lock_guard<std::mutex> lock(m_statsMutex);
+            m_presentStats.framesDropped += taken.dropped;
         }
-        m_cv.notify_all();
+        if (taken.index < 0)
+        {
+            if (taken.ahead)
+                m_lastPicture = steadyNow();
+            return;
+        }
+        const int present = taken.index;
 
-        if (hardware)
+        if (taken.hardware)
         {
             const uint64_t completed = m_decodeFence ? static_cast<ID3D12Fence*>(m_decodeFence)->GetCompletedValue() : 0;
             if (completed == UINT64_MAX)
@@ -824,36 +583,29 @@ namespace Dark
                 enterFailed("Movie: device removed");
                 return;
             }
-            if (completed < fenceValue)
+            if (completed < taken.decodeFence)
             {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                if (present >= 0 && m_slot[present].state == SlotState::HeldByMain && m_slot[present].epoch == epoch)
+                if (m_queue.requeue(present, taken.epoch))
                 {
-                    m_slot[present].state = SlotState::Queued;
-                    ++m_stats.framesDropped;
+                    std::lock_guard<std::mutex> lock(m_statsMutex);
+                    ++m_presentStats.framesDropped;
                 }
                 return;
             }
-            const bool converted = m_frames->convertNv12(m_frames->nv12PlaneCpu(surface, 0), m_frames->nv12PlaneCpu(surface, 1), m_colorMode, m_flip180 ? 1u : 0u, true);
+            const uint32_t surface   = taken.surface;
+            const bool     converted = m_frames->convertNv12(m_frames->nv12PlaneCpu(surface, 0), m_frames->nv12PlaneCpu(surface, 1), m_colorMode, m_flip180 ? 1u : 0u, true);
             if (!converted)
             {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                if (present >= 0 && m_slot[present].epoch == epoch)
-                    m_slot[present] = VideoSlot{};
-                m_cv.notify_all();
+                m_queue.release(present, taken.epoch);
                 enterFailed("Movie: NV12 convert failed");
                 return;
             }
             const uint64_t signaled = m_renderer->texUpdateFenceValue();
+            if (m_queue.markConverting(present, taken.epoch, signaled))
             {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                if (present >= 0 && m_slot[present].state == SlotState::HeldByMain && m_slot[present].epoch == epoch)
-                {
-                    m_slot[present].waitingConvert = true;
-                    m_slot[present].convertFence   = signaled;
-                    ++m_stats.framesPresented;
-                    m_stats.lastPresentPts = pts;
-                }
+                std::lock_guard<std::mutex> lock(m_statsMutex);
+                ++m_presentStats.framesPresented;
+                m_presentStats.lastPresentPts = taken.pts;
             }
             m_havePresented      = true;
             m_presentedSlot      = m_renderer->frameIndex();
@@ -863,23 +615,18 @@ namespace Dark
         }
 
         const uint64_t bytes = static_cast<uint64_t>(m_width) * static_cast<uint64_t>(m_height) * 4u;
-        if (bgra.size() != bytes || bytes > 0xffffffffu || !m_frames->upload(bgra.data(), static_cast<uint32_t>(bytes)))
+        if (taken.bgra.size() != bytes || bytes > 0xffffffffu || !m_frames->upload(taken.bgra.data(), static_cast<uint32_t>(bytes)))
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (present >= 0 && m_slot[present].epoch == epoch)
-                m_slot[present] = VideoSlot{};
-            m_cv.notify_all();
+            m_queue.release(present, taken.epoch);
             enterFailed("Movie: BGRA upload failed");
             return;
         }
+        m_queue.release(present, taken.epoch);
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (present >= 0 && m_slot[present].epoch == epoch)
-                m_slot[present] = VideoSlot{};
-            ++m_stats.framesPresented;
-            m_stats.lastPresentPts = pts;
+            std::lock_guard<std::mutex> lock(m_statsMutex);
+            ++m_presentStats.framesPresented;
+            m_presentStats.lastPresentPts = taken.pts;
         }
-        m_cv.notify_all();
         m_havePresented      = true;
         m_presentedSlot      = m_renderer->frameIndex();
         m_presentedSlotValid = m_presentedSlot < MovieFrameTexture::kSlotCount;
@@ -920,12 +667,8 @@ namespace Dark
             m_wallAnchorAt = now;
             m_pausedAccum  = 0.0;
             m_audioMaster  = false;
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                m_stream        = 0;
-                m_streamDropped = true;
-            }
-            m_cv.notify_all();
+            m_stream       = 0;
+            m_queue.setStream(0, true);
             if (m_state == MoviePlayState::Paused)
                 m_pauseBegan = now;
             if (!m_loggedWall)
@@ -935,7 +678,7 @@ namespace Dark
             }
         }
 
-        if (!m_decodeSubmitsPcm)
+        if (!m_worker.submitsPcm())
             submitAudio();
         noteUnderrun(now);
 
@@ -944,16 +687,11 @@ namespace Dark
             bool audioEos     = false;
             bool eosSubmitted = false;
             bool audioQueued  = false;
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                audioEos     = m_audioEos;
-                eosSubmitted = m_eosSubmitted;
-                for (const AudioPacket& packet : m_audioQueue)
-                {
-                    if (packet.epoch == m_epoch)
-                        audioQueued = true;
-                }
-            }
+            m_queue.with([&](const QueueState& q) {
+                audioEos     = q.audioEos;
+                eosSubmitted = q.eosSubmitted;
+                audioQueued  = q.audioQueued();
+            });
             uint32_t buffers = 0;
             if (m_stream != 0 && m_audio)
                 buffers = m_audio->streamBuffersQueued(m_stream);
@@ -998,22 +736,19 @@ namespace Dark
             bool eosSubmitted = false;
             bool pendingVideo = false;
             bool audioQueued  = false;
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                videoEos     = m_videoEos;
-                audioEos     = m_audioEos;
-                eosSubmitted = m_eosSubmitted;
-                pendingVideo = queuedVideo();
-                for (const AudioPacket& packet : m_audioQueue)
-                {
-                    if (packet.epoch == m_epoch)
-                        audioQueued = true;
-                }
-            }
+            bool hasAudio     = false;
+            m_queue.with([&](const QueueState& q) {
+                videoEos     = q.videoEos;
+                audioEos     = q.audioEos;
+                eosSubmitted = q.eosSubmitted;
+                pendingVideo = q.queuedVideo();
+                audioQueued  = q.audioQueued();
+                hasAudio     = q.hasAudio;
+            });
             uint32_t buffers = 0;
             if (m_stream != 0 && m_audio)
                 buffers = m_audio->streamBuffersQueued(m_stream);
-            const bool drained = !m_hasAudio || !m_audioMaster || movieAudioDrained(audioEos, audioQueued, eosSubmitted, buffers);
+            const bool drained = !hasAudio || !m_audioMaster || movieAudioDrained(audioEos, audioQueued, eosSubmitted, buffers);
             if (videoEos && !pendingVideo && drained)
             {
                 if (m_loop)
@@ -1032,22 +767,8 @@ namespace Dark
             return;
         }
 
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_stats.clockSeconds       = clockSec;
-            m_stats.videoQueueDepth    = 0;
-            m_stats.audioQueueDepth    = 0;
-            for (const VideoSlot& slot : m_slot)
-            {
-                if (slot.state == SlotState::Queued && slot.epoch == m_epoch)
-                    ++m_stats.videoQueueDepth;
-            }
-            for (const AudioPacket& packet : m_audioQueue)
-            {
-                if (packet.epoch == m_epoch)
-                    ++m_stats.audioQueueDepth;
-            }
-        }
+        std::lock_guard<std::mutex> lock(m_statsMutex);
+        m_presentStats.clockSeconds = clockSec;
     }
 
     void MoviePlayer::draw(Renderer& renderer, float opacityScale)
@@ -1080,647 +801,6 @@ namespace Dark
         m_present->draw(renderer.commandList(), m_frames->shaderHeap(), srv, rect, opacity);
     }
 
-    bool MoviePlayer::publishOpen(uint64_t generation, MovieStatus status, uint32_t videos, double audioSec)
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        if (m_liveGeneration != generation || m_shutdown)
-            return false;
-        m_openGeneration = generation;
-        m_openStatus     = status;
-        m_openVideos     = videos;
-        m_openAudioSec   = audioSec;
-        if (status == MovieStatus::Ok && m_source)
-            m_openInfo = m_source->info();
-        for (uint32_t i = 0; i < kVideoSlots; ++i)
-            m_openNv12Wait[i] = nullptr;
-        m_openFenceWait = nullptr;
-        if (status == MovieStatus::Ok && m_source)
-        {
-            for (uint32_t i = 0; i < kVideoSlots; ++i)
-                m_openNv12Wait[i] = m_source->nv12(i);
-            m_openFenceWait = m_source->decodeFence();
-        }
-        m_openPosted = true;
-        m_cv.notify_all();
-        return true;
-    }
-
-    void MoviePlayer::postSeek(uint64_t generation, uint64_t serial, double pts, bool failed)
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        if (m_liveGeneration != generation || m_seekSerial != serial || m_shutdown)
-            return;
-        WorkerEvent event;
-        event.kind   = failed ? EventKind::SeekFailed : EventKind::SeekDone;
-        event.serial = serial;
-        event.pts    = pts;
-        m_events.push_back(event);
-        m_cv.notify_all();
-    }
-
-    void MoviePlayer::postPlayFailed()
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        WorkerEvent event;
-        event.kind = EventKind::PlayFailed;
-        m_events.push_back(event);
-        m_cv.notify_all();
-    }
-
-    void MoviePlayer::waitOpenAck(uint64_t generation)
-    {
-        std::unique_lock<std::mutex> lock(m_mutex);
-        m_cv.wait(lock, [&] {
-            return !m_openPosted || m_liveGeneration != generation || m_shutdown || m_dropReader;
-        });
-    }
-
-    MoviePlayer::Pump MoviePlayer::pumpOne(uint64_t generation, uint64_t epoch, bool& preferVideo, uint32_t& videos, double& audioSec, bool reportFailure)
-    {
-        drainAudio();
-
-        bool     readVideo = true;
-        uint32_t surface   = 0;
-        {
-            std::unique_lock<std::mutex> lock(m_mutex);
-            const auto dropAbandoned = [&] {
-                if (!m_streamDropped)
-                    return;
-                bool dropped = false;
-                for (auto it = m_audioQueue.begin(); it != m_audioQueue.end();)
-                {
-                    if (it->epoch == m_epoch)
-                    {
-                        it      = m_audioQueue.erase(it);
-                        dropped = true;
-                    }
-                    else
-                        ++it;
-                }
-                if (dropped)
-                    m_cv.notify_all();
-            };
-            const auto epochQueued = [&] {
-                for (const AudioPacket& packet : m_audioQueue)
-                {
-                    if (packet.epoch == m_epoch)
-                        return true;
-                }
-                return false;
-            };
-            const auto audioReadable = [&] {
-                return m_hasAudio && !m_audioEos && !m_streamDropped && m_audioQueue.size() < kAudioCap;
-            };
-            const auto streamsDone = [&] {
-                const bool audioFinished = !m_hasAudio || m_audioEos || m_streamDropped;
-                return m_videoEos && audioFinished;
-            };
-            const auto ready = [&] {
-                if (m_shutdown || m_dropReader || m_liveGeneration != generation || !m_commands.empty())
-                    return true;
-                if ((!m_videoEos && findFreeSlot() >= 0) || audioReadable())
-                    return true;
-                // Source EOS with a packet still queued is not Idle. The tail still has to submit.
-                if (!streamsDone())
-                    return false;
-                return !epochQueued();
-            };
-            dropAbandoned();
-            if (!ready())
-            {
-                // Cap: a video slot is held and the CPU queue cannot grow. Tail: the ring is full after source EOS.
-                // A voice that is not open yet waits for openVoice instead of polling.
-                const bool waitingVoice = streamsDone() && epochQueued() && m_stream == 0;
-                const bool capWait      = m_decodeSubmitsPcm && m_audioQueue.size() >= kAudioCap && !waitingVoice;
-                const bool tailWait     = m_decodeSubmitsPcm && m_stream != 0 && streamsDone() && epochQueued();
-                if (capWait || tailWait)
-                    m_cv.wait_for(lock, std::chrono::milliseconds(kAudioCapWaitMs), ready);
-                else if (waitingVoice)
-                    m_cv.wait(lock, [&] { return ready() || m_stream != 0 || m_streamDropped; });
-                else
-                    m_cv.wait(lock, ready);
-            }
-            dropAbandoned();
-            if (m_shutdown || m_dropReader || m_liveGeneration != generation)
-                return Pump::Stop;
-            if (!m_commands.empty())
-                return Pump::Command;
-            const bool canVideo = !m_videoEos && findFreeSlot() >= 0;
-            const bool canAudio = audioReadable();
-            if (streamsDone() && !epochQueued())
-                return Pump::Idle;
-            // Still blocked. The next pump drains again.
-            if (!canVideo && !canAudio)
-                return Pump::Continue;
-            if (canVideo && canAudio)
-                readVideo = preferVideo;
-            else
-                readVideo = canVideo;
-            if (readVideo)
-            {
-                const int slot = findFreeSlot();
-                if (slot < 0)
-                    return Pump::Continue;
-                surface = static_cast<uint32_t>(slot);
-            }
-            if (canVideo && canAudio)
-                preferVideo = !preferVideo;
-        }
-
-        if (!m_source)
-            return Pump::Fail;
-        MovieRead read;
-        m_source->read(readVideo, surface, read);
-        const bool sourceAudio = m_source->info().hasAudio;
-
-        bool pushedAudio = false;
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (!sourceAudio)
-                m_hasAudio = false;
-            if (m_shutdown || m_dropReader || m_liveGeneration != generation)
-                return Pump::Stop;
-            if (m_epoch != epoch)
-                return Pump::Command;
-            if (read.kind != MovieReadKind::None)
-                m_stats.decodeMsAvg = read.decodeMs;
-            if (read.kind == MovieReadKind::Error)
-            {
-                if (reportFailure)
-                {
-                    WorkerEvent event;
-                    event.kind = EventKind::PlayFailed;
-                    m_events.push_back(event);
-                    m_cv.notify_all();
-                }
-                return Pump::Fail;
-            }
-            if (read.kind == MovieReadKind::Video && read.end)
-                m_videoEos = true;
-            if (read.kind == MovieReadKind::Audio && read.end)
-            {
-                m_audioEos = true;
-                if (!read.hasSample)
-                    m_eosSubmitted = true;
-            }
-            if (!read.hasSample)
-                return Pump::Continue;
-
-            if (read.kind == MovieReadKind::Video)
-            {
-                if (surface >= kVideoSlots || m_slot[surface].state != SlotState::Free)
-                    return Pump::Continue;
-                VideoSlot& slot     = m_slot[surface];
-                slot.state          = SlotState::Queued;
-                slot.epoch          = epoch;
-                slot.pts            = read.video.pts;
-                slot.surface        = surface;
-                slot.decodeFence    = read.video.fenceValue;
-                slot.hardware       = read.video.hardware;
-                slot.bgra           = std::move(read.video.bgra);
-                slot.waitingConvert = false;
-                ++m_stats.framesDecoded;
-                ++videos;
-            }
-            else if (read.kind == MovieReadKind::Audio)
-            {
-                const size_t count = read.audio.packets.size();
-                size_t       last  = count;
-                while (last > 0 && read.audio.packets[last - 1].empty())
-                    --last;
-                for (size_t i = 0; i < last; ++i)
-                {
-                    if (read.audio.packets[i].empty())
-                        continue;
-                    AudioPacket packet;
-                    packet.pcm   = std::move(read.audio.packets[i]);
-                    packet.epoch = epoch;
-                    packet.end   = read.end && (i + 1 == last);
-                    m_audioQueue.push_back(std::move(packet));
-                    pushedAudio = true;
-                }
-                if (read.audio.duration > 0.0)
-                    audioSec += read.audio.duration;
-            }
-        }
-        if (pushedAudio)
-            drainAudio();
-        return Pump::Continue;
-    }
-
-    void MoviePlayer::decodeLoop(uint64_t generation, uint64_t epoch)
-    {
-        // IMFSourceReader calls stay on this thread.
-        bool     prefer   = true;
-        uint32_t videos   = 0;
-        double   audioSec = 0.0;
-        while (true)
-        {
-            const Pump pump = pumpOne(generation, epoch, prefer, videos, audioSec, true);
-            if (pump == Pump::Continue)
-                continue;
-            if (pump == Pump::Idle)
-                return;
-            if (pump == Pump::Fail || pump == Pump::Stop)
-            {
-                if (m_source)
-                    m_source->close();
-                std::lock_guard<std::mutex> lock(m_mutex);
-                m_dropReader = false;
-            }
-            return;
-        }
-    }
-
-    void MoviePlayer::runOpen(const Command& cmd)
-    {
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (m_liveGeneration != cmd.generation || m_shutdown)
-                return;
-        }
-        if (!m_source)
-            m_source = std::make_unique<MovieSource>();
-
-        const auto          started = std::chrono::steady_clock::now();
-        MovieSourceRequest  request;
-        request.absolutePath = cmd.absolutePath;
-        request.adapterLow   = cmd.adapterLow;
-        request.adapterHigh  = cmd.adapterHigh;
-        request.device       = cmd.device;
-
-        MovieSourceInfo info;
-        const MovieStatus opened = m_source->open(request, info);
-        if (opened != MovieStatus::Ok)
-        {
-            m_source->close();
-            publishOpen(cmd.generation, opened, 0, 0.0);
-            return;
-        }
-
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (m_liveGeneration != cmd.generation || m_shutdown)
-            {
-                m_source->close();
-                return;
-            }
-            m_hasAudio   = info.hasAudio;
-            m_sampleRate = info.sampleRate != 0 ? info.sampleRate : 48000u;
-            m_frameDuration = info.frameDuration > 0.0 ? info.frameDuration : (1.0 / 30.0);
-            m_videoEos   = false;
-            m_audioEos   = false;
-        }
-
-        uint32_t videos   = 0;
-        double   audioSec = 0.0;
-        bool     prefer   = true;
-        while (true)
-        {
-            bool done = false;
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                if (m_liveGeneration != cmd.generation || m_shutdown)
-                {
-                    m_source->close();
-                    return;
-                }
-                const bool audioDone = !m_hasAudio || m_audioEos || audioSec >= kAudioPrerollSeconds;
-                const bool budget    = videos >= 1 && (std::chrono::steady_clock::now() - started) >= std::chrono::duration<double>(kPrerollBudgetSeconds);
-                const bool ended     = m_videoEos && (!m_hasAudio || m_audioEos);
-                done                 = (videos >= kVideoPreroll && audioDone) || budget || ended;
-            }
-            if (done)
-                break;
-
-            const Pump pump = pumpOne(cmd.generation, cmd.epoch, prefer, videos, audioSec, false);
-            if (pump == Pump::Fail)
-            {
-                m_source->close();
-                publishOpen(cmd.generation, MovieStatus::DecodeError, videos, audioSec);
-                return;
-            }
-            if (pump == Pump::Stop)
-            {
-                m_source->close();
-                return;
-            }
-            if (pump == Pump::Idle)
-                break;
-            if (pump == Pump::Command)
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                if (m_shutdown || m_liveGeneration != cmd.generation)
-                {
-                    m_source->close();
-                    return;
-                }
-                break;
-            }
-        }
-
-        if (videos == 0)
-        {
-            m_source->close();
-            publishOpen(cmd.generation, MovieStatus::DecodeError, 0, 0.0);
-            return;
-        }
-        if (!publishOpen(cmd.generation, MovieStatus::Ok, videos, audioSec))
-        {
-            m_source->close();
-            return;
-        }
-        waitOpenAck(cmd.generation);
-        bool abandon = false;
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            abandon = m_liveGeneration != cmd.generation || m_shutdown || m_dropReader;
-            if (abandon)
-                m_dropReader = false;
-        }
-        if (abandon)
-        {
-            if (m_source)
-                m_source->close();
-            return;
-        }
-        decodeLoop(cmd.generation, cmd.epoch);
-    }
-
-    void MoviePlayer::runSeek(const Command& cmd)
-    {
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (m_liveGeneration != cmd.generation || m_shutdown || m_seekSerial != cmd.seekSerial)
-                return;
-        }
-        if (!m_source || m_source->info().width == 0)
-        {
-            postSeek(cmd.generation, cmd.seekSerial, cmd.seconds, true);
-            return;
-        }
-        const MovieStatus status = m_source->setPosition(cmd.seconds);
-        if (status != MovieStatus::Ok)
-        {
-            postSeek(cmd.generation, cmd.seekSerial, cmd.seconds, true);
-            return;
-        }
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_videoEos     = false;
-            m_audioEos     = false;
-            m_eosSubmitted = false;
-        }
-
-        int    discarded = 0;
-        double firstPts  = -1.0;
-        bool   shortStop = false;
-        bool   kept      = false;
-        double keptPts   = cmd.seconds;
-        bool   prefer    = true;
-
-        while (!shortStop)
-        {
-            bool     readVideo = true;
-            uint32_t surface   = 0;
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                if (m_shutdown || m_liveGeneration != cmd.generation || m_seekSerial != cmd.seekSerial)
-                    return;
-                if (!m_commands.empty())
-                    return;
-                const bool canVideo = !m_videoEos && findFreeSlot() >= 0;
-                const bool canAudio = m_hasAudio && !m_audioEos && m_audioQueue.size() < kAudioCap;
-                if (!canVideo && !canAudio)
-                    break;
-                readVideo = canVideo && (prefer || !canAudio);
-                if (readVideo)
-                {
-                    const int slot = findFreeSlot();
-                    if (slot < 0)
-                        break;
-                    surface = static_cast<uint32_t>(slot);
-                }
-                prefer = !prefer;
-            }
-
-            MovieRead read;
-            m_source->read(readVideo, surface, read);
-            if (read.kind == MovieReadKind::Error)
-            {
-                postPlayFailed();
-                m_source->close();
-                return;
-            }
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                if (m_shutdown || m_liveGeneration != cmd.generation || m_seekSerial != cmd.seekSerial)
-                    return;
-                if (read.kind == MovieReadKind::Video && read.end)
-                    m_videoEos = true;
-                if (read.kind == MovieReadKind::Audio && read.end)
-                    m_audioEos = true;
-                if (!m_source->info().hasAudio)
-                    m_hasAudio = false;
-            }
-            if (read.kind == MovieReadKind::Audio)
-            {
-                const double endPts = read.audio.pts + read.audio.duration;
-                bool         pushed = false;
-                if (read.hasSample && endPts >= cmd.seconds - 0.0001)
-                {
-                    std::lock_guard<std::mutex> lock(m_mutex);
-                    if (m_epoch == cmd.epoch)
-                    {
-                        const size_t count = read.audio.packets.size();
-                        size_t       last  = count;
-                        while (last > 0 && read.audio.packets[last - 1].empty())
-                            --last;
-                        for (size_t i = 0; i < last; ++i)
-                        {
-                            if (read.audio.packets[i].empty())
-                                continue;
-                            AudioPacket packet;
-                            packet.pcm   = std::move(read.audio.packets[i]);
-                            packet.epoch = cmd.epoch;
-                            packet.end   = read.end && (i + 1 == last);
-                            m_audioQueue.push_back(std::move(packet));
-                            pushed = true;
-                        }
-                    }
-                }
-                else if (read.end && !read.hasSample)
-                {
-                    std::lock_guard<std::mutex> lock(m_mutex);
-                    m_eosSubmitted = true;
-                }
-                if (pushed)
-                    drainAudio();
-                continue;
-            }
-            if (read.kind != MovieReadKind::Video || !read.hasSample)
-            {
-                if (read.kind == MovieReadKind::Video && read.end)
-                    break;
-                continue;
-            }
-
-            if (firstPts < 0.0)
-                firstPts = read.video.pts;
-            const double span    = read.video.pts - firstPts;
-            const bool   reached = (read.video.pts + read.video.duration) >= (cmd.seconds - 0.0001);
-            if (!reached && discarded < kSeekDiscardFrames && span < kSeekDiscardSeconds)
-            {
-                ++discarded;
-                continue;
-            }
-            if (!reached)
-                shortStop = true;
-
-            std::lock_guard<std::mutex> lock(m_mutex);
-            if (m_epoch == cmd.epoch && surface < kVideoSlots && m_slot[surface].state == SlotState::Free)
-            {
-                VideoSlot& slot     = m_slot[surface];
-                slot.state          = SlotState::Queued;
-                slot.epoch          = cmd.epoch;
-                slot.pts            = read.video.pts;
-                slot.surface        = surface;
-                slot.decodeFence    = read.video.fenceValue;
-                slot.hardware       = read.video.hardware;
-                slot.bgra           = std::move(read.video.bgra);
-                slot.waitingConvert = false;
-                ++m_stats.framesDecoded;
-                kept    = true;
-                keptPts = read.video.pts;
-            }
-            break;
-        }
-
-        if (shortStop)
-            DE_LOG_WARN(LogCategory::Media, "Movie: seek stopped short of the target");
-
-        bool     fillPrefer = true;
-        uint32_t videos     = kept ? 1u : 0u;
-        double   audioSec   = 0.0;
-        while (videos < kVideoPreroll)
-        {
-            bool audioDone = false;
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                if (m_shutdown || m_liveGeneration != cmd.generation || m_seekSerial != cmd.seekSerial)
-                    return;
-                if (!m_commands.empty() || m_videoEos)
-                    break;
-                audioDone = !m_hasAudio || m_audioEos || audioSec >= kAudioPrerollSeconds;
-            }
-            if (videos >= kVideoPreroll && audioDone)
-                break;
-            const Pump pump = pumpOne(cmd.generation, cmd.epoch, fillPrefer, videos, audioSec, true);
-            if (pump == Pump::Fail)
-            {
-                if (m_source)
-                    m_source->close();
-                return;
-            }
-            if (pump == Pump::Idle)
-                break;
-            if (pump != Pump::Continue)
-                return;
-            if (videos >= kVideoPreroll && audioSec >= kAudioPrerollSeconds)
-                break;
-        }
-        while (true)
-        {
-            bool needAudio = false;
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                if (m_shutdown || m_seekSerial != cmd.seekSerial || !m_commands.empty())
-                    return;
-                needAudio = m_hasAudio && !m_audioEos && audioSec < kAudioPrerollSeconds && m_audioQueue.size() < kAudioCap;
-            }
-            if (!needAudio)
-                break;
-            const Pump pump = pumpOne(cmd.generation, cmd.epoch, fillPrefer, videos, audioSec, true);
-            if (pump == Pump::Idle)
-                break;
-            if (pump != Pump::Continue)
-            {
-                if (pump == Pump::Fail && m_source)
-                    m_source->close();
-                return;
-            }
-        }
-
-        postSeek(cmd.generation, cmd.seekSerial, kept ? keptPts : cmd.seconds, false);
-        bool resume = false;
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            resume = m_liveGeneration == cmd.generation && m_seekSerial == cmd.seekSerial && !m_shutdown && !m_dropReader;
-        }
-        if (resume)
-            decodeLoop(cmd.generation, cmd.epoch);
-    }
-
-    void MoviePlayer::workerMain()
-    {
-        const HRESULT com    = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        const bool    uninit = SUCCEEDED(com);
-        const bool    comReady = uninit || com == RPC_E_CHANGED_MODE;
-        if (com == RPC_E_CHANGED_MODE)
-            DE_LOG_WARN(LogCategory::Media, "Movie: COM apartment already initialized");
-        else if (!comReady)
-            DE_LOG_ERROR(LogCategory::Media, "Movie: CoInitializeEx failed (HRESULT 0x{:08X})", static_cast<unsigned>(com));
-        nameDecodeThread();
-
-        bool mfReady = false;
-        for (;;)
-        {
-            Command cmd;
-            {
-                std::unique_lock<std::mutex> lock(m_mutex);
-                m_cv.wait(lock, [&] { return m_shutdown || !m_commands.empty(); });
-                if (m_commands.empty())
-                    break;
-                cmd = std::move(m_commands.front());
-                m_commands.pop_front();
-                if (cmd.kind == CommandKind::Shutdown)
-                    break;
-            }
-
-            if (!comReady)
-            {
-                if (cmd.kind == CommandKind::Open)
-                    publishOpen(cmd.generation, MovieStatus::DecodeError, 0, 0.0);
-                continue;
-            }
-            if (!mfReady)
-            {
-                if (MovieSource::startup() == MovieStatus::Ok)
-                    mfReady = true;
-                else if (cmd.kind == CommandKind::Open)
-                {
-                    publishOpen(cmd.generation, MovieStatus::DecodeError, 0, 0.0);
-                    continue;
-                }
-                else
-                    continue;
-            }
-            if (!m_source)
-                m_source = std::make_unique<MovieSource>();
-            if (cmd.kind == CommandKind::Open)
-                runOpen(cmd);
-            else if (cmd.kind == CommandKind::Seek)
-                runSeek(cmd);
-        }
-
-        if (m_source)
-            m_source->close();
-        m_source.reset();
-        if (mfReady)
-            MovieSource::shutdown();
-        if (uninit)
-            CoUninitialize();
-    }
 
     MovieStatus MoviePlayer::open(const char* virtualPath)
     {
@@ -1759,100 +839,83 @@ namespace Dark
             return MovieStatus::DecodeError;
         }
 
-        const LUID luid = m_renderer->adapterLuid();
-        Command    cmd;
-        cmd.kind         = CommandKind::Open;
+        const LUID                  luid = m_renderer->adapterLuid();
+        MovieDecodeControl::Command cmd;
+        cmd.kind         = MovieDecodeControl::CommandKind::Open;
         cmd.absolutePath = resolved.wstring();
         cmd.adapterLow   = static_cast<int32_t>(luid.LowPart);
         cmd.adapterHigh  = static_cast<int32_t>(luid.HighPart);
         cmd.device       = m_renderer->device();
 
-        ensureThread();
-        uint64_t generation = 0;
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
+        m_worker.start();
+        uint64_t generation = ++m_generationSerial;
+        if (generation == 0)
             generation = ++m_generationSerial;
-            if (generation == 0)
-                generation = ++m_generationSerial;
-            m_liveGeneration = generation;
-            m_epoch          = ++m_epochSerial;
-            cmd.generation   = generation;
-            cmd.epoch        = m_epoch;
-            m_openPosted     = false;
-            m_dropReader     = false;
-            m_videoEos       = false;
-            m_audioEos       = false;
-            m_eosSubmitted   = false;
-            m_streamDropped  = false;
-            m_stats          = {};
-            m_seekOrigin     = 0.0;
-            clearQueued();
-            enqueue(std::move(cmd));
-            m_state = MoviePlayState::Opening;
-        }
-        m_cv.notify_all();
+        m_liveGeneration     = generation;
+        const uint64_t epoch = ++m_epochSerial;
+        cmd.generation       = generation;
+        cmd.epoch            = epoch;
+        m_seekOrigin         = 0.0;
+        m_queue.beginEpoch(epoch);
+        m_queue.with([](QueueState& q) {
+            q.framesDecoded = 0;
+            q.decodeMsAvg   = 0.0f;
+        });
+        resetPresentStats();
+        m_state = MoviePlayState::Opening;
+        m_control.startOpen(std::move(cmd));
 
-        MovieStatus     status = MovieStatus::DecodeError;
-        MovieSourceInfo info;
-        uint32_t        videos   = 0;
-        double          audioSec = 0.0;
-        ID3D12Resource* adoptedNv12[kVideoSlots]{};
-        ID3D12Fence*    adoptedFence = nullptr;
+        // 500 ms bounds the worker status. Texture create runs after the wait.
+        MovieDecodeControl::OpenResult result;
+        const MovieDecodeControl::OpenWait wait = m_control.waitOpen(
+            generation, std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(kOpenWaitSeconds)), result);
+        if (wait == MovieDecodeControl::OpenWait::Shutdown)
         {
-            std::unique_lock<std::mutex> lock(m_mutex);
-            // 500 ms bounds the worker status. Texture create runs after the wait.
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(kOpenWaitSeconds);
-            const bool posted   = m_cv.wait_until(lock, deadline, [&] {
-                return (m_openPosted && m_openGeneration == generation) || m_shutdown;
-            });
-            if (m_shutdown)
-            {
-                m_state = MoviePlayState::Closed;
-                return MovieStatus::DecodeError;
-            }
-            if (!posted)
-            {
-                m_liveGeneration = 0;
-                clearQueued();
-                m_state = MoviePlayState::Closed;
-                m_cv.notify_all();
-                DE_LOG_ERROR(LogCategory::Media, "Movie: open timed out");
-                return MovieStatus::DecodeError;
-            }
+            m_state = MoviePlayState::Closed;
+            return MovieStatus::DecodeError;
+        }
+        if (wait == MovieDecodeControl::OpenWait::TimedOut)
+        {
+            m_liveGeneration = 0;
+            m_queue.with([](QueueState& q) { q.clearQueued(); });
+            m_queue.notify();
+            m_state = MoviePlayState::Closed;
+            DE_LOG_ERROR(LogCategory::Media, "Movie: open timed out");
+            return MovieStatus::DecodeError;
+        }
 
-            status   = m_openStatus;
-            info     = m_openInfo;
-            videos   = m_openVideos;
-            audioSec = m_openAudioSec;
-            if (status == MovieStatus::Ok)
+        const MovieStatus     status   = result.status;
+        const MovieSourceInfo info     = result.info;
+        const uint32_t        videos   = result.videos;
+        const double          audioSec = result.audioSec;
+        if (status == MovieStatus::Ok)
+        {
+            // The worker keeps the reader open past the ack, and only this thread can make it
+            // abandon the open, so these are still alive here.
+            for (uint32_t i = 0; i < kVideoSlots; ++i)
             {
-                for (uint32_t i = 0; i < kVideoSlots; ++i)
-                {
-                    adoptedNv12[i] = static_cast<ID3D12Resource*>(m_openNv12Wait[i]);
-                    if (adoptedNv12[i])
-                        adoptedNv12[i]->AddRef();
-                    m_nv12[i] = adoptedNv12[i];
-                }
-                adoptedFence = static_cast<ID3D12Fence*>(m_openFenceWait);
-                if (adoptedFence)
-                    adoptedFence->AddRef();
-                m_decodeFence   = adoptedFence;
-                m_hardware      = info.hardware;
-                m_hasAudio      = info.hasAudio;
-                m_flip180       = info.flip180;
-                m_width         = info.width;
-                m_height        = info.height;
-                m_colorMode     = info.colorMode;
-                m_sampleRate    = info.sampleRate != 0 ? info.sampleRate : 48000u;
-                m_duration      = info.durationSec;
-                m_frameDuration = info.frameDuration > 0.0 ? info.frameDuration : (1.0 / 30.0);
-                m_loggedWall         = false;
-                m_havePresented      = false;
-                m_presentedSlotValid = false;
-                m_seekOrigin    = 0.0;
+                auto* resource = static_cast<ID3D12Resource*>(result.nv12[i]);
+                if (resource)
+                    resource->AddRef();
+                m_nv12[i] = resource;
             }
-            m_openPosted = false;
-            m_cv.notify_all();
+            auto* fence = static_cast<ID3D12Fence*>(result.fence);
+            if (fence)
+                fence->AddRef();
+            m_decodeFence = fence;
+            m_hardware           = info.hardware;
+            // runOpen already published hasAudio. After the ack, only the decode thread changes it.
+            m_flip180            = info.flip180;
+            m_width              = info.width;
+            m_height             = info.height;
+            m_colorMode          = info.colorMode;
+            m_sampleRate         = info.sampleRate != 0 ? info.sampleRate : 48000u;
+            m_duration           = info.durationSec;
+            m_frameDuration      = info.frameDuration > 0.0 ? info.frameDuration : (1.0 / 30.0);
+            m_loggedWall         = false;
+            m_havePresented      = false;
+            m_presentedSlotValid = false;
+            m_seekOrigin         = 0.0;
         }
 
         if (status != MovieStatus::Ok)
@@ -1867,14 +930,14 @@ namespace Dark
             DE_LOG_ERROR(LogCategory::Media, "Movie: device lost");
             m_frames.reset();
             releaseNv12(nullptr, false);
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                m_dropReader     = true;
-                m_liveGeneration = 0;
-                m_state          = MoviePlayState::Closed;
-                m_stats          = {};
-            }
-            m_cv.notify_all();
+            m_liveGeneration = 0;
+            m_control.dropReader();
+            m_state = MoviePlayState::Closed;
+            m_queue.with([](QueueState& q) {
+                q.framesDecoded = 0;
+                q.decodeMsAvg   = 0.0f;
+            });
+            resetPresentStats();
             return MovieStatus::DeviceLost;
         }
 
@@ -1902,25 +965,16 @@ namespace Dark
     void MoviePlayer::close()
     {
         pull();
-        if (!m_thread.joinable() && m_state == MoviePlayState::Closed && !m_nv12[0] && !m_decodeFence && !m_frames)
+        if (!m_worker.running() && m_state == MoviePlayState::Closed && !m_nv12[0] && !m_decodeFence && !m_frames)
             return;
 
-        if (m_thread.joinable())
+        if (m_worker.running())
         {
-            {
-                std::lock_guard<std::mutex> lock(m_mutex);
-                m_shutdown       = true;
-                m_liveGeneration = 0;
-                m_openPosted     = false;
-                Command cmd;
-                cmd.kind = CommandKind::Shutdown;
-                enqueue(std::move(cmd));
-            }
-            m_cv.notify_all();
-            m_thread.join();
-            m_shutdown         = false;
-            m_decodeSubmitsPcm = false;
+            m_control.requestShutdown();
+            m_worker.join();
+            m_control.resetAfterJoin();
         }
+        m_liveGeneration = 0;
 
         const uint32_t id = m_stream;
         m_stream          = 0;
@@ -1932,28 +986,16 @@ namespace Dark
         releaseNv12(renderer, true);
         m_frames.reset();
 
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_commands.clear();
-            m_audioQueue.clear();
-            m_events.clear();
-            for (VideoSlot& slot : m_slot)
-                slot = VideoSlot{};
-            m_stats = {};
-        }
+        m_queue.reset();
+        resetPresentStats();
         m_state              = MoviePlayState::Closed;
         m_havePresented      = false;
         m_presentedSlotValid = false;
-        m_hasAudio      = false;
-        m_hardware      = false;
-        m_width         = 0;
-        m_height        = 0;
-        m_duration      = 0.0;
-        m_videoEos      = false;
-        m_audioEos      = false;
-        m_eosSubmitted  = false;
-        m_streamDropped = false;
-        m_seekDeadline  = 0.0;
+        m_hardware           = false;
+        m_width              = 0;
+        m_height             = 0;
+        m_duration           = 0.0;
+        m_seekDeadline       = 0.0;
     }
 
 } // namespace Dark
