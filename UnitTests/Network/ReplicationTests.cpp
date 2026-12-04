@@ -506,3 +506,45 @@ TEST(Replication, RenderClockSnapsWhenMoreThanSnapTicksOff)
     EXPECT_FALSE(n.client.hasRenderTick());
     EXPECT_EQ(n.client.renderTick(), 0.0);
 }
+
+TEST(Replication, RenderClockDoesNotRewindWhenSnapshotsStall)
+{
+    const float rates[] = { 30.f, 60.f };
+    for (float fps : rates)
+    {
+        NetPair n;
+        Entity  cube = makeCube(n.hw, 0.f, 0.f, 0.f);
+        ASSERT_TRUE(n.host.registerEntity(n.hw, cube, NetPrefab::Cube));
+        ASSERT_TRUE(handshake(n));
+        const NetId cubeId     = n.host.netIdFor(cube);
+        Entity      remoteCube = n.client.entityFor(cubeId);
+        ASSERT_TRUE(remoteCube.valid());
+
+        TransformComponent* hostXf = xfOf(n.hw, cube);
+        ASSERT_NE(hostXf, nullptr);
+        for (int tick = 1; tick <= 4; ++tick)
+        {
+            hostXf->position = Math::Vector3f(static_cast<float>(tick) * 10.f, 0.f, 0.f);
+            sendHostTick(n);
+        }
+
+        n.client.flush(n.cw, 0.f);
+        TransformComponent* clientXf = xfOf(n.cw, remoteCube);
+        ASSERT_NE(clientXf, nullptr);
+        EXPECT_NEAR(clientXf->position.x, 20.f, 0.05f);
+
+        float      prevX  = clientXf->position.x;
+        const float dt    = 1.f / fps;
+        const int   frames = static_cast<int>(2.f * fps) + 1;
+        for (int i = 0; i < frames; ++i)
+        {
+            n.client.flush(n.cw, dt);
+            const float x = clientXf->position.x;
+            EXPECT_GE(x + 1e-4f, prevX) << "fps=" << fps << " frame=" << i;
+            prevX = x;
+        }
+
+        EXPECT_NEAR(clientXf->position.x, 40.f, 0.05f);
+        EXPECT_LE(n.client.renderTick(), static_cast<double>(4) + 1e-9);
+    }
+}

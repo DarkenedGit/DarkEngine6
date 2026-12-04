@@ -34,10 +34,17 @@ namespace Dark
 
         const double err = target - m_renderTick;
         const double lim = static_cast<double>(kNetInterpSnapTicks);
-        if (err > lim || err < -lim)
+        // Snap only when behind the delay target. A stalled target must not pull
+        // the clock backward through poses already shown.
+        if (err > lim)
             m_renderTick = target;
         else
             m_renderTick += err * static_cast<double>(kNetInterpEase);
+
+        // sampleInterp holds the newest slot if the clock is past the buffer.
+        const double newest = static_cast<double>(m_latestRecvTick);
+        if (m_renderTick > newest)
+            m_renderTick = newest;
     }
 
     void NetworkSystem::pushInterpSlot(NetId id, uint32_t tick, float px, float py, float pz, float qw, float qx, float qy, float qz)
