@@ -78,6 +78,14 @@ namespace Dark
         return armedFence == nullptr || armedCompleted >= armedValue;
     }
 
+    // DRED (auto-breadcrumbs + page faults) in every build. flag is DE_D3D12_DRED's first
+    // character (0 when unset): '0' turns it off, '1' forces it on even under PIX/Nsight,
+    // whose captures would otherwise record the breadcrumb writes.
+    inline bool dredWanted(wchar_t flag, bool toolAttached)
+    {
+        return flag == L'1' || (flag != L'0' && !toolAttached);
+    }
+
     // waitForGpu signals one past the last successful graphics-queue Signal, never a
     // smaller leftover slot value (moveToNextFrame may have advanced the index already).
     inline uint64_t graphicsDrainSignalValue(uint64_t lastSubmitted)

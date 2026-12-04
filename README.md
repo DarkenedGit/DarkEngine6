@@ -256,7 +256,7 @@ Editor opens a blank 3D scene: the grid on Y=0 at the origin, with no terrain. F
 | `-window WxH` | all | Window size, e.g. `-window 2560x1440` |
 | `-capture-frame N -camera <preset>` | Sandbox, Editor | Shoot frame N from a camera preset in `content/perf/capture_cameras.json`, write a PNG and timing JSON, then quit. Also `-capture-avg K`, `-capture-out <dir>`, `-capture-stay`. See [docs/perf/README.md](docs/perf/README.md). |
 
-D3D12 diagnostics env vars: `DE_D3D12_DEBUG=0` (debug layer off in Debug), `DE_D3D12_GBV=1` (GPU-based validation, Debug), `DE_D3D12_DRED=0|1` (DRED, on by default in Debug). See [docs/perf/README.md](docs/perf/README.md#d3d12-diagnostics-switches).
+D3D12 diagnostics env vars: `DE_D3D12_DEBUG=0` (debug layer off in Debug), `DE_D3D12_GBV=1` (GPU-based validation, Debug), `DE_D3D12_DRED=0|1` (DRED, on by default in every build). See [docs/perf/README.md](docs/perf/README.md#d3d12-diagnostics-switches).
 
 ### Input and config files
 

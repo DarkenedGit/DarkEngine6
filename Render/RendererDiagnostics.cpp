@@ -15,7 +15,7 @@
 //
 //   DE_D3D12_DEBUG=0  Debug build: no debug layer (also off when PIX or Nsight is attached)
 //   DE_D3D12_GBV=1    Debug build: GPU-based validation on top of the debug layer (slow)
-//   DE_D3D12_DRED=0   Debug build: no DRED breadcrumbs / page-fault tracking (also off when PIX or Nsight is attached)
+//   DE_D3D12_DRED=0   Any build: no DRED breadcrumbs / page-fault tracking (also off when PIX or Nsight is attached)
 //   DE_D3D12_DRED=1   Any build: turn DRED on, even under PIX or Nsight
 //
 // With the debug layer on, every debug-layer / GBV message of severity WARNING or worse is
@@ -143,12 +143,10 @@ namespace Dark
         const wchar_t dredFlag     = envFlag(L"DE_D3D12_DRED");
 #if defined(_DEBUG)
         const bool wantDebug = envFlag(L"DE_D3D12_DEBUG") != L'0' && !toolAttached;
-        // DRED's breadcrumb writes would end up in a PIX/Nsight capture; DE_D3D12_DRED=1 still forces it on.
-        const bool wantDred = dredFlag == L'1' || (dredFlag != L'0' && !toolAttached);
 #else
         const bool wantDebug = false;
-        const bool wantDred  = dredFlag == L'1';
 #endif
+        const bool wantDred = dredWanted(dredFlag, toolAttached);
         if (toolAttached)
             DE_LOG_INFO(LogCategory::Render, "D3D12: PIX/Nsight attached; debug layer off, DRED {}", wantDred ? "forced on (DE_D3D12_DRED=1)" : "off");
 
@@ -252,7 +250,7 @@ namespace Dark
                      static_cast<unsigned>(reason));
         if (!m_dredEnabled)
         {
-            DE_LOG_ERROR(LogCategory::Render, "DRED was off for this run. A Debug build, or DE_D3D12_DRED=1 in Release, records breadcrumbs.");
+            DE_LOG_ERROR(LogCategory::Render, "DRED was off for this run (DE_D3D12_DRED=0, PIX/Nsight attached, or no DRED runtime). DE_D3D12_DRED=1 forces it on.");
             return;
         }
 
