@@ -1628,26 +1628,8 @@ void sweepFinished(SceneLoadTable& table, uint64_t keep)
 
 JobStatus runSceneLoad(void* user)
 {
-    auto* raw = static_cast<SceneLoadRecord*>(user);
-    // The table drops its shared_ptr as soon as finished is set. This copy keeps the
-    // record alive until the function returns, so the release store is not a free.
-    std::shared_ptr<SceneLoadRecord> keep;
-    {
-        SceneLoadTable& table = sceneLoads();
-        std::lock_guard<std::mutex> lock(table.mutex);
-        for (const auto& entry : table.records)
-        {
-            if (entry.second && entry.second.get() == raw)
-            {
-                keep = entry.second;
-                break;
-            }
-        }
-    }
-    if (!keep)
-        return JobStatus::Failed;
-
-    SceneLoadRecord* rec = keep.get();
+    // JobDesc::keepAlive holds the record until this returns, even after the table drops it.
+    auto* rec = static_cast<SceneLoadRecord*>(user);
     SceneFileData scene;
     std::string error;
     const bool ok = loadSceneFromJson(rec->path, rec->archetypes, rec->weather, scene, &error);
@@ -1712,6 +1694,7 @@ bool enqueueSceneLoad(JobSystem& jobs, const AssetManager& assets, const SceneLo
     desc.generation = request.generation;
     desc.fn         = &runSceneLoad;
     desc.user       = rec.get();
+    desc.keepAlive  = rec;
     if (!jobs.enqueue(desc))
     {
         std::lock_guard<std::mutex> lock(table.mutex);

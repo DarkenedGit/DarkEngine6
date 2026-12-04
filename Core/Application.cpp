@@ -709,7 +709,10 @@ namespace Dark
         if (!m_running || m_window.shouldClose())
         {
             if (onInitRan)
+            {
+                m_jobs.shutdown();
                 onShutdown();
+            }
             return;
         }
 
@@ -850,6 +853,8 @@ namespace Dark
             }
         }
 
+        // Workers may hold pointers into the host's members. Join them while those members still exist.
+        m_jobs.shutdown();
         onShutdown();
     }
 

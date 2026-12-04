@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -55,6 +56,9 @@ namespace Dark
         uint64_t    generation = 0;
         JobStatus (*fn)(void* user) = nullptr;
         void*       user       = nullptr;
+        // Held by the queue and the worker until fn returns, or until the job is dropped at shutdown.
+        // Point user into the object it owns and the scheduler keeps it alive.
+        std::shared_ptr<void> keepAlive;
     };
 
     class JobSystem
