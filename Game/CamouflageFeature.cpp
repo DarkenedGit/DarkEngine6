@@ -28,7 +28,8 @@ namespace Dark
 
     void CamouflageFeature::addPasses(FeatureBuilder& b, Renderer& renderer, const WorldDrawContext& draws)
     {
-        const Draw draw = std::exchange(m_draw, Draw{});
+        const Draw               draw = std::exchange(m_draw, Draw{});
+        const CamouflageCopyRect rect = std::exchange(m_copyRect, CamouflageCopyRect{ CamouflageCopyKind::Full });
         if (!draw.fn || !m_pipeline.isValid())
             return;
         Renderer* const rr = &renderer;
@@ -38,13 +39,21 @@ namespace Dark
         HdrTransientCopy          copy;
         copy.name        = "DE.Camouflage.SceneCopy";
         copy.desc.format = static_cast<uint32_t>(m_pipeline.copyFormat());
-        if (!(targets && targets->valid() && targets->transients().ready()) || !addHdrCopyDepthWritePasses(
-                                                                                   b, "Camouflage.Copy", "Camouflage", copy, [](Rg::PassContext& c, const HdrCopyTargets& d) { copyHdr(c, d); },
-                                                                                   [rr, draw, draws](Rg::PassContext& c, const HdrCopyTargets& d)
-                                                                                   {
-                                                                                       bindHdrDepthWrite(c, *rr, d.hdr, d.depth);
-                                                                                       draw(c, rgSrvTable(c, { d.copy }), draws);
-                                                                                   }))
+        const auto copyExec = [rect](Rg::PassContext& c, const HdrCopyTargets& d)
+        {
+            if (rect.kind == CamouflageCopyKind::Empty)
+                return;
+            if (rect.kind == CamouflageCopyKind::Region)
+                copyHdrRegion(c, d, rect.x, rect.y, rect.width, rect.height);
+            else
+                copyHdr(c, d);
+        };
+        const auto drawExec = [rr, draw, draws](Rg::PassContext& c, const HdrCopyTargets& d)
+        {
+            bindHdrDepthWrite(c, *rr, d.hdr, d.depth);
+            draw(c, rgSrvTable(c, { d.copy }), draws);
+        };
+        if (!(targets && targets->valid() && targets->transients().ready()) || !addHdrCopyDepthWritePasses(b, "Camouflage.Copy", "Camouflage", copy, copyExec, drawExec))
             b.opaque("Camouflage", {}, {}, [](Rg::PassContext&) { logMissingSceneTargets("Camouflage"); });
     }
 

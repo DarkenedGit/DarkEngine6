@@ -55,6 +55,35 @@ namespace Dark
         c.cmd()->CopyResource(c.resource(d.copy), c.resource(d.hdr));
     }
 
+    void copyHdrRegion(Rg::PassContext& c, const HdrCopyTargets& d, uint32_t x, uint32_t y, uint32_t width, uint32_t height)
+    {
+        if (width == 0 || height == 0)
+            return;
+        ID3D12Resource* const dst = c.resource(d.copy);
+        ID3D12Resource* const src = c.resource(d.hdr);
+        if (!dst || !src)
+            return;
+
+        D3D12_TEXTURE_COPY_LOCATION dstLoc{};
+        dstLoc.pResource        = dst;
+        dstLoc.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        dstLoc.SubresourceIndex = 0;
+
+        D3D12_TEXTURE_COPY_LOCATION srcLoc{};
+        srcLoc.pResource        = src;
+        srcLoc.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        srcLoc.SubresourceIndex = 0;
+
+        D3D12_BOX box{};
+        box.left   = x;
+        box.top    = y;
+        box.right  = x + width;
+        box.bottom = y + height;
+        box.front  = 0;
+        box.back   = 1;
+        c.cmd()->CopyTextureRegion(&dstLoc, x, y, 0, &srcLoc, &box);
+    }
+
     void logMissingSceneTargets(const char* entry)
     {
         static bool logged = false;

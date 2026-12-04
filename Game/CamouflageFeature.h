@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Game/CamouflageCopyRect.h"
 #include "Game/CamouflagePipeline.h"
 #include "Render/SceneRenderer.h"
 
@@ -54,11 +55,20 @@ namespace Dark
             m_draw = draw;
         }
 
+        // This frame's HDR copy region, from camouflageCopyRect on the same bodies the draw uses.
+        // Full (the default) copies the whole target when the bounds cannot be computed. Empty
+        // skips the copy. Only the next addPasses uses it, so set it every frame with the draw.
+        void setFrameCopyRect(const CamouflageCopyRect& rect)
+        {
+            m_copyRect = rect;
+        }
+
         void addPasses(FeatureBuilder& b, Renderer& renderer, const WorldDrawContext& draws) override;
 
     private:
         CamouflagePipeline m_pipeline;
         Draw               m_draw;
+        CamouflageCopyRect m_copyRect{ CamouflageCopyKind::Full };
     };
 
 } // namespace Dark

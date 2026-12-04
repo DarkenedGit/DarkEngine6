@@ -871,7 +871,21 @@ void SandboxFrame::render()
                                                                app().m_sceneWorld.cloudTime, fill);
         }
     };
+    CamouflageCopyRect camoRect{};
+    if (app().m_vision.camouflage)
+    {
+        const Entity              body  = app().possessedBody();
+        const TransformComponent* xf    = body.valid() ? app().world().get<TransformComponent>(body) : nullptr;
+        const ModelComponent*     mc    = body.valid() ? app().world().get<ModelComponent>(body) : nullptr;
+        const Model*              model = (mc && xf) ? app().assets().find<Model>(mc->modelAssetID) : nullptr;
+        if (xf && model)
+        {
+            const CamouflageBodyBounds bodyBounds{ model->bounds(), makeWorldMatrix(*xf) };
+            camoRect = camouflageCopyRect(&bodyBounds, 1, viewProj, app().renderer().width(), app().renderer().height());
+        }
+    }
     m_camouflage.setFrameDraw(app().m_vision.camouflage ? CamouflageFeature::Draw::of(drawBody) : CamouflageFeature::Draw{});
+    m_camouflage.setFrameCopyRect(camoRect);
 
     const auto drawTranslucent = [&](Rg::PassContext& pass, const WorldDrawContext& worldDraws) {
         ID3D12GraphicsCommandList* const cmd = pass.cmd();
