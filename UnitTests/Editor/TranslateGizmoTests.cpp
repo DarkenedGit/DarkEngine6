@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "Editor/TranslateGizmo.h"
+#include "EditorCore/TranslateGizmoMath.h"
 #include "Math/MathDefines.h"
 #include "Math/Ray3f.h"
 #include "Math/Vector2f.h"
