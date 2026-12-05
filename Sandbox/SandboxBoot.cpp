@@ -410,6 +410,7 @@ bool SandboxApp::leaveScene()
     Physics::destroyFoliageCollision(m_sceneWorld.physics, m_sceneWorld.foliageCollision);
     m_sceneWorld.physics.destroy();
     m_sceneWorld.physicsGround = Physics::kNullPhysicsBody;
+    m_sceneWorld.terrainCollision.forget();
     m_sceneWorld.groundIgnore  = Physics::kNullPhysicsBody;
 
     std::vector<Entity> ents;

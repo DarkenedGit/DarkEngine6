@@ -67,6 +67,8 @@ namespace Dark::Physics
         float          heightScale = 1.0f;         // multiply each height by this
         Math::Vector3f origin{ 0.0f, 0.0f, 0.0f }; // world position of grid point (0,0)
         float          friction = 0.8f;            // how grippy the ground is
+        // Optional (countX-1)*(countZ-1) cells, row-major in Z; nonzero cells have no collision.
+        const uint8_t* holes = nullptr;
     };
 
     class PhysicsWorld
@@ -98,6 +100,12 @@ namespace Dark::Physics
         void          destroyBody(World& world, Entity e);
 
         bool          bodyValid(PhysicsBodyId id) const;
+        // Swaps the height field on a body from createHeightField, keeping the body id so
+        // hosts holding it as the ground stay valid. The body moves to `desc.origin`.
+        bool          replaceHeightField(PhysicsBodyId id, const PhysicsHeightFieldDesc& desc);
+        // True for bodies made by createHeightField. A query that ignores one of them through
+        // `ignore`/`ignore2` ignores every terrain height field.
+        bool          isTerrainBody(PhysicsBodyId id) const;
         bool          isBound(Entity e) const;
         PhysicsBodyId bodyOf(Entity e) const;
         uint32_t      boundCount() const { return static_cast<uint32_t>(m_bound.size()); }

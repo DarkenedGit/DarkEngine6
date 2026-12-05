@@ -395,6 +395,75 @@ namespace Dark::Physics
         return b3StoreBodyId(bodyId);
     }
 
+    namespace
+    {
+        b3HeightFieldData* buildHeightFieldData(const PhysicsHeightFieldDesc& desc)
+        {
+            if (!desc.heights || desc.countX < 2 || desc.countZ < 2)
+            {
+                DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField needs at least 2x2 heights");
+                return nullptr;
+            }
+            if (desc.cellSize <= 0.0f || desc.heightScale <= 0.0f)
+            {
+                DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField cellSize/heightScale must be positive");
+                return nullptr;
+            }
+
+            const size_t       count = static_cast<size_t>(desc.countX) * desc.countZ;
+            std::vector<float> heights(desc.heights, desc.heights + count);
+            float              minH = heights[0];
+            float              maxH = heights[0];
+            for (float h : heights)
+            {
+                minH = std::min(minH, h);
+                maxH = std::max(maxH, h);
+            }
+
+            std::vector<uint8_t> materials;
+            if (desc.holes)
+            {
+                const size_t cells = static_cast<size_t>(desc.countX - 1) * (desc.countZ - 1);
+                materials.resize(cells, 0);
+                for (size_t i = 0; i < cells; ++i)
+                {
+                    if (desc.holes[i] != 0)
+                        materials[i] = B3_HEIGHT_FIELD_HOLE;
+                }
+            }
+
+            b3HeightFieldDef hfDef{};
+            hfDef.heights             = heights.data();
+            hfDef.materialIndices     = materials.empty() ? nullptr : materials.data();
+            hfDef.scale               = { desc.cellSize, desc.heightScale, desc.cellSize };
+            hfDef.countX              = static_cast<int>(desc.countX);
+            hfDef.countZ              = static_cast<int>(desc.countZ);
+            hfDef.globalMinimumHeight = minH;
+            hfDef.globalMaximumHeight = maxH;
+            hfDef.clockwiseWinding    = false;
+
+            b3HeightFieldData* hfData = b3CreateHeightField(&hfDef);
+            if (!hfData)
+                DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: b3CreateHeightField failed");
+            return hfData;
+        }
+
+        bool attachHeightFieldShape(b3BodyId bodyId, const b3HeightFieldData* hfData, float friction)
+        {
+            b3ShapeDef shapeDef            = b3DefaultShapeDef();
+            shapeDef.density               = 0.0f; // static: no mass
+            shapeDef.baseMaterial.friction = friction;
+            shapeDef.filter.categoryBits   = static_cast<uint64_t>(PhysicsLayer::World) | static_cast<uint64_t>(PhysicsLayer::Terrain);
+            const b3ShapeId shapeId        = b3CreateHeightFieldShape(bodyId, &shapeDef, hfData);
+            if (!b3Shape_IsValid(shapeId))
+            {
+                DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: b3CreateHeightFieldShape failed");
+                return false;
+            }
+            return true;
+        }
+    } // namespace
+
     PhysicsBodyId PhysicsWorld::createHeightField(const PhysicsHeightFieldDesc& desc)
     {
         if (!valid())
@@ -402,43 +471,9 @@ namespace Dark::Physics
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField on invalid world");
             return kNullPhysicsBody;
         }
-        if (!desc.heights || desc.countX < 2 || desc.countZ < 2)
-        {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField needs at least 2x2 heights");
-            return kNullPhysicsBody;
-        }
-        if (desc.cellSize <= 0.0f || desc.heightScale <= 0.0f)
-        {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField cellSize/heightScale must be positive");
-            return kNullPhysicsBody;
-        }
-
-        const size_t       count = static_cast<size_t>(desc.countX) * desc.countZ;
-        std::vector<float> heights(desc.heights, desc.heights + count);
-        float              minH = heights[0];
-        float              maxH = heights[0];
-        for (float h : heights)
-        {
-            minH = std::min(minH, h);
-            maxH = std::max(maxH, h);
-        }
-
-        b3HeightFieldDef hfDef{};
-        hfDef.heights             = heights.data();
-        hfDef.materialIndices     = nullptr; // one surface for the whole terrain (v1)
-        hfDef.scale               = { desc.cellSize, desc.heightScale, desc.cellSize };
-        hfDef.countX              = static_cast<int>(desc.countX);
-        hfDef.countZ              = static_cast<int>(desc.countZ);
-        hfDef.globalMinimumHeight = minH;
-        hfDef.globalMaximumHeight = maxH;
-        hfDef.clockwiseWinding    = false;
-
-        b3HeightFieldData* hfData = b3CreateHeightField(&hfDef);
+        b3HeightFieldData* hfData = buildHeightFieldData(desc);
         if (!hfData)
-        {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: b3CreateHeightField failed");
             return kNullPhysicsBody;
-        }
 
         b3BodyDef bodyDef = b3DefaultBodyDef();
         bodyDef.type      = b3_staticBody;
@@ -451,15 +486,8 @@ namespace Dark::Physics
             b3DestroyHeightField(hfData);
             return kNullPhysicsBody;
         }
-
-        b3ShapeDef shapeDef            = b3DefaultShapeDef();
-        shapeDef.density               = 0.0f; // static: no mass
-        shapeDef.baseMaterial.friction = desc.friction;
-
-        const b3ShapeId shapeId = b3CreateHeightFieldShape(bodyId, &shapeDef, hfData);
-        if (!b3Shape_IsValid(shapeId))
+        if (!attachHeightFieldShape(bodyId, hfData, desc.friction))
         {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: b3CreateHeightFieldShape failed");
             b3DestroyBody(bodyId);
             b3DestroyHeightField(hfData);
             return kNullPhysicsBody;
@@ -468,6 +496,48 @@ namespace Dark::Physics
         const PhysicsBodyId id = b3StoreBodyId(bodyId);
         m_heightFields.push_back({ id, hfData });
         return id;
+    }
+
+    bool PhysicsWorld::replaceHeightField(PhysicsBodyId id, const PhysicsHeightFieldDesc& desc)
+    {
+        if (!bodyValid(id))
+            return false;
+        HeightFieldSlot* slot = nullptr;
+        for (HeightFieldSlot& s : m_heightFields)
+        {
+            if (s.body == id)
+                slot = &s;
+        }
+        if (!slot)
+            return false;
+        b3HeightFieldData* hfData = buildHeightFieldData(desc);
+        if (!hfData)
+            return false;
+
+        // The old shape borrows the old data, so it goes first.
+        const b3BodyId bodyId = loadBody(id);
+        std::vector<b3ShapeId> shapes(static_cast<size_t>(b3Body_GetShapeCount(bodyId)));
+        if (!shapes.empty())
+            b3Body_GetShapes(bodyId, shapes.data(), static_cast<int>(shapes.size()));
+        for (b3ShapeId shape : shapes)
+            b3DestroyShape(shape, false);
+        b3DestroyHeightField(static_cast<b3HeightFieldData*>(slot->data));
+        slot->data = hfData;
+
+        b3Body_SetTransform(bodyId, toB3Pos(desc.origin), b3Quat_identity);
+        return attachHeightFieldShape(bodyId, hfData, desc.friction);
+    }
+
+    bool PhysicsWorld::isTerrainBody(PhysicsBodyId id) const
+    {
+        if (id == kNullPhysicsBody)
+            return false;
+        for (const HeightFieldSlot& slot : m_heightFields)
+        {
+            if (slot.body == id)
+                return true;
+        }
+        return false;
     }
 
     bool PhysicsWorld::createBody(World& world, Entity e, const PhysicsBodyDesc& desc)
@@ -707,7 +777,13 @@ namespace Dark::Physics
             PhysicsBodyId id         = kNullPhysicsBody;
             PhysicsBodyId id2        = kNullPhysicsBody;
             bool          staticOnly = false;
+            bool          terrain    = false; // id or id2 is a terrain height field
         };
+
+        bool isTerrainShape(b3ShapeId shape)
+        {
+            return (b3Shape_GetFilter(shape).categoryBits & static_cast<uint64_t>(PhysicsLayer::Terrain)) != 0;
+        }
 
         bool acceptMoverShape(b3ShapeId shape, void* context)
         {
@@ -723,6 +799,8 @@ namespace Dark::Physics
                 return true;
             if (ignore->staticOnly && type != b3_staticBody)
                 return false;
+            if (ignore->terrain && isTerrainShape(shape))
+                return false;
             const PhysicsBodyId bodyId = b3StoreBodyId(b3Shape_GetBody(shape));
             return bodyId != ignore->id && bodyId != ignore->id2;
         }
@@ -731,6 +809,7 @@ namespace Dark::Physics
         {
             PhysicsBodyId  ignore  = kNullPhysicsBody;
             PhysicsBodyId  ignore2 = kNullPhysicsBody;
+            bool           terrain = false; // ignore or ignore2 is a terrain height field
             bool           hit     = false;
             float          fraction = 1.0f;
             Math::Vector3f point{ 0.0f, 0.0f, 0.0f };
@@ -748,6 +827,8 @@ namespace Dark::Physics
                 return -1.0f;
             const PhysicsBodyId bodyId = b3StoreBodyId(b3Shape_GetBody(shapeId));
             if ((clip->ignore != kNullPhysicsBody && bodyId == clip->ignore) || (clip->ignore2 != kNullPhysicsBody && bodyId == clip->ignore2))
+                return -1.0f;
+            if (clip->terrain && isTerrainShape(shapeId))
                 return -1.0f;
             clip->hit      = true;
             clip->fraction = fraction;
@@ -823,6 +904,7 @@ namespace Dark::Physics
         ignore.id         = cast.ignore;
         ignore.id2        = cast.ignore2;
         ignore.staticOnly = cast.staticOnly;
+        ignore.terrain    = isTerrainBody(cast.ignore) || isTerrainBody(cast.ignore2);
         const float fraction = b3World_CastMover(loadWorld(m_id), toB3Pos(cast.origin), &capsule, toB3(cast.translation), b3DefaultQueryFilter(),
                                                  &acceptMoverShape, &ignore);
         if (fraction < 0.0f)
@@ -867,6 +949,7 @@ namespace Dark::Physics
         clip.ignore.id         = cast.ignore;
         clip.ignore.id2        = cast.ignore2;
         clip.ignore.staticOnly = cast.staticOnly;
+        clip.ignore.terrain    = isTerrainBody(cast.ignore) || isTerrainBody(cast.ignore2);
         clip.length            = length;
         clip.maxTravel         = hit.fraction * length + kMoverNormalPadMetres;
 
@@ -903,6 +986,7 @@ namespace Dark::Physics
         ignore.id         = probe.ignore;
         ignore.id2        = probe.ignore2;
         ignore.staticOnly = probe.staticOnly;
+        ignore.terrain    = isTerrainBody(probe.ignore) || isTerrainBody(probe.ignore2);
 
         const Math::Vector3f down{0.0f, -probe.maxDrop, 0.0f};
         const float fraction = b3World_CastMover(loadWorld(m_id), toB3Pos(probe.from), &ball, toB3(down), b3DefaultQueryFilter(),
@@ -928,6 +1012,7 @@ namespace Dark::Physics
         RayClip clip;
         clip.ignore  = query.ignore;
         clip.ignore2 = query.ignore2;
+        clip.terrain = isTerrainBody(query.ignore) || isTerrainBody(query.ignore2);
         b3World_CastRay(loadWorld(m_id), toB3Pos(query.origin), toB3(dir * query.maxDistance), b3DefaultQueryFilter(), &acceptCameraRay, &clip);
         if (!clip.hit)
             return false;
