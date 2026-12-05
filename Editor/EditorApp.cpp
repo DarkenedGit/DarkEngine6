@@ -93,11 +93,8 @@ uint64_t EditorApp::archetypeIconId(std::string_view archetypeId) const
     return 0;
 }
 
-void EditorApp::applySceneMode(SceneMode mode)
+void EditorApp::applySceneMode()
 {
-    if (mode != SceneMode::Scene3D)
-        return;
-    m_sceneMode = SceneMode::Scene3D;
     renderer().setClearColor(UiPalette::kVoid.r, UiPalette::kVoid.g, UiPalette::kVoid.b, 1.0f);
     m_placeArchetype = "core:cube";
     applyIbl();
@@ -109,7 +106,7 @@ void EditorApp::newScene3D()
         return;
     invalidatePendingSceneLoad();
     m_sceneWorld.ibl = IblSettings{};
-    applySceneMode(SceneMode::Scene3D);
+    applySceneMode();
     m_scenePath.clear();
     m_sceneName = "untitled";
     m_save.setWorldIdentity(std::filesystem::path(), "", "");

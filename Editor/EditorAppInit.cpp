@@ -297,8 +297,6 @@ void EditorApp::onInit()
     }
     if (m_cliJoin)
         DE_LOG_INFO(LogCategory::Networking, "Editor: CLI join — starting with empty 3D scene");
-    if (m_sceneMode == SceneMode::Scene3D)
-        applyIbl();
 
     m_sfxPlace  = audio().loadOrBlip(assets(), "audio/place.wav", 620.0f, 0.09f, 0.4f);
     m_sfxDelete = audio().loadOrBlip(assets(), "audio/delete.wav", 300.0f, 0.12f, 0.4f);

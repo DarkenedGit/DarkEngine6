@@ -306,7 +306,7 @@ bool EditorApp::spawnLoadedModel(const AssetRef<Model>& model)
     if (!model || !model->valid())
         return false;
 
-    applySceneMode(SceneMode::Scene3D);
+    applySceneMode();
     Entity e = world().createEntity();
     world().emplace<TagComponent>(e, "model");
     TransformComponent xf{};

@@ -126,7 +126,7 @@ private:
     static void drawEngineDialoguePanel(EditorContext& ctx, void* user);
     static void drawEngineAudioPanel(EditorContext& ctx, void* user);
     void drawStatusBar();
-    void applySceneMode(SceneMode mode);
+    void applySceneMode();
     void newScene3D();
     void ensureGlobalLights();
     void applySkyToLights();

@@ -408,7 +408,7 @@ bool EditorApp::applyLoadedScene(SceneFileData& data)
     m_sceneWorld.ibl.virtualPath  = data.environment;
     m_sceneWorld.ibl.intensity    = data.iblIntensity;
     m_sceneWorld.ibl.rotationRadY = data.iblRotationRadY;
-    applySceneMode(SceneMode::Scene3D);
+    applySceneMode();
     m_sceneName = data.name.empty() ? "level" : data.name;
 
     std::vector<Entity> spawned;
@@ -478,7 +478,7 @@ bool EditorApp::applyLoadedScene(SceneFileData& data)
         ensureGlobalLights();
         applySkyToLights();
     }
-    if (data.mode == SceneMode::Scene3D && data.hasTerrain)
+    if (data.hasTerrain)
     {
         if (!loadTerrainFromScene(data, m_scenePath))
             DE_LOG_ERROR("Editor: terrain load failed — using ground plane");
@@ -504,7 +504,7 @@ bool EditorApp::applyLoadedScene(SceneFileData& data)
     }
     m_selected = {};
     DE_LOG_INFO("Editor: loaded {} objects", editorObjectCount());
-    if (renderer().debugState().showWalkability && m_sceneMode == SceneMode::Scene3D)
+    if (renderer().debugState().showWalkability)
         bakePlayWalkability();
     return true;
 }
