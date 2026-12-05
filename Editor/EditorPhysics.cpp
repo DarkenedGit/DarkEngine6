@@ -359,14 +359,14 @@ void EditorApp::simulatePhysics(float dt)
     if (!m_sceneWorld.physics.valid())
         return;
 
-    // Play teleports the possessed body to the motor pose. Edit mode has no player to hold.
+    // Play drives the possessed body to the motor pose. Edit mode has no player to hold.
     const bool holdPlayer = m_playMode && m_playPlayer.valid() && world().get<TransformComponent>(m_playPlayer) != nullptr;
     if (holdPlayer)
     {
         stepPossessedBody(m_sceneWorld.physics, world(), m_playPlayer, dt);
         return;
     }
-    m_sceneWorld.physics.pushPoses(world(), false);
+    m_sceneWorld.physics.pushPoses(world(), false, {}, dt);
     m_sceneWorld.physics.step(dt, world());
     m_sceneWorld.physics.writeDynamicPoses(world());
 }

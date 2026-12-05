@@ -12,7 +12,7 @@ namespace Dark
     {
         if (!physics.valid())
             return;
-        physics.pushPoses(world, false);
+        physics.pushPoses(world, false, player, dt);
         if (player.valid() && physics.isBound(player))
         {
             if (const PlayerMotorComponent* motor = world.get<PlayerMotorComponent>(player))
@@ -21,7 +21,7 @@ namespace Dark
                 {
                     Math::Vector3f bodyPos = xf->position;
                     bodyPos.y += motor->motor.crouchOffset();
-                    physics.setBodyPose(physics.bodyOf(player), bodyPos, xf->rotation);
+                    physics.driveKinematic(physics.bodyOf(player), bodyPos, xf->rotation, dt);
                 }
             }
         }
