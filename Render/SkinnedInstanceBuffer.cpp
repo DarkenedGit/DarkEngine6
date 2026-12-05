@@ -116,8 +116,8 @@ namespace Dark
     } // namespace
 
     static_assert(sizeof(SkinnedInstanceGpu) == 160u, "skinned instance");
-    static_assert(sizeof(BonePaletteCB) == 8192u, "palette");
-    static_assert(sizeof(BonePaletteCB) == 4u * 2048u, "palette chunks");
+    // SkinnedInstance.hlsli: DE_PALETTE_CHUNKS = 2 * kMaxBones / 32.
+    static_assert(sizeof(BonePaletteCB) == (2u * AnimPose::kMaxBones / 32u) * 2048u, "palette chunks");
     static_assert(40u + 1u + 2u + 2u + 2u == 47u, "skinned gbuffer root");
     static_assert(20u + 2u + 2u + 2u == 26u, "skinned depth root");
     static_assert(SkinnedInstanceBuffer::kFrameSlots == Renderer::kFrameCount, "skinned slots");

@@ -8,8 +8,8 @@ cbuffer CasterConstants : register(b0)
 
 cbuffer BonePalette : register(b2)
 {
-    float4x4 boneCurr[64];
-    float4x4 bonePrev[64];
+    float4x4 boneCurr[128];
+    float4x4 bonePrev[128];
 };
 
 struct VSInput

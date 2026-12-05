@@ -20,8 +20,13 @@ struct SkinnedInstanceGpu
     uint   pad2;
 };
 
-// SM 5.0 structured elements cannot exceed 2048 bytes. One BonePaletteCB (8192 bytes)
-// is four of these, in order: curr bones 0-31, curr 32-63, prev 0-31, prev 32-63.
+// SM 5.0 structured elements cannot exceed 2048 bytes. One BonePaletteCB is DE_PALETTE_CHUNKS of
+// these, 32 bones each: the current bones in order, then the previous bones.
+// DE_MAX_BONES matches AnimPose::kMaxBones.
+#define DE_MAX_BONES         128u
+#define DE_PALETTE_CHUNKS    (2u * DE_MAX_BONES / 32u)
+#define DE_PALETTE_PREV_BASE (DE_MAX_BONES / 32u)
+
 struct PaletteChunk
 {
     float4 rows[128];
@@ -52,7 +57,7 @@ float4x4 paletteBone(uint paletteIndex, uint bone, uint chunkBase)
 {
     uint chunk = bone >> 5;
     uint local = bone & 31u;
-    uint elem  = paletteIndex * 4u + chunkBase + chunk;
+    uint elem  = paletteIndex * DE_PALETTE_CHUNKS + chunkBase + chunk;
     uint row   = local * 4u;
     return float4x4(
         gPalettes[elem].rows[row],
@@ -68,7 +73,7 @@ float4x4 boneCurr(uint paletteIndex, uint bone)
 
 float4x4 bonePrev(uint paletteIndex, uint bone)
 {
-    return paletteBone(paletteIndex, bone, 2u);
+    return paletteBone(paletteIndex, bone, DE_PALETTE_PREV_BASE);
 }
 
 float4 skinPosCurr(uint paletteIndex, float3 p, uint4 j, float4 w)

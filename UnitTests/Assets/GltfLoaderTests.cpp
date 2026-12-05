@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "Animation/Pose.h"
 #include "Assets/GltfLoader.h"
 #include "Math/MathHelper.h"
 
@@ -11,6 +12,7 @@
 #include <string>
 #include <vector>
 
+using Dark::AnimPose;
 using Dark::GltfCpuModel;
 using Dark::parseGltfFile;
 
@@ -469,27 +471,30 @@ TEST(GltfLoader, ChildFirstJointsKeepAccessorOrder)
     EXPECT_EQ(model.skeleton.fkOrder[1], 0u);
 }
 
-TEST(GltfLoader, TooManyJointsFails)
+namespace
 {
-    std::string nodes = "[";
-    std::string joints = "[";
-    for (int i = 0; i < 65; ++i)
+    // A cube whose skin lists `jointCount` empty joint nodes, followed by the mesh node.
+    std::string makeManyJointsGltfJson(int jointCount)
     {
-        if (i)
+        std::string nodes  = "[";
+        std::string joints = "[";
+        for (int i = 0; i < jointCount; ++i)
         {
-            nodes += ",";
-            joints += ",";
+            if (i)
+            {
+                nodes += ",";
+                joints += ",";
+            }
+            nodes += "{}";
+            joints += std::to_string(i);
         }
-        nodes += "{}";
-        joints += std::to_string(i);
-    }
-    nodes += ",{\"mesh\":0}]";
-    joints += "]";
-    const std::string json = std::string(R"({
+        nodes += ",{\"mesh\":0}]";
+        joints += "]";
+        return std::string(R"({
   "asset": { "version": "2.0" },
   "scene": 0,
-  "scenes": [{ "nodes": [65] }],
-  "nodes": )") + nodes + R"(,
+  "scenes": [{ "nodes": [)") + std::to_string(jointCount) + R"(] }],
+  "nodes": )" + nodes + R"(,
   "skins": [{ "joints": )" + joints + R"( }],
   "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 }, "indices": 1 }] }],
   "accessors": [
@@ -502,9 +507,26 @@ TEST(GltfLoader, TooManyJointsFails)
   ],
   "buffers": [{ "byteLength": 168, "uri": "data:application/octet-stream;base64,AAAAvwAAAL8AAAC/AAAAPwAAAL8AAAC/AAAAPwAAAD8AAAC/AAAAvwAAAD8AAAC/AAAAvwAAAL8AAAA/AAAAPwAAAL8AAAA/AAAAPwAAAD8AAAA/AAAAvwAAAD8AAAA/AAABAAIAAAACAAMAAQAFAAYAAQAGAAIABQAEAAcABQAHAAYABAAAAAMABAADAAcAAwACAAYAAwAGAAcABAAFAAEABAABAAAA" }]
 })";
-    const auto path = writeTempGltf("toomany.gltf", json);
+    }
+} // namespace
+
+TEST(GltfLoader, TooManyJointsFails)
+{
+    const auto path = writeTempGltf("toomany.gltf", makeManyJointsGltfJson(static_cast<int>(AnimPose::kMaxBones) + 1));
     GltfCpuModel model;
     EXPECT_FALSE(parseGltfFile(path, model));
+}
+
+TEST(GltfLoader, RigWithFingersLoads)
+{
+    // Mixamo and UE rigs with fingers have 65 or more joints.
+    const auto path = writeTempGltf("fingers.gltf", makeManyJointsGltfJson(100));
+    GltfCpuModel model;
+    ASSERT_TRUE(parseGltfFile(path, model));
+    EXPECT_EQ(model.skeleton.joints.size(), 100u);
+    const auto maxPath = writeTempGltf("maxjoints.gltf", makeManyJointsGltfJson(static_cast<int>(AnimPose::kMaxBones)));
+    GltfCpuModel maxModel;
+    EXPECT_TRUE(parseGltfFile(maxPath, maxModel));
 }
 
 TEST(GltfLoader, HasMatrixJointDecomposesTranslation)

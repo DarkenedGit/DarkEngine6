@@ -14,8 +14,8 @@ cbuffer FrameConstants : register(b0)
 
 cbuffer BonePalette : register(b1)
 {
-    float4x4 boneCurr[64];
-    float4x4 bonePrev[64];
+    float4x4 boneCurr[128];
+    float4x4 bonePrev[128];
 };
 
 Texture2D    gScene : register(t0);
