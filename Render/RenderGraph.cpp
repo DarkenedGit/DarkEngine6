@@ -997,7 +997,10 @@ namespace Dark::Rg
 
         // A pass whose list, barriers or waits could not be recorded must not run its body: a null
         // cmd() would be dereferenced, a missing wait would race another queue. Only that pass is
-        // skipped; its signals and the later passes still run.
+        // skipped; its AfterPass barriers, its signals and the later passes still run. The count is
+        // sampled after beginPass (waits, the BeforePass batch and begin are in the window) and
+        // advanced only after AfterPass and the signal, so a failed AfterPass batch cannot drop the
+        // next body.
         uint32_t unsafeSeen = executor ? executor->unsafeCount() : 0;
         runBatch(BarrierPlacement::Prologue, kPrologue);
         signals(kPrologue, Queue::Graphics);
@@ -1011,13 +1014,14 @@ namespace Dark::Rg
                 executor->beginPass(ctx);
             const uint32_t unsafeNow = executor ? executor->unsafeCount() : 0;
             const bool     safe      = unsafeNow == unsafeSeen;
-            unsafeSeen               = unsafeNow;
             if (safe && m_passes[p].thunk)
                 m_passes[p].thunk(m_passes[p].exec, m_passes[p].data, ctx);
             if (executor)
                 executor->endPass(ctx);
             runBatch(BarrierPlacement::AfterPass, p);
             signals(p, q);
+            if (executor)
+                unsafeSeen = executor->unsafeCount();
         }
         waits(kEpilogue, Queue::Graphics);
         runBatch(BarrierPlacement::Epilogue, kEpilogue);

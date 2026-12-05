@@ -118,9 +118,16 @@ namespace
             if (failWaits)
                 ++m_unsafe;
         }
+        void barriers(const BarrierBatch& batch, const BarrierRec* records) override
+        {
+            Recorder::barriers(batch, records);
+            if (failComputeBarriers && batch.queue == Queue::AsyncCompute)
+                ++m_unsafe;
+        }
 
         std::string failOnBegin;
-        bool        failWaits = false;
+        bool        failWaits           = false;
+        bool        failComputeBarriers = false;
 
     private:
         uint32_t m_unsafe = 0;
@@ -594,6 +601,45 @@ TEST(RenderGraphExecutor, APassWhoseWaitFailedSkipsItsBody)
     ASSERT_TRUE(g.execute(&exec));
     EXPECT_EQ(ran, (std::vector<std::string>{ "Depth" }));
     EXPECT_GE(exec.find("S Graphics 1"), 0); // the signals still go out
+}
+
+TEST(RenderGraphExecutor, AFailedComputeBarrierBatchSkipsThatBodyButNotTheNextGraphicsPass)
+{
+    // SSAO has a BeforePass batch on compute (the transient) and, because Field is imported with a
+    // compute-legal final layout and has no later reader, an AfterPass batch on compute too.
+    RenderGraph g;
+    CompileOptions o;
+    o.asyncCompute = true;
+    g.setOptions(o);
+    g.beginFrame(640, 360);
+    const TextureHandle bb    = g.importBackBuffer(nullptr, 640, 360, kBgra8);
+    const TextureHandle field = g.importTexture("Field", absTex(640, 360, kR8), fakePtr<ID3D12Resource>(0x60), Layout::UnorderedAccess, Layout::ShaderResource);
+    std::vector<std::string> ran;
+    TextureHandle            d, ao;
+    g.addPass<NoData>("Depth", [&](PassBuilder& b, NoData&) { d = b.write(b.create("D", tex(kD32)), Use::DepthWrite); },
+                      [&](PassContext&, const NoData&) { ran.push_back("Depth"); });
+    g.addPass<NoData>(
+        "SSAO",
+        [&](PassBuilder& b, NoData&)
+        {
+            b.queue(Queue::AsyncCompute);
+            b.read(d, Use::ComputeSrv);
+            ao = b.write(b.create("AO", tex(kR8, 0.5f)), Use::Uav);
+            b.write(field, Use::Uav);
+        },
+        [&](PassContext&, const NoData&) { ran.push_back("SSAO"); });
+    g.addPass<NoData>("Light", [&](PassBuilder& b, NoData&) { b.read(ao, Use::PixelSrv); b.write(bb); },
+                      [&](PassContext&, const NoData&) { ran.push_back("Light"); });
+    ASSERT_TRUE(compiles(g));
+
+    UnsafeRecorder exec(g);
+    exec.failComputeBarriers = true;
+    ASSERT_TRUE(g.execute(&exec));
+    EXPECT_GE(findPrefix(exec.events, "B before SSAO AsyncCompute", 0), 0) << joined(exec.events);
+    EXPECT_GE(findPrefix(exec.events, "B after SSAO AsyncCompute", 0), 0) << joined(exec.events);
+    EXPECT_EQ(ran, (std::vector<std::string>{ "Depth", "Light" }));
+    EXPECT_GE(exec.find("E SSAO"), 0);
+    EXPECT_GE(exec.find("S AsyncCompute 1"), 0);
 }
 
 TEST(RenderGraphExecutor, WithoutAnyProblemEveryPassBodyRuns)

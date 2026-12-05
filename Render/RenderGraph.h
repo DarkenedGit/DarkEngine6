@@ -267,9 +267,10 @@ namespace Dark::Rg
         {
             (void)ctx;
         }
-        // Problems that make recording the next pass body unsafe: a missing command list, barrier or
-        // wait. execute() skips a pass body when this grew since the previous pass; its signals and the
-        // later passes still run.
+        // Problems that make recording a pass body unsafe: a missing command list, barrier or wait.
+        // execute() skips that body when this grew during the pass's waits, BeforePass batch or
+        // beginPass. AfterPass batches and signals update the baseline after the skip check, so a
+        // failed AfterPass batch cannot drop the next body.
         virtual uint32_t unsafeCount() const
         {
             return 0;
