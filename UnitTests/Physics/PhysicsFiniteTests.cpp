@@ -1,7 +1,12 @@
 #include <gtest/gtest.h>
 
+#include "ECS/Components.h"
+#include "ECS/World.h"
 #include "Math/Quaternion.h"
 #include "Math/Vector3f.h"
+#include "Physics/CollisionShape.h"
+#include "Physics/PhysicsBind.h"
+#include "Physics/PhysicsComponent.h"
 #include "Physics/PhysicsWorld.h"
 
 #include <limits>
@@ -9,6 +14,16 @@
 
 using Dark::Math::Quaternion;
 using Dark::Math::Vector3f;
+using Dark::Entity;
+using Dark::PhysicsBodyMode;
+using Dark::PhysicsComponent;
+using Dark::PhysicsShapeKind;
+using Dark::TransformComponent;
+using Dark::World;
+using Dark::Physics::CollisionGeom;
+using Dark::Physics::CollisionPart;
+using Dark::Physics::CollisionShape;
+using Dark::Physics::PhysicsBodyDesc;
 using Dark::Physics::PhysicsBodyId;
 using Dark::Physics::PhysicsBoxDesc;
 using Dark::Physics::PhysicsHeightFieldDesc;
@@ -35,6 +50,40 @@ namespace
         box.halfExtents = Vector3f(0.5f, 0.5f, 0.5f);
         box.dynamic     = dynamic;
         return phys.createBox(box);
+    }
+
+    CollisionPart boxPart(const Vector3f& pos)
+    {
+        CollisionPart part;
+        part.geom        = CollisionGeom::Box;
+        part.localPos    = pos;
+        part.halfExtents = Vector3f(0.5f, 0.5f, 0.5f);
+        return part;
+    }
+
+    Entity makeEntity(World& ecs, const Vector3f& pos)
+    {
+        Entity            e = ecs.createEntity();
+        TransformComponent xf;
+        xf.position = pos;
+        ecs.emplace<TransformComponent>(e, xf);
+        return e;
+    }
+
+    // A ray down onto `target` still hits after one step: the broadphase was not poisoned.
+    void expectBroadphaseHealthy(PhysicsWorld& phys, PhysicsBodyId target)
+    {
+        ASSERT_TRUE(phys.step(1.0f / 60.0f));
+        PhysicsWorld::RayQuery ray;
+        ray.origin      = Vector3f(5.0f, 10.0f, 0.0f);
+        ray.direction   = Vector3f(0.0f, -1.0f, 0.0f);
+        ray.maxDistance = 20.0f;
+        PhysicsWorld::RayHit hit;
+        ASSERT_TRUE(phys.castRay(ray, hit));
+        Vector3f   pos;
+        Quaternion rot;
+        ASSERT_TRUE(phys.getBodyPose(target, pos, rot));
+        EXPECT_NEAR(hit.point.y, pos.y + 0.5f, 0.05f);
     }
 
     float bodyY(const PhysicsWorld& phys, PhysicsBodyId id)
@@ -75,7 +124,116 @@ TEST(PhysicsFinite, NonFiniteVelocityAndKinematicTargetRejected)
     ASSERT_NE(box, kNullPhysicsBody);
     EXPECT_FALSE(phys.setBodyVelocity(box, Vector3f(kInf, 0.0f, 0.0f), Vector3f(0.0f, 0.0f, 0.0f)));
     EXPECT_FALSE(phys.setBodyVelocity(box, Vector3f(0.0f, 0.0f, 0.0f), Vector3f(0.0f, kNan, 0.0f)));
-    EXPECT_FALSE(phys.moveKinematicTo(box, Vector3f(kNan, 0.0f, 0.0f), Quaternion(1.0f, 0.0f, 0.0f, 0.0f), 1.0f / 60.0f));
+}
+
+TEST(PhysicsFinite, NanKinematicTargetRejectedAndPoseUnchanged)
+{
+    PhysicsWorld phys;
+    ASSERT_TRUE(phys.create(enabledDesc()));
+    World  ecs;
+    Entity e = makeEntity(ecs, Vector3f(0.0f, 0.5f, 0.0f));
+    PhysicsComponent settings;
+    settings.mode  = PhysicsBodyMode::Kinematic;
+    settings.shape = PhysicsShapeKind::Capsule;
+    ecs.emplace<PhysicsComponent>(e, settings);
+    ASSERT_TRUE(Dark::Physics::bindPhysicsEntity(phys, ecs, e));
+    const PhysicsBodyId body = phys.bodyOf(e);
+    ASSERT_NE(body, kNullPhysicsBody);
+
+    const Quaternion identity(1.0f, 0.0f, 0.0f, 0.0f);
+    EXPECT_FALSE(phys.moveKinematicTo(body, Vector3f(kNan, 0.0f, 0.0f), identity, 1.0f / 60.0f));
+    EXPECT_FALSE(phys.moveKinematicTo(body, Vector3f(0.0f, 0.5f, 0.0f), Quaternion(kNan, 0.0f, 0.0f, 0.0f), 1.0f / 60.0f));
+    ASSERT_TRUE(phys.step(1.0f / 60.0f));
+    Vector3f   pos;
+    Quaternion rot;
+    ASSERT_TRUE(phys.getBodyPose(body, pos, rot));
+    EXPECT_NEAR(pos.x, 0.0f, 1.0e-4f);
+    EXPECT_NEAR(pos.y, 0.5f, 1.0e-4f);
+    // A finite target still moves it.
+    EXPECT_TRUE(phys.moveKinematicTo(body, Vector3f(0.5f, 0.5f, 0.0f), identity, 1.0f / 60.0f));
+}
+
+TEST(PhysicsFinite, NanPartGeometryRejectedAndBroadphaseSurvives)
+{
+    PhysicsWorld phys;
+    ASSERT_TRUE(phys.create(enabledDesc()));
+    const PhysicsBodyId other = makeBox(phys, Vector3f(5.0f, 0.5f, 0.0f), true);
+    ASSERT_NE(other, kNullPhysicsBody);
+
+    World ecs;
+    // Every kind of non-finite part, alone: the body is refused.
+    CollisionPart badPos = boxPart(Vector3f(kNan, 0.0f, 0.0f));
+    CollisionPart badExt = boxPart(Vector3f(0.0f, 0.0f, 0.0f));
+    badExt.halfExtents.y = kNan;
+    CollisionPart badRad;
+    badRad.geom   = CollisionGeom::Sphere;
+    badRad.radius = kNan;
+    CollisionPart badCap;
+    badCap.geom     = CollisionGeom::Capsule;
+    badCap.capsuleB = Vector3f(0.0f, kInf, 0.0f);
+    CollisionPart badHull;
+    badHull.geom       = CollisionGeom::Hull;
+    badHull.hullPoints = { Vector3f(0, 0, 0), Vector3f(1, 0, 0), Vector3f(0, 1, 0), Vector3f(0, 0, kNan) };
+    for (const CollisionPart& part : { badPos, badExt, badRad, badCap, badHull })
+    {
+        CollisionShape shape;
+        shape.addPart(part);
+        PhysicsBodyDesc desc;
+        desc.mode  = PhysicsBodyMode::Dynamic;
+        desc.shape = &shape;
+        EXPECT_FALSE(phys.createBody(ecs, makeEntity(ecs, Vector3f(0.0f, 2.0f, 0.0f)), desc));
+    }
+
+    // A bad part next to a good one is skipped; the good one stays.
+    CollisionShape mixed;
+    mixed.addPart(boxPart(Vector3f(0.0f, 0.0f, 0.0f)));
+    mixed.addPart(badPos);
+    PhysicsBodyDesc desc;
+    desc.mode  = PhysicsBodyMode::Dynamic;
+    desc.shape = &mixed;
+    EXPECT_TRUE(phys.createBody(ecs, makeEntity(ecs, Vector3f(0.0f, 2.0f, 0.0f)), desc));
+    expectBroadphaseHealthy(phys, other);
+}
+
+TEST(PhysicsFinite, NonFiniteMaterialAndDampingRejected)
+{
+    PhysicsWorld phys;
+    ASSERT_TRUE(phys.create(enabledDesc()));
+    const PhysicsBodyId other = makeBox(phys, Vector3f(5.0f, 0.5f, 0.0f), true);
+    ASSERT_NE(other, kNullPhysicsBody);
+
+    PhysicsBoxDesc box;
+    box.dynamic = true;
+    box.density = kNan;
+    EXPECT_EQ(phys.createBox(box), kNullPhysicsBody);
+    box.density  = 1.0f;
+    box.friction = kInf;
+    EXPECT_EQ(phys.createBox(box), kNullPhysicsBody);
+
+    std::vector<float> heights(16, 0.0f);
+    PhysicsHeightFieldDesc hf;
+    hf.heights  = heights.data();
+    hf.countX   = 4;
+    hf.countZ   = 4;
+    hf.friction = kNan;
+    EXPECT_EQ(phys.createHeightField(hf), kNullPhysicsBody);
+
+    World          ecs;
+    CollisionShape shape;
+    shape.addPart(boxPart(Vector3f(0.0f, 0.0f, 0.0f)));
+    float PhysicsBodyDesc::* const fields[] = { &PhysicsBodyDesc::density,       &PhysicsBodyDesc::friction,       &PhysicsBodyDesc::restitution,
+                                                &PhysicsBodyDesc::linearDamping, &PhysicsBodyDesc::angularDamping, &PhysicsBodyDesc::gravityScale };
+    for (auto field : fields)
+    {
+        PhysicsBodyDesc desc;
+        desc.mode  = PhysicsBodyMode::Dynamic;
+        desc.shape = &shape;
+        desc.*field = kNan;
+        Entity e    = makeEntity(ecs, Vector3f(0.0f, 2.0f, 0.0f));
+        EXPECT_FALSE(phys.createBody(ecs, e, desc));
+        EXPECT_FALSE(phys.isBound(e));
+    }
+    expectBroadphaseHealthy(phys, other);
 }
 
 TEST(PhysicsFinite, NonFiniteWorldAndBoxDescsRejected)

@@ -40,6 +40,43 @@ namespace Dark::Physics
             return std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z) && std::isfinite(q.w);
         }
 
+        bool finiteScalars(float a, float b, float c)
+        {
+            return std::isfinite(a) && std::isfinite(b) && std::isfinite(c);
+        }
+
+        // Density, friction and the damping terms reach the mass data, the contact solver and the
+        // integrator, and a NaN there ends up in the body transform and the broadphase.
+        bool finiteBodyScalars(const PhysicsBodyDesc& desc)
+        {
+            return finiteScalars(desc.density, desc.friction, desc.restitution) && finiteScalars(desc.linearDamping, desc.angularDamping, desc.gravityScale);
+        }
+
+        // The size tests below use `<= 0`, which is false for NaN, so a part is checked as a whole first.
+        bool finitePart(const CollisionPart& part)
+        {
+            if (!finite3(part.localPos) || !finiteQuat(part.localRot))
+                return false;
+            switch (part.geom)
+            {
+            case CollisionGeom::Box:
+                return finite3(part.halfExtents);
+            case CollisionGeom::Sphere:
+                return std::isfinite(part.radius);
+            case CollisionGeom::Capsule:
+                return std::isfinite(part.radius) && finite3(part.capsuleA) && finite3(part.capsuleB);
+            case CollisionGeom::Hull:
+                for (const Math::Vector3f& p : part.hullPoints)
+                {
+                    if (!finite3(p))
+                        return false;
+                }
+                return true;
+            default:
+                return true;
+            }
+        }
+
         // One NaN in Box3D poisons the broadphase for every body, so non-finite input is
         // rejected at this boundary. Logs once per call site.
         bool rejectNonFinite(bool& warned, const char* what)
@@ -138,7 +175,7 @@ namespace Dark::Physics
         bool createBoxOnBody(b3BodyId bodyId, const CollisionPart& part, const b3ShapeDef& shapeDef)
         {
             const Math::Vector3f hx = part.halfExtents;
-            if (hx.x <= 0.0f || hx.y <= 0.0f || hx.z <= 0.0f)
+            if (!(hx.x > 0.0f) || !(hx.y > 0.0f) || !(hx.z > 0.0f))
                 return false;
             b3Transform xf;
             xf.p                  = toB3(part.localPos);
@@ -150,7 +187,7 @@ namespace Dark::Physics
 
         bool createSphereOnBody(b3BodyId bodyId, const CollisionPart& part, const b3ShapeDef& shapeDef)
         {
-            if (part.radius <= 0.0f)
+            if (!(part.radius > 0.0f))
                 return false;
             b3Sphere sphere;
             sphere.center       = toB3(part.localPos);
@@ -161,7 +198,7 @@ namespace Dark::Physics
 
         bool createCapsuleOnBody(b3BodyId bodyId, const CollisionPart& part, const b3ShapeDef& shapeDef)
         {
-            if (part.radius <= 0.0f)
+            if (!(part.radius > 0.0f))
                 return false;
             Math::Quaternion rot = part.localRot;
             rot.Normalize();
@@ -216,6 +253,11 @@ namespace Dark::Physics
 
         bool attachPart(b3BodyId bodyId, const CollisionPart& part, const PhysicsBodyDesc& desc, bool dynamic)
         {
+            if (!finitePart(part))
+            {
+                DE_LOG_WARN(LogCategory::Collision, "PhysicsWorld: skipping collision part with non-finite geometry");
+                return false;
+            }
             b3ShapeDef shapeDef;
             fillShapeDef(shapeDef, part, desc, dynamic);
             switch (part.geom)
@@ -389,6 +431,11 @@ namespace Dark::Physics
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBox pose must be finite");
             return kNullPhysicsBody;
         }
+        if (!finiteScalars(desc.density, desc.friction, 0.0f))
+        {
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBox density and friction must be finite");
+            return kNullPhysicsBody;
+        }
         const Math::Vector3f hx = bakeBoxHalfExtents(desc.halfExtents, desc.scale);
         if (!(hx.x > 0.0f) || !(hx.y > 0.0f) || !(hx.z > 0.0f) || !finite3(hx))
         {
@@ -444,9 +491,9 @@ namespace Dark::Physics
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField cellSize/heightScale must be positive and finite");
             return kNullPhysicsBody;
         }
-        if (!finite3(desc.origin))
+        if (!finite3(desc.origin) || !std::isfinite(desc.friction))
         {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField origin must be finite");
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField origin and friction must be finite");
             return kNullPhysicsBody;
         }
 
@@ -553,6 +600,12 @@ namespace Dark::Physics
         if (!desc.shape || !desc.shape->valid())
         {
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBody missing CollisionShape");
+            return false;
+        }
+
+        if (!finiteBodyScalars(desc))
+        {
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBody density, friction, restitution, damping and gravity scale must be finite");
             return false;
         }
 
