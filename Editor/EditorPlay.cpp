@@ -511,6 +511,18 @@ void EditorApp::fillPlayHost(void* user, PlayHost& host)
     sandboxFillPlayHost(services, host);
 }
 
+void EditorApp::tickPlayExtras(void* user, float dt)
+{
+    auto* app = static_cast<EditorApp*>(user);
+    if (!app)
+        return;
+
+    const bool uiKeys = (app->m_imgui.isReady() && app->m_imgui.wantCaptureKeyboard()) || app->m_rml.capturesInput() || app->m_rml.ateCancel();
+    const HealthComponent* hp = app->world().get<HealthComponent>(app->m_playPlayer);
+    const bool playerAlive    = hp && hp->health.alive();
+    sandboxTickVision(app->m_vision, app->input(), uiKeys, playerAlive, dt, &app->m_features.echo.chirp());
+}
+
 void EditorApp::bindPlayFeedback()
 {
     m_play.feedback().world       = &world();
@@ -623,7 +635,10 @@ void EditorApp::setPlayMode(bool play)
             m_ai.setConcealVolumes(std::move(conceal));
         }
         m_play.setSimPaused(false);
-        m_play.bind(&EditorApp::fillPlayHost, this);
+        m_playHooks.fill       = &EditorApp::fillPlayHost;
+        m_playHooks.user       = this;
+        m_playHooks.tickExtras = &EditorApp::tickPlayExtras;
+        m_play.bind(m_playHooks.fill, m_playHooks.user);
         m_dialogue.bind(&EditorApp::fillDialogueHost, this);
         m_movie.bind(&EditorApp::fillMovieHost, this);
         m_play.resetPawn();

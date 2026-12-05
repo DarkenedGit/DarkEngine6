@@ -1283,9 +1283,8 @@ void EditorApp::onUpdate(float dt)
                 m_vision.camouflage = !m_vision.camouflage;
                 DE_LOG_INFO("Editor: camouflage = {}", m_vision.camouflage);
             }
-            const HealthComponent* hp = world().get<HealthComponent>(m_playPlayer);
-            const bool playerAlive    = hp && hp->health.alive();
-            sandboxTickVision(m_vision, input(), uiKeys, playerAlive, simDt, &m_features.echo.chirp());
+            if (m_playHooks.tickExtras)
+                m_playHooks.tickExtras(m_playHooks.user, simDt);
             if (!talkHold && !pauseHeld)
             {
                 bindPlayFeedback();

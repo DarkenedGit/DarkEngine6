@@ -90,7 +90,10 @@ void EditorApp::ensurePlayReticle()
 
 void EditorApp::onInit()
 {
-    m_play.bind(&EditorApp::fillPlayHost, this);
+    m_playHooks.fill       = &EditorApp::fillPlayHost;
+    m_playHooks.user       = this;
+    m_playHooks.tickExtras = &EditorApp::tickPlayExtras;
+    m_play.bind(m_playHooks.fill, m_playHooks.user);
     m_dialogue.bind(&EditorApp::fillDialogueHost, this);
     m_movie.bind(&EditorApp::fillMovieHost, this);
     registerEnginePanels(m_registry, this, &EditorApp::drawEngineParticlePanel, &m_showParticlePanel, &EditorApp::drawEngineAnimPanel, &m_showAnimPanel, &EditorApp::drawEngineHsmPanel,

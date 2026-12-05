@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Application.h"
+#include "EditorCore/EditorPlayHooks.h"
 #include "ECS/FrameEntitySet.h"
 #include "Render/DrawList.h"
 #include "Render/SkinnedInstanceBuffer.h"
@@ -251,6 +252,7 @@ private:
     void   onPlayWeaponHit(const Dark::WeaponHit& hit);
     ImpactFxHost impactHost();
     static void fillPlayHost(void* user, Dark::PlayHost& host);
+    static void tickPlayExtras(void* user, float dt);
     static void fillDialogueHost(void* user, Dark::DialogueHost& host);
     static void fillMovieHost(void* user, Dark::MovieHost& host);
     static void onPlayQuestNote(void* user, const Dark::QuestNoteEvent& note);
@@ -618,6 +620,7 @@ private:
 
     Dark::AiSystem            m_ai;
     Dark::PlaySession         m_play;
+    Dark::EditorPlayHooks     m_playHooks;
     Dark::DialogueController  m_dialogue;
     Dark::MoviePlayer         m_movie;
     std::vector<Dark::SceneBuildingDesc> m_sceneBuildings;
