@@ -23,9 +23,13 @@ namespace Dark
         bool             enabled        = true;
         PhysicsBodyMode  mode           = PhysicsBodyMode::Static;
         PhysicsShapeKind shape          = PhysicsShapeKind::Box;
-        float            density        = 1.0f;  // mass = density * shape volume
-        float            friction       = 0.6f;
-        float            restitution    = 0.0f;
+        static constexpr float kDefaultDensity     = 1.0f;
+        static constexpr float kDefaultFriction    = 0.6f;
+        static constexpr float kDefaultRestitution = 0.0f;
+
+        float            density        = kDefaultDensity;  // mass = density * shape volume
+        float            friction       = kDefaultFriction;
+        float            restitution    = kDefaultRestitution;
         float            linearDamping  = 0.0f;
         float            angularDamping = 0.05f;
         float            gravityScale   = 1.0f;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Physics/PhysicsIds.h"
+#include "Physics/PhysicsSurface.h"
 #include "Physics/PhysicsBodyComponent.h"
 #include "Physics/PhysicsDebugDraw.h"
 #include "Assets/MeshData.h"
@@ -196,6 +197,11 @@ namespace Dark::Physics
         // fixed-step poses by the leftover accumulator (alpha = m_accum / timeStep).
         void writeDynamicPoses(World& world) const;
 
+        // Used by createBody to apply catalog friction, restitution and density. A null
+        // argument reverts to the catalog loaded in create() from content.
+        void setSurfaceCatalog(const PhysicsSurfaceCatalog* catalog);
+        const PhysicsSurfaceCatalog* surfaceCatalog() const;
+
         Math::Vector3f gravity() const;
 
         bool debugOverlay() const { return m_desc.debugDraw; }
@@ -248,6 +254,8 @@ namespace Dark::Physics
         PhysicsWorldDesc m_desc{};
         float            m_accum = 0.0f;
         bool             m_droppedStepWarned = false;
+        const PhysicsSurfaceCatalog* m_surfaces = nullptr; // null: use m_ownedSurfaces
+        PhysicsSurfaceCatalog        m_ownedSurfaces;
         std::vector<BoundBody> m_bound;
         std::unordered_map<EntityID, size_t>      m_boundByEntity;
         std::unordered_map<PhysicsBodyId, size_t> m_boundByBody;

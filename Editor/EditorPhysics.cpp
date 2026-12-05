@@ -62,6 +62,7 @@ void EditorApp::ensurePhysicsWorld()
         return;
     }
     m_surfaces.loadFromContent();
+    m_sceneWorld.physics.setSurfaceCatalog(&m_surfaces);
     rebuildPhysicsGround();
 }
 
@@ -438,7 +439,7 @@ void EditorApp::drawPhysicsInspector(Entity e)
     if (phys->shape == PhysicsShapeKind::Model)
         ImGui::TextDisabled("Model uses _col parts or a .collision.json. Otherwise a box from the mesh bounds.");
     if (phys->shape == PhysicsShapeKind::Capsule)
-        ImGui::TextDisabled("Capsule stands on the object origin and extends upward.");
+        ImGui::TextDisabled("Capsule follows the model bounds, or is 1.8 m tall with its feet at the origin when there is no model.");
 
     changed |= Dark::PropFloat("Density", &phys->density, 0.01f, Physics::kMinDensity, Physics::kMaxDensity, "%.3f");
     if (const TransformComponent* xf = world().get<TransformComponent>(e))

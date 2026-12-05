@@ -165,15 +165,22 @@ namespace Dark::Physics
             }
         }
 
-        void fillShapeDef(b3ShapeDef& shapeDef, const CollisionPart& part, const PhysicsBodyDesc& desc, bool dynamic)
+        void fillShapeDef(b3ShapeDef& shapeDef, const CollisionPart& part, const PhysicsBodyDesc& desc, bool dynamic,
+                          const PhysicsSurfaceCatalog* catalog)
         {
             shapeDef = b3DefaultShapeDef();
             const bool sensor = part.sensor || desc.sensor;
+            const uint32_t surfaceId = part.surfaceId != 0 ? part.surfaceId : desc.surfaceId;
+            float density     = desc.density;
+            float friction    = desc.friction;
+            float restitution = desc.restitution;
+            PhysicsSurfaceCatalog::applyCatalogMaterial(catalog, surfaceId, density, friction, restitution);
+            PhysicsSurfaceCatalog::clampMaterial(density, friction, restitution);
             shapeDef.isSensor = sensor;
-            shapeDef.density  = (dynamic && !sensor) ? desc.density : 0.0f;
-            shapeDef.baseMaterial.friction       = desc.friction;
-            shapeDef.baseMaterial.restitution    = desc.restitution;
-            shapeDef.baseMaterial.userMaterialId = part.surfaceId != 0 ? part.surfaceId : desc.surfaceId;
+            shapeDef.density  = (dynamic && !sensor) ? density : 0.0f;
+            shapeDef.baseMaterial.friction       = friction;
+            shapeDef.baseMaterial.restitution    = restitution;
+            shapeDef.baseMaterial.userMaterialId = surfaceId;
             if (part.categoryBits != 0)
                 shapeDef.filter.categoryBits = part.categoryBits;
             if (part.maskBits != 0)
@@ -310,7 +317,8 @@ namespace Dark::Physics
             return true;
         }
 
-        bool attachPart(b3BodyId bodyId, const CollisionPart& part, const PhysicsBodyDesc& desc, bool dynamic, bool staticBody, std::vector<b3MeshData*>& outMeshes)
+        bool attachPart(b3BodyId bodyId, const CollisionPart& part, const PhysicsBodyDesc& desc, bool dynamic,
+                        const PhysicsSurfaceCatalog* catalog, bool staticBody, std::vector<b3MeshData*>& outMeshes)
         {
             if (!finitePart(part))
             {
@@ -318,7 +326,7 @@ namespace Dark::Physics
                 return false;
             }
             b3ShapeDef shapeDef;
-            fillShapeDef(shapeDef, part, desc, dynamic);
+            fillShapeDef(shapeDef, part, desc, dynamic, catalog);
             switch (part.geom)
             {
             case CollisionGeom::Box:
@@ -354,6 +362,8 @@ namespace Dark::Physics
         , m_desc(other.m_desc)
         , m_accum(other.m_accum)
         , m_droppedStepWarned(other.m_droppedStepWarned)
+        , m_surfaces(other.m_surfaces == &other.m_ownedSurfaces ? nullptr : other.m_surfaces)
+        , m_ownedSurfaces(std::move(other.m_ownedSurfaces))
         , m_bound(std::move(other.m_bound))
         , m_boundByEntity(std::move(other.m_boundByEntity))
         , m_boundByBody(std::move(other.m_boundByBody))
@@ -372,6 +382,8 @@ namespace Dark::Physics
         m_desc               = other.m_desc;
         m_accum              = other.m_accum;
         m_droppedStepWarned  = other.m_droppedStepWarned;
+        m_surfaces           = other.m_surfaces == &other.m_ownedSurfaces ? nullptr : other.m_surfaces;
+        m_ownedSurfaces      = std::move(other.m_ownedSurfaces);
         m_bound              = std::move(other.m_bound);
         m_boundByEntity      = std::move(other.m_boundByEntity);
         m_boundByBody        = std::move(other.m_boundByBody);
@@ -387,6 +399,8 @@ namespace Dark::Physics
         m_desc                = {};
         m_accum               = 0.0f;
         m_droppedStepWarned   = false;
+        m_surfaces            = nullptr;
+        m_ownedSurfaces.clear();
         m_bound.clear();
         m_boundByEntity.clear();
         m_boundByBody.clear();
@@ -427,6 +441,8 @@ namespace Dark::Physics
         m_id    = b3StoreWorldId(worldId);
         m_desc  = desc;
         m_accum = 0.0f;
+        if (!m_surfaces)
+            m_ownedSurfaces.loadFromContent();
         DE_LOG_INFO(LogCategory::Collision, "PhysicsWorld: created (enabled={}, gravity={})", desc.enabled, desc.gravity);
         return true;
     }
@@ -798,7 +814,7 @@ namespace Dark::Physics
         std::vector<b3MeshData*> meshes;
         for (const CollisionPart& part : desc.shape->parts())
         {
-            if (attachPart(bodyId, part, desc, dynamic, staticBody, meshes))
+            if (attachPart(bodyId, part, desc, dynamic, surfaceCatalog(), staticBody, meshes))
                 ++attached;
         }
         if (attached == 0)
@@ -1352,6 +1368,16 @@ namespace Dark::Physics
         if (!valid())
             return Math::Vector3f(0.0f, -m_desc.gravity, 0.0f);
         return fromB3(b3World_GetGravity(loadWorld(m_id)));
+    }
+
+    void PhysicsWorld::setSurfaceCatalog(const PhysicsSurfaceCatalog* catalog)
+    {
+        m_surfaces = catalog;
+    }
+
+    const PhysicsSurfaceCatalog* PhysicsWorld::surfaceCatalog() const
+    {
+        return m_surfaces ? m_surfaces : &m_ownedSurfaces;
     }
 
     void PhysicsWorld::debugDraw(LineMeshData& out) const
