@@ -4,6 +4,7 @@
 #include "Assets/AssetManager.h"
 #include "Assets/Material.h"
 #include "Assets/Model.h"
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Math/AABox3f.h"
 #include "Math/Sphere3f.h"
@@ -97,14 +98,6 @@ namespace Dark
         static_assert(kFrameCount == FoliagePipeline::kCullFrameSlots, "foliage cull frames");
         static_assert(kViewsPerFrame == FoliagePipeline::kCullViewsPerFrame, "foliage cull views");
         static_assert(kKindCount == static_cast<int>(FoliagePipeline::kCullKindCount), "foliage cull kinds");
-
-        bool FailedHr(HRESULT hr, const char* what)
-        {
-            if (SUCCEEDED(hr))
-                return false;
-            DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-            return true;
-        }
 
         constexpr UINT kCullConstants = 0;
         constexpr UINT kCullWorlds    = 1;

@@ -2,6 +2,7 @@
 #include "Render/EnhancedBarrierEmitter.h"
 
 #include "Assets/Material.h"
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Render/GpuModel.h"
 #include "Render/GpuResourceCache.h"
@@ -40,14 +41,6 @@ constexpr uint32_t kUploadSlots = 2;
 constexpr UINT64 kCullAabbBytes   = static_cast<UINT64>(kMaxStaticItems) * sizeof(MeshCullAabb);
 constexpr UINT64 kCullRecordBytes = static_cast<UINT64>(kMaxBatches) * sizeof(GpuBatchRecord);
 constexpr UINT64 kCullSlotBytes   = kCullAabbBytes + kCullRecordBytes * 2;
-
-bool FailedHr(HRESULT hr, const char* what)
-{
-    if (SUCCEEDED(hr))
-        return false;
-    DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-    return true;
-}
 
 ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, UINT64 bytes, const char* what)
 {

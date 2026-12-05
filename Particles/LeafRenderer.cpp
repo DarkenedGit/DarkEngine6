@@ -1,6 +1,7 @@
 #include "Particles/LeafRenderer.h"
 
 #include "Assets/AssetManager.h"
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
 #include "Math/Vector3f.h"
@@ -134,14 +135,6 @@ namespace Dark
 
     namespace
     {
-        bool failedHr(HRESULT hr, const char* what)
-        {
-            if (SUCCEEDED(hr))
-                return false;
-            DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-            return true;
-        }
-
         uint32_t crownIdAt(float x, float z)
         {
             const int ix = static_cast<int>(std::floor(x * 2.0f));
@@ -314,13 +307,13 @@ namespace Dark
         desc.MipLevels        = 1;
         desc.SampleDesc       = { 1, 0 };
         desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        if (failedHr(renderer.device()->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+        if (FailedHr(renderer.device()->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
                                                                 IID_PPV_ARGS(&m_upload)),
                      "Leaf upload VB"))
             return false;
         D3D12_RANGE readRange{ 0, 0 };
         void* mapped = nullptr;
-        if (failedHr(m_upload->Map(0, &readRange, &mapped), "Map leaf VB"))
+        if (FailedHr(m_upload->Map(0, &readRange, &mapped), "Map leaf VB"))
         {
             m_upload.Reset();
             return false;

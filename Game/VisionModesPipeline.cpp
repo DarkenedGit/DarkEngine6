@@ -1,5 +1,6 @@
 #include "Game/VisionModesPipeline.h"
 
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Game/GameShaders.h"
 #include "Render/Profile.h"
@@ -17,13 +18,6 @@ namespace Dark
     {
         constexpr uint32_t kVisionProfileColor = 0xFFE65100;
 
-        bool FailedHr(HRESULT hr, const char* what)
-        {
-            if (SUCCEEDED(hr))
-                return false;
-            DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-            return true;
-        }
     } // namespace
 
     VisionModesPipeline::~VisionModesPipeline()

@@ -1,5 +1,6 @@
 #include "Terrain/TerrainGen.h"
 #include "Render/EnhancedBarrierEmitter.h"
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
 #include "Terrain/TerrainErosionPipeline.h"
@@ -466,14 +467,6 @@ namespace Dark::Terrain
         void Transition(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
         {
             recordTransition(cmd, resource, before, after);
-        }
-
-        bool FailedHr(HRESULT hr, const char* what)
-        {
-            if (SUCCEEDED(hr))
-                return false;
-            DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-            return true;
         }
 
         bool CreateBuffer(ID3D12Device* device, UINT64 bytes, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES state, ComPtr<ID3D12Resource>& out)

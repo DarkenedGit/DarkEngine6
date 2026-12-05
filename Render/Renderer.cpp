@@ -12,6 +12,7 @@
 #include "Assets/Image.h"
 #include "Render/BrdfLutCache.h"
 #include "Core/Window.h"
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 
 #include <filesystem>
@@ -104,16 +105,6 @@ namespace Dark
 
     namespace
     {
-        bool checkHr(HRESULT hr, const char* what)
-        {
-            if (FAILED(hr))
-            {
-                DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-                return false;
-            }
-            return true;
-        }
-
         void nameObject(ID3D12Object* obj, const wchar_t* name)
         {
             if (obj && name)

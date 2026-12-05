@@ -1,6 +1,7 @@
 #include "Render/LocalShadowSystem.h"
 #include "Render/EnhancedBarrierEmitter.h"
 
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
@@ -30,14 +31,6 @@ namespace
 constexpr int   kMaxShadowCandidates = 256;
 constexpr float kLocalShadowMaxRange = 80.0f; // gatherLocalLights default maxRange
 constexpr float kMinShadowRange      = 0.05f;
-
-bool FailedHr(HRESULT hr, const char* what)
-{
-    if (SUCCEEDED(hr))
-        return false;
-    DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-    return true;
-}
 
 bool finite3(const Vector3f& v)
 {

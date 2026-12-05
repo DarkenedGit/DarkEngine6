@@ -1,5 +1,6 @@
 #include "Terrain/GrassPipeline.h"
 
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Render/DepthState.h"
 #include "Render/Profile.h"
@@ -17,14 +18,6 @@ namespace Dark
         static_assert(Renderer::kFrameCount == Terrain::kGrassFrameSlots, "grass upload slots");
 
         constexpr uint64_t kCbStride = Terrain::kGrassFrameCbStride;
-
-        bool FailedHr(HRESULT hr, const char* what)
-        {
-            if (SUCCEEDED(hr))
-                return false;
-            DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-            return true;
-        }
 
         ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, UINT64 bytes, const char* what)
         {
