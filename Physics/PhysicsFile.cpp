@@ -1,6 +1,8 @@
 #include "Physics/PhysicsFile.h"
+#include "Core/AtomicFile.h"
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
+#include "Physics/PhysicsLimits.h"
 
 #include "third_party/nlohmann/json.hpp"
 
@@ -225,7 +227,7 @@ namespace Dark::Physics
         if (verIt != root.end())
         {
             float ver = 0.0f;
-            if (!jsonToFloat(*verIt, ver) || static_cast<int>(ver) != 1)
+            if (!jsonToFloat(*verIt, ver) || ver != 1.0f)
             {
                 DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: unsupported version");
                 return false;
@@ -276,6 +278,13 @@ namespace Dark::Physics
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: surface name too long");
             return false;
         }
+
+        parsed.density        = clampLimit(parsed.density, kMinDensity, kMaxDensity);
+        parsed.friction       = clampLimit(parsed.friction, 0.0f, kMaxFriction);
+        parsed.restitution    = clampLimit(parsed.restitution, 0.0f, 1.0f);
+        parsed.linearDamping  = clampLimit(parsed.linearDamping, 0.0f, kMaxDamping);
+        parsed.angularDamping = clampLimit(parsed.angularDamping, 0.0f, kMaxDamping);
+        parsed.gravityScale   = clampLimit(parsed.gravityScale, kMinGravityScale, kMaxGravityScale);
 
         out = std::move(parsed);
         return true;
@@ -344,16 +353,10 @@ namespace Dark::Physics
             return false;
         }
 
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        if (!out)
+        std::string err;
+        if (writeFileAtomic(path, writePhysicsSettings(settings) + "\n", &err) != AtomicWriteResult::Ok)
         {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: failed to write '{}'", path.string());
-            return false;
-        }
-        out << writePhysicsSettings(settings) << '\n';
-        if (!out)
-        {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: write failed '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: write failed '{}' ({})", path.string(), err);
             return false;
         }
         return true;

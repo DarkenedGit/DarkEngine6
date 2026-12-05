@@ -230,7 +230,7 @@ namespace Dark::Physics
             if (verIt != root.end())
             {
                 float ver = 0.0f;
-                if (!jsonToFloat(*verIt, ver) || static_cast<int>(ver) != 1)
+                if (!jsonToFloat(*verIt, ver) || ver != 1.0f)
                 {
                     DE_LOG_ERROR(LogCategory::Collision, "PhysicsSurface: unsupported version");
                     return false;
