@@ -190,6 +190,8 @@ list(APPEND DE_SANDBOXGAME_SOURCES ${DE_GAME_SHADER_SOURCES})
 list(APPEND DE_SANDBOXGAME_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/SandboxPlay/SandboxPlay.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/SandboxPlay/SandboxPlay.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/SandboxPlay/SandboxFrameFeatures.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/SandboxPlay/SandboxFrameFeatures.cpp"
 )
 
 de_glob_folder(DE_SANDBOX_SOURCES Sandbox)
@@ -267,7 +269,7 @@ include(cmake/HostExe.cmake)
 #   DarkEngine umbrella PUBLIC-links all layers and compiles the rest
 #   (AI Animation Audio Character Debug Input Media Particles Scene Sky Sprite
 #    Terrain Water + Application/Window/MemoryTracker + content shaders).
-#   SandboxGame compiles Game/* plus SandboxPlay/SandboxPlay.cpp and lists
+#   SandboxGame compiles Game/* plus the listed SandboxPlay sources and lists
 #   content/game/shaders. It PRIVATE-links DarkEngine. DarkEngine does not
 #   link SandboxGame.
 #   Sandbox2DGame compiles Sandbox2DGame/*. It PRIVATE-links DarkEngine. The root

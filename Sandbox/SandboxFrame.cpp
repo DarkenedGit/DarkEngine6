@@ -2,6 +2,10 @@
 #include "SandboxApp.h"
 #include "SandboxInternal.h"
 
+#include "Game/CamouflageFeature.h"
+#include "Game/EchoPipeline.h"
+#include "Game/VisionModes.h"
+
 #include "Ui/ImGuiGameChrome.h"
 
 #include "Play/AttachedLights.h"
@@ -277,7 +281,7 @@ void SandboxFrame::render()
     // Echolocation strobes: no TAA / GTAO / SSR history from (or into) a held frame, no motion blur.
     view.holdTemporal = app().m_vision.echo > 0.0f;
     view.debug        = &app().renderer().debugState();
-    m_visionModes.setFrame({ { app().m_vision.infrared, app().m_vision.ultraviolet }, &app().m_sceneWorld.camera, app().m_sceneWorld.env.sunDir() });
+    features.vision.setFrame({ { app().m_vision.infrared, app().m_vision.ultraviolet }, &app().m_sceneWorld.camera, app().m_sceneWorld.env.sunDir() });
     const FrameSetup setup = frame.resolveSetup(view);
     m_scene.setFrameSetup(setup);
     m_shadowFeature.updateLocal(app().world(), app().m_sceneWorld.camera, cameraCull, app().renderer().frameIndex(), selectLocalShadows, setup);
@@ -493,7 +497,7 @@ void SandboxFrame::render()
     app().m_frame.gpuParticles().planFrame(frame, app().renderer(), app().m_sceneWorld.camera, app().world());
     frame.declare(PassId::ParticleSim, [&](FeatureBuilder& b) { app().m_frame.gpuParticles().addSimPass(b, app().renderer(), app().world(), app().assets()); });
 
-    const bool visionPicture = visionPictureActive(m_visionModes.decision(), app().m_vision.echo);
+    const bool visionPicture = visionPictureActive(features.vision.decision(), app().m_vision.echo);
     const float underDraw = !visionPicture ? Math::Clamp(app().m_play.runtime().underAmount, 0.0f, 1.0f) : 0.0f;
     const bool instanceColor = instanceStatic;
     Matrix4f             viewProj;
@@ -867,7 +871,7 @@ void SandboxFrame::render()
                 ag->prevWorld      = worldMat;
                 ag->prevWorldValid = true;
             }
-            lateDepthWrite = m_camouflage.pipeline().drawModel(cmd, sceneTable, app().renderer().width(), app().renderer().height(), gpu, worldDraws.skinRing, *model, pose, worldMat, viewProj, camPos,
+            lateDepthWrite = features.camouflage.pipeline().drawModel(cmd, sceneTable, app().renderer().width(), app().renderer().height(), gpu, worldDraws.skinRing, *model, pose, worldMat, viewProj, camPos,
                                                                app().m_sceneWorld.cloudTime, fill);
         }
     };
@@ -885,17 +889,17 @@ void SandboxFrame::render()
             // Otherwise the copy pass projects these bounds when it records, after the G-buffer
             // has written this frame's camera into viewProj.
             if (model->skinned())
-                m_camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Full });
+                features.camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Full });
             else
             {
                 camoBody = CamouflageBodyBounds{ model->bounds(), makeWorldMatrix(*xf) };
-                m_camouflage.setFrameCopyBodies(&camoBody, 1, &viewProj, app().renderer().width(), app().renderer().height());
+                features.camouflage.setFrameCopyBodies(&camoBody, 1, &viewProj, app().renderer().width(), app().renderer().height());
             }
         }
         else
-            m_camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Empty });
+            features.camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Empty });
     }
-    m_camouflage.setFrameDraw(app().m_vision.camouflage ? CamouflageFeature::Draw::of(drawBody) : CamouflageFeature::Draw{});
+    features.camouflage.setFrameDraw(app().m_vision.camouflage ? CamouflageFeature::Draw::of(drawBody) : CamouflageFeature::Draw{});
 
     const auto drawTranslucent = [&](Rg::PassContext& pass, const WorldDrawContext& worldDraws) {
         ID3D12GraphicsCommandList* const cmd = pass.cmd();
@@ -1039,7 +1043,7 @@ void SandboxFrame::render()
     exposure.expected    = app().m_sceneWorld.env.expectedMetered();
     exposure.dt          = app().m_frameDt;
     // A vision picture, echolocation, and the underwater column swing the meter. Hold the correction while any is on.
-    exposure.hold        = visionPictureActive(m_visionModes.decision(), app().m_vision.echo) || app().m_play.runtime().underAmount > 0.0f;
+    exposure.hold        = visionPictureActive(features.vision.decision(), app().m_vision.echo) || app().m_play.runtime().underAmount > 0.0f;
     core.post            = &postFx;
     core.viewProj        = &viewProj;
     core.autoExposure    = &exposure;
@@ -1051,7 +1055,7 @@ void SandboxFrame::render()
     {
         const Matrix4f* const   frameViewProj = &viewProj;
         const Vector3f* const   frameCamPos   = &camPos;
-        EchoPipeline&           echo     = m_echo.pipeline();
+        EchoPipeline&           echo     = features.echo.pipeline();
         const Rg::TextureHandle snapshot = echo.importSnapshot(b.graph(), app().renderer());
         if (!snapshot.valid())
             return in.hdr;
@@ -1074,7 +1078,7 @@ void SandboxFrame::render()
                     snapFrame.cameraPos[0] = frameCamPos->x;
                     snapFrame.cameraPos[1] = frameCamPos->y;
                     snapFrame.cameraPos[2] = frameCamPos->z;
-                    if (!m_echo.pipeline().drawSnapshot(c, d, *rr, snapFrame))
+                    if (!features.echo.pipeline().drawSnapshot(c, d, *rr, snapFrame))
                         return;
                     app().m_vision.echoChirpViewProj = *frameViewProj;
                     app().m_vision.echoChirpPos      = *frameCamPos;
@@ -1108,17 +1112,17 @@ void SandboxFrame::render()
                 comp.chirpCamera[0] = app().m_vision.echoChirpPos.x;
                 comp.chirpCamera[1] = app().m_vision.echoChirpPos.y;
                 comp.chirpCamera[2] = app().m_vision.echoChirpPos.z;
-                float radius        = Math::Min(app().m_vision.echoChirpAge * m_echo.chirp().speedMetersPerSec, m_echo.chirp().rangeMeters);
+                float radius        = Math::Min(app().m_vision.echoChirpAge * features.echo.chirp().speedMetersPerSec, features.echo.chirp().rangeMeters);
                 if (capture && !app().m_vision.echoCapture)
                     radius = Math::Max(radius, EchoPipeline::kEdgeMeters);
                 comp.radius   = radius;
                 comp.strength = app().m_vision.echoHaveChirp ? app().m_vision.echo : 0.0f;
-                comp.maxRange = m_echo.chirp().rangeMeters;
-                m_echo.pipeline().drawComposite(c, d, *rr, comp);
+                comp.maxRange = features.echo.chirp().rangeMeters;
+                features.echo.pipeline().drawComposite(c, d, *rr, comp);
             });
         return out;
     };
-    if (app().m_vision.echo > 0.0f && m_echo.isValid())
+    if (app().m_vision.echo > 0.0f && features.echo.isValid())
     {
         core.beforePostPasses = CorePassDeclare::of(echoPasses);
     }

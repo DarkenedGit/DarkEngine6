@@ -769,7 +769,7 @@ void SandboxApp::handleRuntimeCommands(float wallDt, bool allowScale)
     {
         Health*    nightHp    = localHealth();
         const bool nightAlive = nightHp && nightHp->alive();
-        sandboxTickVision(m_vision, input(), uiKeys, nightAlive, m_simDt, &m_frame.echo().chirp());
+        sandboxTickVision(m_vision, input(), uiKeys, nightAlive, m_simDt, &m_frame.features.echo.chirp());
     }
     if (!uiKeys && input().actionPressed("toggle_lighting"))
     {
@@ -1741,7 +1741,7 @@ Terrain::GroundContact SandboxApp::groundContactAt(float x, float z) const
 void SandboxApp::onInit()
 {
     DE_LOG_INFO("SandboxApp: init");
-    m_frame.echo().loadChirp();
+    m_frame.features.echo.loadChirp();
 
     m_sceneWorld.ground.loadFromContent();
     skillCatalog().loadFromContent();
@@ -1767,13 +1767,8 @@ void SandboxApp::onInit()
             requestQuit();
             return;
         }
-        m_frame.echo().create(renderer(), "SandboxApp");
-        // Vision first in the game slot, so the camouflaged body draws over the heat picture.
-        m_frame.visionModes().create(renderer(), "SandboxApp");
-        m_frame.scene().addGameFeature(&m_frame.visionModes());
-        m_frame.composer().setupHooks().add(&m_frame.visionModes());
-        m_frame.camouflage().create(renderer(), "SandboxApp");
-        m_frame.scene().addGameFeature(&m_frame.camouflage());
+        if (!m_frame.features.create(renderer(), m_frame.scene(), m_frame.composer(), "SandboxApp"))
+            m_frame.features.release(m_frame.scene(), m_frame.composer());
         if (!m_frame.water().create(renderer(), "SandboxApp", true))
         {
             requestQuit();
@@ -2196,11 +2191,7 @@ void SandboxApp::onShutdown()
     m_hud.m_menu.shutdown(renderer());
     m_frame.terrainPipeline() = TerrainPipeline{};
     m_frame.water().release();
-    m_frame.echo().release();
-    m_frame.camouflage().release();
-    m_frame.composer().setupHooks().remove(&m_frame.visionModes());
-    m_frame.scene().removeGameFeature(&m_frame.visionModes());
-    m_frame.visionModes().release();
+    m_frame.features.release(m_frame.scene(), m_frame.composer());
     m_frame.scene().shutdown();
     m_hud.m_rml.shutdown(renderer());
     m_hud.m_imgui.shutdown(renderer());
