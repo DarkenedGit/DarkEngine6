@@ -226,8 +226,9 @@ namespace Dark
             { PassId::Post },
             { PassId::Overlay },
         };
-        // The Editor differs in three ways: it has the grid and gizmos after the game slot, its overlays
-        // draw before Translucent, and SsrCapture is required (an omitted entry fails the order check).
+        // The Editor differs in two ways: it has the grid and gizmos after the game slot, and
+        // SsrCapture is required (an omitted entry fails the order check). DebugOverlays runs after
+        // Translucent in both hosts, so the overlays draw on top of glass and water.
         constexpr HostEntry kEditorOrder[] = {
             { PassId::FrameCull },
             { PassId::ParticleSim },
@@ -246,8 +247,8 @@ namespace Dark
             { PassId::Game },
             { PassId::EditorGrid },
             { PassId::EditorGizmos },
-            { PassId::DebugOverlays },
             { PassId::Translucent },
+            { PassId::DebugOverlays },
             { PassId::Particles },
             { PassId::Underwater },
             { PassId::Post },
