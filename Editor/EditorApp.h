@@ -36,6 +36,7 @@
 #include "EditorUi/EditorImGui.h"
 #include "Ui/RmlUiHost.h"
 #include "Editor/TranslateGizmo.h"
+#include "EditorCore/UndoStack.h"
 #include "EditorUi/ParticleEditorPanel.h"
 #include "EditorUi/AnimEditorPanel.h"
 #include "EditorUi/HsmEditorPanel.h"
@@ -595,6 +596,7 @@ private:
     Dark::EditorDetail::TranslateGizmoAxis m_gizmoDragAxis = Dark::EditorDetail::TranslateGizmoAxis::None;
     Math::Vector3f                         m_gizmoDragStart{ 0.0f, 0.0f, 0.0f };
     Math::Vector3f                         m_gizmoGrabPoint{ 0.0f, 0.0f, 0.0f };
+    UndoStack                              m_undo;
 
     char m_joinAddress[64]{"127.0.0.1"};
 

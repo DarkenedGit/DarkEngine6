@@ -878,4 +878,5 @@ void EditorApp::clearScene()
         setPlayMode(false);
     world().bumpGeneration();
     m_scene.discardTemporalHistory();
+    m_undo.clear();
 }

@@ -652,6 +652,7 @@ void EditorApp::setPlayMode(bool play)
         ensurePlayMuzzle(world(), m_play.muzzle(), m_play.feedback().muzzleTimer);
         bindPlayFeedback();
         m_playMode = true;
+        m_undo.clear();
         ensurePhysicsWorld();
         rebuildPhysicsGround(); // pick up a terrain loaded since the last Play
         if (m_sceneWorld.physics.valid())

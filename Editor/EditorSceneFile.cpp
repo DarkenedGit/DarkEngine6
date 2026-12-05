@@ -1,4 +1,5 @@
 #include "EditorApp.h"
+#include "EditorCore/TranslateCommand.h"
 #include "AI/Motive.h"
 
 #include "Combat/StatusDef.h"
@@ -684,6 +685,13 @@ void EditorApp::handleEditorCommands(float dt)
         }
         if (!m_playMode)
         {
+            if (!typing && (input().keyDown(Key::LeftControl) || input().keyDown(Key::RightControl)))
+            {
+                if (input().keyPressed(Key::Z))
+                    m_undo.undo();
+                if (input().keyPressed(Key::Y))
+                    m_undo.redo();
+            }
             if (!typing && !netClientLocked())
             {
                 const char* modeName = (m_sceneMode == SceneMode::Scene2D) ? "2d" : "3d";
@@ -814,6 +822,15 @@ void EditorApp::handleEditorCommands(float dt)
     }
     if (input().mouseReleased(MouseButton::Left))
     {
+        if (m_dragging && m_gizmoDragAxis != TranslateGizmoAxis::None && m_selected.valid())
+        {
+            if (const TransformComponent* xf = world().get<TransformComponent>(m_selected))
+            {
+                const Vector3f written = xf->position;
+                if (written.x != m_gizmoDragStart.x || written.y != m_gizmoDragStart.y || written.z != m_gizmoDragStart.z)
+                    m_undo.push(std::make_unique<TranslateCommand>(world(), m_selected, m_gizmoDragStart, written));
+            }
+        }
         m_dragging      = false;
         m_gizmoDragAxis = TranslateGizmoAxis::None;
     }
