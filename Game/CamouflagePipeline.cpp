@@ -3,6 +3,7 @@
 #include "Render/Profile.h"
 
 #include "Assets/Model.h"
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Game/GameShaders.h"
 #include "Math/MathHelper.h"
@@ -23,14 +24,6 @@ namespace Dark
     {
         // The camouflage passes' profiler colour.
         constexpr uint32_t kCamouflageProfileColor = 0xFF7CB342;
-
-        bool FailedHr(HRESULT hr, const char* what)
-        {
-            if (SUCCEEDED(hr))
-                return false;
-            DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-            return true;
-        }
 
         void copyMatrix(float dst[16], const Math::Matrix4f& m)
         {

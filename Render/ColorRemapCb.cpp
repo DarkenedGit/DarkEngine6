@@ -1,22 +1,12 @@
 #include "Render/ColorRemapCb.h"
 
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 
 #include <cstring>
 
 namespace Dark
 {
-
-    namespace
-    {
-        bool FailedHr(HRESULT hr, const char* what)
-        {
-            if (SUCCEEDED(hr))
-                return false;
-            DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-            return true;
-        }
-    } // namespace
 
     bool ColorRemapCb::create(ID3D12Device* device)
     {

@@ -1,6 +1,7 @@
 #include "Game/EchoPipeline.h"
 #include "Render/GraphTargets.h"
 
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Game/GameShaders.h"
 #include "Math/MathHelper.h"
@@ -19,14 +20,6 @@ namespace
 
 // The echo passes' profiler colour.
 constexpr uint32_t kEchoProfileColor = 0xFF00B8D4;
-
-bool FailedHr(HRESULT hr, const char* what)
-{
-    if (SUCCEEDED(hr))
-        return false;
-    DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-    return true;
-}
 
 bool CreateRoot(ID3D12Device* device, UINT constantCount, UINT srvCount, bool pointSampler, const char* label, ComPtr<ID3D12RootSignature>& out)
 {

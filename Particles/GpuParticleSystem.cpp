@@ -2,6 +2,7 @@
 #include "Render/EnhancedBarrierEmitter.h"
 
 #include "Assets/AssetManager.h"
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "ECS/World.h"
 #include "Math/Matrix4f.h"
@@ -31,14 +32,6 @@ namespace Dark
 
     namespace
     {
-
-        bool FailedHr(HRESULT hr, const char* what)
-        {
-            if (SUCCEEDED(hr))
-                return false;
-            DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-            return true;
-        }
 
         bool (*g_testHook)(void* user, int op, uint64_t bytes, ID3D12Resource** out) = nullptr;
         void* g_testHookUser = nullptr;

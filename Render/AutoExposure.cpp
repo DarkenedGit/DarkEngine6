@@ -1,5 +1,6 @@
 #include "Render/AutoExposure.h"
 
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
 #include "Render/GraphTargets.h"
@@ -15,14 +16,6 @@ namespace Dark
 
 namespace
 {
-
-bool FailedHr(HRESULT hr, const char* what)
-{
-    if (SUCCEEDED(hr))
-        return false;
-    DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-    return true;
-}
 
 const char* const kLevelNames[AutoExposurePipeline::kMaxLevels] = {
     "DE.AutoExposure.L0",  "DE.AutoExposure.L1",  "DE.AutoExposure.L2",  "DE.AutoExposure.L3",

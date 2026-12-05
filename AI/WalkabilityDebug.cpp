@@ -1,5 +1,6 @@
 #include "AI/WalkabilityDebug.h"
 
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Render/DebugRenderState.h"
 #include "Render/DepthState.h"
@@ -19,14 +20,6 @@ namespace Dark
         };
 
         static_assert(sizeof(WalkConstants) == 16 * sizeof(float), "walk mesh root constant size");
-
-        bool FailedHr(HRESULT hr, const char* what)
-        {
-            if (SUCCEEDED(hr))
-                return false;
-            DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-            return true;
-        }
 
         Microsoft::WRL::ComPtr<ID3D12Resource> CreateBuffer(ID3D12Device* device, uint64_t size, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES initialState)
         {

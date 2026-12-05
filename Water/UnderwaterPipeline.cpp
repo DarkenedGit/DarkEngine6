@@ -1,5 +1,6 @@
 #include "Water/UnderwaterPipeline.h"
 
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
 #include "Render/Profile.h"
@@ -9,17 +10,6 @@
 
 namespace Dark
 {
-
-    namespace
-    {
-        bool FailedHr(HRESULT hr, const char* what)
-        {
-            if (SUCCEEDED(hr))
-                return false;
-            DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-            return true;
-        }
-    } // namespace
 
     bool UnderwaterPipeline::create(ID3D12Device* device)
     {

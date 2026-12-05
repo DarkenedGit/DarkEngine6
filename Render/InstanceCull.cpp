@@ -1,6 +1,7 @@
 #include "Render/InstanceCull.h"
 #include "Render/EnhancedBarrierEmitter.h"
 
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Render/RenderItem.h"
 #include "Render/Renderer.h"
@@ -34,14 +35,6 @@ namespace Dark
             uint32_t pad1;
         };
         static_assert(sizeof(CullConstants) == 32 * sizeof(uint32_t), "cull constants");
-
-        bool FailedHr(HRESULT hr, const char* what)
-        {
-            if (SUCCEEDED(hr))
-                return false;
-            DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-            return true;
-        }
 
         bool serializeRoot(const D3D12_ROOT_SIGNATURE_DESC& desc, const char* label, ComPtr<ID3DBlob>& blob)
         {

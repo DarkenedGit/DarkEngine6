@@ -1,5 +1,6 @@
 #include "Render/Mesh.h"
 #include "Render/Renderer.h"
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 
 #include <atomic>
@@ -13,14 +14,6 @@ namespace Dark
 	using namespace Math;
 	namespace
 	{
-		bool FailedHr(HRESULT hr, const char* what)
-		{
-			if (SUCCEEDED(hr))
-				return false;
-			DE_LOG_ERROR("{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-			return true;
-		}
-
 		ComPtr<ID3D12Resource> CreateBuffer(ID3D12Device* device, uint64_t size, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES initialState)
 		{
 			D3D12_HEAP_PROPERTIES heap{};

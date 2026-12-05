@@ -4,6 +4,7 @@
 #include "Media/LoadingScreenShaders.h"
 #include "Render/ShaderCompile.h"
 #include "Core/Application.h"
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Media/MoviePath.h"
 #include "Media/MoviePlayer.h"
@@ -19,14 +20,6 @@ namespace Dark
 {
     namespace
     {
-
-        bool FailedHr(HRESULT hr, const char* what)
-        {
-            if (SUCCEEDED(hr))
-                return false;
-            DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-            return true;
-        }
 
         float phaseValue(LoadingPhase phase)
         {

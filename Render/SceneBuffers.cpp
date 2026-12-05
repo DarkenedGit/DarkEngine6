@@ -3,6 +3,7 @@
 #include "Render/EnhancedBarrierEmitter.h"
 #include "Render/GraphTargets.h"
 #include "Math/Color.h"
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 
 namespace Dark
@@ -10,16 +11,6 @@ namespace Dark
 
     namespace
     {
-        bool checkHr(HRESULT hr, const char* what)
-        {
-            if (FAILED(hr))
-            {
-                DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-                return false;
-            }
-            return true;
-        }
-
         D3D12_CPU_DESCRIPTOR_HANDLE offsetHandle(D3D12_CPU_DESCRIPTOR_HANDLE start, UINT index, UINT incr)
         {
             D3D12_CPU_DESCRIPTOR_HANDLE h = start;

@@ -2,6 +2,7 @@
 #include "Render/GraphTargets.h"
 #include "Render/Profile.h"
 #include "Render/ShaderCompile.h"
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
 
@@ -11,14 +12,6 @@ namespace Dark
 
     namespace
     {
-        bool FailedHr(HRESULT hr, const char* what)
-        {
-            if (SUCCEEDED(hr))
-                return false;
-            DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-            return true;
-        }
-
         void fillBlendAdditive(D3D12_GRAPHICS_PIPELINE_STATE_DESC& pso)
         {
             D3D12_RENDER_TARGET_BLEND_DESC& rt = pso.BlendState.RenderTarget[0];

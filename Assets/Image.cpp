@@ -1,4 +1,5 @@
 #include "Assets/Image.h"
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 
 #include <wincodec.h>
@@ -19,14 +20,6 @@ namespace Dark
 
     namespace
     {
-        bool FailedHr(HRESULT hr, const char* what)
-        {
-            if (SUCCEEDED(hr))
-                return false;
-            DE_LOG_ERROR("{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-            return true;
-        }
-
         // Every successful CoInitializeEx, including S_FALSE, takes a ref and must be
         // matched with CoUninitialize. RPC_E_CHANGED_MODE and other failures do not.
         struct ComInit

@@ -1,24 +1,12 @@
 #include "Render/LinePipeline.h"
 #include "Render/DepthState.h"
 #include "Render/ShaderCompile.h"
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 
 
 namespace Dark
 {
-    namespace
-    {
-
-        bool FailedHr(HRESULT hr, const char* what)
-        {
-            if (SUCCEEDED(hr))
-                return false;
-            DE_LOG_ERROR(LogCategory::Render, "{} failed (HRESULT 0x{:08X})", what, static_cast<unsigned>(hr));
-            return true;
-        }
-
-    } // namespace
-
     bool LinePipeline::create(ID3D12Device* device, DXGI_FORMAT colorFormat, bool depthTest)
     {
         m_rootSignature.Reset();
