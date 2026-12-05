@@ -87,3 +87,6 @@ Sprite/*,E,Engine sprite.
 Water/*,E,Engine water.
 Sandbox2DGame/*,E,2D level sim. Box2D platforms coins and the player body. Not Crisper.
 Sandbox2D/*,E,2D host. Not Crisper and not an editor library.
+Sandbox2DEditor/Sandbox2DEditorApp.*,EA,2D editor host. Includes EditorUi for the file dialog.
+Sandbox2DEditor/Sandbox2DInspectors.*,EA,Coin and platform document inspectors. Includes EditorCore.
+Sandbox2DEditor/*,E,2D level editor exe. Not Crisper.

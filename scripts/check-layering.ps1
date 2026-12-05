@@ -204,7 +204,7 @@ $imguiAllowFiles = @{
 }
 $imguiAllowRoots = @('Editor', 'EditorCore', 'EditorUi', 'Ui', 'Sandbox', 'VisualDebugger')
 $editorTrees = @('Editor', 'EditorCore', 'EditorUi')
-$r1Allow = @('Editor', 'EditorCore', 'EditorUi', 'UnitTests')
+$r1Allow = @('Editor', 'EditorCore', 'EditorUi', 'UnitTests', 'Sandbox2DEditor')
 $badEditorRoots = @('Sandbox', 'Sandbox2D', 'Games')
 $badEditorTags = @('CR', 'CR?', 'CW', 'E+CR', 'EA')
 

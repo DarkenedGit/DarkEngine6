@@ -398,6 +398,36 @@ set_target_properties(Editor PROPERTIES
 de_copy_content(Editor)
 de_host_exe(Editor SHADERS RUNTIME)
 
+# --- Sandbox2DEditor executable ----------------------------------------------------
+de_glob_folder(DE_SANDBOX2DEDITOR_SOURCES Sandbox2DEditor)
+de_mark_ide_only(${DE_SANDBOX2DEDITOR_SOURCES})
+
+add_executable(Sandbox2DEditor WIN32 ${DE_SANDBOX2DEDITOR_SOURCES})
+
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_SANDBOX2DEDITOR_SOURCES})
+
+# ImGuiHost is not in DarkEditor. These are the Ui cpps that bootstrap it. Not imgui sources.
+target_sources(Sandbox2DEditor PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/Ui/ImGuiHost.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Ui/ImGuiTheme.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Ui/ImGuiWidgets.cpp"
+)
+
+# EditorFileDialog.obj references GetOpenFileNameW. DarkEditor keeps comdlg32 PRIVATE.
+target_link_libraries(Sandbox2DEditor PRIVATE DarkEngine Sandbox2DGame DarkEditor comdlg32)
+
+if (COMMAND de_set_compiler_options)
+    de_set_compiler_options(Sandbox2DEditor)
+endif()
+
+set_target_properties(Sandbox2DEditor PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
+)
+
+de_copy_content(Sandbox2DEditor)
+de_host_exe(Sandbox2DEditor SHADERS RUNTIME)
+
 # --- Visual Debugger executable ----------------------------------------------------
 add_executable(VisualDebugger WIN32 ${DE_VISUALDEBUGGER_SOURCES})
 
