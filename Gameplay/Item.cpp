@@ -2,15 +2,14 @@
 
 #include "ContentDb/ContentDb.h"
 #include "Core/ContentRoots.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 #include "Scene/EntityMaster.h"
 
 #include "third_party/nlohmann/json.hpp"
 
 #include <unordered_set>
-#include <fstream>
 #include <memory>
-#include <sstream>
 
 namespace Dark
 {
@@ -96,45 +95,69 @@ namespace Dark
             catalog().push_back(std::move(owned));
         }
 
+        constexpr uint64_t kMaxItemsJsonBytes = 256u * 1024u;
+        constexpr int      kMaxItemStack      = 9999;
+        constexpr float    kMaxItemStat       = 1.0e6f;
+
         bool loadItemsFile(const std::filesystem::path& path)
         {
-            std::ifstream in(path, std::ios::binary);
-            if (!in)
+            std::string text;
+            const TextFileStatus status = readTextFileCapped(path, kMaxItemsJsonBytes, text);
+            if (status == TextFileStatus::TooLarge)
+                DE_LOG_WARN(LogCategory::Core, "Items: '{}' is over {} bytes", path.string(), kMaxItemsJsonBytes);
+            if (status != TextFileStatus::Ok)
                 return false;
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            const json root = json::parse(ss.str(), nullptr, false);
-            if (root.is_discarded() || !root.is_object() || !root.contains("items") || !root["items"].is_array())
-            {
-                DE_LOG_WARN(LogCategory::Core, "Items: '{}' is not an items list", path.string());
-                return false;
-            }
-            for (const json& item : root["items"])
-            {
-                if (!item.is_object() || !item.contains("id") || !item["id"].is_string())
-                    continue;
-                const std::string id = item["id"].get<std::string>();
-                const std::string name = item.contains("name") && item["name"].is_string() ? item["name"].get<std::string>() : id;
-                ItemType type = ItemType::Resource;
-                EquipSlot slot = EquipSlot::None;
-                if (item.contains("type") && item["type"].is_string())
-                    parseItemType(item["type"].get<std::string>(), type);
-                if (item.contains("slot") && item["slot"].is_string())
-                    parseEquipSlot(item["slot"].get<std::string>(), slot);
-                int maxStack = 1;
-                float heal = 0.0f;
-                float armor = 0.0f;
-                if (item.contains("maxStack") && item["maxStack"].is_number())
-                    maxStack = item["maxStack"].get<int>();
-                if (item.contains("heal") && item["heal"].is_number())
-                    heal = item["heal"].get<float>();
-                if (item.contains("armor") && item["armor"].is_number())
-                    armor = item["armor"].get<float>();
-                if (!id.empty())
-                    addOwned(id, name, type, slot, maxStack, heal, armor);
-            }
-            return true;
+            return loadItemCatalogJson(text, path.string());
         }
+
+        // Reads key when it is a finite number in [0, kMaxItemStat]; otherwise out stays 0.
+        float itemStat(const json& item, const char* key, const std::string& where, const std::string& id)
+        {
+            float v = 0.0f;
+            if (!jsonFloatOr(item, key, v, 0.0f, where.c_str()))
+                return 0.0f;
+            if (v < 0.0f || v > kMaxItemStat)
+            {
+                DE_LOG_WARN(LogCategory::Core, "Items: '{}' {} {} is outside [0, {}]", id, key, v, kMaxItemStat);
+                return 0.0f;
+            }
+            return v;
+        }
+    }
+
+    bool loadItemCatalogJson(std::string_view text, std::string_view whereView)
+    {
+        const std::string where(whereView);
+        const json root = json::parse(text.begin(), text.end(), nullptr, false);
+        if (root.is_discarded() || !root.is_object() || !root.contains("items") || !root["items"].is_array())
+        {
+            DE_LOG_WARN(LogCategory::Core, "Items: '{}' is not an items list", where);
+            return false;
+        }
+        for (const json& item : root["items"])
+        {
+            if (!item.is_object() || !item.contains("id") || !item["id"].is_string())
+                continue;
+            const std::string id = item["id"].get<std::string>();
+            const std::string name = item.contains("name") && item["name"].is_string() ? item["name"].get<std::string>() : id;
+            ItemType type = ItemType::Resource;
+            EquipSlot slot = EquipSlot::None;
+            if (item.contains("type") && item["type"].is_string())
+                parseItemType(item["type"].get<std::string>(), type);
+            if (item.contains("slot") && item["slot"].is_string())
+                parseEquipSlot(item["slot"].get<std::string>(), slot);
+            int maxStack = 1;
+            if (jsonIntOr(item, "maxStack", maxStack, 1, where.c_str()) && (maxStack < 1 || maxStack > kMaxItemStack))
+            {
+                DE_LOG_WARN(LogCategory::Core, "Items: '{}' maxStack {} is outside [1, {}]", id, maxStack, kMaxItemStack);
+                maxStack = 1;
+            }
+            const float heal  = itemStat(item, "heal", where, id);
+            const float armor = itemStat(item, "armor", where, id);
+            if (!id.empty())
+                addOwned(id, name, type, slot, maxStack, heal, armor);
+        }
+        return true;
     }
 
     bool tryParseItemType(std::string_view text, ItemType& out)
@@ -197,12 +220,13 @@ namespace Dark
         const std::filesystem::path path = resolveContentFile("player/loadout.json");
         if (path.empty())
             return false;
-        std::ifstream in(path, std::ios::binary);
-        if (!in)
+        std::string text;
+        if (readTextFileCapped(path, kMaxItemsJsonBytes, text) != TextFileStatus::Ok)
+        {
+            DE_LOG_WARN(LogCategory::Core, "Items: '{}' is missing, unreadable or over {} bytes", path.string(), kMaxItemsJsonBytes);
             return false;
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        const json root = json::parse(ss.str(), nullptr, false);
+        }
+        const json root = json::parse(text, nullptr, false);
         if (root.is_discarded() || !root.is_object() || !root.contains("items") || !root["items"].is_array())
             return false;
         for (const json& item : root["items"])
@@ -211,9 +235,9 @@ namespace Dark
                 continue;
             LoadoutGrant grant;
             grant.id = item["id"].get<std::string>();
-            if (item.contains("count") && item["count"].is_number())
-                grant.count = item["count"].get<int>();
-            if (!grant.id.empty() && grant.count > 0)
+            if (!jsonIntOr(item, "count", grant.count, 1, path.string().c_str()))
+                continue;
+            if (!grant.id.empty() && grant.count > 0 && grant.count <= kMaxItemStack)
                 out.push_back(std::move(grant));
         }
         return !out.empty();

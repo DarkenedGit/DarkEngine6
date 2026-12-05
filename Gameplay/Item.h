@@ -51,6 +51,9 @@ namespace Dark
 
     // Replaces the catalog with content/items/*.items.json. No files logs an error and leaves it empty.
     void reloadItemCatalog();
+    // Adds or updates items from one *.items.json document; `where` names it in warnings.
+    // Out-of-range maxStack, heal or armor keep their defaults. False when it is not an items list.
+    bool loadItemCatalogJson(std::string_view text, std::string_view where);
 
     struct LoadoutGrant
     {
