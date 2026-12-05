@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include <cmath>
+#include <cstdint>
 #include <memory>
 
 #include "Assets/AssetManager.h"
@@ -50,6 +52,33 @@ namespace
         MeshData m;
         m.positions = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
         m.indices   = {0, 1, 2, 0, 1, 3, 0, 2, 3, 1, 2, 3};
+        return m;
+    }
+
+    // UV sphere in ring order, so the first 32 vertices are one cap.
+    MeshData makeUvSphere(int rings, int segments)
+    {
+        MeshData m;
+        for (int r = 0; r <= rings; ++r)
+        {
+            const float phi = 3.14159265f * static_cast<float>(r) / static_cast<float>(rings);
+            for (int s = 0; s < segments; ++s)
+            {
+                const float theta = 6.28318531f * static_cast<float>(s) / static_cast<float>(segments);
+                m.positions.push_back(Vector3f(std::sin(phi) * std::cos(theta), std::sin(phi) * std::sin(theta), std::cos(phi)));
+            }
+        }
+        for (int r = 0; r < rings; ++r)
+        {
+            for (int s = 0; s < segments; ++s)
+            {
+                const uint32_t a = static_cast<uint32_t>(r * segments + s);
+                const uint32_t b = static_cast<uint32_t>(r * segments + (s + 1) % segments);
+                const uint32_t c = a + static_cast<uint32_t>(segments);
+                const uint32_t d = b + static_cast<uint32_t>(segments);
+                m.indices.insert(m.indices.end(), {a, c, b, b, c, d});
+            }
+        }
         return m;
     }
 
@@ -196,6 +225,28 @@ TEST(CollisionCook, ModelColCooksHull)
     ASSERT_EQ(shape.parts().size(), 1u);
     EXPECT_EQ(shape.parts()[0].geom, CollisionGeom::Hull);
     EXPECT_GE(shape.parts()[0].hullPoints.size(), 4u);
+}
+
+TEST(CollisionCook, ColconvHullSpansWholeMesh)
+{
+    Model model;
+    ASSERT_TRUE(model.createFromParts({namedPart("ball_colconv", makeUvSphere(10, 20))}));
+    CollisionCookDesc desc;
+    desc.kind            = CollisionCookKind::Model;
+    desc.model           = &model;
+    desc.loadSidecarFile = false;
+    CollisionShape shape;
+    ASSERT_TRUE(cookCollisionShape(desc, shape));
+    ASSERT_EQ(shape.parts().size(), 1u);
+    ASSERT_EQ(shape.parts()[0].geom, CollisionGeom::Hull);
+    AABox3f box = AABox3f::Empty();
+    for (const Vector3f& p : shape.parts()[0].hullPoints)
+        box.ExpandToInclude(p);
+    EXPECT_LT(box.Min.z, -0.9f);
+    EXPECT_GT(box.Max.z, 0.9f);
+    EXPECT_LT(box.Min.x, -0.8f);
+    EXPECT_GT(box.Max.x, 0.8f);
+    EXPECT_LE(shape.parts()[0].hullPoints.size(), static_cast<size_t>(Dark::Physics::kDefaultMaxHullVerts));
 }
 
 TEST(CollisionCook, HullFallbackToAabbBox)
