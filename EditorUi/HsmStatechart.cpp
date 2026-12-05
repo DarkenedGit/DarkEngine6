@@ -1,4 +1,4 @@
-#include "Editor/HsmStatechart.h"
+#include "EditorUi/HsmStatechart.h"
 #include "Core/UiPalette.h"
 
 #include <cmath>

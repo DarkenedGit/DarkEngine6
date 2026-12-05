@@ -81,7 +81,7 @@ ImGui outside `Editor/`, `EditorUi/`, `Ui/`, `Sandbox/`, and `VisualDebugger/` i
 | `Editor/EditorTypeIcon.h` | EC | `EditorTypeIcon.h` |
 | `Editor/LocalLightAuthoring.h` | EC | `LocalLightAuthoring.h` |
 | `Editor/AudioPreview*` | EC | `AudioPreviewListing.h`, `AudioPreviewPanel.cpp`, `AudioPreviewPanel.h` |
-| `Editor/Hsm*` | EC | `HsmEditorPanel.cpp`, `HsmEditorPanel.h`, `HsmEditorPanel_More.inl`, `HsmStatechart.cpp`, `HsmStatechart.h` |
+| `EditorUi/Hsm*` | EA | `HsmEditorPanel.cpp`, `HsmEditorPanel.h`, `HsmEditorPanel_More.inl`, `HsmStatechart.cpp`, `HsmStatechart.h` |
 | `Editor/Dialogue*` | EC | `DialogueChart.cpp`, `DialogueChart.h`, `DialogueEditorPanel.cpp`, `DialogueEditorPanel.h` |
 | `EditorUi/AnimEditorPanel*` | EA | `AnimEditorPanel.cpp`, `AnimEditorPanel.h`, `AnimEditorPanel_More.inl` |
 | `EditorUi/ParticleEditorPanel.*` | EA | `ParticleEditorPanel.cpp`, `ParticleEditorPanel.h` |

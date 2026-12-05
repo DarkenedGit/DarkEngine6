@@ -1,8 +1,8 @@
-#include "Editor/HsmEditorPanel.h"
+#include "EditorUi/HsmEditorPanel.h"
 #include "EditorUi/EditorFileDialog.h"
 #include "EditorUi/EditorImGui.h"
 #include "AI/HsmGraphJson.h"
-#include "Editor/HsmStatechart.h"
+#include "EditorUi/HsmStatechart.h"
 #include "Assets/ImageCache.h"
 #include "Core/Log.h"
 #include "Ui/Icons.h"
@@ -306,4 +306,4 @@ void HsmEditorPanel::drawPreview()
     }
 }
 
-#include "Editor/HsmEditorPanel_More.inl"
+#include "EditorUi/HsmEditorPanel_More.inl"

@@ -38,7 +38,7 @@
 #include "Editor/TranslateGizmo.h"
 #include "EditorUi/ParticleEditorPanel.h"
 #include "EditorUi/AnimEditorPanel.h"
-#include "Editor/HsmEditorPanel.h"
+#include "EditorUi/HsmEditorPanel.h"
 #include "Editor/DialogueEditorPanel.h"
 #include "EditorUi/AudioPreviewPanel.h"
 
