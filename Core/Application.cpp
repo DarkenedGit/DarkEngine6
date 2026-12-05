@@ -23,6 +23,7 @@
 #include <iterator>
 #include <system_error>
 #include <stdlib.h>
+#include <vector>
 
 namespace Dark
 {

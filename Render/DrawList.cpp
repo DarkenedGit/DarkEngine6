@@ -20,6 +20,7 @@
 #include <cstring>
 #include <d3d12.h>
 #include <wrl/client.h>
+#include <vector>
 
 namespace Dark
 {

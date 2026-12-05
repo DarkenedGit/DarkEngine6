@@ -9,6 +9,7 @@
 #include "Render/Renderer.h"
 #include "Render/Texture2D.h"
 #include "Core/Log.h"
+#include <vector>
 
 namespace Dark
 {
@@ -545,10 +546,11 @@ namespace Dark
         const bool anything = retired.model || retired.material || retired.texture || retired.ibl;
         if (!anything)
             return;
-        // The previous frame's command list may still sample these. Same delay as GpuMeshRetire.
+        // Command lists in flight may still sample these: held until the graphics fence passes
+        // this frame's signal, as Renderer::deferRelease.
         if (m_renderer && m_renderer->isValid())
         {
-            retired.frames = GpuMeshRetire::kFrames;
+            retired.fenceValue = m_renderer->nextGraphicsSignal();
             m_retired.push_back(std::move(retired));
             return;
         }
@@ -556,16 +558,10 @@ namespace Dark
 
     void GpuResourceCache::tickRetired()
     {
-        for (size_t i = 0; i < m_retired.size();)
-        {
-            if (--m_retired[i].frames <= 0)
-            {
-                m_retired[i] = std::move(m_retired.back());
-                m_retired.pop_back();
-            }
-            else
-                ++i;
-        }
+        if (!m_renderer)
+            return;
+        const uint64_t completed = m_renderer->completedGraphicsFence();
+        std::erase_if(m_retired, [completed](const Retired& r) { return r.fenceValue <= completed; });
     }
 
     void GpuResourceCache::collectUnused()
