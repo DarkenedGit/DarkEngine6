@@ -1,5 +1,7 @@
 #include "EditorApp.h"
 
+#include "Game/CamouflageFeature.h"
+#include "Game/EchoPipeline.h"
 #include "Play/ShadowCasters.h"
 
 #include "Editor/EditorInternals.h"
@@ -67,6 +69,21 @@ namespace
         EditorApp* app = nullptr;
         const FrameEntitySet* acceptedProp = nullptr;
     };
+}
+
+bool EditorApp::camouflageHides(Entity e) const
+{
+    if (!m_vision.camouflage || !e.valid())
+        return false;
+    return m_playPlayer.valid() && e.id() == m_playPlayer.id();
+}
+
+bool EditorApp::skipShadowModel(void* user, Entity e)
+{
+    auto* ctx = static_cast<EditorShadowUser*>(user);
+    if (!ctx || !ctx->app)
+        return false;
+    return ctx->app->camouflageHides(e);
 }
 
 void EditorApp::drawPrimitiveShadowCasters(void* user, ID3D12GraphicsCommandList* cmd, const Matrix4f& lightViewProj, const Frustum3f& frustum, bool recordThisView)
@@ -219,7 +236,10 @@ void EditorApp::renderScene3D()
         && renderer().debugState().lightingActive();
     FrameComposer&  frame = m_frameComposer;
     FrameView       view;
+    // Echolocation strobes: no TAA / GTAO / SSR history from (or into) a held frame, no motion blur.
+    view.holdTemporal     = m_vision.echo > 0.0f;
     view.debug            = &renderer().debugState();
+    m_features.vision.setFrame({ { m_vision.infrared, m_vision.ultraviolet }, &m_camera, m_sceneWorld.env.sunDir() });
     const FrameSetup setup = frame.resolveSetup(view);
     m_scene.setFrameSetup(setup);
     m_shadowFeature.updateLocal(world(), m_camera, cameraCull, renderer().frameIndex(), selectLocalShadows, setup);
@@ -314,7 +334,7 @@ void EditorApp::renderScene3D()
                 acceptedProp.insert(e.id());
         });
         world().each<ModelComponent>([&](Entity e, ModelComponent& mc) {
-            if (!mc.visible)
+            if (!mc.visible || camouflageHides(e))
                 return;
             const auto* xf = world().get<TransformComponent>(e);
             const Model* model = assets().find<Model>(mc.modelAssetID);
@@ -394,6 +414,7 @@ void EditorApp::renderScene3D()
     shadowHost.acceptedModel     = &acceptedModel;
     shadowHost.acceptedSkinned   = &acceptedSkinned;
     shadowHost.jobs              = &jobs();
+    shadowHost.skipModel         = &EditorApp::skipShadowModel;
     shadowHost.drawPrimitives    = &EditorApp::drawPrimitiveShadowCasters;
     EditorShadowUser shadowUser{ this, &acceptedProp };
     shadowHost.user = &shadowUser;
@@ -418,6 +439,8 @@ void EditorApp::renderScene3D()
     const DebugFill fill = renderer().debugState().fill;
     Matrix4f             viewProj;
     Matrix4f             prevViewProj;
+    bool                 lateDepthWrite = false;
+    Vector3f             camPos;
     uint32_t             draws = 0;
     LightingConstants    deferredLighting{};
     DeferredResolveInput resolve;
@@ -425,6 +448,7 @@ void EditorApp::renderScene3D()
         ID3D12GraphicsCommandList* const cmd = pass.cmd();
         viewProj     = m_scene.beginCameraFrame(m_camera, renderer());
         prevViewProj = m_scene.havePrevViewProj() ? m_scene.prevViewProj() : viewProj;
+        camPos       = m_camera.GetPosition();
         const bool writeTag = m_scene.frameSetup().writeSurfaceTag;
         worldDraws.mesh.setWriteSurfaceTag(writeTag);
         worldDraws.skinned.setWriteSurfaceTag(writeTag);
@@ -528,7 +552,7 @@ void EditorApp::renderScene3D()
                 m_skinnedInstances.recordGBuffer(cmd, gpu, StaticPopulation::OpaqueModels, drawVp, drawPrev);
             }
             world().each<ModelComponent>([&](Entity e, ModelComponent& mc) {
-                if (!mc.visible)
+                if (!mc.visible || camouflageHides(e))
                     return;
                 const auto* xf = world().get<TransformComponent>(e);
                 const Model* model = assets().find<Model>(mc.modelAssetID);
@@ -659,6 +683,54 @@ void EditorApp::renderScene3D()
     clouds.frame.ambientColor = ambientColor;
     clouds.frame.time         = m_sceneWorld.cloudTime;
     m_sky.clouds.setFrameInputs(clouds);
+
+    const auto drawBody = [&](Rg::PassContext& pass, D3D12_GPU_DESCRIPTOR_HANDLE sceneTable, const WorldDrawContext& worldDraws)
+    {
+        ID3D12GraphicsCommandList* const cmd   = pass.cmd();
+        const Entity                     body  = m_playPlayer;
+        const TransformComponent*        xf    = body.valid() ? world().get<TransformComponent>(body) : nullptr;
+        const ModelComponent*            mc    = body.valid() ? world().get<ModelComponent>(body) : nullptr;
+        const Model*                     model = (mc && xf) ? assets().find<Model>(mc->modelAssetID) : nullptr;
+        if (xf && model && gpu.retainModel(assets(), *model))
+        {
+            const Matrix4f      worldMat = makeWorldMatrix(*xf);
+            AnimGraphComponent* ag       = world().get<AnimGraphComponent>(body);
+            const AnimPose*     pose     = model->skinned() ? skinnedPose(*model, ag) : nullptr;
+            if (ag)
+            {
+                ag->prevWorld      = worldMat;
+                ag->prevWorldValid = true;
+            }
+            lateDepthWrite = m_features.camouflage.pipeline().drawModel(cmd, sceneTable, renderer().width(), renderer().height(), gpu, worldDraws.skinRing, *model, pose, worldMat, viewProj, camPos,
+                                                                 m_sceneWorld.cloudTime, fill);
+        }
+    };
+    // Lives until after execute(): the copy pass reads these, and viewProj, when it records.
+    CamouflageBodyBounds camoBody{};
+    if (m_vision.camouflage)
+    {
+        const Entity              body  = m_playPlayer;
+        const TransformComponent* xf    = body.valid() ? world().get<TransformComponent>(body) : nullptr;
+        const ModelComponent*     mc    = body.valid() ? world().get<ModelComponent>(body) : nullptr;
+        const Model*              model = (mc && xf) ? assets().find<Model>(mc->modelAssetID) : nullptr;
+        if (xf && model)
+        {
+            // A skinned pose may leave the inflated bind AABB, so that copy is the whole target.
+            // Otherwise the copy pass projects these bounds when it records, after the G-buffer
+            // has written this frame's camera into viewProj.
+            if (model->skinned())
+                m_features.camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Full });
+            else
+            {
+                camoBody = CamouflageBodyBounds{ model->bounds(), makeWorldMatrix(*xf) };
+                m_features.camouflage.setFrameCopyBodies(&camoBody, 1, &viewProj, renderer().width(), renderer().height());
+            }
+        }
+        else
+            m_features.camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Empty });
+    }
+    m_features.camouflage.setFrameDraw(m_vision.camouflage ? CamouflageFeature::Draw::of(drawBody) : CamouflageFeature::Draw{});
+
     if (m_showGrid && m_gridMesh.valid())
     {
         const auto drawGrid = [&](Rg::PassContext& pass) {
@@ -816,7 +888,7 @@ void EditorApp::renderScene3D()
         std::vector<Entity> translucentEntities;
         std::vector<TranslucentDraw> translucentOrder;
         world().each<ModelComponent>([&](Entity e, ModelComponent& mc) {
-            if (!mc.visible)
+            if (!mc.visible || camouflageHides(e))
                 return;
             const auto* xf = world().get<TransformComponent>(e);
             const Model* model = assets().find<Model>(mc.modelAssetID);
@@ -859,8 +931,7 @@ void EditorApp::renderScene3D()
     const auto drawParticles = [&](Rg::PassContext& pass, D3D12_CPU_DESCRIPTOR_HANDLE depthSrv, D3D12_CPU_DESCRIPTOR_HANDLE attribSrv) {
         ID3D12GraphicsCommandList* const cmd = pass.cmd();
         const GpuScope particles(cmd, "Particles", ProfileColor::Particles);
-        // Editor does not run camouflage, so this frame's depth was not rewritten.
-        m_gpuParticles.simulateAndDraw(cmd, renderer(), m_camera, world(), assets(), false, GpuParticleFrame{ &pass, depthSrv, attribSrv });
+        m_gpuParticles.simulateAndDraw(cmd, renderer(), m_camera, world(), assets(), lateDepthWrite, GpuParticleFrame{ &pass, depthSrv, attribSrv });
         m_particleRenderer.beginFrame(renderer().frameIndex());
         if (m_play.feedback().blood.aliveCount() > 0)
             m_particleRenderer.draw(cmd, m_camera, m_play.feedback().blood, false);
@@ -893,12 +964,89 @@ void EditorApp::renderScene3D()
                       addParticlesPasses(b, renderer(), drawParticles, &m_gpuParticles.simFrame());
                   });
 
-    // Post (a core feature): no auto exposure, no pass ahead of it.
+    // Post (a core feature): no auto exposure. Echo, when on, declares its passes ahead of Post.
     TonemapSettings postFx{};
     postFx.mode     = renderer().debugState().aces && renderer().debugState().lightingActive() ? 1.0f : 0.0f;
     postFx.exposure = 1.0f;
     core.post       = &postFx;
     core.viewProj   = &viewProj;
+    // Echolocation as declared passes ahead of Post: a snapshot on chirp frames, then the composite
+    // while a snapshot is held. Both declare every resource they touch, so async compute stays on.
+    // viewProj and camPos are written by the GBuffer pass body, after every pass is declared: the
+    // execute lambdas read them through pointers when they run, never as declare-time copies.
+    const auto echoPasses = [&](FeatureBuilder& b, const CorePostInputs& in) -> Rg::TextureHandle
+    {
+        const Matrix4f* const   frameViewProj = &viewProj;
+        const Vector3f* const   frameCamPos   = &camPos;
+        EchoPipeline&           echo     = m_features.echo.pipeline();
+        const Rg::TextureHandle snapshot = echo.importSnapshot(b.graph(), renderer());
+        if (!snapshot.valid())
+            return in.hdr;
+        Renderer* const   rr      = &renderer();
+        const bool        capture = m_vision.echoCapture && in.attrib.valid();
+        Rg::TextureHandle snap    = snapshot;
+        if (capture)
+        {
+            b.addPass<EchoSnapshotPass>(
+                "Post.Echo.Snapshot",
+                [&](Rg::PassBuilder& pb, EchoSnapshotPass& d)
+                {
+                    d    = EchoPipeline::declareSnapshot(pb, in.attrib, in.depth, snapshot);
+                    snap = d.snapshot;
+                },
+                [this, rr, frameViewProj, frameCamPos](Rg::PassContext& c, const EchoSnapshotPass& d)
+                {
+                    EchoSnapshotFrame snapFrame{};
+                    copyMatrix(snapFrame.invViewProj, frameViewProj->Inverse());
+                    snapFrame.cameraPos[0] = frameCamPos->x;
+                    snapFrame.cameraPos[1] = frameCamPos->y;
+                    snapFrame.cameraPos[2] = frameCamPos->z;
+                    if (!m_features.echo.pipeline().drawSnapshot(c, d, *rr, snapFrame))
+                        return;
+                    m_vision.echoChirpViewProj = *frameViewProj;
+                    m_vision.echoChirpPos      = *frameCamPos;
+                    m_vision.echoHaveChirp     = true;
+                    m_vision.echoCapture       = false;
+                });
+        }
+        if (!(capture || (m_vision.echoHaveChirp && echo.hasSnapshot())))
+            return in.hdr;
+        // Ping-pong: the composite reads HDR and writes every pixel of the second target, which Post
+        // then reads. Without that target or the descriptor ring Post reads HDR unchanged.
+        const Rg::TextureHandle target = echo.importHdr(b.graph(), *rr);
+        if (!target.valid() || !rr->descriptorRing())
+            return in.hdr;
+        Rg::TextureHandle out = in.hdr;
+        b.addPass<EchoCompositePass>(
+            "Post.Echo",
+            [&](Rg::PassBuilder& pb, EchoCompositePass& d)
+            {
+                d   = EchoPipeline::declareComposite(pb, snap, in.depth, in.hdr, target);
+                out = d.hdr;
+            },
+            [this, rr, capture, frameViewProj](Rg::PassContext& c, const EchoCompositePass& d)
+            {
+                // The chirp's camera is the one the snapshot pass stored (this frame or an earlier one).
+                // With no chirp yet the composite still runs as a pass-through: it is the target's only writer.
+                EchoCompositeFrame comp{};
+                copyMatrix(comp.currInvViewProj, frameViewProj->Inverse());
+                if (m_vision.echoHaveChirp)
+                    copyMatrix(comp.chirpViewProj, m_vision.echoChirpViewProj);
+                comp.chirpCamera[0] = m_vision.echoChirpPos.x;
+                comp.chirpCamera[1] = m_vision.echoChirpPos.y;
+                comp.chirpCamera[2] = m_vision.echoChirpPos.z;
+                float radius        = Math::Min(m_vision.echoChirpAge * m_features.echo.chirp().speedMetersPerSec, m_features.echo.chirp().rangeMeters);
+                if (capture && !m_vision.echoCapture)
+                    radius = Math::Max(radius, EchoPipeline::kEdgeMeters);
+                comp.radius   = radius;
+                comp.strength = m_vision.echoHaveChirp ? m_vision.echo : 0.0f;
+                comp.maxRange = m_features.echo.chirp().rangeMeters;
+                m_features.echo.pipeline().drawComposite(c, d, *rr, comp);
+            });
+        return out;
+    };
+    if (m_vision.echo > 0.0f && m_features.echo.isValid())
+        core.beforePostPasses = CorePassDeclare::of(echoPasses);
 
     DebugTileRequest tiles;
     if (!m_movie.blocksWorld())

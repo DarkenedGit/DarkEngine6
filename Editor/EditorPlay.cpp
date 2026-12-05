@@ -522,8 +522,16 @@ void EditorApp::bindPlayFeedback()
     else if (m_playGrid.valid())
         height = &m_playGrid;
     m_play.feedback().height      = height;
-    m_play.feedback().afterRespawn = nullptr;
-    m_play.feedback().afterUser   = nullptr;
+    m_play.feedback().afterRespawn = &EditorApp::onPlayRespawn;
+    m_play.feedback().afterUser   = this;
+}
+
+void EditorApp::onPlayRespawn(void* user)
+{
+    auto* app = static_cast<EditorApp*>(user);
+    if (!app)
+        return;
+    sandboxClearVisionOnRespawn(app->m_vision);
 }
 
 void EditorApp::onPlayQuestNote(void* user, const QuestNoteEvent& note)

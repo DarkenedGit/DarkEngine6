@@ -31,6 +31,8 @@
 #include "Media/MoviePlayer.h"
 #include "Play/DialogueController.h"
 #include "Play/PlaySession.h"
+#include "SandboxPlay/SandboxFrameFeatures.h"
+#include "SandboxPlay/SandboxPlay.h"
 #include "Editor/EditorObject.h"
 #include "Math/AABox2f.h"
 #include "EditorUi/EditorImGui.h"
@@ -147,6 +149,8 @@ private:
         float uvSy);
     void renderScene3D();
     void renderScene2D(ID3D12GraphicsCommandList* cmd);
+    bool camouflageHides(Entity e) const;
+    static bool skipShadowModel(void* user, Entity e);
 
     bool groundHitFromMouse(Math::Vector3f& outPoint);
     bool groundHitFromRay(const Math::Ray3f& ray, Math::Vector3f& outPoint) const;
@@ -251,6 +255,7 @@ private:
     static Dark::Entity onPlaySpawnUnit(void* user, Dark::Entity spawner, const Dark::SpawnerRequest& req);
     static float onPlayHeight(void* user, float x, float z);
     static Dark::Terrain::GroundContact onPlayGroundContact(void* user, float x, float z);
+    static void onPlayRespawn(void* user);
     bool   deferredDecals();
     bool   isStepCue(Entity e, const char* cue);
     void   spawnFootmark(const Math::Vector3f& bodyPos, const Math::Vector3f& facing);
@@ -392,7 +397,8 @@ private:
     SceneRenderer   m_scene;
     SkyFeatures     m_sky;
     ShadowFeature   m_shadowFeature;
-    FrameComposer     m_frameComposer; // the frame graph (render-graph plan Phase 4)
+    FrameComposer        m_frameComposer; // the frame graph (render-graph plan Phase 4)
+    SandboxFrameFeatures m_features;
     LinePipeline      m_linePipeline;
     LinePipeline      m_linePipeline3D;
     WalkabilityDebug  m_walkDebug;
@@ -612,6 +618,7 @@ private:
     std::vector<Dark::QuestBanner> m_questBanners;
     Physics::PhysicsSurfaceCatalog m_surfaces;
     bool                      m_playMode = false;
+    SandboxPlayState          m_vision;
     // Gold tracer sphere for a live rifle shot.
     AssetID                   m_tracerModelId = NULL_ASSET;
 

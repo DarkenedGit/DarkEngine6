@@ -93,6 +93,7 @@ void EditorApp::onInit()
     m_movie.bind(&EditorApp::fillMovieHost, this);
     m_sceneWorld.water.params() = defaultWaterParams(0.0f);
     DE_LOG_INFO("EditorApp: init");
+    m_features.echo.loadChirp();
     m_sceneWorld.ground.loadFromContent();
     skillCatalog().loadFromContent();
     throwableCatalog().loadFromContent();
@@ -113,6 +114,12 @@ void EditorApp::onInit()
         registerShadowFeature(m_scene, m_shadowFeature);
         if (!m_scene.init(renderer(), sceneDesc))
         {
+            requestQuit();
+            return;
+        }
+        if (!m_features.create(renderer(), m_scene, m_frameComposer, "Editor"))
+        {
+            m_features.release(m_scene, m_frameComposer);
             requestQuit();
             return;
         }
@@ -451,6 +458,7 @@ void EditorApp::onShutdown()
     m_haveTerrain        = false;
     m_terrainPipeline    = TerrainPipeline{};
     m_waterRendering.release();
+    m_features.release(m_scene, m_frameComposer);
     m_scene.shutdown();
     if (m_propMaterial)
         assets().unload(m_propMaterial->id);
@@ -488,10 +496,26 @@ void EditorApp::applyCapturePreset(const CapturePreset& preset, bool firstFrame)
     if (firstFrame)
     {
         m_scene.discardTemporalHistory();
-        if (preset.anchor != CaptureAnchor::World || preset.vision != CaptureVision::None || preset.camouflage || preset.underwater)
-            DE_LOG_WARN(LogCategory::Render, "Frame capture: Editor uses only eye, target and fovYDegrees of preset '{}'", preset.name);
+        if (preset.anchor != CaptureAnchor::World || preset.underwater)
+            DE_LOG_WARN(LogCategory::Render, "Frame capture: Editor ignores anchor and underwater on preset '{}'", preset.name);
+        m_vision.camouflage    = preset.camouflage;
+        m_vision.nightSightOn  = preset.vision == CaptureVision::NightSight;
+        m_vision.infraredOn    = preset.vision == CaptureVision::Infrared;
+        m_vision.ultravioletOn = preset.vision == CaptureVision::Ultraviolet;
+        m_vision.echoOn        = preset.vision == CaptureVision::Echo;
+        m_vision.echoHaveChirp = false;
+        m_vision.echoCapture   = m_vision.echoOn;
     }
     if (preset.fovYDegrees > 0.0f)
         m_camera.SetLens(preset.fovYDegrees * (Math::Pi / 180.0f), m_camera.GetAspect(), m_camera.GetNearZ(), m_camera.GetFarZ());
     m_camera.LookAt(Vector3f(preset.eye[0], preset.eye[1], preset.eye[2]), Vector3f(preset.target[0], preset.target[1], preset.target[2]), Vector3f::Y_AXIS);
+
+    const float amount   = preset.visionAmount;
+    m_vision.nightSight  = preset.vision == CaptureVision::NightSight ? amount : 0.0f;
+    m_vision.infrared    = preset.vision == CaptureVision::Infrared ? amount : 0.0f;
+    m_vision.ultraviolet = preset.vision == CaptureVision::Ultraviolet ? amount : 0.0f;
+    m_vision.echo        = preset.vision == CaptureVision::Echo ? amount : 0.0f;
+    if (preset.vision == CaptureVision::Echo)
+        m_vision.echoChirpAge = preset.echoAgeSeconds;
+    m_vision.camouflage = preset.camouflage;
 }
