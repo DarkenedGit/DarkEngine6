@@ -82,8 +82,9 @@ namespace Dark
         // Iterates interned materials only — not terrain splat / other packed heaps.
         void setAlbedoSamplingRaw(bool raw);
 
-        // Drop entries whose CPU asset is gone. A live renderer keeps the GPU
-        // objects for a few frames (tickRetired). No device destroys them now.
+        // Drop entries whose CPU asset is gone. A live renderer keeps the GPU objects until
+        // the graphics fence passes the frame they were dropped in (tickRetired). No device
+        // destroys them now.
         void collectUnused();
         void tickRetired();
         void clear();
@@ -133,7 +134,7 @@ namespace Dark
             std::unique_ptr<GpuMaterial> material;
             std::shared_ptr<Texture2D>   texture;
             std::unique_ptr<GpuIbl>      ibl;
-            int                          frames = 3;
+            uint64_t                     fenceValue = 0; // graphics fence value that must complete first
         };
 
         void hold(Retired retired);

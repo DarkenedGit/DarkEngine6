@@ -1,9 +1,9 @@
 #include "Scene/EntityCombat.h"
 
 #include "Character/PlayerMotorComponent.h"
-#include "Content/ArchetypeParams.h"
-#include "Content/ContentDb.h"
-#include "Content/ContentId.h"
+#include "ContentDb/ArchetypeParams.h"
+#include "ContentDb/ContentDb.h"
+#include "ContentDb/ContentId.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
 #include "ECS/Components.h"

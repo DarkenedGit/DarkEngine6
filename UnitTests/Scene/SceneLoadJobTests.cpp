@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
 #include "Assets/AssetManager.h"
-#include "Content/ContentDb.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/ContentDb.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Core/JobSystem.h"
 #include "Scene/SceneFile.h"
 

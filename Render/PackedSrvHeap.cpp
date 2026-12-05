@@ -1,4 +1,5 @@
 #include "Render/PackedSrvHeap.h"
+#include "Render/Renderer.h"
 #include "Core/Log.h"
 
 namespace Dark
@@ -15,10 +16,28 @@ namespace Dark
         }
     } // namespace
 
-    bool packFromCpuHandles(ID3D12Device* device, PackedSrvHeap& out, const D3D12_CPU_DESCRIPTOR_HANDLE* src, UINT count)
+    bool retirePackedHeap(PackedSrvHeap& heap, Renderer* retire)
     {
-        out.heap.Reset();
-        out.gpu = {};
+        if (!heap.heap)
+        {
+            heap.gpu = {};
+            return true;
+        }
+        if (!retire)
+        {
+            DE_LOG_ERROR(LogCategory::Render, "PackedSrvHeap: replacing a live heap needs a renderer to defer its release");
+            return false;
+        }
+        retire->deferRelease(heap.heap.Get());
+        heap.heap.Reset();
+        heap.gpu = {};
+        return true;
+    }
+
+    bool packFromCpuHandles(ID3D12Device* device, PackedSrvHeap& out, const D3D12_CPU_DESCRIPTOR_HANDLE* src, UINT count, Renderer* retire)
+    {
+        if (!retirePackedHeap(out, retire))
+            return false;
         if (!device || !src || count == 0)
         {
             DE_LOG_ERROR(LogCategory::Render, "PackedSrvHeap: invalid pack args");

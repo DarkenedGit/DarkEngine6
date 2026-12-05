@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "Content/ContentDb.h"
+#include "ContentDb/ContentDb.h"
 #include "Editor/EditorObject.h"
 
 #include <filesystem>

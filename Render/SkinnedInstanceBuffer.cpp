@@ -18,6 +18,7 @@
 #include <cstring>
 #include <d3d12.h>
 #include <numeric>
+#include <vector>
 
 namespace Dark
 {

@@ -1,6 +1,6 @@
 #include "Core/Application.h"
 #include "Combat/StatusDef.h"
-#include "Content/ContentDb.h"
+#include "ContentDb/ContentDb.h"
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
 #include "Gameplay/Item.h"
@@ -23,6 +23,7 @@
 #include <iterator>
 #include <system_error>
 #include <stdlib.h>
+#include <vector>
 
 namespace Dark
 {

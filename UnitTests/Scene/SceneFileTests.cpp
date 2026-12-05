@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "Content/ContentDb.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/ContentDb.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Core/ContentRoots.h"
 #include "Core/Json.h"
 #include "Sky/CloudVolume.h"

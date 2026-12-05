@@ -936,7 +936,7 @@ bool TerrainGrid::packTileSplat(
 
     if (material && material->isValid())
     {
-        if (!material->packTileHeap(device, slot.heap, splatCpu))
+        if (!material->packTileHeap(renderer, slot.heap, splatCpu))
             return false;
     }
     else
@@ -968,7 +968,7 @@ bool TerrainGrid::packTileHeapGpu(Renderer& renderer, TileSlot& slot, const Terr
     slot.splatTexture = std::move(uploaded);
 
     unregisterTileHeap(slot);
-    if (!material.packTileHeap(renderer.device(), slot.heap, slot.splatTexture.cpuHandle()))
+    if (!material.packTileHeap(&renderer, slot.heap, slot.splatTexture.cpuHandle()))
         return false;
     renderer.gpuResources().registerPackedHeap(&slot.heap);
     slot.cache      = &renderer.gpuResources();

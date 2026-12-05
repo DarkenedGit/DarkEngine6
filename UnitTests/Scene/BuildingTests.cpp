@@ -1,6 +1,6 @@
 #include "AI/Walkability.h"
 #include "Core/ContentRoots.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Scene/Building.h"
 #include "Scene/SceneFile.h"
 #include "Terrain/HeightMap.h"

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Content/ContentDb.h"
+#include "ContentDb/ContentDb.h"
 #include "Math/Quaternion.h"
 #include "Math/Vector3f.h"
 

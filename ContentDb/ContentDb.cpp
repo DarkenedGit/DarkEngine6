@@ -1,6 +1,6 @@
-#include "Content/ContentDb.h"
+#include "ContentDb/ContentDb.h"
 
-#include "Content/ArchetypeParams.h"
+#include "ContentDb/ArchetypeParams.h"
 #include "Core/ContentRoots.h"
 #include "Core/Json.h"
 #include "Core/Log.h"

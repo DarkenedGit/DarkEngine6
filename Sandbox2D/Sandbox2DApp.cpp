@@ -2,9 +2,9 @@
 
 #include "Audio/MasterVolumePref.h"
 #include "Collision/Collision.h"
-#include "Content/ArchetypeParams.h"
-#include "Content/ContentDb.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/ArchetypeParams.h"
+#include "ContentDb/ContentDb.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Network/ArchetypeNet.h"
 #include "Play/SpawnHost.h"
 #include "Core/EntityPins.h"

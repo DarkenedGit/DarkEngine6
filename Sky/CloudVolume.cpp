@@ -1,4 +1,4 @@
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Core/Json.h"
 #include "Sky/CloudVolume.h"
 

@@ -1,9 +1,9 @@
 #include "Play/Spawner.h"
 
 #include "AI/AiSystem.h"
-#include "Content/ArchetypeSpawn.h"
-#include "Content/ContentDb.h"
-#include "Content/ContentId.h"
+#include "ContentDb/ArchetypeSpawn.h"
+#include "ContentDb/ContentDb.h"
+#include "ContentDb/ContentId.h"
 #include "Core/Log.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
