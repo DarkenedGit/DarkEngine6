@@ -1,4 +1,4 @@
-#include "Editor/AudioPreviewPanel.h"
+#include "EditorUi/AudioPreviewPanel.h"
 
 #include "Ui/Icons.h"
 #include "Ui/ImGuiHost.h"

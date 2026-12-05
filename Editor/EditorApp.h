@@ -40,7 +40,7 @@
 #include "Editor/AnimEditorPanel.h"
 #include "Editor/HsmEditorPanel.h"
 #include "Editor/DialogueEditorPanel.h"
-#include "Editor/AudioPreviewPanel.h"
+#include "EditorUi/AudioPreviewPanel.h"
 
 #include <string>
 #include <vector>

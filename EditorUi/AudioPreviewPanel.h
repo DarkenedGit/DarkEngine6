@@ -2,7 +2,7 @@
 
 #include "Assets/AssetManager.h"
 #include "Audio/AudioSystem.h"
-#include "Editor/AudioPreviewListing.h"
+#include "EditorUi/AudioPreviewListing.h"
 
 #include <string>
 #include <vector>

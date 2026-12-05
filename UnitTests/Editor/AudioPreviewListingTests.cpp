@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "Editor/AudioPreviewListing.h"
+#include "EditorUi/AudioPreviewListing.h"
 
 #include <filesystem>
 #include <fstream>
