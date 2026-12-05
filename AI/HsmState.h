@@ -7,6 +7,9 @@
 
 namespace Dark::AI
 {
+    // Deepest parent chain (and longest base chain) a state may have. Loaded graphs are
+    // moddable, so the build rejects anything deeper, and the walks in HsmMachine stay bounded.
+    inline constexpr int kMaxHsmDepth = 32;
 
     // Node in a hierarchical state tree.
     //
@@ -27,6 +30,8 @@ namespace Dark::AI
         HsmState& operator=(const HsmState&) = delete;
 
         // ── Structure ────────────────────────────────────────────────────────────
+        // setParent and setBase refuse a link that would close a cycle (logged, link unchanged),
+        // so parent() and base() chains always end.
         HsmState& setParent(HsmState* parent);
         HsmState& setInitial(HsmState* child); // default substate when entered without history
         HsmState& setHistory(HsmHistory history);
