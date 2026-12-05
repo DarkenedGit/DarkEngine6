@@ -181,12 +181,12 @@ using namespace Terrain;
         }
     }
 
-    void WaterWorld::updateLod(const Vector3f& cameraPos)
+    void WaterWorld::updateLod(const Vector3f& cameraPos, Renderer* renderer)
     {
         if (m_chunks.empty())
             return;
         syncWaveBounds();
-        m_gpuRetire.tick();
+        m_gpuRetire.tick(renderer);
 
         for (WaterChunk& c : m_chunks)
         {

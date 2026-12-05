@@ -69,7 +69,8 @@ namespace Dark
         WaterParams&       params() { return m_params; }
         const WaterParams& params() const { return m_params; }
 
-        void updateLod(const Math::Vector3f& cameraPos);
+        // renderer: parked GPU meshes are retired through it (null: freed now, no GPU).
+        void updateLod(const Math::Vector3f& cameraPos, Renderer* renderer);
         void rebuildDirtyCpuMeshes();
         bool needsRebuild() const;
         bool upload(Renderer& renderer);

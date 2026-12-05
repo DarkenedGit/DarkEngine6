@@ -96,24 +96,20 @@ namespace Dark
         uint32_t                 m_sortKey     = 0;
     };
 
-    // Keep a Mesh's GPU buffers alive for a few frames after swap-out so the
-    // in-flight draw that still references them cannot hit OBJECT_DELETED.
+    // Meshes swapped out while a draw that references them may still be recorded or in flight.
+    // tick hands them to Renderer::deferRelease, which frees on the graphics fence.
     class GpuMeshRetire
     {
     public:
-        static constexpr int kFrames = 3;
-
         void push(Mesh&& mesh);
         void takeFrom(GpuMeshRetire& other);
-        void tick();
+        // Every parked mesh goes to renderer->deferRelease. A null renderer (no GPU) frees them now.
+        void tick(Renderer* renderer);
+        size_t size() const { return m_items.size(); }
+        // Frees now: only when no GPU work can reference the meshes.
         void clear() { m_items.clear(); }
 
     private:
-        struct Item
-        {
-            Mesh mesh;
-            int  frames = kFrames;
-        };
-        std::vector<Item> m_items;
+        std::vector<Mesh> m_items;
     };
 } // namespace Dark

@@ -1019,7 +1019,7 @@ bool SandboxApp::advanceBootSlice()
             requestQuit();
             return false;
         }
-        m_sceneWorld.water.updateLod(Vector3f{ 0.0f, 50.0f, -80.0f });
+        m_sceneWorld.water.updateLod(Vector3f{ 0.0f, 50.0f, -80.0f }, &renderer());
         m_bootSlice = BootSlice::WaterGpu;
         return true;
     }

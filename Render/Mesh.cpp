@@ -244,10 +244,7 @@ namespace Dark
 	{
 		if (!mesh.valid())
 			return;
-		Item item;
-		item.mesh   = std::move(mesh);
-		item.frames = kFrames;
-		m_items.push_back(std::move(item));
+		m_items.push_back(std::move(mesh));
 	}
 
 	void GpuMeshRetire::takeFrom(GpuMeshRetire& other)
@@ -258,18 +255,14 @@ namespace Dark
 		other.m_items.clear();
 	}
 
-	void GpuMeshRetire::tick()
+	void GpuMeshRetire::tick(Renderer* renderer)
 	{
-		for (size_t i = 0; i < m_items.size();)
+		if (renderer)
 		{
-			if (--m_items[i].frames <= 0)
-			{
-				m_items[i] = std::move(m_items.back());
-				m_items.pop_back();
-			}
-			else
-				++i;
+			for (Mesh& mesh : m_items)
+				mesh.deferRelease(*renderer);
 		}
+		m_items.clear();
 	}
 
 	void Mesh::draw(ID3D12GraphicsCommandList* cmd, bool pointList) const

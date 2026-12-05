@@ -77,7 +77,8 @@ namespace Dark
         float time() const { return m_time; }
         void setTime(float t) { m_time = t; }
 
-        void updateLod(const Math::Vector3f& cameraPos);
+        // renderer: parked GPU meshes are retired through it (null: freed now, no GPU).
+        void updateLod(const Math::Vector3f& cameraPos, Renderer* renderer);
         void rebuildDirtyCpuMeshes();
         bool needsRebuild() const;
         bool createGpu(Renderer& renderer);

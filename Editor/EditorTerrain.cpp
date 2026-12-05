@@ -258,7 +258,7 @@ bool EditorApp::createEditorWaterSheet()
         return false;
     }
     m_sceneWorld.water.setTime(time);
-    m_sceneWorld.water.updateLod(m_camera.GetPosition());
+    m_sceneWorld.water.updateLod(m_camera.GetPosition(), &renderer());
     if (!m_sceneWorld.water.createGpu(renderer()))
     {
         DE_LOG_ERROR(LogCategory::Render, "Editor: water sheet GPU upload failed");
@@ -275,7 +275,7 @@ bool EditorApp::createEditorWaterSheet()
 
 void EditorApp::syncPlacedWater(bool terrainChanged)
 {
-    m_placedWaterRetire.tick();
+    m_placedWaterRetire.tick(&renderer());
     const bool haveTerrain = m_haveTerrain && m_sceneWorld.terrain.valid() && m_sceneWorld.terrain.coarse().valid();
     const Terrain::HeightMap* heightMap = haveTerrain ? &m_sceneWorld.terrain.coarse() : nullptr;
     const bool force = terrainChanged || m_placedWaterForce;
@@ -320,7 +320,7 @@ void EditorApp::syncPlacedWater(bool terrainChanged)
                 DE_LOG_ERROR(LogCategory::Render, "Editor: water body upload failed");
             else
             {
-                slot->body.updateLod(m_camera.GetPosition());
+                slot->body.updateLod(m_camera.GetPosition(), &renderer());
                 if (slot->body.needsRebuild())
                 {
                     slot->body.rebuildDirtyCpuMeshes();
@@ -332,7 +332,7 @@ void EditorApp::syncPlacedWater(bool terrainChanged)
         else
         {
             slot->body.applySharedParams(m_sceneWorld.water.params());
-            slot->body.updateLod(m_camera.GetPosition());
+            slot->body.updateLod(m_camera.GetPosition(), &renderer());
             if (slot->body.needsRebuild())
             {
                 slot->body.rebuildDirtyCpuMeshes();
@@ -726,7 +726,7 @@ void EditorApp::syncTerrainLod()
 
     if (m_sceneWorld.water.chunksX() > 0)
     {
-        m_sceneWorld.water.updateLod(m_camera.GetPosition());
+        m_sceneWorld.water.updateLod(m_camera.GetPosition(), &renderer());
         if (!Dark::flushDirtyWater(m_sceneWorld.water, renderer()))
             DE_LOG_ERROR(LogCategory::Render, "Editor: water sheet upload failed");
     }
