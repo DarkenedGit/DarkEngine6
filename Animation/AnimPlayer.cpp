@@ -9,6 +9,28 @@
 
 namespace Dark
 {
+	namespace
+	{
+		// Whole wraps of a looping clip in one step. Capped so a huge dt cannot flood notifies or root motion.
+		constexpr uint32_t kMaxLapsPerStep = 8;
+
+		uint32_t lapsIn(float t, float dur)
+		{
+			const float wraps = floorf(t / dur);
+			if (!(wraps >= 1.0f))
+				return 1;
+			return wraps >= static_cast<float>(kMaxLapsPerStep) ? kMaxLapsPerStep : static_cast<uint32_t>(wraps);
+		}
+
+		Math::Vector3f trackDelta(const Math::Vector3f& prev, const Math::Vector3f& now, const Math::Vector3f& start, const Math::Vector3f& end, uint32_t laps)
+		{
+			if (laps == 0)
+				return now - prev;
+			const Math::Vector3f lap = end - start;
+			return (end - prev) + lap * static_cast<float>(laps - 1u) + (now - start);
+		}
+	} // namespace
+
 	using namespace Math;
 
 	void AnimPlayer::bind(const Skeleton* skel, const AnimationSet* set)
@@ -122,6 +144,9 @@ namespace Dark
 			m_outTime = m_time;
 			m_blendSec = blendSec;
 			m_blendAlpha = 0.0f;
+			m_prevOutRoot = m_prevRootPos;
+			m_outStartRoot = m_clipStartRoot;
+			m_outEndRoot = m_clipEndRoot;
 		}
 		else
 		{
@@ -136,9 +161,10 @@ namespace Dark
 		m_playing = true;
 		m_finished = false;
 		cacheIncomingRootEndpoints();
+		// Root motion follows each clip's own root track, so the incoming track starts at its first key.
+		m_prevRootPos = m_clipStartRoot;
 		if (!canBlend)
 		{
-			m_prevRootPos = m_clipStartRoot;
 			m_rootPrimed = true;
 			m_rootMotionDelta = Vector3f::ZERO;
 		}
@@ -163,12 +189,17 @@ namespace Dark
 
 	void AnimPlayer::setSpeed(float s)
 	{
+		if (!std::isfinite(s))
+		{
+			DE_LOG_WARN("AnimPlayer: ignored non-finite speed");
+			return;
+		}
 		m_speed = (s < 0.0f) ? 0.0f : s;
 	}
 
 	void AnimPlayer::setTime(float t)
 	{
-		if (t < 0.0f)
+		if (!std::isfinite(t) || t < 0.0f)
 			t = 0.0f;
 		if (m_set && m_incoming != kInvalidClip)
 		{
@@ -240,7 +271,7 @@ namespace Dark
 		return a.name == b.name && fabsf(a.time - b.time) <= 1.0e-4f;
 	}
 
-	void AnimPlayer::collectNotifies(const AnimationClip& clip, uint32_t clipIndex, float prevT, float newT, bool looped,
+	void AnimPlayer::collectNotifies(const AnimationClip& clip, uint32_t clipIndex, float prevT, float newT, uint32_t laps,
 		const AnimMarker* overlay, uint32_t overlayCount, AnimNotifyQueue& q) const
 	{
 		auto overridden = [&](const AnimMarker& m) {
@@ -275,12 +306,16 @@ namespace Dark
 				pushIf(overlay[i], inWindow(overlay[i].time));
 		};
 
-		if (!looped)
+		const auto afterPrev = [&](float t) { return t > prevT; };
+		if (laps == 0)
 		{
-			pass([&](float t) { return t > prevT && t <= newT; });
+			pass([&](float t) { return afterPrev(t) && t <= newT; });
 			return;
 		}
-		pass([&](float t) { return t > prevT && t <= clip.duration; });
+		pass([&](float t) { return afterPrev(t) && t <= clip.duration; });
+		// Each whole lap inside one step plays every marker once more.
+		for (uint32_t lap = 1; lap < laps; ++lap)
+			pass([&](float t) { return t >= 0.0f && t <= clip.duration; });
 		pass([&](float t) { return t >= 0.0f && t <= newT; });
 	}
 
@@ -332,18 +367,20 @@ namespace Dark
 		if (!inClip)
 			return;
 
+		if (!std::isfinite(dt) || dt < 0.0f)
+			dt = 0.0f;
 		const float speed = m_speed;
 		const float step = dt * speed;
 		const bool looping = clipLoops(*inClip);
 		const float dur = inClip->duration;
 		m_prevTime = m_time;
 		float newT = m_time + step;
-		bool looped = false;
+		uint32_t laps = 0;
 		if (looping && dur > Epsilon)
 		{
 			if (newT >= dur)
 			{
-				looped = true;
+				laps = lapsIn(newT, dur);
 				newT = fmodf(newT, dur);
 				if (newT < 0.0f)
 					newT += dur;
@@ -365,12 +402,15 @@ namespace Dark
 		}
 		m_time = newT;
 
+		uint32_t outLaps = 0;
 		if (blending())
 		{
 			m_outTime += step;
 			const AnimationClip* outClip = m_set->clipAt(m_outgoing);
 			if (outClip && clipLoops(*outClip) && outClip->duration > Epsilon)
 			{
+				if (m_outTime >= outClip->duration)
+					outLaps = lapsIn(m_outTime, outClip->duration);
 				m_outTime = fmodf(m_outTime, outClip->duration);
 				if (m_outTime < 0.0f)
 					m_outTime += outClip->duration;
@@ -389,12 +429,16 @@ namespace Dark
 		Vector3f T[AnimPose::kMaxBones];
 		Quaternion R[AnimPose::kMaxBones];
 		Vector3f S[AnimPose::kMaxBones];
+		bool     haveOutRoot = false;
+		Vector3f outRoot = Vector3f::ZERO;
 		if (blending())
 		{
 			Vector3f outT[AnimPose::kMaxBones];
 			Quaternion outR[AnimPose::kMaxBones];
 			Vector3f outS[AnimPose::kMaxBones];
 			sampleClipOrRest(m_set->clipAt(m_outgoing), m_outTime, outT, outR, outS);
+			outRoot = rootTranslation(outT, outR, outS);
+			haveOutRoot = true;
 			const float a = m_blendAlpha;
 			for (uint32_t i = 0; i < n; ++i)
 			{
@@ -421,33 +465,39 @@ namespace Dark
 		applyShieldGuard(*m_skel, R, n, m_shieldGuard);
 		evalPose(T, R, S);
 
-		const Vector3f newRoot = rootTranslation(T, R, S);
+		// Each clip's delta is measured on its own root track against its own ends, then the deltas blend.
+		const Vector3f newRoot = rootTranslation(inT, inR, inS);
 		if (m_applyRootMotion)
 		{
 			if (!m_rootPrimed)
 			{
-				m_prevRootPos = newRoot;
 				m_rootPrimed = true;
-			}
-			else if (looped)
-			{
-				m_rootMotionDelta = (m_clipEndRoot - m_prevRootPos) + (newRoot - m_clipStartRoot);
 			}
 			else
 			{
-				m_rootMotionDelta = newRoot - m_prevRootPos;
+				const Vector3f inDelta = trackDelta(m_prevRootPos, newRoot, m_clipStartRoot, m_clipEndRoot, laps);
+				if (haveOutRoot)
+				{
+					const Vector3f outDelta = trackDelta(m_prevOutRoot, outRoot, m_outStartRoot, m_outEndRoot, outLaps);
+					m_rootMotionDelta = Lerp(outDelta, inDelta, m_blendAlpha);
+				}
+				else
+				{
+					m_rootMotionDelta = inDelta;
+				}
 			}
-			m_prevRootPos = newRoot;
 		}
 		else
 		{
-			m_prevRootPos = newRoot;
 			m_rootPrimed = true;
 		}
+		m_prevRootPos = newRoot;
+		if (haveOutRoot)
+			m_prevOutRoot = outRoot;
 
 		if (!overlay)
 			overlayCount = 0;
-		collectNotifies(*inClip, m_incoming, m_prevTime, m_time, looped, overlay, overlayCount, outNotifies);
+		collectNotifies(*inClip, m_incoming, m_prevTime, m_time, laps, overlay, overlayCount, outNotifies);
 		dispatch(outNotifies);
 	}
 }

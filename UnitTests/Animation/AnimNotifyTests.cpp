@@ -202,3 +202,20 @@ TEST(AnimNotify, OverlayAppendsDistinct)
 	EXPECT_EQ(fires[0].name, "footstep");
 	EXPECT_EQ(fires[1].name, "whoosh");
 }
+
+TEST(AnimNotify, EveryLapInOneStepFires)
+{
+	Skeleton sk = oneBone();
+	AnimationSet set = makeSet({ makeClip("Walk", 1.0f, { { "footstep", 0.5f } }) });
+	AnimPlayer p;
+	p.bind(&sk, &set);
+	std::vector<Fire> fires;
+	p.addListener(recordNotify, &fires);
+	ASSERT_TRUE(p.play("Walk", 0.0f));
+	AnimNotifyQueue q;
+	p.update(0.25f, q);
+	EXPECT_TRUE(fires.empty());
+	// 0.25 -> 3.75 passes 0.5 four times.
+	p.update(3.5f, q);
+	EXPECT_EQ(fires.size(), 4u);
+}

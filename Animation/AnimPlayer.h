@@ -70,7 +70,8 @@ namespace Dark
 		void evalPose(const Math::Vector3f* T, const Math::Quaternion* R, const Math::Vector3f* S);
 		Math::Vector3f rootTranslation(const Math::Vector3f* T, const Math::Quaternion* R, const Math::Vector3f* S) const;
 		void cacheIncomingRootEndpoints();
-		void collectNotifies(const AnimationClip& clip, uint32_t clipIndex, float prevT, float newT, bool looped,
+		// laps is how many times the clip wrapped this step (0: no wrap).
+		void collectNotifies(const AnimationClip& clip, uint32_t clipIndex, float prevT, float newT, uint32_t laps,
 			const AnimMarker* overlay, uint32_t overlayCount, AnimNotifyQueue& q) const;
 		void dispatch(const AnimNotifyQueue& q);
 
@@ -103,6 +104,10 @@ namespace Dark
 		Math::Vector3f      m_prevRootPos{ 0.0f, 0.0f, 0.0f };
 		Math::Vector3f      m_clipStartRoot{ 0.0f, 0.0f, 0.0f };
 		Math::Vector3f      m_clipEndRoot{ 0.0f, 0.0f, 0.0f };
+		// The outgoing clip's own root track while a crossfade runs; root motion blends the two deltas.
+		Math::Vector3f      m_prevOutRoot{ 0.0f, 0.0f, 0.0f };
+		Math::Vector3f      m_outStartRoot{ 0.0f, 0.0f, 0.0f };
+		Math::Vector3f      m_outEndRoot{ 0.0f, 0.0f, 0.0f };
 		AnimNotifyListener  m_listeners[kMaxAnimNotifyListeners]{};
 		uint32_t            m_listenerCount = 0;
 	};

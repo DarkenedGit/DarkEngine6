@@ -141,3 +141,69 @@ TEST(AnimRootMotion, BlendDoesNotSnapToIncoming)
 	EXPECT_GT(p.rootMotionDelta().x, -0.2f);
 	EXPECT_LT(p.rootMotionDelta().x, 0.2f);
 }
+
+TEST(AnimRootMotion, SeveralLapsInOneStepKeepEveryLap)
+{
+	Skeleton sk = travelingBone();
+	AnimationSet set;
+	set.setClips({ travelClip("Walk", 1.0f) });
+	AnimPlayer p;
+	p.bind(&sk, &set);
+	p.setApplyRootMotion(true);
+	ASSERT_TRUE(p.play("Walk", 0.0f));
+	AnimNotifyQueue q;
+	p.update(0.25f, q);
+	EXPECT_NEAR(p.rootMotionDelta().x, 0.25f, 1.0e-4f);
+	// 0.25 -> 3.5: three wraps, 3.25 m of travel.
+	p.update(3.25f, q);
+	EXPECT_NEAR(p.rootMotionDelta().x, 3.25f, 1.0e-3f);
+	EXPECT_NEAR(p.time(), 0.5f, 1.0e-4f);
+}
+
+TEST(AnimRootMotion, CrossfadeLoopUsesEachClipsOwnEnds)
+{
+	// Walk travels 1 m per lap, Run 3 m. A crossfade that wraps Run must not measure the blended
+	// root against Run's ends.
+	Skeleton sk = travelingBone();
+	AnimationSet set;
+	set.setClips({ travelClip("Walk", 1.0f), travelClip("Run", 3.0f) });
+	AnimPlayer p;
+	p.bind(&sk, &set);
+	p.setApplyRootMotion(true);
+	ASSERT_TRUE(p.play("Walk", 0.0f));
+	AnimNotifyQueue q;
+	p.update(0.5f, q);
+	ASSERT_TRUE(p.play("Run", 4.0f));
+	float total = 0.0f;
+	const float dt = 0.1f;
+	for (int i = 0; i < 15; ++i)
+	{
+		p.update(dt, q);
+		const float d = p.rootMotionDelta().x;
+		// Per step the travel lies between Walk's and Run's speed.
+		EXPECT_GE(d, 1.0f * dt - 1.0e-3f) << i;
+		EXPECT_LE(d, 3.0f * dt + 1.0e-3f) << i;
+		total += d;
+	}
+	EXPECT_GT(total, 1.5f);
+}
+
+TEST(AnimPlayerNonFinite, SpeedTimeAndDtIgnoreNaN)
+{
+	Skeleton sk = travelingBone();
+	AnimationSet set;
+	set.setClips({ travelClip("Walk", 1.0f) });
+	AnimPlayer p;
+	p.bind(&sk, &set);
+	ASSERT_TRUE(p.play("Walk", 0.0f));
+	p.setSpeed(std::nanf(""));
+	AnimNotifyQueue q;
+	p.update(0.25f, q);
+	EXPECT_NEAR(p.time(), 0.25f, 1.0e-5f);
+	p.update(std::nanf(""), q);
+	EXPECT_NEAR(p.time(), 0.25f, 1.0e-5f);
+	p.setTime(std::nanf(""));
+	EXPECT_EQ(p.time(), 0.0f);
+	for (uint32_t i = 0; i < p.pose().boneCount; ++i)
+		EXPECT_TRUE(std::isfinite(p.pose().palette[i].GetTranslation().x));
+}
