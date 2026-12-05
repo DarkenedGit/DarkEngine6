@@ -63,3 +63,6 @@ compile_commands.engine.json
 *.exe
 *.out
 *.app
+
+# Linux test harness output
+linux-tests-out/

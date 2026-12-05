@@ -132,6 +132,9 @@ namespace Dark
     constexpr uint8_t  kNetDisconnectUser    = 0;
     constexpr uint8_t  kNetDisconnectTimeout = 1;
     constexpr uint32_t kNetMaxReplicated     = 32;
+    // One PhysicsState datagram carries at most this many props (8 + 20 * 48 bytes, well under
+    // kNetMaxPayload). More awake props than that go out in further datagrams the same tick.
+    constexpr uint32_t kNetPhysicsPerPacket  = 20;
     constexpr uint32_t kNetInterpDelayTicks  = 2;
     // Snap the client render clock when it is more than this many ticks behind
     // latestRecvTick - kNetInterpDelayTicks (a burst or hitch). A clock that is

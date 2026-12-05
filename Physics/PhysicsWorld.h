@@ -115,6 +115,7 @@ namespace Dark::Physics
         bool          getBodyPose(PhysicsBodyId id, Math::Vector3f& position, Math::Quaternion& rotation) const;
         bool          setBodyPose(PhysicsBodyId id, const Math::Vector3f& position, const Math::Quaternion& rotation);
         void          clearBodyVelocity(PhysicsBodyId id);
+        bool          bodyAwake(PhysicsBodyId id) const; // false for invalid ids
         bool          getBodyVelocity(PhysicsBodyId id, Math::Vector3f& linear, Math::Vector3f& angular) const;
         bool          setBodyVelocity(PhysicsBodyId id, const Math::Vector3f& linear, const Math::Vector3f& angular);
         // Kinematic bodies only. Sets the velocity that reaches `position` over `dt` so the
@@ -224,6 +225,13 @@ namespace Dark::Physics
             void*         data = nullptr;
         };
 
+        // Triangle meshes borrowed by Box3D until the body is destroyed.
+        struct MeshSlot
+        {
+            PhysicsBodyId body = kNullPhysicsBody;
+            void*         data = nullptr;
+        };
+
         void resetState();
         void unbindDead(World& world);
         void unbindIndex(size_t index);
@@ -234,6 +242,7 @@ namespace Dark::Physics
         void captureBoundPose(BoundBody& bound, bool teleport);
         void captureBoundPoses(bool teleport);
         void snapTeleportedPose(PhysicsBodyId id);
+        void releaseOwnedData(PhysicsBodyId id);
 
         PhysicsWorldId   m_id      = kNullPhysicsWorld;
         PhysicsWorldDesc m_desc{};
@@ -243,5 +252,6 @@ namespace Dark::Physics
         std::unordered_map<EntityID, size_t>      m_boundByEntity;
         std::unordered_map<PhysicsBodyId, size_t> m_boundByBody;
         std::vector<HeightFieldSlot> m_heightFields;
+        std::vector<MeshSlot>        m_meshes;
     };
 } // namespace Dark::Physics

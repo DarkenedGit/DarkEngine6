@@ -496,6 +496,9 @@ namespace Dark
             if (m_role == NetRole::Host)
                 ++m_serverTick;
 
+            if (m_role == NetRole::Host)
+                collectPhysicsStates(world);
+
             // Every peer gets the same snapshot for a tick, so it is built once, on the first peer that needs it.
             uint8_t  snapshot[kNetMaxPayload];
             uint32_t snapshotSize  = 0;
@@ -517,6 +520,7 @@ namespace Dark
                     }
                     if (snapshotOk)
                         sendSnapshot(*p, snapshot, snapshotSize);
+                    sendPhysicsStates(*p);
                 }
                 else if (localPawn().valid())
                     sendPawnState(*p, world);

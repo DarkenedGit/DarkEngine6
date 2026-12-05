@@ -51,6 +51,8 @@ namespace Dark
         m_peers.clear();
         m_interp.clear();
         m_pawnLast.clear();
+        m_physAwake.clear();
+        m_physIn.clear();
         if (m_world)
             assignIdleNetIds(*m_world);
         logAddress("NetworkSystem: hosting", boundAddress());
