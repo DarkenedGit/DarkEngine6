@@ -1,5 +1,7 @@
 #include "EditorApp.h"
 
+#include "EditorUi/EnginePanels.h"
+
 #include "Play/HunterTick.h"
 #include "Character/SkillCatalog.h"
 #include "Gameplay/ThrowableCatalog.h"
@@ -91,6 +93,8 @@ void EditorApp::onInit()
     m_play.bind(&EditorApp::fillPlayHost, this);
     m_dialogue.bind(&EditorApp::fillDialogueHost, this);
     m_movie.bind(&EditorApp::fillMovieHost, this);
+    registerEnginePanels(m_registry, this, &EditorApp::drawEngineParticlePanel, &m_showParticlePanel, &EditorApp::drawEngineAnimPanel, &m_showAnimPanel, &EditorApp::drawEngineHsmPanel,
+                         &m_showHsmPanel, &EditorApp::drawEngineDialoguePanel, &m_showDialoguePanel, &EditorApp::drawEngineAudioPanel, &m_showAudioPanel);
     m_sceneWorld.water.params() = defaultWaterParams(0.0f);
     DE_LOG_INFO("EditorApp: init");
     m_features.echo.loadChirp();

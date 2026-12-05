@@ -70,6 +70,94 @@ using namespace Dark;
 using namespace Dark::EditorDetail;
 using namespace Math;
 
+void EditorApp::drawEngineParticlePanel(EditorContext&, void* user)
+{
+    EditorApp& self = *static_cast<EditorApp*>(user);
+    if (!self.m_showParticlePanel)
+        return;
+    if (ParticleEmitter* em = self.selectedEmitter())
+    {
+        self.m_particlePanel.draw(*em, &self.m_showParticlePanel);
+        uint32_t burst = 0;
+        if (self.m_particlePanel.consumeBurstRequest(burst))
+            em->emitBurst(burst);
+        if (const auto* xf = self.world().get<TransformComponent>(self.m_selected))
+            em->setTransform(xf->position, xf->rotation);
+        if (ParticleEmitterComponent* pe = self.world().get<ParticleEmitterComponent>(self.m_selected))
+        {
+            const bool         ribbon = em->desc().renderMode == ParticleEmitterDesc::RenderMode::Ribbon;
+            AssetRef<Material> want   = internParticleSpriteMaterial(self.assets(), ribbon);
+            AssetRef<Material> other  = internParticleSpriteMaterial(self.assets(), !ribbon);
+            if (want && (pe->matAssetID == NULL_ASSET || (other && pe->matAssetID == other->id)))
+                setParticleMaterial(self.world(), self.pins(), self.assets(), self.m_selected, want->id);
+        }
+    }
+    else
+    {
+        if (ImGui::Begin("Particle System", &self.m_showParticlePanel))
+        {
+            ImGui::TextWrapped("Select a particle emitter in the scene (place with Create menu or key 3 then P), "
+                               "drag the RGB arrows to move it, or create one below.");
+            if (ImGui::Button(ICON_FA_BOLT "  Create Emitter at Cursor") && !self.netClientLocked())
+            {
+                self.m_placeArchetype     = "core:particle_emitter";
+                self.m_queuePlaceAtCursor = true;
+            }
+            ImGui::Separator();
+            ImGui::Text("Place type: %s", self.m_placeArchetype.c_str());
+        }
+        ImGui::End();
+    }
+}
+
+void EditorApp::drawEngineAnimPanel(EditorContext&, void* user)
+{
+    EditorApp& self = *static_cast<EditorApp*>(user);
+    if (!self.m_showAnimPanel)
+        return;
+    if (AnimGraphComponent* ag = self.selectedAnimGraph())
+        self.m_animPanel.draw(*ag, self.assets(), &self.m_showAnimPanel);
+    else
+    {
+        if (ImGui::Begin("Animation", &self.m_showAnimPanel))
+        {
+            ImGui::TextWrapped("Select a skinned glTF (File → Load Model) to preview clips and edit *.anim.json.");
+            const ModelComponent* mc    = self.m_selected.valid() ? self.world().get<ModelComponent>(self.m_selected) : nullptr;
+            const AssetRef<Model> model = mc ? self.assets().getAs<Model>(mc->modelAssetID) : AssetRef<Model>{};
+            if (model && model->skeleton())
+            {
+                if (ImGui::Button(ICON_FA_PLAY "  Attach animation graph"))
+                    self.ensureAnimGraphOnSelected();
+            }
+            else if (model)
+                ImGui::TextDisabled("Selected model has no skeleton.");
+        }
+        ImGui::End();
+    }
+}
+
+void EditorApp::drawEngineHsmPanel(EditorContext&, void* user)
+{
+    EditorApp& self = *static_cast<EditorApp*>(user);
+    if (self.m_showHsmPanel)
+        self.m_hsmPanel.draw(self.assets(), &self.m_showHsmPanel);
+}
+
+void EditorApp::drawEngineDialoguePanel(EditorContext&, void* user)
+{
+    EditorApp& self = *static_cast<EditorApp*>(user);
+    if (ImGui::IsKeyPressed(ImGuiKey_F9, false) && !ImGui::GetIO().WantTextInput)
+        self.m_showDialoguePanel = !self.m_showDialoguePanel;
+    if (self.m_showDialoguePanel)
+        self.m_dialoguePanel.draw(&self.m_showDialoguePanel);
+}
+
+void EditorApp::drawEngineAudioPanel(EditorContext&, void* user)
+{
+    EditorApp& self = *static_cast<EditorApp*>(user);
+    self.m_audioPanel.draw(self.audio(), self.assets(), &self.m_showAudioPanel);
+}
+
 void EditorApp::drawEditorUi()
 {
     if (!m_imgui.isReady())
@@ -413,75 +501,16 @@ void EditorApp::drawEditorUi()
         ImGui::End();
     }
 
-    if (m_showParticlePanel)
+    // Closed audio still stops its preview, and F9 still toggles dialogue, so every registered draw runs.
+    EditorContext ctx{};
+    ctx.world    = &world();
+    ctx.selected = m_selected;
+    ctx.playing  = m_playMode;
+    for (const EditorPanelDesc& panel : m_registry.panels())
     {
-        if (ParticleEmitter* em = selectedEmitter())
-        {
-            m_particlePanel.draw(*em, &m_showParticlePanel);
-            uint32_t burst = 0;
-            if (m_particlePanel.consumeBurstRequest(burst))
-                em->emitBurst(burst);
-            if (const auto* xf = world().get<TransformComponent>(m_selected))
-                em->setTransform(xf->position, xf->rotation);
-            if (ParticleEmitterComponent* pe = world().get<ParticleEmitterComponent>(m_selected))
-            {
-                const bool ribbon = em->desc().renderMode == ParticleEmitterDesc::RenderMode::Ribbon;
-                AssetRef<Material> want  = internParticleSpriteMaterial(assets(), ribbon);
-                AssetRef<Material> other = internParticleSpriteMaterial(assets(), !ribbon);
-                if (want && (pe->matAssetID == NULL_ASSET || (other && pe->matAssetID == other->id)))
-                    setParticleMaterial(world(), pins(), assets(), m_selected, want->id);
-            }
-        }
-        else
-        {
-            if (ImGui::Begin("Particle System", &m_showParticlePanel))
-            {
-                ImGui::TextWrapped(
-                    "Select a particle emitter in the scene (place with Create menu or key 3 then P), "
-                    "drag the RGB arrows to move it, or create one below.");
-                if (ImGui::Button(ICON_FA_BOLT "  Create Emitter at Cursor") && !netClientLocked())
-                {
-                    m_placeArchetype     = "core:particle_emitter";
-                    m_queuePlaceAtCursor = true;
-                }
-                ImGui::Separator();
-                ImGui::Text("Place type: %s", m_placeArchetype.c_str());
-            }
-            ImGui::End();
-        }
+        if (panel.draw)
+            panel.draw(ctx, panel.user);
     }
-
-    if (m_showAnimPanel)
-    {
-        if (AnimGraphComponent* ag = selectedAnimGraph())
-            m_animPanel.draw(*ag, assets(), &m_showAnimPanel);
-        else
-        {
-            if (ImGui::Begin("Animation", &m_showAnimPanel))
-            {
-                ImGui::TextWrapped("Select a skinned glTF (File → Load Model) to preview clips and edit *.anim.json.");
-                const ModelComponent* mc = m_selected.valid() ? world().get<ModelComponent>(m_selected) : nullptr;
-                const AssetRef<Model> model = mc ? assets().getAs<Model>(mc->modelAssetID) : AssetRef<Model>{};
-                if (model && model->skeleton())
-                {
-                    if (ImGui::Button(ICON_FA_PLAY "  Attach animation graph"))
-                        ensureAnimGraphOnSelected();
-                }
-                else if (model)
-                    ImGui::TextDisabled("Selected model has no skeleton.");
-            }
-            ImGui::End();
-        }
-    }
-
-    if (m_showHsmPanel)
-        m_hsmPanel.draw(assets(), &m_showHsmPanel);
-    if (ImGui::IsKeyPressed(ImGuiKey_F9, false) && !ImGui::GetIO().WantTextInput)
-        m_showDialoguePanel = !m_showDialoguePanel;
-    if (m_showDialoguePanel)
-        m_dialoguePanel.draw(&m_showDialoguePanel);
-
-    m_audioPanel.draw(audio(), assets(), &m_showAudioPanel);
 
     if (ImGui::Begin("Scene"))
     {

@@ -39,6 +39,7 @@
 #include "Ui/RmlUiHost.h"
 #include "Editor/TranslateGizmo.h"
 #include "EditorCore/UndoStack.h"
+#include "EditorCore/EditorRegistry.h"
 #include "EditorUi/ParticleEditorPanel.h"
 #include "EditorUi/AnimEditorPanel.h"
 #include "EditorUi/HsmEditorPanel.h"
@@ -122,6 +123,11 @@ private:
     void frameCameraOnTerrain();
     void handleEditorCommands(float dt);
     void drawEditorUi();
+    static void drawEngineParticlePanel(EditorContext& ctx, void* user);
+    static void drawEngineAnimPanel(EditorContext& ctx, void* user);
+    static void drawEngineHsmPanel(EditorContext& ctx, void* user);
+    static void drawEngineDialoguePanel(EditorContext& ctx, void* user);
+    static void drawEngineAudioPanel(EditorContext& ctx, void* user);
     void drawStatusBar();
     void applySceneMode(SceneMode mode);
     void newScene3D();
@@ -451,6 +457,7 @@ private:
 
     EditorImGui          m_imgui;
     RmlUiHost            m_rml;
+    EditorRegistry       m_registry;
     ParticleEditorPanel  m_particlePanel;
     AnimEditorPanel      m_animPanel;
     HsmEditorPanel       m_hsmPanel;
