@@ -24,7 +24,8 @@ namespace Dark
     };
 
     // A live heap may still be bound by a command list in flight: it goes to retire->deferRelease.
-    // With no retire, a live heap is left alone and the call fails. Then heap and gpu are empty.
+    // With no retire, a live heap is left alone and the call fails. heap and gpu are cleared only
+    // when the call returns true.
     bool retirePackedHeap(PackedSrvHeap& heap, Renderer* retire);
 
     // Replaces out.heap through retirePackedHeap, then packs src into a new shader-visible heap.
