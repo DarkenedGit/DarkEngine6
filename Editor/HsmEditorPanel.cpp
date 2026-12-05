@@ -1,5 +1,5 @@
 #include "Editor/HsmEditorPanel.h"
-#include "Editor/EditorFileDialog.h"
+#include "EditorUi/EditorFileDialog.h"
 #include "Editor/EditorImGui.h"
 #include "AI/HsmGraphJson.h"
 #include "Editor/HsmStatechart.h"

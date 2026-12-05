@@ -13,7 +13,7 @@
 #include "Water/WaterStream.h"
 #include "Scene/SceneSpawn.h"
 #include "Gameplay/PowerComponents.h"
-#include "Editor/EditorFileDialog.h"
+#include "EditorUi/EditorFileDialog.h"
 #include "ECS/Components.h"
 #include "Network/Replication.h"
 #include "Core/ContentRoots.h"

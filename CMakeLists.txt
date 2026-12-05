@@ -369,6 +369,7 @@ add_library(DarkEditor STATIC ${DE_EDITORUI_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_EDITORUI_SOURCES})
 de_engine_target_common(DarkEditor)
 target_link_libraries(DarkEditor PUBLIC DarkEditorCore imgui_editor)
+target_link_libraries(DarkEditor PRIVATE comdlg32)
 set_target_properties(DarkEditor PROPERTIES FOLDER "Engine")
 
 # --- Editor executable -------------------------------------------------------------

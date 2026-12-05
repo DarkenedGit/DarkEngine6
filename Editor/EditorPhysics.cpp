@@ -16,7 +16,7 @@
 #include "Scene/EntityMaster.h"
 #include "Scene/SceneTypes.h"
 #include "Core/ContentRoots.h"
-#include "Editor/EditorFileDialog.h"
+#include "EditorUi/EditorFileDialog.h"
 
 #include "Ui/ImGuiWidgets.h"
 

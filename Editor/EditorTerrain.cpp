@@ -5,7 +5,7 @@
 
 #include "Assets/Image.h"
 #include "Core/Log.h"
-#include "Editor/EditorFileDialog.h"
+#include "EditorUi/EditorFileDialog.h"
 #include "Editor/EditorInternals.h"
 #include "Math/MathHelper.h"
 #include "Scene/SceneFile.h"
