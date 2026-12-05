@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds and runs the unit tests that compile on Linux: Collision, Math, Box3D, Physics, and the
-# Play/Character code that only needs those. g++ 12 or newer, gtest and pthreads. No CMake needed.
+# Play/Character code that only needs those. g++ 13 or newer (libstdc++ std::format), gtest and pthreads. No CMake needed.
 #
 #   scripts/linux-tests/run.sh [--no-sanitize] [gtest args...]
 #
@@ -11,12 +11,35 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT"
 OUT="${DE_LINUX_TESTS_OUT:-$ROOT/linux-tests-out}"
 SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
 if [[ "${1:-}" == "--no-sanitize" ]]; then SAN=""; shift; fi
+
+cxx_major="$(g++ -dumpfullversion -dumpversion 2>/dev/null | cut -d. -f1)"
+if [[ -z "$cxx_major" || "$cxx_major" -lt 13 ]]; then
+    echo "scripts/linux-tests/run.sh needs g++ 13 or newer (libstdc++ std::format). Found: $(g++ --version 2>/dev/null | head -1 || echo none)" >&2
+    exit 1
+fi
+
 mkdir -p "$OUT/box3d"
 B3="$ROOT/third_party/box3d"
 JOBS="$(nproc 2>/dev/null || echo 4)"
+
+require_glob()
+{
+    # usage: require_glob destvar pattern ; expands pattern under ROOT, fails if it matches nothing
+    local -n _out="$1"
+    local pattern="$2"
+    shopt -s nullglob
+    local matches=($pattern)
+    shopt -u nullglob
+    if [[ ${#matches[@]} -eq 0 ]]; then
+        echo "scripts/linux-tests/run.sh: no files matched $pattern (in $ROOT)" >&2
+        exit 1
+    fi
+    _out=("${matches[@]}")
+}
 
 compile_list()
 {
@@ -30,8 +53,9 @@ compile_list()
 
 # --- Box3D (C17, no sanitizers: its SSE loads trip UBSan alignment checks), rebuilt only when a
 # source is newer than its object.
+require_glob B3_SRC "$B3/src/*.c"
 : > "$OUT/b3.cmds"
-for src in "$B3"/src/*.c; do
+for src in "${B3_SRC[@]}"; do
     obj="$OUT/box3d/$(basename "$src" .c).o"
     if [[ ! -f "$obj" || "$src" -nt "$obj" ]]; then
         printf "gcc -std=c17 -O1 -g -msse2 -I%s/include -I%s/src -c %s -o %s\n" "$B3" "$B3" "$src" "$obj" >> "$OUT/b3.cmds"
@@ -41,10 +65,12 @@ compile_list "$OUT/b3.cmds"
 rm -f "$OUT/libbox3d.a"
 ar rcs "$OUT/libbox3d.a" "$OUT"/box3d/*.o
 
-SRC=( Math/*.cpp Collision/StaticCollision.cpp Collision/SweptCollision.cpp Collision/CapsuleCollision.cpp
+require_glob MATH_SRC "Math/*.cpp"
+require_glob PHYS_SRC "Physics/*.cpp"
+SRC=( "${MATH_SRC[@]}" Collision/StaticCollision.cpp Collision/SweptCollision.cpp Collision/CapsuleCollision.cpp
       Render/Frustum3f.cpp ECS/World.cpp Core/ContentRoots.cpp Terrain/HeightMap.cpp
       Character/PlayerMotor.cpp Play/PlayBody.cpp Play/ReplicatedProps.cpp )
-for f in Physics/*.cpp; do
+for f in "${PHYS_SRC[@]}"; do
     [[ "$f" == *Foliage* ]] || SRC+=("$f")
 done
 SRC+=( scripts/linux-tests/LogStub.cpp scripts/linux-tests/Stubs.cpp )

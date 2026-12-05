@@ -5,7 +5,7 @@ unit tests that compile without d3d12, Windows APIs, or Model/glTF loading.
 
     scripts/linux-tests/run.sh [--no-sanitize] [gtest args...]
 
-Needs g++ 12 or newer, gtest, and pthreads. Output goes to `$DE_LINUX_TESTS_OUT`
+Needs g++ 13 or newer (libstdc++ `std::format`), gtest, and pthreads. The script `cd`s to the repo root, so it can be started from any working directory. Output goes to `$DE_LINUX_TESTS_OUT`
 (default: `<repo>/linux-tests-out`, gitignored). Test files that are not in the tree are skipped,
 so the source list can name files from branches that have not landed yet.
 
