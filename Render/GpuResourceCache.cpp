@@ -16,6 +16,8 @@ namespace Dark
 
     namespace
     {
+        // Writes a shader-visible heap. Callers drain first when the heap may be bound by submitted work;
+        // ensureMaterial writes a heap that pack() has just created.
         void copyAlbedoSlot(ID3D12Device* device, GpuMaterial& gpu, const Texture2D& tex, bool raw)
         {
             if (!device || !gpu.isValid())
@@ -540,6 +542,20 @@ namespace Dark
         if (!m_renderer || !m_renderer->device())
             return;
         ID3D12Device* device = m_renderer->device();
+
+        // Interned material heaps are shader-visible and may be bound by submitted work: a CPU write
+        // into one is undefined until that work has finished. Drain once, then patch them all.
+        bool anyLive = false;
+        for (const auto& kv : m_materials)
+            anyLive = anyLive || (kv.second.gpu && kv.second.gpu->isValid());
+        if (!anyLive)
+            return;
+        if (!m_renderer->waitForGpu())
+        {
+            // Leave the old descriptor in place. m_albedoSamplingRaw is already set, so later packs get the new mode.
+            DE_LOG_ERROR(LogCategory::Render, "GpuResourceCache::setAlbedoSamplingRaw: GPU drain failed; live heaps keep the previous albedo SRV");
+            return;
+        }
         for (auto& kv : m_materials)
         {
             MatEntry& entry = kv.second;

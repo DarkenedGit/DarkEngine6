@@ -157,7 +157,7 @@ void EditorApp::drawEditorUi()
                 renderer().debugState().legacyUnormAlbedo = !legacyAlbedo;
                 renderer().gpuResources().setAlbedoSamplingRaw(renderer().debugState().legacyUnormAlbedo);
                 if (m_haveTerrain && m_terrainMaterial.isValid())
-                    m_terrainMaterial.setLayerSamplingRaw(renderer().device(), renderer().debugState().legacyUnormAlbedo);
+                    m_terrainMaterial.setLayerSamplingRaw(renderer(), renderer().debugState().legacyUnormAlbedo);
             }
             {
                 bool albedoLinear = renderer().debugState().showAlbedoLinear;

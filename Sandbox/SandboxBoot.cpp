@@ -976,7 +976,7 @@ bool SandboxApp::advanceBootSlice()
                 return false;
             }
         }
-        m_frame.terrainMaterial().setLayerSamplingRaw(renderer().device(), renderer().debugState().legacyUnormAlbedo);
+        m_frame.terrainMaterial().setLayerSamplingRaw(renderer(), renderer().debugState().legacyUnormAlbedo);
         m_bootSlice = BootSlice::PrimeStream;
         return true;
     }

@@ -205,6 +205,7 @@ namespace Dark
         m_heap.srvCount   = TerrainPipeline::kSrvCount;
         m_cache           = &cache;
         m_cache->registerPackedHeap(&m_heap);
+        // The heap was just packed; it has not been submitted, so the copy is safe without a drain.
         if (m_layerSamplingRaw)
             copyLayerSampling(device);
         DE_LOG_INFO(LogCategory::Render, "TerrainMaterial: 14-slot heap ready (bindLayout=1)");
@@ -371,6 +372,8 @@ namespace Dark
         return packSrvHeap(renderer);
     }
 
+    // Writes a shader-visible heap. setLayerSamplingRaw drains first when the heap may be bound
+    // by submitted work; packSrvHeap writes a heap it has just created.
     void TerrainMaterial::copyLayerSampling(ID3D12Device* device)
     {
         if (!device || !m_heap.heap)
@@ -391,9 +394,18 @@ namespace Dark
         }
     }
 
-    void TerrainMaterial::setLayerSamplingRaw(ID3D12Device* device, bool raw)
+    void TerrainMaterial::setLayerSamplingRaw(Renderer& renderer, bool raw)
     {
         m_layerSamplingRaw = raw;
+        ID3D12Device* device = renderer.device();
+        if (!device || !m_heap.heap)
+            return;
+        if (!renderer.waitForGpu())
+        {
+            // Leave the old descriptors in place. m_layerSamplingRaw is already set, so a later pack gets the new mode.
+            DE_LOG_ERROR(LogCategory::Render, "TerrainMaterial::setLayerSamplingRaw: GPU drain failed; live heap keeps the previous albedo SRVs");
+            return;
+        }
         copyLayerSampling(device);
     }
 

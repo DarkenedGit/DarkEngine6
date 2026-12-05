@@ -1405,7 +1405,7 @@ void SandboxHud::drawDevTools()
         {
             app().renderer().gpuResources().setAlbedoSamplingRaw(dbg.legacyUnormAlbedo);
             if (app().m_frame.terrainMaterial().isValid())
-                app().m_frame.terrainMaterial().setLayerSamplingRaw(app().renderer().device(), dbg.legacyUnormAlbedo);
+                app().m_frame.terrainMaterial().setLayerSamplingRaw(app().renderer(), dbg.legacyUnormAlbedo);
             DE_LOG_INFO("Sandbox: legacy UNORM albedo = {}", dbg.legacyUnormAlbedo);
         }
         {

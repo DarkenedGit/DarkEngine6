@@ -82,6 +82,8 @@ namespace Dark
 
         // Pack GpuMaterial albedo from cpuHandleRaw (true) vs cpuHandle (false, _SRGB).
         // Iterates interned materials only — not terrain splat / other packed heaps.
+        // Those heaps are shader-visible and may be bound by submitted work, so the patch runs
+        // after Renderer::waitForGpu. Boot, load, and the debug toggle: it stalls the frame.
         void setAlbedoSamplingRaw(bool raw);
 
         // Drop entries whose CPU asset is gone. A live renderer keeps the GPU objects until
