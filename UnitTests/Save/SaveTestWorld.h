@@ -3,12 +3,38 @@
 #include "ECS/World.h"
 #include "Save/PersistentId.h"
 #include "Save/SaveJson.h"
+#include "Save/SavePaths.h"
 #include "Save/SaveSystem.h"
 #include "Save/SaveTypes.h"
 
 #include "third_party/nlohmann/json.hpp"
 
+#include <filesystem>
 #include <string>
+
+// Points saves at an empty scratch folder for one test, then back at the suite's folder.
+struct ScratchSavesDir
+{
+    std::filesystem::path dir;
+    std::filesystem::path previous;
+
+    explicit ScratchSavesDir(const char* name)
+    {
+        std::error_code ec;
+        previous = Dark::Save::savesDirectory();
+        dir      = std::filesystem::temp_directory_path(ec) / name;
+        std::filesystem::remove_all(dir, ec);
+        Dark::Save::setSavesDirectoryOverride(dir);
+    }
+    ~ScratchSavesDir()
+    {
+        Dark::Save::setSavesDirectoryOverride(previous);
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+    ScratchSavesDir(const ScratchSavesDir&)            = delete;
+    ScratchSavesDir& operator=(const ScratchSavesDir&) = delete;
+};
 
 inline void armSave(Dark::Save::SaveSystem& save, const Dark::Save::SaveHost& host)
 {

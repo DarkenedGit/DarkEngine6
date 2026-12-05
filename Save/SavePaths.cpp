@@ -72,6 +72,32 @@ namespace Dark::Save
             }
         }
 
+        bool holdsSaves(const std::filesystem::path& dir)
+        {
+            std::error_code ec;
+            if (!std::filesystem::is_directory(dir, ec))
+                return false;
+            for (std::filesystem::directory_iterator it(dir, ec); !ec && it != std::filesystem::directory_iterator(); it.increment(ec))
+            {
+                std::error_code itemEc;
+                if (it->is_regular_file(itemEc) && validSaveFileName(it->path().filename().string()))
+                    return true;
+            }
+            return false;
+        }
+
+        bool fileExists(const std::filesystem::path& path)
+        {
+            std::error_code ec;
+            return std::filesystem::is_regular_file(path, ec);
+        }
+
+        std::filesystem::path& overrideDirectory()
+        {
+            static std::filesystem::path dir;
+            return dir;
+        }
+
         std::filesystem::path& chosenDirectory()
         {
             static std::filesystem::path dir;
@@ -80,33 +106,54 @@ namespace Dark::Save
                 return dir;
 
             const auto exe = executableDirectory();
-            if (!exe.empty() && probeDirectory(exe / "Saves"))
+            dir            = pickSavesDirectory(exe, localAppDataSaves());
+            if (dir.empty())
             {
-                dir = exe / "Saves";
+                DE_LOG_ERROR("Save: no writable Saves directory");
+                dir = exe.empty() ? std::filesystem::path{} : exe / "Saves";
             }
             else
             {
-                const auto fallback = localAppDataSaves();
-                if (!fallback.empty() && probeDirectory(fallback))
-                {
-                    DE_LOG_WARN("Save: using {}", fallback.string());
-                    dir = fallback;
-                }
-                else
-                {
-                    DE_LOG_ERROR("Save: no writable Saves directory");
-                    dir = exe.empty() ? std::filesystem::path{} : exe / "Saves";
-                }
-            }
-            if (!dir.empty())
+                const std::u8string u8 = dir.generic_u8string();
+                DE_LOG_INFO("Save: using {}", std::string(reinterpret_cast<const char*>(u8.data()), u8.size()));
                 deleteStaleTempsIn(dir);
+            }
             ready = true;
             return dir;
         }
     } // namespace
 
+    std::filesystem::path pickSavesDirectory(const std::filesystem::path& exeDir, const std::filesystem::path& profileSaves)
+    {
+        const std::filesystem::path exeSaves = exeDir.empty() ? std::filesystem::path{} : exeDir / "Saves";
+        if (!exeDir.empty() && fileExists(exeDir / "portable.txt") && probeDirectory(exeSaves))
+            return exeSaves;
+        if (!exeDir.empty() && holdsSaves(exeSaves) && probeDirectory(exeSaves))
+        {
+            DE_LOG_WARN("Save: saves found next to the executable; keeping them there (add portable.txt to make this explicit)");
+            return exeSaves;
+        }
+        if (!profileSaves.empty() && probeDirectory(profileSaves))
+            return profileSaves;
+        if (!exeDir.empty() && probeDirectory(exeSaves))
+            return exeSaves;
+        return {};
+    }
+
+    void setSavesDirectoryOverride(const std::filesystem::path& dir)
+    {
+        overrideDirectory() = dir;
+        if (!dir.empty())
+        {
+            std::error_code ec;
+            std::filesystem::create_directories(dir, ec);
+        }
+    }
+
     std::filesystem::path savesDirectory()
     {
+        if (!overrideDirectory().empty())
+            return overrideDirectory();
         return chosenDirectory();
     }
 

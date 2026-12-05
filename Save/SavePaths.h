@@ -10,6 +10,14 @@
 namespace Dark::Save
 {
     std::filesystem::path savesDirectory();
+    // Where saves go for an install at exeDir. <exeDir>/portable.txt opts in to <exeDir>/Saves.
+    // An <exeDir>/Saves that already holds saves stays in use so they remain visible. Otherwise
+    // profileSaves (%LOCALAPPDATA%/DarkEngine6/Saves), or <exeDir>/Saves when that is empty or not
+    // writable. Creates the chosen folder; empty when none is writable.
+    std::filesystem::path pickSavesDirectory(const std::filesystem::path& exeDir, const std::filesystem::path& profileSaves);
+    // Tests point every save call at a scratch folder so they never touch the player's saves.
+    // Empty restores the normal choice.
+    void setSavesDirectoryOverride(const std::filesystem::path& dir);
     bool                  validSaveFileName(std::string_view name);
     SaveResult            makeSaveName(SaveKind kind, std::string& outName);
 
