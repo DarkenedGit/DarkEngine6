@@ -69,7 +69,7 @@ Not retagged. Not open questions.
 
 `EditorApp` members stay **EA**. The leaf editor files below do not include those headers.
 
-ImGui outside `Editor/`, `Ui/`, `Sandbox/`, and `VisualDebugger/` is still only `Media/MovieHud.h`, `Play/DialogueHud.h`, `Play/LootHud.h`, `Play/MotiveHud.h`, and `Play/CombatHud.h`. No new engine HUD header includes `<imgui.h>`.
+ImGui outside `Editor/`, `EditorUi/`, `Ui/`, `Sandbox/`, and `VisualDebugger/` is still only `Media/MovieHud.h`, `Play/DialogueHud.h`, `Play/LootHud.h`, `Play/MotiveHud.h`, and `Play/CombatHud.h`. No new engine HUD header includes `<imgui.h>`.
 
 ## Editor/
 
@@ -87,7 +87,7 @@ ImGui outside `Editor/`, `Ui/`, `Sandbox/`, and `VisualDebugger/` is still only 
 | `Editor/ParticleEditorPanel*` | EC | `ParticleEditorPanel.cpp`, `ParticleEditorPanel.h` |
 | `Editor/*` | EA | `EditorApp.cpp`, `EditorApp.h`, `EditorAppInit.cpp`, `EditorAssetBrowser.cpp`, `EditorInternals.cpp`, `EditorInternals.h`, `EditorModel.cpp`, `EditorNet.cpp`, `EditorObject.h`, `EditorPhysics.cpp`, `EditorPlay.cpp`, `EditorRender.cpp`, `EditorRender3D.cpp`, `EditorSave.cpp`, `EditorScene.cpp`, `EditorSceneFile.cpp`, `EditorSpawn.cpp`, `EditorTerrain.cpp`, `EditorTrails.cpp`, `EditorUi.cpp`, `main.cpp` |
 
-`EditorCore/*` is **EC** (no ImGui). `EditorUi/*` is **EA** (ImGui panels; this cpp does not include imgui).
+`EditorCore/*` is **EC** (no ImGui). `EditorUi/*` is **EA** (ImGui panels; `EditorUi/EditorImGui.cpp` includes imgui.h and `EditorUi/EditorUi.cpp` does not).
 
 ## Ui/
 
