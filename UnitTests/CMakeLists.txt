@@ -41,8 +41,10 @@ add_executable(UnitTests ${DE_UNITTEST_SOURCES})
 
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_UNITTEST_SOURCES})
 
+# Registry and undo tests call DarkEditorCore. Do not link DarkEditor or imgui_editor.
 target_link_libraries(UnitTests
     PRIVATE
+        DarkEditorCore
         DarkEngine
         SandboxGame
         GTest::gtest_main
