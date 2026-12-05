@@ -74,7 +74,68 @@ TEST(SaveRing, FileHoldsExactlyTheHashedPayloadBytes)
     ASSERT_EQ(save.capturePayload(world, json), Save::SaveResult::Ok);
     nlohmann::ordered_json root;
     ASSERT_TRUE(parseSave(json, root));
-    const std::string compact = root["payload"].dump();
-    EXPECT_NE(json.find("\n  \"payload\": " + compact + ",\n"), std::string::npos);
+    std::string_view raw;
+    ASSERT_TRUE(Save::rootPayloadBytes(json, raw));
+    EXPECT_NE(raw.find('\n'), std::string_view::npos);
+    const std::string expect = Save::toHex16(Save::fnv1a64(raw.data(), raw.size()));
+    const auto*       hex    = root["integrity"]["payload"].get_ptr<const std::string*>();
+    ASSERT_NE(hex, nullptr);
+    EXPECT_EQ(*hex, expect);
+    EXPECT_EQ(root["integrity"]["bytes"].get<uint64_t>(), static_cast<uint64_t>(raw.size()));
     EXPECT_EQ(save.applyPayloadText(world, json), Save::SaveResult::Ok);
+    EXPECT_NEAR(world.get<TransformComponent>(e)->position.x, 1.25f, 1.0e-5f);
+}
+
+TEST(SaveRing, PrettyPrintedSaveRoundTrips)
+{
+    World  world;
+    Entity e = world.createEntity();
+    TransformComponent xf{};
+    xf.position = Math::Vector3f{ 4.0f, 5.0f, 6.0f };
+    world.emplace<TransformComponent>(e, xf);
+    stampProceduralId(world, e, "unit/pretty", "box");
+    Save::SaveSystem save;
+    armSave(save, testHost());
+    std::string json;
+    ASSERT_EQ(save.capturePayload(world, json), Save::SaveResult::Ok);
+    EXPECT_NE(json.find("\n  \"payload\": {\n"), std::string::npos);
+    EXPECT_EQ(json.find("\n  \"payload\": {"), json.rfind("\n  \"payload\": {"));
+    world.get<TransformComponent>(e)->position.x = 0.0f;
+    EXPECT_EQ(save.applyPayloadText(world, json), Save::SaveResult::Ok);
+    EXPECT_NEAR(world.get<TransformComponent>(e)->position.x, 4.0f, 1.0e-5f);
+}
+
+TEST(SaveRing, OldPrettyAndCompactPayloadHashesStillLoad)
+{
+    World  world;
+    Entity e = world.createEntity();
+    TransformComponent xf{};
+    xf.position = Math::Vector3f{ 2.5f, 0.0f, -1.0f };
+    world.emplace<TransformComponent>(e, xf);
+    stampProceduralId(world, e, "unit/oldhash", "box");
+    Save::SaveSystem save;
+    armSave(save, testHost());
+    std::string json;
+    ASSERT_EQ(save.capturePayload(world, json), Save::SaveResult::Ok);
+    nlohmann::ordered_json root;
+    ASSERT_TRUE(parseSave(json, root));
+    const std::string compact = root["payload"].dump();
+    const uint64_t    hash    = Save::fnv1a64(compact.data(), compact.size());
+    root["integrity"]["payload"] = Save::toHex16(hash);
+    root["integrity"]["bytes"]   = static_cast<uint64_t>(compact.size());
+
+    const std::string prettyOld = root.dump(2);
+    world.get<TransformComponent>(e)->position.x = 0.0f;
+    EXPECT_EQ(save.applyPayloadText(world, prettyOld), Save::SaveResult::Ok);
+    EXPECT_NEAR(world.get<TransformComponent>(e)->position.x, 2.5f, 1.0e-5f);
+
+    root["payload"] = nullptr;
+    std::string compactDoc = root.dump(2);
+    const std::string slot = "\n  \"payload\": null";
+    const size_t      at   = compactDoc.find(slot);
+    ASSERT_NE(at, std::string::npos);
+    compactDoc.replace(at, slot.size(), std::string("\n  \"payload\": ") + compact);
+    world.get<TransformComponent>(e)->position.x = 0.0f;
+    EXPECT_EQ(save.applyPayloadText(world, compactDoc), Save::SaveResult::Ok);
+    EXPECT_NEAR(world.get<TransformComponent>(e)->position.x, 2.5f, 1.0e-5f);
 }

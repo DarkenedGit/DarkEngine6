@@ -23,10 +23,9 @@ TEST(SaveFileGolden, PayloadChecksumRoundTrips)
 
     nlohmann::ordered_json root;
     ASSERT_TRUE(parseSave(json, root));
-    const auto payload = root.find("payload");
-    ASSERT_NE(payload, root.end());
-    const std::string compact = payload->dump();
-    const uint64_t hash = Save::fnv1a64(compact.data(), compact.size());
+    std::string_view raw;
+    ASSERT_TRUE(Save::rootPayloadBytes(json, raw));
+    const uint64_t hash = Save::fnv1a64(raw.data(), raw.size());
     const auto integrity = root.find("integrity");
     ASSERT_NE(integrity, root.end());
     const auto* hex = integrity->find("payload")->get_ptr<const std::string*>();

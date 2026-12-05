@@ -70,6 +70,10 @@ namespace Dark::Save
 
     bool parseDocument(std::string_view text, nlohmann::ordered_json& out, SaveResult& error);
 
+    // The root-level "payload" value in a save document, including its braces, exactly as written.
+    // False if that value is missing or is not an object.
+    bool rootPayloadBytes(std::string_view document, std::string_view& out);
+
     // Finite double, or an integer JSON number. False leaves `out` unchanged.
     bool readJsonNumber(const nlohmann::ordered_json& node, double& out);
 

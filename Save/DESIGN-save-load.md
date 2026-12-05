@@ -318,7 +318,7 @@ struct SaveHost
 | `thumbnail` | `null` until a later sidecar exists |
 | `counts` | `{ "entities", "components" }` for the UI and a sanity check |
 | `payload` | The progress document below |
-| `integrity` | Last. `{ "algo": "fnv1a64", "payload": "<16 hex>", "bytes" }` over the compact `ordered_json` dump of `payload`. The file stores `payload` as exactly those compact bytes (one line) inside the indented envelope, so a save serializes it once. |
+| `integrity` | Last. `{ "algo": "fnv1a64", "payload": "<16 hex>", "bytes" }` over the exact `payload` value bytes in the file (the pretty-printed object). The document is dumped once; the hash is taken from that span. A hash that matches a compact dump of the parsed payload is also accepted, so older files load. |
 
 A scene `hash` mismatch logs and continues: the level was edited after the save, and ids still line up for objects that were not reordered. A `path` or `procedural` tag that is not the one the host just built is `SceneMismatch`. v1 does not unload and switch levels inside the load.
 

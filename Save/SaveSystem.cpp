@@ -332,7 +332,7 @@ namespace Dark::Save
                     if (result == SaveResult::Ok && !parseDocument(next.bytes, next.root, result))
                         next.root = nullptr;
                     else if (result == SaveResult::Ok)
-                        result = checkEnvelope(next.root, next.envelope);
+                        result = checkEnvelope(next.root, next.envelope, next.bytes);
                     next.bytes.clear();
                     next.bytes.shrink_to_fit();
                 }
@@ -492,9 +492,6 @@ namespace Dark::Save
             }
             payload["entities"] = std::move(entities);
 
-            const std::string compact = dumpJson(payload, -1);
-            const uint64_t    hash    = fnv1a64(compact.data(), compact.size());
-
             nlohmann::ordered_json root = nlohmann::ordered_json::object();
             root["format"] = "DarkEngine6.Save";
             root["schema"] = kSchema;
@@ -530,23 +527,34 @@ namespace Dark::Save
             counts["components"] = componentCount;
             counts["sanitized"]  = sanitized;
             root["counts"] = std::move(counts);
-            // Placeholder: the compact payload text that was hashed is spliced in below, so the file
-            // holds exactly the hashed bytes and the payload is serialized once.
-            root["payload"] = nullptr;
-            payload = nullptr;
+            root["payload"] = std::move(payload);
+            // Placeholders in integrity are filled from the dumped payload span so the payload is
+            // serialized once and the hash covers exactly the bytes in the file.
             nlohmann::ordered_json integrity = nlohmann::ordered_json::object();
             integrity["algo"]    = "fnv1a64";
-            integrity["payload"] = toHex16(hash);
-            integrity["bytes"]   = static_cast<uint64_t>(compact.size());
+            integrity["payload"] = "0000000000000000";
+            integrity["bytes"]   = static_cast<uint64_t>(0);
             root["integrity"] = std::move(integrity);
 
             jsonOut = dumpJson(root, 2);
-            // Top-level keys sit at two spaces after a newline; strings cannot hold a raw newline.
-            static constexpr std::string_view kSlot = "\n  \"payload\": null";
-            const size_t at = jsonOut.find(kSlot);
-            if (at == std::string::npos)
+            std::string_view raw;
+            if (!rootPayloadBytes(jsonOut, raw))
                 return SaveResult::BadFormat;
-            jsonOut.replace(at, kSlot.size(), std::string("\n  \"payload\": ") + compact);
+            const std::string digest = toHex16(fnv1a64(raw.data(), raw.size()));
+            const size_t      integ  = jsonOut.rfind("\"integrity\"");
+            if (integ == std::string::npos)
+                return SaveResult::BadFormat;
+            const size_t hashAt = jsonOut.find("\"payload\": \"0000000000000000\"", integ);
+            if (hashAt == std::string::npos)
+                return SaveResult::BadFormat;
+            jsonOut.replace(hashAt + 12, 16, digest); // after `"payload": "`
+            const size_t bytesAt = jsonOut.find("\"bytes\": 0", integ);
+            if (bytesAt == std::string::npos)
+                return SaveResult::BadFormat;
+            const size_t after = bytesAt + 9; // after `"bytes": `
+            if (after >= jsonOut.size() || jsonOut[after] != '0' || (after + 1 < jsonOut.size() && jsonOut[after + 1] >= '0' && jsonOut[after + 1] <= '9'))
+                return SaveResult::BadFormat;
+            jsonOut.replace(after, 1, std::to_string(raw.size()));
             return SaveResult::Ok;
         }
 
@@ -575,7 +583,7 @@ namespace Dark::Save
         }
 
         // Runs on the worker for queued loads: reads only root and ctx.
-        static SaveResult checkEnvelope(nlohmann::ordered_json& root, const EnvelopeContext& ctx)
+        static SaveResult checkEnvelope(nlohmann::ordered_json& root, const EnvelopeContext& ctx, std::string_view sourceText)
         {
             const auto* format = findChild(root, "format");
             const auto* formatText = format ? format->get_ptr<const std::string*>() : nullptr;
@@ -634,7 +642,6 @@ namespace Dark::Save
             const auto* payload = findChild(root, "payload");
             if (!payload || !payload->is_object())
                 return SaveResult::BadFormat;
-            const std::string compact = dumpJson(*payload, -1);
             const auto* integrity = findChild(root, "integrity");
             if (!integrity || !integrity->is_object())
                 return SaveResult::BadFormat;
@@ -650,10 +657,18 @@ namespace Dark::Save
                 || byteCount > static_cast<double>(kMaxFileBytes))
                 return SaveResult::ChecksumMismatch;
             const uint64_t declaredBytes = static_cast<uint64_t>(byteCount);
-            const uint64_t actual = fnv1a64(compact.data(), compact.size());
-            if (declaredBytes != compact.size() || expect != toHex16(actual))
-                return SaveResult::ChecksumMismatch;
-            return SaveResult::Ok;
+            auto matches = [&](std::string_view span) {
+                return declaredBytes == span.size() && expect == toHex16(fnv1a64(span.data(), span.size()));
+            };
+            // New files hash the exact payload bytes in the document. Older files hashed a compact
+            // re-dump of the parsed object (pretty-printed whole files, and compact one-line payloads).
+            std::string_view raw;
+            if (rootPayloadBytes(sourceText, raw) && matches(raw))
+                return SaveResult::Ok;
+            const std::string compact = dumpJson(*payload, -1);
+            if (matches(compact))
+                return SaveResult::Ok;
+            return SaveResult::ChecksumMismatch;
         }
 
         // Any failed respawn or rejected component fails the load, so applyText rolls back to its
@@ -844,7 +859,7 @@ namespace Dark::Save
             SaveResult             error = SaveResult::Ok;
             if (!parseDocument(text, root, error))
                 return error;
-            const SaveResult envelope = checkEnvelope(root, envelopeContext());
+            const SaveResult envelope = checkEnvelope(root, envelopeContext(), text);
             if (envelope != SaveResult::Ok)
                 return envelope;
             return applyChecked(world, root, rollback);
