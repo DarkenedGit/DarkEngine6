@@ -4,7 +4,7 @@ Editor/EditorTypeIcon.h,EC,Leaf icon helper. Includes imgui and Ui/Icons.h.
 Editor/LocalLightAuthoring.h,EC,Leaf header-only light authoring. Used by unit tests and EditorSpawn.
 Editor/AudioPreview*,EC,Leaf audio preview listing and panel.
 EditorCore/*,EC,No-ImGui editor core library.
-EditorUi/*,EA,ImGui panel library. EditorUi/EditorImGui.cpp includes imgui.h. EditorUi/EditorUi.cpp does not.
+EditorUi/*,EA,ImGui panel library. EditorUi/EditorImGui.cpp, AnimEditorPanel.cpp, HsmEditorPanel.h/.cpp, HsmStatechart.h, DialogueChart.h, DialogueEditorPanel.h/.cpp, AudioPreviewPanel.cpp, and ParticleEditorPanel.cpp include imgui.h. EditorUi/EditorUi.cpp does not.
 Editor/*,EA,EditorApp member translation units and main. Stay in Editor until a later split.
 Ui/*,E,ImGui and RmlUi host helpers shared by the host exes. Not compiled into an editor core library.
 Game/*,CR,Crisper echo camouflage and vision modes including CamouflageCopyRect.

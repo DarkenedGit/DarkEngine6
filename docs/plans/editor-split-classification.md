@@ -87,7 +87,7 @@ ImGui outside `Editor/`, `EditorUi/`, `Ui/`, `Sandbox/`, and `VisualDebugger/` i
 | `EditorUi/ParticleEditorPanel.*` | EA | `ParticleEditorPanel.cpp`, `ParticleEditorPanel.h` |
 | `Editor/*` | EA | `EditorApp.cpp`, `EditorApp.h`, `EditorAppInit.cpp`, `EditorAssetBrowser.cpp`, `EditorInternals.cpp`, `EditorInternals.h`, `EditorModel.cpp`, `EditorNet.cpp`, `EditorObject.h`, `EditorPhysics.cpp`, `EditorPlay.cpp`, `EditorRender.cpp`, `EditorRender3D.cpp`, `EditorSave.cpp`, `EditorScene.cpp`, `EditorSceneFile.cpp`, `EditorSpawn.cpp`, `EditorTerrain.cpp`, `EditorTrails.cpp`, `EditorUi.cpp`, `main.cpp` |
 
-`EditorCore/*` is **EC** (no ImGui). `EditorUi/*` is **EA** (ImGui panels; `EditorUi/EditorImGui.cpp` includes imgui.h and `EditorUi/EditorUi.cpp` does not).
+`EditorCore/*` is **EC** (no ImGui). `EditorUi/*` is **EA** (ImGui panels). `EditorUi/EditorImGui.cpp`, `AnimEditorPanel.cpp`, `HsmEditorPanel.h`, `HsmEditorPanel.cpp`, `HsmStatechart.h`, `DialogueChart.h`, `DialogueEditorPanel.h`, `DialogueEditorPanel.cpp`, `AudioPreviewPanel.cpp`, and `ParticleEditorPanel.cpp` include `imgui.h`. `EditorUi/EditorUi.cpp` does not.
 
 ## Ui/
 
