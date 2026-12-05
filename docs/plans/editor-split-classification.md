@@ -82,7 +82,7 @@ ImGui outside `Editor/`, `EditorUi/`, `Ui/`, `Sandbox/`, and `VisualDebugger/` i
 | `Editor/LocalLightAuthoring.h` | EC | `LocalLightAuthoring.h` |
 | `Editor/AudioPreview*` | EC | `AudioPreviewListing.h`, `AudioPreviewPanel.cpp`, `AudioPreviewPanel.h` |
 | `EditorUi/Hsm*` | EA | `HsmEditorPanel.cpp`, `HsmEditorPanel.h`, `HsmEditorPanel_More.inl`, `HsmStatechart.cpp`, `HsmStatechart.h` |
-| `Editor/Dialogue*` | EC | `DialogueChart.cpp`, `DialogueChart.h`, `DialogueEditorPanel.cpp`, `DialogueEditorPanel.h` |
+| `EditorUi/Dialogue*` | EA | `DialogueChart.cpp`, `DialogueChart.h`, `DialogueEditorPanel.cpp`, `DialogueEditorPanel.h` |
 | `EditorUi/AnimEditorPanel*` | EA | `AnimEditorPanel.cpp`, `AnimEditorPanel.h`, `AnimEditorPanel_More.inl` |
 | `EditorUi/ParticleEditorPanel.*` | EA | `ParticleEditorPanel.cpp`, `ParticleEditorPanel.h` |
 | `Editor/*` | EA | `EditorApp.cpp`, `EditorApp.h`, `EditorAppInit.cpp`, `EditorAssetBrowser.cpp`, `EditorInternals.cpp`, `EditorInternals.h`, `EditorModel.cpp`, `EditorNet.cpp`, `EditorObject.h`, `EditorPhysics.cpp`, `EditorPlay.cpp`, `EditorRender.cpp`, `EditorRender3D.cpp`, `EditorSave.cpp`, `EditorScene.cpp`, `EditorSceneFile.cpp`, `EditorSpawn.cpp`, `EditorTerrain.cpp`, `EditorTrails.cpp`, `EditorUi.cpp`, `main.cpp` |

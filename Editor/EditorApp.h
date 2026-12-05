@@ -39,7 +39,7 @@
 #include "EditorUi/ParticleEditorPanel.h"
 #include "EditorUi/AnimEditorPanel.h"
 #include "EditorUi/HsmEditorPanel.h"
-#include "Editor/DialogueEditorPanel.h"
+#include "EditorUi/DialogueEditorPanel.h"
 #include "EditorUi/AudioPreviewPanel.h"
 
 #include <string>

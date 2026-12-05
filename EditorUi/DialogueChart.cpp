@@ -1,4 +1,4 @@
-#include "Editor/DialogueChart.h"
+#include "EditorUi/DialogueChart.h"
 
 #include <algorithm>
 #include <cmath>

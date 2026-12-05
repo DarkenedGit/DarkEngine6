@@ -1,6 +1,6 @@
-#include "Editor/DialogueEditorPanel.h"
+#include "EditorUi/DialogueEditorPanel.h"
 
-#include "Editor/DialogueChart.h"
+#include "EditorUi/DialogueChart.h"
 #include "EditorUi/EditorFileDialog.h"
 #include "Play/DialogueGraphJson.h"
 #include "Scene/EntityMaster.h"
