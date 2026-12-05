@@ -44,6 +44,11 @@ Texture2D    gDepth      : register(t2);
 Texture2D    gHeightMap  : register(t6);
 SamplerState gHeightSamp : register(s0);
 
+// Mirror kMaxFogOccluders and kFogOccluderSkin in Render/LocalLightGather.h.
+// LocalLightGatherTests.FogOccluderConstantsMatchTheShader reads these two lines.
+static const int   kMaxFogOccluders = 8;
+static const float kFogOccluderSkin = 0.02f;
+
 struct GpuFogOccluder
 {
     float4 bmin;
@@ -66,7 +71,7 @@ struct GpuLocalLight
     float  occluderPad0;
     float  occluderPad1;
     float  occluderPad2;
-    GpuFogOccluder occluders[8]; // kMaxFogOccluders
+    GpuFogOccluder occluders[kMaxFogOccluders];
 };
 
 StructuredBuffer<GpuLocalLight> gLights      : register(t4);
@@ -138,7 +143,7 @@ bool FogSlab(float origin, float delta, float mn, float mx, inout float t0, inou
     return t0 <= t1;
 }
 
-// Same rule as fogBoxBlocks. A hit within 0.02 m of the light, or of the shaded point, stays clear.
+// Same rule as fogBoxBlocks. A hit within kFogOccluderSkin of the light, or of the shaded point, stays clear.
 bool FogBoxBlocks(float3 from, float3 to, float4 bmin, float4 bmax)
 {
     float3 delta = to - from;
@@ -154,14 +159,14 @@ bool FogBoxBlocks(float3 from, float3 to, float4 bmin, float4 bmax)
     if (!FogSlab(from.z, delta.z, bmin.z, bmax.z, t0, t1))
         return false;
     float entry = t0 * travel;
-    return entry > 0.02f && (travel - entry) > 0.02f;
+    return entry > kFogOccluderSkin && (travel - entry) > kFogOccluderSkin;
 }
 
 float BoxVisibility(GpuLocalLight light, float3 p)
 {
     int n = (int)light.occluderCount;
-    if (n > 8)
-        n = 8;
+    if (n > kMaxFogOccluders)
+        n = kMaxFogOccluders;
     [loop]
     for (int i = 0; i < n; ++i)
     {

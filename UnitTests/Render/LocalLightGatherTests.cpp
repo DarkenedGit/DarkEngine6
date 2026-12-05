@@ -12,6 +12,11 @@
 #include "Render/LocalShadowSystem.h"
 
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
 #include <unordered_set>
 
 using namespace Dark;
@@ -624,4 +629,37 @@ TEST(LocalLightGather, SpotKeepsTheDoorAheadOfANearSideWall)
     ASSERT_EQ(out.count, 1u);
     EXPECT_FLOAT_EQ(out.lights[0].occluderCount, 1.0f);
     EXPECT_NEAR(out.lights[0].occluders[0].bmin[2], 3.91f, 1.0e-3f);
+}
+
+namespace
+{
+    // Text after "<name> =" on the shader line that declares it, or empty.
+    std::string shaderConstant(const std::string& source, const std::string& name)
+    {
+        const size_t at = source.find(" " + name + " =");
+        if (at == std::string::npos)
+            return {};
+        const size_t start = source.find('=', at) + 1;
+        const size_t end   = source.find(';', start);
+        if (end == std::string::npos)
+            return {};
+        return source.substr(start, end - start);
+    }
+} // namespace
+
+TEST(LocalLightGather, FogOccluderConstantsMatchTheShader)
+{
+    const std::filesystem::path hlsl = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "content" / "shaders" / "LocalLightVolume.hlsl";
+    std::ifstream               in(hlsl);
+    ASSERT_TRUE(in.good()) << hlsl.string();
+    std::stringstream text;
+    text << in.rdbuf();
+    const std::string source = text.str();
+
+    const std::string maxOccluders = shaderConstant(source, "kMaxFogOccluders");
+    const std::string skin         = shaderConstant(source, "kFogOccluderSkin");
+    ASSERT_FALSE(maxOccluders.empty()) << "LocalLightVolume.hlsl must declare kMaxFogOccluders";
+    ASSERT_FALSE(skin.empty()) << "LocalLightVolume.hlsl must declare kFogOccluderSkin";
+    EXPECT_EQ(std::atoi(maxOccluders.c_str()), kMaxFogOccluders);
+    EXPECT_FLOAT_EQ(static_cast<float>(std::atof(skin.c_str())), kFogOccluderSkin);
 }
