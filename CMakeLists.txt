@@ -228,6 +228,9 @@ de_host_exe(Sandbox2D SHADERS BAKED_RELEASE)
 # --- Dear ImGui (Editor UI) --------------------------------------------------------
 option(DE_ENABLE_FREETYPE "Build ImGui with FreeType (sharper UI fonts)" ON)
 
+# FreeType and RmlUi are pinned by full commit SHA, with the tag in a comment. No GIT_SHALLOW on
+# those: CMake before 4.6 rejects a commit hash with it. For an annotated tag the SHA is the
+# peeled commit (git ls-remote <url> 'refs/tags/<tag>^{}'), not the tag object.
 include(FetchContent)
 FetchContent_Declare(
     imgui
@@ -269,8 +272,7 @@ if(DE_ENABLE_FREETYPE)
     FetchContent_Declare(
         freetype
         GIT_REPOSITORY https://github.com/freetype/freetype.git
-        GIT_TAG        VER-2-13-3
-        GIT_SHALLOW    TRUE
+        GIT_TAG        42608f77f20749dd6ddc9e0536788eaad70ea4b5 # VER-2-13-3 (peeled commit)
     )
     FetchContent_MakeAvailable(freetype)
     target_sources(imgui_editor PRIVATE ${imgui_SOURCE_DIR}/misc/freetype/imgui_freetype.cpp)
@@ -291,8 +293,7 @@ if(NOT TARGET freetype)
     FetchContent_Declare(
         freetype
         GIT_REPOSITORY https://github.com/freetype/freetype.git
-        GIT_TAG        VER-2-13-3
-        GIT_SHALLOW    TRUE
+        GIT_TAG        42608f77f20749dd6ddc9e0536788eaad70ea4b5 # VER-2-13-3 (peeled commit)
     )
     FetchContent_MakeAvailable(freetype)
 endif()
@@ -327,8 +328,7 @@ set(_de_save_archive_outdir "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}")
 FetchContent_Declare(
     rmlui
     GIT_REPOSITORY https://github.com/mikke89/RmlUi.git
-    GIT_TAG        6.3
-    GIT_SHALLOW    TRUE
+    GIT_TAG        ba95ffe8bfb6370efb2cdcca927eaad4710c5413 # 6.3
 )
 FetchContent_MakeAvailable(rmlui)
 
