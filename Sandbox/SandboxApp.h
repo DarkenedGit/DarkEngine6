@@ -22,6 +22,7 @@
 #include "SandboxDemo.h"
 #include "SandboxFrame.h"
 #include "SandboxHud.h"
+#include "SandboxPlay/SandboxPlay.h"
 #include "Media/MoviePlayer.h"
 #include "Play/DialogueController.h"
 #include "Play/ImpactFx.h"
@@ -239,24 +240,7 @@ private:
     bool          m_showDevTools   = false;
     bool          m_showInventory  = false;
     bool          m_showProfiler   = false;
-    struct SandboxVision
-    {
-        bool                    camouflage    = false;
-        bool                    nightSightOn  = false;
-        float                   nightSight    = 0.0f;
-        bool                    infraredOn    = false;
-        float                   infrared      = 0.0f;
-        bool                    ultravioletOn = false;
-        float                   ultraviolet   = 0.0f;
-        bool                    echoOn        = false;
-        float                   echo          = 0.0f;
-        float                   echoChirpAge  = 0.0f;
-        bool                    echoCapture   = false;
-        bool                    echoHaveChirp = false;
-        Dark::Math::Matrix4f    echoChirpViewProj{};
-        Dark::Math::Vector3f    echoChirpPos{ 0.0f, 0.0f, 0.0f };
-    };
-    SandboxVision m_vision;
+    Dark::SandboxPlayState m_vision;
     SandboxHud    m_hud;
     char          m_joinHost[64]   = "127.0.0.1";
 

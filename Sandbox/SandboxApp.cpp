@@ -154,11 +154,6 @@ bool tryCreateTerrainFromContent(Renderer& renderer, AssetManager& assets, const
     return material.create(renderer, desc, std::move(splatTex));
 }
 
-constexpr float kNightSightBlendSeconds = 0.5f;
-constexpr float kInfraredBlendSeconds   = 0.5f;
-constexpr float kUltravioletBlendSeconds = 0.5f;
-constexpr float kEchoBlendSeconds        = 0.5f;
-
 void copyMatrix(float dst[16], const Math::Matrix4f& m)
 {
     m.store(dst);
@@ -441,16 +436,7 @@ void SandboxApp::onPlayRespawn(void* user)
     auto* app = static_cast<SandboxApp*>(user);
     if (!app)
         return;
-    app->m_vision.nightSightOn  = false;
-    app->m_vision.nightSight    = 0.0f;
-    app->m_vision.infraredOn    = false;
-    app->m_vision.infrared      = 0.0f;
-    app->m_vision.ultravioletOn = false;
-    app->m_vision.ultraviolet   = 0.0f;
-    app->m_vision.echoOn        = false;
-    app->m_vision.echo          = 0.0f;
-    app->m_vision.echoHaveChirp = false;
-    app->m_vision.echoCapture   = false;
+    sandboxClearVisionOnRespawn(app->m_vision);
 }
 
 void SandboxApp::onPlayQuestNote(void* user, const QuestNoteEvent& note)
@@ -778,109 +764,9 @@ void SandboxApp::handleRuntimeCommands(float wallDt, bool allowScale)
         DE_LOG_INFO("Sandbox: camouflage = {}", m_vision.camouflage);
     }
     {
-        Health* nightHp = localHealth();
+        Health*    nightHp    = localHealth();
         const bool nightAlive = nightHp && nightHp->alive();
-        if (!uiKeys && nightAlive && input().actionPressed("night_sight"))
-        {
-            m_vision.nightSightOn = !m_vision.nightSightOn;
-            DE_LOG_INFO("Sandbox: night sight = {}", m_vision.nightSightOn);
-        }
-        if (!uiKeys && nightAlive && input().actionPressed("infrared"))
-        {
-            m_vision.infraredOn = !m_vision.infraredOn;
-            DE_LOG_INFO("Sandbox: infrared = {}", m_vision.infraredOn);
-            if (m_vision.infraredOn)
-            {
-                m_vision.ultravioletOn = false;
-                m_vision.ultraviolet   = 0.0f;
-                m_vision.echoOn        = false;
-                m_vision.echo          = 0.0f;
-                m_vision.echoHaveChirp = false;
-                m_vision.echoCapture   = false;
-            }
-        }
-        if (!uiKeys && nightAlive && input().actionPressed("ultraviolet"))
-        {
-            m_vision.ultravioletOn = !m_vision.ultravioletOn;
-            DE_LOG_INFO("Sandbox: ultraviolet = {}", m_vision.ultravioletOn);
-            if (m_vision.ultravioletOn)
-            {
-                m_vision.infraredOn    = false;
-                m_vision.infrared      = 0.0f;
-                m_vision.echoOn        = false;
-                m_vision.echo          = 0.0f;
-                m_vision.echoHaveChirp = false;
-                m_vision.echoCapture   = false;
-            }
-        }
-        if (!uiKeys && nightAlive && input().actionPressed("echolocation"))
-        {
-            m_vision.echoOn = !m_vision.echoOn;
-            DE_LOG_INFO("Sandbox: echolocation = {}", m_vision.echoOn);
-            if (m_vision.echoOn)
-            {
-                m_vision.infraredOn    = false;
-                m_vision.infrared      = 0.0f;
-                m_vision.ultravioletOn = false;
-                m_vision.ultraviolet   = 0.0f;
-                m_vision.echoHaveChirp = false;
-                m_vision.echoCapture   = true;
-                m_vision.echoChirpAge  = 0.0f;
-            }
-        }
-        if (!nightAlive)
-        {
-            m_vision.nightSightOn  = false;
-            m_vision.nightSight    = 0.0f;
-            m_vision.infraredOn    = false;
-            m_vision.infrared      = 0.0f;
-            m_vision.ultravioletOn = false;
-            m_vision.ultraviolet   = 0.0f;
-            m_vision.echoOn        = false;
-            m_vision.echo          = 0.0f;
-            m_vision.echoHaveChirp = false;
-            m_vision.echoCapture   = false;
-        }
-        else
-        {
-            const float target = m_vision.nightSightOn ? 1.0f : 0.0f;
-            const float step   = m_simDt > 0.0f ? m_simDt / kNightSightBlendSeconds : 0.0f;
-            if (m_vision.nightSight < target)
-                m_vision.nightSight = Math::Min(target, m_vision.nightSight + step);
-            else
-                m_vision.nightSight = Math::Max(target, m_vision.nightSight - step);
-
-            const float heatTarget = m_vision.infraredOn ? 1.0f : 0.0f;
-            const float heatStep   = m_simDt > 0.0f ? m_simDt / kInfraredBlendSeconds : 0.0f;
-            if (m_vision.infrared < heatTarget)
-                m_vision.infrared = Math::Min(heatTarget, m_vision.infrared + heatStep);
-            else
-                m_vision.infrared = Math::Max(heatTarget, m_vision.infrared - heatStep);
-
-            const float uvTarget = m_vision.ultravioletOn ? 1.0f : 0.0f;
-            const float uvStep   = m_simDt > 0.0f ? m_simDt / kUltravioletBlendSeconds : 0.0f;
-            if (m_vision.ultraviolet < uvTarget)
-                m_vision.ultraviolet = Math::Min(uvTarget, m_vision.ultraviolet + uvStep);
-            else
-                m_vision.ultraviolet = Math::Max(uvTarget, m_vision.ultraviolet - uvStep);
-
-            const float echoTarget = m_vision.echoOn ? 1.0f : 0.0f;
-            const float echoStep   = m_simDt > 0.0f ? m_simDt / kEchoBlendSeconds : 0.0f;
-            if (m_vision.echo < echoTarget)
-                m_vision.echo = Math::Min(echoTarget, m_vision.echo + echoStep);
-            else
-                m_vision.echo = Math::Max(echoTarget, m_vision.echo - echoStep);
-
-            if (m_vision.echoOn || m_vision.echo > 0.0f)
-            {
-                m_vision.echoChirpAge += m_simDt;
-                if (!m_vision.echoHaveChirp || m_vision.echoChirpAge >= m_frame.echo().chirp().periodSeconds)
-                {
-                    m_vision.echoCapture  = true;
-                    m_vision.echoChirpAge = 0.0f;
-                }
-            }
-        }
+        sandboxTickVision(m_vision, input(), uiKeys, nightAlive, m_simDt, &m_frame.echo().chirp());
     }
     if (!uiKeys && input().actionPressed("toggle_lighting"))
     {

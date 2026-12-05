@@ -11,6 +11,7 @@ EditorUi/*,EA,ImGui panel library. EditorUi/EditorImGui.cpp includes imgui.h. Ed
 Editor/*,EA,EditorApp member translation units and main. Stay in Editor until a later split.
 Ui/*,E,ImGui and RmlUi host helpers shared by the host exes. Not compiled into an editor core library.
 Game/*,CR,Crisper echo camouflage and vision modes including CamouflageCopyRect.
+SandboxPlay/*,CR,Sandbox play vision state. Compiled into SandboxGame, not the Sandbox glob.
 content/game/**,CR,Crisper shaders under content/game. Camouflage echo thermal ultraviolet and vision modes.
 Play/Crow*,CR,Crisper crow behavior ai.crow including CrowMesh.
 AI/WolfApproach.*,CR,Crisper wolf approach used by behavior ai.wolf.

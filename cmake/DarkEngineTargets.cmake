@@ -186,6 +186,11 @@ file(GLOB_RECURSE DE_GAME_SHADER_SOURCES CONFIGURE_DEPENDS
 
 de_glob_folder(DE_SANDBOXGAME_SOURCES Game)
 list(APPEND DE_SANDBOXGAME_SOURCES ${DE_GAME_SHADER_SOURCES})
+# Not under Sandbox/, so de_glob_folder(Sandbox) does not compile these.
+list(APPEND DE_SANDBOXGAME_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/SandboxPlay/SandboxPlay.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/SandboxPlay/SandboxPlay.cpp"
+)
 
 de_glob_folder(DE_SANDBOX_SOURCES Sandbox)
 de_glob_folder(DE_SANDBOX2D_SOURCES Sandbox2D)
@@ -260,8 +265,9 @@ include(cmake/HostExe.cmake)
 #   DarkEngine umbrella PUBLIC-links all layers and compiles the rest
 #   (AI Animation Audio Character Debug Input Media Particles Scene Sky Sprite
 #    Terrain Water + Application/Window/MemoryTracker + content shaders).
-#   SandboxGame compiles Game/* and lists content/game/shaders. It PRIVATE-links
-#   DarkEngine. DarkEngine does not link SandboxGame.
+#   SandboxGame compiles Game/* plus SandboxPlay/SandboxPlay.cpp and lists
+#   content/game/shaders. It PRIVATE-links DarkEngine. DarkEngine does not
+#   link SandboxGame.
 #
 #   Assets headers include Animation types; Animation/*.cpp stay in DarkEngine.
 #   Gameplay/HealthPack includes Character/Health; ProjectileWeapon includes
