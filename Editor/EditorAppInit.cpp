@@ -7,6 +7,7 @@
 #include "Gameplay/ThrowableCatalog.h"
 #include "Editor/EditorInternals.h"
 #include "Editor/EditorObject.h"
+#include "Editor/SandboxEditors.h"
 #include "Scene/SceneFile.h"
 #include "ECS/Components.h"
 #include "Network/Replication.h"
@@ -98,6 +99,7 @@ void EditorApp::onInit()
     m_movie.bind(&EditorApp::fillMovieHost, this);
     registerEnginePanels(m_registry, this, &EditorApp::drawEngineParticlePanel, &m_showParticlePanel, &EditorApp::drawEngineAnimPanel, &m_showAnimPanel, &EditorApp::drawEngineHsmPanel,
                          &m_showHsmPanel, &EditorApp::drawEngineDialoguePanel, &m_showDialoguePanel, &EditorApp::drawEngineAudioPanel, &m_showAudioPanel);
+    registerSandboxInspectors(m_registry, this);
     m_sceneWorld.water.params() = defaultWaterParams(0.0f);
     DE_LOG_INFO("EditorApp: init");
     m_features.echo.loadChirp();

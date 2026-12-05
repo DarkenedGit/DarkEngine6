@@ -828,13 +828,15 @@ void EditorApp::drawInspector3D()
             togglePlayMode();
         if (sceneHasBehavior(so->source, "ai.hunter"))
         {
-            char dialoguePath[192];
-            std::snprintf(dialoguePath, sizeof(dialoguePath), "%s", so->dialogue.c_str());
-            ImGui::BeginDisabled(m_playMode);
-            if (ImGui::InputText("Dialogue", dialoguePath, sizeof(dialoguePath)))
-                so->dialogue = dialoguePath;
-            ImGui::EndDisabled();
-            ImGui::TextDisabled("Content path. Play, stand close, look at them, and press T.");
+            EditorContext ctx{};
+            ctx.world    = &world();
+            ctx.selected = m_selected;
+            ctx.playing  = m_playMode;
+            for (const EditorInspectorDesc& inspector : m_registry.inspectors())
+            {
+                if (inspector.draw && inspector.typeName && std::strcmp(inspector.typeName, "ai.hunter") == 0)
+                    inspector.draw(ctx, m_selected, inspector.user);
+            }
         }
         ImGui::TextDisabled("F12 plays the scene. Place hunters or wolves, then Play to fight.");
     }
