@@ -1,4 +1,5 @@
 #include "SweptCollision.h"
+#include "SweptFinite.h"
 #include "StaticCollision.h"
 #include "Math/MathDefines.h"
 #include "Math/Ray3f.h"
@@ -9,6 +10,148 @@
 namespace Dark::Collision
 {
 	using namespace Math;
+
+	// Conservative advancement: gapAt(t, closeOut) is the surface separation at time t
+	// (0 if overlapping) and writes an upper bound on current closing speed along the
+	// SAT axis of separation. Under translation-only motion that rate cannot increase,
+	// so the step stays safe. maxTravel (relative path length) still clamps the rate.
+	// Stop when the gap is within 1e-5, or when the next safe step would pass t = 1
+	// (a miss). A fixed iteration count is not used to decide a miss or a hit at t = 1.
+	template <typename GapFn>
+	static bool ConservativeAdvanceToi(GapFn&& gapAt, float maxTravel, float& tOut)
+	{
+		const float hitGap = 1.0e-5f;
+		float close = 0.0f;
+		const float g0 = gapAt(0.0f, close);
+		if (g0 <= hitGap)
+		{
+			tOut = 0.0f;
+			return true;
+		}
+		if (!(maxTravel > hitGap))
+			return false;
+
+		float t = 0.0f;
+		float g = g0;
+		for (;;)
+		{
+			if (g <= hitGap)
+			{
+				tOut = t;
+				return true;
+			}
+			float rate = close;
+			if (rate > maxTravel)
+				rate = maxTravel;
+			if (!(rate > hitGap))
+				rate = maxTravel;
+			if (!(rate > hitGap))
+				return false;
+			const float dt = g / rate;
+			if (!(dt > 0.0f) || t + dt == t || t + dt > 1.0f)
+				return false;
+			t += dt;
+			g = gapAt(t, close);
+		}
+	}
+
+	// Projected gap along a unit axis: >0 if separated, <=0 if the projections overlap.
+	static float axisGap(float minA, float maxA, float minB, float maxB)
+	{
+		if (maxA < minB)
+			return minB - maxA;
+		if (maxB < minA)
+			return minA - maxB;
+		return 0.0f;
+	}
+
+	// SAT separation in metres. 0 if the boxes overlap; otherwise the best-axis gap
+	// (a lower bound on the Euclidean distance). closeOut is the closing speed of that
+	// axis under translation-only relative motion vrel over t in [0,1].
+	static float ObbSeparation(const Box3f& a, const Box3f& b, const Vector3f& vrel, float& closeOut)
+	{
+		Vector3f ca[8], cb[8];
+		a.GetCorners(ca);
+		b.GetCorners(cb);
+		float best = 0.0f;
+		closeOut = 0.0f;
+		auto consider = [&](Vector3f axis) {
+			const float lenSq = axis.MagnitudeSqrd();
+			if (lenSq < 1.0e-12f)
+				return;
+			axis *= 1.0f / std::sqrt(lenSq);
+			float minA = ca[0].Dot(axis), maxA = minA;
+			float minB = cb[0].Dot(axis), maxB = minB;
+			for (int k = 1; k < 8; ++k)
+			{
+				const float pa = ca[k].Dot(axis);
+				const float pb = cb[k].Dot(axis);
+				minA = std::min(minA, pa); maxA = std::max(maxA, pa);
+				minB = std::min(minB, pb); maxB = std::max(maxB, pb);
+			}
+			const float g = axisGap(minA, maxA, minB, maxB);
+			if (g <= best)
+				return;
+			best = g;
+			const float vn = axis.Dot(vrel);
+			if (maxA < minB)
+				closeOut = vn > 0.0f ? vn : 0.0f;
+			else if (maxB < minA)
+				closeOut = vn < 0.0f ? -vn : 0.0f;
+			else
+				closeOut = 0.0f;
+		};
+		for (int i = 0; i < 3; ++i)
+		{
+			consider(a.Axis[i]);
+			consider(b.Axis[i]);
+		}
+		for (int i = 0; i < 3; ++i)
+			for (int j = 0; j < 3; ++j)
+				consider(a.Axis[i].Cross(b.Axis[j]));
+		return best;
+	}
+
+	static float ObbSeparation(const Box2f& a, const Box2f& b, const Vector2f& vrel, float& closeOut)
+	{
+		Vector2f ca[4], cb[4];
+		a.GetCorners(ca);
+		b.GetCorners(cb);
+		float best = 0.0f;
+		closeOut = 0.0f;
+		auto consider = [&](Vector2f axis) {
+			const float lenSq = axis.MagnitudeSqrd();
+			if (lenSq < 1.0e-12f)
+				return;
+			axis *= 1.0f / std::sqrt(lenSq);
+			float minA = ca[0].Dot(axis), maxA = minA;
+			float minB = cb[0].Dot(axis), maxB = minB;
+			for (int k = 1; k < 4; ++k)
+			{
+				const float pa = ca[k].Dot(axis);
+				const float pb = cb[k].Dot(axis);
+				minA = std::min(minA, pa); maxA = std::max(maxA, pa);
+				minB = std::min(minB, pb); maxB = std::max(maxB, pb);
+			}
+			const float g = axisGap(minA, maxA, minB, maxB);
+			if (g <= best)
+				return;
+			best = g;
+			const float vn = axis.Dot(vrel);
+			if (maxA < minB)
+				closeOut = vn > 0.0f ? vn : 0.0f;
+			else if (maxB < minA)
+				closeOut = vn < 0.0f ? -vn : 0.0f;
+			else
+				closeOut = 0.0f;
+		};
+		for (int i = 0; i < 2; ++i)
+		{
+			consider(a.Axis[i]);
+			consider(b.Axis[i]);
+		}
+		return best;
+	}
 
 	// ─────────────────────────────────────────────────────────────────────
 	// Shared solvers
@@ -219,6 +362,8 @@ namespace Dark::Collision
 
 	SweptHit3D SweptIntersects(const Vector3f& p0, const Vector3f& delta, const Sphere3f& sphere)
 	{
+		if (!AllFinite(p0, delta, sphere))
+			return {};
 		SweptHit3D hit;
 		Ray3f ray(p0, delta);
 		// Direction not unit: scale t from ray param
@@ -253,6 +398,8 @@ namespace Dark::Collision
 
 	SweptHit3D SweptIntersects(const Vector3f& p0, const Vector3f& delta, const AABox3f& box)
 	{
+		if (!AllFinite(p0, delta, box))
+			return {};
 		SweptHit3D hit;
 		float len = delta.Magnitude();
 		if (len < Epsilon)
@@ -284,6 +431,8 @@ namespace Dark::Collision
 
 	SweptHit3D SweptIntersects(const Vector3f& p0, const Vector3f& delta, const Box3f& box)
 	{
+		if (!AllFinite(p0, delta, box))
+			return {};
 		SweptHit3D hit;
 		float len = delta.Magnitude();
 		if (len < Epsilon)
@@ -350,6 +499,8 @@ namespace Dark::Collision
 	SweptHit3D SweptIntersects(const Sphere3f& a, const Vector3f& deltaA,
 		                        const Sphere3f& b, const Vector3f& deltaB)
 	{
+		if (!AllFinite(a, deltaA, b, deltaB))
+			return {};
 		SweptHit3D hit;
 		Vector3f c0 = a.Center - b.Center;
 		Vector3f v  = deltaA - deltaB;
@@ -454,11 +605,15 @@ namespace Dark::Collision
 
 	SweptHit3D SweptIntersects(const Sphere3f& sphere, const Vector3f& delta, const AABox3f& box)
 	{
+		if (!AllFinite(sphere, delta, box))
+			return {};
 		return SweepSphereLocalBox(sphere.Center, delta, box.Min, box.Max, sphere.Radius);
 	}
 
 	SweptHit3D SweptIntersects(const Sphere3f& sphere, const Vector3f& delta, const Box3f& box)
 	{
+		if (!AllFinite(sphere, delta, box))
+			return {};
 		// Box space: axes are orthonormal, so the sweep is the AABB case at the origin.
 		const Vector3f rel = sphere.Center - box.Center;
 		const Vector3f p0(rel.Dot(box.Axis[0]), rel.Dot(box.Axis[1]), rel.Dot(box.Axis[2]));
@@ -491,6 +646,8 @@ namespace Dark::Collision
 
 	SweptHit3D SweptIntersects(const AABox3f& a, const Vector3f& deltaA, const AABox3f& b, const Vector3f& deltaB)
 	{
+		if (!AllFinite(a, deltaA, b, deltaB))
+			return {};
 		SweptHit3D hit;
 		Vector3f v = deltaA - deltaB;
 		float t = 0.0f;
@@ -515,6 +672,8 @@ namespace Dark::Collision
 	SweptHit3D SweptIntersects(const Box3f& a, const Vector3f& deltaA,
 		                        const Box3f& b, const Vector3f& deltaB)
 	{
+		if (!AllFinite(a, deltaA, b, deltaB))
+			return {};
 		// Relative motion of centers; orientations fixed.
 		// Broadphase: bounding spheres, then binary search with static OBB test.
 		SweptHit3D hit;
@@ -531,66 +690,23 @@ namespace Dark::Collision
 			return hit;
 		}
 
-		if (Intersects(a, b))
+		auto gap = [&](float t, float& close) -> float
 		{
-			hit.hit = true;
-			hit.t = 0.0f;
-			hit.point = (a.Center + b.Center) * 0.5f;
-			return hit;
-		}
-
-		float lo = 0.0f;
-		float hi = broad.t;
-		// Expand search to 1 in case broad TOI is late contact of spheres after OBB contact
-		// Actually sphere TOI is lower bound for OBB TOI (outer spheres).
-		// OBB can only hit at t >= sphere miss... wait outer spheres: if OBBs hit, spheres hit.
-		// Sphere TOI <= OBB TOI. So first OBB hit is in [broad.t, 1] only if already
-		// overlapping spheres early... Outer sphere TOI is when spheres first touch,
-		// which is necessary before OBB touch only if spheres are outer — OBB is inside
-		// sphere, so OBB contact implies spheres already overlap. So OBB TOI >= 0 and
-		// spheres overlap for t in [tSphereEnter, tSphereExit]. Binary search [0,1]
-		// with static OBB is safest.
-
-		lo = 0.0f;
-		hi = 1.0f;
-		bool found = false;
-		// Find any hit via sampling then refine
-		const int samples = 16;
-		for (int i = 0; i <= samples; ++i)
-		{
-			float t = static_cast<float>(i) / static_cast<float>(samples);
 			Box3f at = a;
 			Box3f bt = b;
 			at.Center = a.Center + deltaA * t;
 			bt.Center = b.Center + deltaB * t;
-			if (Intersects(at, bt))
-			{
-				found = true;
-				hi = t;
-				break;
-			}
-			lo = t;
-		}
-		if (!found)
+			return ObbSeparation(at, bt, deltaA - deltaB, close);
+		};
+
+		float toi = 0.0f;
+		if (!ConservativeAdvanceToi(gap, (deltaA - deltaB).Magnitude(), toi))
 			return hit;
 
-		for (int i = 0; i < 24; ++i)
-		{
-			float mid = 0.5f * (lo + hi);
-			Box3f at = a;
-			Box3f bt = b;
-			at.Center = a.Center + deltaA * mid;
-			bt.Center = b.Center + deltaB * mid;
-			if (Intersects(at, bt))
-				hi = mid;
-			else
-				lo = mid;
-		}
-
 		hit.hit = true;
-		hit.t = hi;
-		hit.point = a.Center + deltaA * hi;
-		Vector3f n = (a.Center + deltaA * hi) - (b.Center + deltaB * hi);
+		hit.t = toi;
+		hit.point = a.Center + deltaA * toi;
+		Vector3f n = (a.Center + deltaA * toi) - (b.Center + deltaB * toi);
 		if (n.MagnitudeSqrd() > Epsilon)
 		{
 			n.Normalize();
@@ -618,6 +734,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const Vector2f& p0, const Vector2f& delta, const Sphere2f& circle)
 	{
+		if (!AllFinite(p0, delta, circle))
+			return {};
 		SweptHit2D hit;
 		float len = delta.Magnitude();
 		if (len < Epsilon)
@@ -651,6 +769,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const Vector2f& p0, const Vector2f& delta, const AABox2f& box)
 	{
+		if (!AllFinite(p0, delta, box))
+			return {};
 		SweptHit2D hit;
 		float len = delta.Magnitude();
 		if (len < Epsilon)
@@ -678,6 +798,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const Vector2f& p0, const Vector2f& delta, const Box2f& box)
 	{
+		if (!AllFinite(p0, delta, box))
+			return {};
 		SweptHit2D hit;
 		float len = delta.Magnitude();
 		if (len < Epsilon)
@@ -706,6 +828,8 @@ namespace Dark::Collision
 	SweptHit2D SweptIntersects(const Sphere2f& a, const Vector2f& deltaA,
 		                        const Sphere2f& b, const Vector2f& deltaB)
 	{
+		if (!AllFinite(a, deltaA, b, deltaB))
+			return {};
 		SweptHit2D hit;
 		Vector2f c0 = a.Center - b.Center;
 		Vector2f v  = deltaA - deltaB;
@@ -725,6 +849,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const Sphere2f& circle, const Vector2f& delta, const AABox2f& box)
 	{
+		if (!AllFinite(circle, delta, box))
+			return {};
         AABox2f expanded(
 			box.Min - Vector2f(circle.Radius, circle.Radius),
 			box.Max + Vector2f(circle.Radius, circle.Radius));
@@ -733,6 +859,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const Sphere2f& circle, const Vector2f& delta, const Box2f& box)
 	{
+		if (!AllFinite(circle, delta, box))
+			return {};
 		SweptHit2D hit;
 		if (Intersects(circle, box))
 		{
@@ -776,6 +904,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const AABox2f& a, const Vector2f& deltaA, const AABox2f& b, const Vector2f& deltaB)
 	{
+		if (!AllFinite(a, deltaA, b, deltaB))
+			return {};
 		SweptHit2D hit;
 		float t = 0.0f;
 		if (!SweptAabbAabb2(a, b, deltaA - deltaB, t))
@@ -789,50 +919,25 @@ namespace Dark::Collision
 	SweptHit2D SweptIntersects(const Box2f& a, const Vector2f& deltaA,
 		                        const Box2f& b, const Vector2f& deltaB)
 	{
+		if (!AllFinite(a, deltaA, b, deltaB))
+			return {};
 		SweptHit2D hit;
-		if (Intersects(a, b))
+		auto gap = [&](float t, float& close) -> float
 		{
-			hit.hit = true;
-			hit.t = 0.0f;
-			hit.point = (a.Center + b.Center) * 0.5f;
-			return hit;
-		}
-
-		float lo = 0.0f, hi = 1.0f;
-		bool found = false;
-		for (int i = 1; i <= 16; ++i)
-		{
-			float t = static_cast<float>(i) / 16.0f;
 			Box2f at = a;
 			Box2f bt = b;
 			at.Center = a.Center + deltaA * t;
 			bt.Center = b.Center + deltaB * t;
-			if (Intersects(at, bt))
-			{
-				found = true;
-				hi = t;
-				break;
-			}
-			lo = t;
-		}
-		if (!found)
+			return ObbSeparation(at, bt, deltaA - deltaB, close);
+		};
+
+		float toi = 0.0f;
+		if (!ConservativeAdvanceToi(gap, (deltaA - deltaB).Magnitude(), toi))
 			return hit;
 
-		for (int i = 0; i < 20; ++i)
-		{
-			float mid = 0.5f * (lo + hi);
-			Box2f at = a;
-			Box2f bt = b;
-			at.Center = a.Center + deltaA * mid;
-			bt.Center = b.Center + deltaB * mid;
-			if (Intersects(at, bt))
-				hi = mid;
-			else
-				lo = mid;
-		}
 		hit.hit = true;
-		hit.t = hi;
-		hit.point = a.Center + deltaA * hi;
+		hit.t = toi;
+		hit.point = a.Center + deltaA * toi;
 		return hit;
 	}
 } // Dark::Collision

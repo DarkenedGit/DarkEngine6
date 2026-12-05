@@ -8,6 +8,7 @@
 #include "Math/Quaternion.h"
 #include "Math/Vector3f.h"
 
+#include <algorithm>
 #include <cstring>
 #include <unordered_map>
 #include <vector>
@@ -19,6 +20,16 @@ namespace Dark
     void NetworkSystem::applyReliable(World& world, Peer& peer, uint8_t op, const std::vector<uint8_t>& payload)
     {
         (void)peer;
+        if (op == static_cast<uint8_t>(NetOpcode::PhysicsState))
+        {
+            if (m_role != NetRole::Client)
+            {
+                warnDrop("host-only opcode");
+                return;
+            }
+            applyPhysicsState(world, payload.data(), static_cast<uint32_t>(payload.size()));
+            return;
+        }
         if (op == static_cast<uint8_t>(NetOpcode::Spawn) || op == static_cast<uint8_t>(NetOpcode::Despawn))
         {
             if (m_role != NetRole::Client)
@@ -61,6 +72,16 @@ namespace Dark
                 return;
             }
             applySnapshot(world, payload, size);
+            return;
+        }
+        if (op == static_cast<uint8_t>(NetOpcode::PhysicsState))
+        {
+            if (m_role != NetRole::Client)
+            {
+                warnDrop("host-only opcode");
+                return;
+            }
+            applyPhysicsState(world, payload, size);
             return;
         }
         if (op == static_cast<uint8_t>(NetOpcode::PawnState))
@@ -173,6 +194,9 @@ namespace Dark
                 return;
             if (netId == NULL_NET_ID || !m_netToEntity.contains(netId))
                 continue;
+            // The app drives this prop from PhysicsState; the snapshot pose would fight it.
+            if (physicsDriven(netId))
+                continue;
             if (!finite3(px, py, pz) || !finite4(qw, qx, qy, qz))
             {
                 warnNan("snapshot");
@@ -275,6 +299,148 @@ namespace Dark
     bool NetworkSystem::sendSnapshot(Peer& peer, const uint8_t* snapshot, uint32_t size)
     {
         return peer.channel.setUnreliable(static_cast<uint8_t>(NetOpcode::Snapshot), snapshot, size);
+    }
+
+    void NetworkSystem::collectPhysicsStates(World& world)
+    {
+        m_physOut.clear();
+        if (!m_physReadFn)
+            return;
+        // Rest poses are reliable so a client's prop never stays where the last lost packet left it.
+        std::vector<PhysicsStateEntry> rest;
+        for (const auto& kv : m_netToEntity)
+        {
+            const NetId id = kv.first;
+            const Entity e{ kv.second };
+            NetPhysicsSample s;
+            if (!m_physReadFn(world, e, s, m_physUser))
+            {
+                m_physAwake.erase(id);
+                continue;
+            }
+            PhysicsStateEntry entry;
+            entry.netId = id;
+            entry.px = s.position.x;
+            entry.py = s.position.y;
+            entry.pz = s.position.z;
+            entry.qw = s.rotation.w;
+            entry.qx = s.rotation.x;
+            entry.qy = s.rotation.y;
+            entry.qz = s.rotation.z;
+            entry.vx = s.linearVelocity.x;
+            entry.vy = s.linearVelocity.y;
+            entry.vz = s.linearVelocity.z;
+            if (!finite3(entry.px, entry.py, entry.pz) || !finite4(entry.qw, entry.qx, entry.qy, entry.qz) || !finite3(entry.vx, entry.vy, entry.vz))
+            {
+                warnNan("physics state");
+                continue;
+            }
+            normalizeQuat(entry.qw, entry.qx, entry.qy, entry.qz);
+            bool& wasAwake = m_physAwake[id];
+            if (s.awake)
+            {
+                m_physOut.push_back(entry);
+                wasAwake = true;
+            }
+            else if (wasAwake)
+            {
+                entry.flags = kPhysicsFlagRest;
+                entry.vx = entry.vy = entry.vz = 0.f;
+                rest.push_back(entry);
+                wasAwake = false;
+            }
+        }
+        for (const PhysicsStateEntry& entry : rest)
+        {
+            uint8_t      buf[kPhysicsStateHeaderBytes + kPhysicsStateEntryBytes];
+            PacketWriter w;
+            if (!w.begin(buf, sizeof(buf)) || !writePhysicsStateHeader(w, m_serverTick, 1) || !writePhysicsStateEntry(w, entry))
+                continue;
+            for (auto& p : m_peers)
+            {
+                if (p && p->tokenSeen)
+                    p->channel.queueReliable(static_cast<uint8_t>(NetOpcode::PhysicsState), buf, w.size());
+            }
+        }
+    }
+
+    void NetworkSystem::sendPhysicsStates(Peer& peer)
+    {
+        // One unreliable payload per datagram: flush what is pending (the snapshot, then each
+        // earlier chunk) before setting the next. The caller flushes the last one.
+        for (size_t first = 0; first < m_physOut.size(); first += kNetPhysicsPerPacket)
+        {
+            const size_t count = std::min<size_t>(kNetPhysicsPerPacket, m_physOut.size() - first);
+            uint8_t      buf[kPhysicsStateHeaderBytes + kNetPhysicsPerPacket * kPhysicsStateEntryBytes];
+            PacketWriter w;
+            if (!w.begin(buf, sizeof(buf)) || !writePhysicsStateHeader(w, m_serverTick, static_cast<uint8_t>(count)))
+                return;
+            for (size_t i = 0; i < count; ++i)
+            {
+                if (!writePhysicsStateEntry(w, m_physOut[first + i]))
+                    return;
+            }
+            flushPeer(peer);
+            if (!peer.channel.setUnreliable(static_cast<uint8_t>(NetOpcode::PhysicsState), buf, w.size()))
+                return;
+        }
+    }
+
+    bool NetworkSystem::physicsDriven(NetId id) const
+    {
+        const auto it = m_physIn.find(id);
+        return it != m_physIn.end() && it->second.driven;
+    }
+
+    void NetworkSystem::applyPhysicsState(World& world, const uint8_t* payload, uint32_t size)
+    {
+        PacketReader r;
+        uint32_t     serverTick = 0;
+        uint8_t      count      = 0;
+        if (!payload || !r.begin(payload, size) || !readPhysicsStateHeader(r, serverTick, count))
+            return;
+        if (count > kNetMaxReplicated)
+        {
+            warnDrop("physics state count");
+            return;
+        }
+        for (uint8_t i = 0; i < count; ++i)
+        {
+            PhysicsStateEntry entry;
+            if (!readPhysicsStateEntry(r, entry))
+                return;
+            const Entity e = entityFor(entry.netId);
+            if (!e.valid())
+                continue;
+            if (!finite3(entry.px, entry.py, entry.pz) || !finite4(entry.qw, entry.qx, entry.qy, entry.qz) || !finite3(entry.vx, entry.vy, entry.vz))
+            {
+                warnNan("physics state");
+                continue;
+            }
+            const bool rest = (entry.flags & kPhysicsFlagRest) != 0;
+            // Unreliable states can arrive late or out of order. A rest pose may share the tick of
+            // the last awake state; anything older than what was applied is stale.
+            auto known = m_physIn.find(entry.netId);
+            if (known != m_physIn.end())
+            {
+                const int32_t age = static_cast<int32_t>(serverTick - known->second.tick);
+                if (age < 0 || (age == 0 && !rest))
+                    continue;
+            }
+            normalizeQuat(entry.qw, entry.qx, entry.qy, entry.qz);
+            NetPhysicsState state;
+            state.position       = Math::Vector3f(entry.px, entry.py, entry.pz);
+            state.rotation       = Math::Quaternion(entry.qw, entry.qx, entry.qy, entry.qz);
+            state.linearVelocity = rest ? Math::Vector3f::ZERO : Math::Vector3f(entry.vx, entry.vy, entry.vz);
+            state.rest           = rest;
+            state.tick           = serverTick;
+            const bool driven    = m_physApplyFn && m_physApplyFn(world, e, entry.netId, state, m_physUser);
+            PhysicsApplied& applied = m_physIn[entry.netId];
+            applied.tick            = serverTick;
+            if (driven && !applied.driven)
+                m_interp.erase(entry.netId); // stop writing snapshot poses to it
+            applied.driven = applied.driven || driven;
+        }
     }
 
     bool NetworkSystem::sendPawnState(Peer& peer, World& world)

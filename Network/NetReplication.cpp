@@ -27,6 +27,8 @@ namespace Dark
         m_entityToNet.clear();
         m_interp.clear();
         m_pawnLast.clear();
+        m_physAwake.clear();
+        m_physIn.clear();
         m_nextNetId      = 1;
         m_latestRecvTick = 0;
         m_hasRecvTick    = false;
@@ -73,6 +75,8 @@ namespace Dark
         m_netToEntity.clear();
         m_interp.clear();
         m_pawnLast.clear();
+        m_physAwake.clear();
+        m_physIn.clear();
         m_nextNetId      = 1;
         m_latestRecvTick = 0;
         m_hasRecvTick    = false;
@@ -209,6 +213,8 @@ namespace Dark
             m_netToEntity.erase(id);
             m_interp.erase(id);
             m_pawnLast.erase(id);
+            m_physAwake.erase(id);
+            m_physIn.erase(id);
         }
         m_entityToNet.erase(e.id());
 

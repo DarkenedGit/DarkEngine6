@@ -4,6 +4,7 @@
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
 #include "Math/Vector4f.h"
+#include "Physics/MeshWinding.h"
 #include "Physics/PhysicsMath.h"
 
 #include "third_party/nlohmann/json.hpp"
@@ -376,6 +377,13 @@ namespace Dark::Physics
             for (const Math::Vector3f& p : src.mesh.positions)
                 part.meshPositions.push_back(scalePoint(transformPoint(src.localToRoot, p), scale));
             part.meshIndices = src.mesh.indices;
+            // The bake mirrors the mesh when the transform and scale together have a negative determinant.
+            const Math::Vector3f o  = transformPoint(src.localToRoot, Math::Vector3f(0.0f, 0.0f, 0.0f));
+            const Math::Vector3f ax = scalePoint(transformPoint(src.localToRoot, Math::Vector3f(1.0f, 0.0f, 0.0f)) - o, scale);
+            const Math::Vector3f ay = scalePoint(transformPoint(src.localToRoot, Math::Vector3f(0.0f, 1.0f, 0.0f)) - o, scale);
+            const Math::Vector3f az = scalePoint(transformPoint(src.localToRoot, Math::Vector3f(0.0f, 0.0f, 1.0f)) - o, scale);
+            const bool           mirrored = ax.Cross(ay).Dot(az) < 0.0f;
+            orientMeshOutward(src.mesh.positions, src.mesh.normals, part.meshIndices, mirrored);
             return part;
         }
 
