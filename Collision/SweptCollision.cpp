@@ -1,4 +1,5 @@
 #include "SweptCollision.h"
+#include "SweptFinite.h"
 #include "StaticCollision.h"
 #include "Math/MathDefines.h"
 #include "Math/Ray3f.h"
@@ -9,27 +10,6 @@
 namespace Dark::Collision
 {
 	using namespace Math;
-
-	// Non-finite shapes or motion never produce a hit: NaN compares false everywhere below, which would
-	// otherwise read as "inside" and return t = NaN, and an infinite delta overflows the slab math.
-	static bool IsFinite(float v) { return std::isfinite(v); }
-	static bool IsFinite(const Vector2f& v) { return std::isfinite(v.x) && std::isfinite(v.y); }
-	static bool IsFinite(const Vector3f& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
-	static bool IsFinite(const Sphere2f& s) { return IsFinite(s.Center) && std::isfinite(s.Radius); }
-	static bool IsFinite(const Sphere3f& s) { return IsFinite(s.Center) && std::isfinite(s.Radius); }
-	static bool IsFinite(const AABox2f& b) { return IsFinite(b.Min) && IsFinite(b.Max); }
-	static bool IsFinite(const AABox3f& b) { return IsFinite(b.Min) && IsFinite(b.Max); }
-	static bool IsFinite(const Box2f& b)
-	{
-		return IsFinite(b.Center) && IsFinite(b.Axis[0]) && IsFinite(b.Axis[1]) && std::isfinite(b.Extent[0]) && std::isfinite(b.Extent[1]);
-	}
-	static bool IsFinite(const Box3f& b)
-	{
-		return IsFinite(b.Center) && IsFinite(b.Axis[0]) && IsFinite(b.Axis[1]) && IsFinite(b.Axis[2]) &&
-			std::isfinite(b.Extent[0]) && std::isfinite(b.Extent[1]) && std::isfinite(b.Extent[2]);
-	}
-	template <typename... Ts>
-	static bool AllFinite(const Ts&... values) { return (IsFinite(values) && ...); }
 
 	// ─────────────────────────────────────────────────────────────────────
 	// Shared solvers

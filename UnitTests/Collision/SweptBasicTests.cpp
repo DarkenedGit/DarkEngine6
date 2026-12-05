@@ -4,6 +4,8 @@
 #include "Math/AABox2f.h"
 #include "Math/AABox3f.h"
 #include "Math/Box3f.h"
+#include "Math/Capsule2f.h"
+#include "Math/Capsule3f.h"
 #include "Math/Sphere2f.h"
 #include "Math/Sphere3f.h"
 #include "Math/Vector2f.h"
@@ -159,9 +161,54 @@ TEST(SweptBasic, NonFiniteInputIsAMiss)
         SweptIntersects(Vector3f(-5.0f, 0.0f, 0.0f), Vector3f(kInf, 0.0f, 0.0f), kBox),
         SweptIntersects(Sphere3f(Vector3f(-5.0f, 0.0f, 0.0f), kNan), Vector3f(10.0f, 0.0f, 0.0f), Sphere3f(Vector3f(0.0f, 0.0f, 0.0f), 1.0f)),
         SweptIntersects(Sphere3f(Vector3f(-5.0f, 0.0f, 0.0f), 0.5f), Vector3f(kNan, 0.0f, 0.0f), Sphere3f(Vector3f(0.0f, 0.0f, 0.0f), 1.0f)),
+        // Capsule overloads: a zero-delta +Inf radius was "inside" at t = 0; a degenerate
+        // capsule plus a NaN delta stored hit == true with a NaN t.
+        SweptIntersects(Vector3f(10.0f, 0.0f, 0.0f), Vector3f(0.0f, 0.0f, 0.0f), Capsule3f(Vector3f(0.0f, 0.0f, 0.0f), Vector3f(0.0f, 1.0f, 0.0f), kInf)),
+        SweptIntersects(Vector3f(-5.0f, 0.0f, 0.0f), Vector3f(kNan, 0.0f, 0.0f), Capsule3f(Vector3f(0.0f, 0.0f, 0.0f), Vector3f(0.0f, 0.0f, 0.0f), 1.0f)),
     };
     for (const SweptHit3D& hit : cases)
         EXPECT_FALSE(hit.hit);
+}
+
+TEST(SweptBasic, NonFiniteCapsuleInputIsAMiss)
+{
+    const Vector3f  from(-5.0f, 0.0f, 0.0f);
+    const Vector3f  ahead(10.0f, 0.0f, 0.0f);
+    const Vector3f  zero(0.0f, 0.0f, 0.0f);
+    const Vector3f  badVec(kNan, 0.0f, 0.0f);
+    const Capsule3f upright(Vector3f(0.0f, -1.0f, 0.0f), Vector3f(0.0f, 1.0f, 0.0f), 0.5f);
+    const Capsule3f infRadius(Vector3f(0.0f, 0.0f, 0.0f), Vector3f(0.0f, 1.0f, 0.0f), kInf);
+    const Capsule3f degenerate(Vector3f(0.0f, 0.0f, 0.0f), Vector3f(0.0f, 0.0f, 0.0f), 1.0f);
+    const Capsule3f badPoint(Vector3f(kNan, 0.0f, 0.0f), Vector3f(0.0f, 1.0f, 0.0f), 0.5f);
+    const Sphere3f  mover(from, 0.5f);
+    const Sphere3f  target(Vector3f(0.0f, 0.0f, 0.0f), 1.0f);
+
+    EXPECT_FALSE(SweptIntersects(from, zero, infRadius).hit);
+    EXPECT_FALSE(SweptIntersects(mover, zero, infRadius).hit);
+    EXPECT_FALSE(SweptIntersects(infRadius, zero, target).hit);
+    EXPECT_FALSE(SweptIntersects(from, badVec, degenerate).hit);
+    EXPECT_FALSE(SweptIntersects(mover, badVec, degenerate).hit);
+    EXPECT_FALSE(SweptIntersects(degenerate, badVec, target).hit);
+    EXPECT_FALSE(SweptIntersects(badPoint, ahead, upright).hit);
+    EXPECT_FALSE(SweptIntersects(upright, ahead, badPoint).hit);
+    EXPECT_FALSE(SweptIntersects(badPoint, ahead, kBox).hit);
+    EXPECT_FALSE(SweptIntersects(badPoint, ahead, Box3f::FromCenterExtents(Vector3f(0.0f, 0.0f, 0.0f), Vector3f(1.0f, 1.0f, 1.0f))).hit);
+    EXPECT_TRUE(SweptIntersects(from, ahead, upright).hit);
+    EXPECT_TRUE(SweptIntersects(mover, ahead, upright).hit);
+
+    const Vector2f   from2(-5.0f, 0.0f);
+    const Vector2f   ahead2(10.0f, 0.0f);
+    const Vector2f   zero2(0.0f, 0.0f);
+    const Vector2f   bad2(kNan, 0.0f);
+    const Capsule2f  upright2(Vector2f(0.0f, -1.0f), Vector2f(0.0f, 1.0f), 0.5f);
+    const Capsule2f  infRadius2(Vector2f(0.0f, 0.0f), Vector2f(0.0f, 1.0f), kInf);
+    const Capsule2f  degenerate2(Vector2f(0.0f, 0.0f), Vector2f(0.0f, 0.0f), 1.0f);
+    const Sphere2f   mover2(from2, 0.5f);
+    EXPECT_FALSE(SweptIntersects(from2, zero2, infRadius2).hit);
+    EXPECT_FALSE(SweptIntersects(mover2, zero2, infRadius2).hit);
+    EXPECT_FALSE(SweptIntersects(from2, bad2, degenerate2).hit);
+    EXPECT_FALSE(SweptIntersects(mover2, bad2, degenerate2).hit);
+    EXPECT_TRUE(SweptIntersects(from2, ahead2, upright2).hit);
 }
 
 TEST(SweptBasic, ZeroSizeShapesDoNotCrash)
