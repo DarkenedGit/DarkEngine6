@@ -42,6 +42,10 @@ namespace Dark
         {
             return m_ok;
         }
+        uint32_t unsafeCount() const override
+        {
+            return m_unsafe;
+        }
         // Barriers recorded and rg.validate layout mismatches, since the start (Phase 6 exit gate).
         uint32_t barriersEmitted() const
         {
@@ -65,6 +69,8 @@ namespace Dark
 
     private:
         void fail(uint32_t what, const char* message);
+        // fail() for a problem that makes the pass body unsafe to record (see Executor::unsafeCount).
+        void failUnsafe(uint32_t what, const char* message);
 
         static ID3D12Resource* resolve(const void* context, uint16_t resource);
 
@@ -75,6 +81,7 @@ namespace Dark
         // The fence value each graph signal value (1-based, per queue, per frame) was signalled with.
         std::vector<uint64_t> m_fenceOf[Rg::kQueueCount];
         bool                  m_ok     = true;
+        uint32_t              m_unsafe = 0;
         uint32_t              m_logged = 0; // one bit per failure kind
     };
 

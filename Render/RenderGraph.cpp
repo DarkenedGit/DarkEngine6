@@ -995,6 +995,10 @@ namespace Dark::Rg
                 }
         };
 
+        // A pass whose list, barriers or waits could not be recorded must not run its body: a null
+        // cmd() would be dereferenced, a missing wait would race another queue. Only that pass is
+        // skipped; its signals and the later passes still run.
+        uint32_t unsafeSeen = executor ? executor->unsafeCount() : 0;
         runBatch(BarrierPlacement::Prologue, kPrologue);
         signals(kPrologue, Queue::Graphics);
         for (const uint32_t p : m_order)
@@ -1005,7 +1009,10 @@ namespace Dark::Rg
             PassContext ctx(*this, p, executor);
             if (executor)
                 executor->beginPass(ctx);
-            if (m_passes[p].thunk)
+            const uint32_t unsafeNow = executor ? executor->unsafeCount() : 0;
+            const bool     safe      = unsafeNow == unsafeSeen;
+            unsafeSeen               = unsafeNow;
+            if (safe && m_passes[p].thunk)
                 m_passes[p].thunk(m_passes[p].exec, m_passes[p].data, ctx);
             if (executor)
                 executor->endPass(ctx);

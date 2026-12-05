@@ -96,6 +96,36 @@ namespace
              });
     }
 
+    // Reports an unsafe problem (a missing list, barrier or wait) at a chosen step, as RgExecutor does.
+    class UnsafeRecorder : public Recorder
+    {
+    public:
+        using Recorder::Recorder;
+
+        uint32_t unsafeCount() const override
+        {
+            return m_unsafe;
+        }
+        void beginPass(const PassContext& ctx) override
+        {
+            Recorder::beginPass(ctx);
+            if (failOnBegin == ctx.passName())
+                ++m_unsafe;
+        }
+        void wait(Queue waitQueue, Queue signalQueue, uint32_t value) override
+        {
+            Recorder::wait(waitQueue, signalQueue, value);
+            if (failWaits)
+                ++m_unsafe;
+        }
+
+        std::string failOnBegin;
+        bool        failWaits = false;
+
+    private:
+        uint32_t m_unsafe = 0;
+    };
+
     size_t indexOf(const std::vector<std::string>& v, const std::string& s)
     {
         for (size_t i = 0; i < v.size(); ++i)
@@ -515,4 +545,66 @@ TEST(RenderGraphExecutor, AsyncComputeListsAreNeverUnbound)
     for (int i = end + 1; i < next; ++i)
         cleared = cleared || rec.events[static_cast<size_t>(i)] == "U Graphics" || rec.events[static_cast<size_t>(i)] == "submit Graphics";
     EXPECT_TRUE(cleared) << joined(rec.events);
+}
+
+TEST(RenderGraphExecutor, APassThatCouldNotBeSetUpSkipsItsBodyButNotTheOthers)
+{
+    RenderGraph g;
+    g.beginFrame(64, 64);
+    const TextureHandle bb = g.importBackBuffer(nullptr, 64, 64, kBgra8);
+    std::vector<std::string> ran;
+    TextureHandle            a, b2;
+    g.addPass<NoData>("A", [&](PassBuilder& b, NoData&) { a = b.write(b.create("A", tex())); }, [&](PassContext&, const NoData&) { ran.push_back("A"); });
+    g.addPass<NoData>("Bad", [&](PassBuilder& b, NoData&) { b.read(a); b2 = b.write(b.create("B", tex())); }, [&](PassContext&, const NoData&) { ran.push_back("Bad"); });
+    g.addPass<NoData>("C", [&](PassBuilder& b, NoData&) { b.read(b2); b.write(bb); }, [&](PassContext&, const NoData&) { ran.push_back("C"); });
+    ASSERT_TRUE(compiles(g));
+
+    UnsafeRecorder exec(g);
+    exec.failOnBegin = "Bad";
+    ASSERT_TRUE(g.execute(&exec));
+    EXPECT_EQ(ran, (std::vector<std::string>{ "A", "C" })); // only the failed pass is skipped
+    EXPECT_GE(exec.find("E Bad"), 0);                       // its end hook and barriers still run
+}
+
+TEST(RenderGraphExecutor, APassWhoseWaitFailedSkipsItsBody)
+{
+    RenderGraph g;
+    CompileOptions o;
+    o.asyncCompute = true;
+    g.setOptions(o);
+    g.beginFrame(640, 360);
+    const TextureHandle bb = g.importBackBuffer(nullptr, 640, 360, kBgra8);
+    std::vector<std::string> ran;
+    TextureHandle            d, ao;
+    g.addPass<NoData>("Depth", [&](PassBuilder& b, NoData&) { d = b.write(b.create("D", tex(kD32)), Use::DepthWrite); }, [&](PassContext&, const NoData&) { ran.push_back("Depth"); });
+    g.addPass<NoData>(
+        "SSAO",
+        [&](PassBuilder& b, NoData&)
+        {
+            b.queue(Queue::AsyncCompute);
+            b.read(d, Use::ComputeSrv);
+            ao = b.write(b.create("AO", tex(kR8, 0.5f)), Use::Uav);
+        },
+        [&](PassContext&, const NoData&) { ran.push_back("SSAO"); });
+    g.addPass<NoData>("Light", [&](PassBuilder& b, NoData&) { b.read(ao, Use::PixelSrv); b.write(bb); }, [&](PassContext&, const NoData&) { ran.push_back("Light"); });
+    ASSERT_TRUE(compiles(g));
+
+    UnsafeRecorder exec(g);
+    exec.failWaits = true; // every cross-queue wait fails: SSAO waits on Depth, Light waits on SSAO
+    ASSERT_TRUE(g.execute(&exec));
+    EXPECT_EQ(ran, (std::vector<std::string>{ "Depth" }));
+    EXPECT_GE(exec.find("S Graphics 1"), 0); // the signals still go out
+}
+
+TEST(RenderGraphExecutor, WithoutAnyProblemEveryPassBodyRuns)
+{
+    RenderGraph g;
+    g.beginFrame(64, 64);
+    const TextureHandle bb = g.importBackBuffer(nullptr, 64, 64, kBgra8);
+    int                 ran = 0;
+    g.addPass<NoData>("A", [&](PassBuilder& b, NoData&) { b.write(bb); }, [&](PassContext&, const NoData&) { ++ran; });
+    ASSERT_TRUE(compiles(g));
+    UnsafeRecorder exec(g);
+    ASSERT_TRUE(g.execute(&exec));
+    EXPECT_EQ(ran, 1);
 }

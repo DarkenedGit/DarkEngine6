@@ -267,6 +267,13 @@ namespace Dark::Rg
         {
             (void)ctx;
         }
+        // Problems that make recording the next pass body unsafe: a missing command list, barrier or
+        // wait. execute() skips a pass body when this grew since the previous pass; its signals and the
+        // later passes still run.
+        virtual uint32_t unsafeCount() const
+        {
+            return 0;
+        }
         // Copies `count` CPU descriptors into one contiguous shader-visible table for this frame and
         // returns its GPU handle (D3D12_GPU_DESCRIPTOR_HANDLE::ptr); 0 when there is no ring or it is
         // full. CPU-only executors have none.
