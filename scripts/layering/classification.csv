@@ -1,0 +1,88 @@
+pattern,tag,note
+Editor/Translate*,EC,Leaf gizmo. Header is imgui-free and used by unit tests.
+Editor/EditorImGui.*,EC,Leaf ImGui helpers. Includes Ui/ImGuiHost.h.
+Editor/EditorFileDialog.*,EC,Leaf Win32 file dialog. Needs comdlg32.
+Editor/EditorTypeIcon.h,EC,Leaf icon helper. Includes imgui and Ui/Icons.h.
+Editor/LocalLightAuthoring.h,EC,Leaf header-only light authoring. Used by unit tests and EditorSpawn.
+Editor/AudioPreview*,EC,Leaf audio preview listing and panel.
+Editor/Hsm*,EC,Leaf HSM chart and panel. Calls engine hunter and player graph builders.
+Editor/Dialogue*,EC,Leaf dialogue chart and panel.
+Editor/AnimEditorPanel*,EC,Leaf animation panel including the inl.
+Editor/ParticleEditorPanel*,EC,Leaf particle panel.
+Editor/*,EA,EditorApp member translation units and main. Stay in Editor until a later split.
+Ui/*,E,ImGui and RmlUi host helpers shared by the host exes. Not compiled into an editor core library.
+Game/*,CR,Crisper echo camouflage and vision modes including CamouflageCopyRect.
+content/game/**,CR,Crisper shaders under content/game. Camouflage echo thermal ultraviolet and vision modes.
+Play/Crow*,CR,Crisper crow behavior ai.crow including CrowMesh.
+AI/WolfApproach.*,CR,Crisper wolf approach used by behavior ai.wolf.
+Play/Facility.*,CR,Crisper facility. Doors alarm hide spots and upgrade application.
+Gameplay/Power*,CR,Crisper power. Covers PowerCheck.h PowerComponents and PowerSystem. Live PowerCheck header is Gameplay/PowerCheck.h.
+AI/PowerCheck.h,CR,Seeded path. No file exists at AI/PowerCheck.h. Gameplay/PowerCheck.h is already CR via Gameplay/Power*.
+Save/PersistFacility.*,CR,Crisper persist for FacilityProgressComponent.
+Play/Hunter*,GG,Generic hunter. ai.hunter stays engine and is configured per game.
+AI/Brain.*,GG,Generic brain. Stays engine and is configured per game.
+AI/HunterJump.*,GG,Generic hunter jump. Stays engine.
+Gameplay/Quest*,GG,Engine quests. QuestRuntime includes PowerComponents for the power_off target and stays GG.
+Gameplay/Inventory*,GG,Engine inventory configured per game.
+Gameplay/Item*,GG,Engine items configured per game.
+Combat/*,GG,Generic combat wholesale. No per-file Crisper split.
+Weapons/*,GG,Generic weapons wholesale. No per-file Crisper split.
+AI/AiSystem.*,E+CR,Wolf approach methods. Cpp includes Play/Crow.h and calls beginCrowLure.
+AI/AiComponents.h,E+CR,Includes AI/WolfApproach.h. Stalk fields on AiAgentComponent are WolfStalk and WolfApproachSide.
+AI/Hsm*,E,HSM graph machinery is engine. The tag legend's HSM example is overridden by the seed.
+Play/PlaySession.*,E+CR,Owns crow models and FacilityState. onPowerClick and PlayHost.camouflage are the other seams.
+Play/Interaction.*,E+CR,Power interact kind. Cpp reads PowerBoxComponent while picking.
+Play/Spawner.h,E+CR,ListedSpawnHost carries CrowModels and a wolf bind flag. Spawner.cpp stays on the Play catch-all.
+Play/SpawnHost.*,E+CR,SpawnServices copies the ArchetypeSpawnHost crow fields into the behavior host.
+Play/SpawnListed.cpp,E+CR,Branches on ai.crow and ai.wolf and fills crow services. ai.animal shares the wolf branch.
+Play/CharacterAttach.*,E+CR,NpcKind::Wolf and the wolf tag skill and movement profile sit beside the hunter path.
+Scene/Building*,E+CR,Engine building schema. powerBoxes and camera circuit ids need a later hook.
+Scene/SceneSpawn.*,E+CR,Spawns PowerBoxComponent from a circuit id. ai.wolf only picks pawn foot height.
+ContentDb/ContentBuiltin.cpp,E+CR,Includes Play/Crow.h. Registers ai.wolf and ai.crow beside ai.hunter and player.controller.
+ContentDb/ContentDb.h,E+CR,ArchetypeSpawnHost crow fields. CrowModels is forward-declared.
+Scene/SceneFile.*,E,Scene IO. Top-level stealth quest and buildings stay engine schema.
+Scene/SceneTypes.h,E,SceneFileData keeps stealth quest and buildings.
+Particles/LeafRenderer.*,E,Tree crown drawing. No Play/Crow include. The crow grep hits are crown identifiers.
+Terrain/LeafField.*,E,Tree crown gather. No Play/Crow include.
+Terrain/LeafRustle.*,E,Tree crown rustle. No Play/Crow include.
+Play/EnvironmentTick.*,E,Shared falling-leaf and grass tick. Crowns here are trees.
+Play/PhysicsGround.*,E,Terrain ground query. No Crisper include.
+Play/ShadowCasters.*,E,Shadow and foliage draw helper. No Crisper include.
+Play/SimTicks.*,E,Sim tick slicing. No gameplay types.
+Play/TerrainStream.*,E,Terrain streaming helper. No Crisper include.
+Save/PersistPlay.cpp,E+CR,Persists PowerBoxComponent beside other play components.
+Save/PersistAi.cpp,E+CR,Includes AI/WolfApproach.h and persists wolf stalk and side.
+Save/ProgressComponents.h,E+CR,FacilityProgressComponent sits beside generic clocks and quest progress.
+Sandbox/SandboxApp.*,E+CR,Includes PowerSystem.h. Fills crow services and vision camouflage and binds wolf physics.
+Sandbox/SandboxBoot.cpp,E+CR,Fills crow services calls clearFacility and stamps ai.wolf spawns.
+Sandbox/SandboxFrame.*,E+CR,Includes Game camouflage echo and vision headers plus power. Reads FacilityState.
+Sandbox/SandboxHud.cpp,E+CR,Includes EchoChirpFile.h and PowerComponents.h and draws facility state.
+Sandbox/SandboxSave.cpp,E+CR,Includes PowerSystem.h. Captures facility save and passes crow services.
+Play/*,GG,Other play session code. Dialogue player presentation combat feedback throwables and services.
+Gameplay/*,GG,Other gameplay. Coin Platform throwables upgrades health packs and loot marks. Not Crisper.
+AI/*,E,Other AI services. Motive sight path awareness walkability and exposure. No Crisper include.
+Scene/*,E,Other scene schema and helpers.
+Save/*,E,Other save plumbing.
+ContentDb/*,E,Other content database files.
+Particles/*,E,Other particle systems.
+Terrain/*,E,Other terrain systems.
+Media/*,E,Movies and media playback. MovieHud is an exe-only HUD header.
+Character/*,E,Body skills health and motor. No Crisper include. player.controller drives this from Play and ContentBuiltin.
+Sandbox/*,E,Other sandbox host files. main PathChase and the demo do not include Crisper headers.
+VisualDebugger/*,E,Debugger host. Stays off the game library.
+Math/*,E,Engine math.
+Collision/*,E,Engine collision.
+ECS/*,E,Engine ECS.
+Core/*,E,Engine core.
+Assets/*,E,Engine assets.
+Render/*,E,Engine render.
+Network/*,E,Engine network.
+Animation/*,E,Engine animation.
+Audio/*,E,Engine audio.
+Debug/*,E,Engine debug.
+Input/*,E,Engine input.
+Physics/*,E,Engine physics.
+Sky/*,E,Engine sky.
+Sprite/*,E,Engine sprite.
+Water/*,E,Engine water.
+Sandbox2D/*,E,2D host. Not Crisper and not an editor library.
