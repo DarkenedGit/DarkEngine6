@@ -110,11 +110,11 @@ namespace Dark
         m_rootSignature.Reset();
     }
 
-    void UnderwaterPipeline::draw(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE table, const UnderwaterFrame& frame) const
+    bool UnderwaterPipeline::draw(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE table, const UnderwaterFrame& frame) const
     {
         // Every pixel is written at any amount (0 passes HDR through): the target may have no other writer.
         if (!cmd || !m_pso || table.ptr == 0)
-            return;
+            return false;
         const GpuScope scope(cmd, "Underwater", ProfileColor::Underwater);
         float constants[kConstantCount]{};
         for (int i = 0; i < 16; ++i)
@@ -131,6 +131,7 @@ namespace Dark
         cmd->SetGraphicsRootDescriptorTable(kRootSrv, table);
         cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         cmd->DrawInstanced(3, 1, 0, 0);
+        return true;
     }
 
 } // namespace Dark

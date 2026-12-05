@@ -34,7 +34,8 @@ namespace Dark
 
         bool create(ID3D12Device* device);
         // table: a two-SRV ring table, the HDR copy (t0) and scene depth (t1). HDR is bound.
-        void draw(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE table, const UnderwaterFrame& frame) const;
+        // False when nothing was recorded (no list, PSO or table); the new HDR is then unwritten.
+        bool draw(ID3D12GraphicsCommandList* cmd, D3D12_GPU_DESCRIPTOR_HANDLE table, const UnderwaterFrame& frame) const;
 
         bool isValid() const { return m_pso != nullptr && m_rootSignature != nullptr; }
 

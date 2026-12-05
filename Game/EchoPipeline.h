@@ -95,8 +95,9 @@ public:
     // targets from the graph's views; neither records a barrier. drawSnapshot marks the snapshot held.
     bool drawSnapshot(Rg::PassContext& c, const EchoSnapshotPass& d, const Renderer& renderer, const EchoSnapshotFrame& frame);
     // Writes every pixel of d.hdr whenever it records anything. With no held snapshot, or
-    // frame.strength <= 0, it is a pass-through of d.beauty. False when nothing was recorded
-    // (no pipeline, list, table or RTV); d.hdr is then unwritten.
+    // frame.strength <= 0, it is a pass-through of d.beauty. If the composite draw cannot run
+    // (no pipeline, list, table or RTV) it copies beauty onto d.hdr so Post still has a written
+    // target. False when nothing was recorded; d.hdr is then unwritten.
     bool drawComposite(Rg::PassContext& c, const EchoCompositePass& d, const Renderer& renderer, const EchoCompositeFrame& frame) const;
 
     bool isValid() const { return m_snapPso != nullptr && m_compositePso != nullptr; }

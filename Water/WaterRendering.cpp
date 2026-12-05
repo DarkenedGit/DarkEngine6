@@ -62,8 +62,16 @@ namespace Dark
         // The fog is the only writer of d.hdr before the ceiling: it draws at amount 0 too (a pass-through).
         UnderwaterFrame f = frame;
         f.amount          = f.amount > 0.0f ? f.amount : 0.0f;
-        bindHdr(c, renderer, d.hdr);
-        m_underwater.draw(c.cmd(), rgSrvTable(c, { d.copy, d.depth }), f);
+        const D3D12_GPU_DESCRIPTOR_HANDLE table = rgSrvTable(c, { d.copy, d.depth });
+        // If the fog cannot record, copy the previous HDR onto the new target so the ceiling and
+        // Post do not present an unwritten texture. The copy must not run with the RT bound.
+        if (c.cmd() && m_underwater.isValid() && table.ptr != 0)
+        {
+            bindHdr(c, renderer, d.hdr);
+            m_underwater.draw(c.cmd(), table, f);
+        }
+        else
+            copyHdrSrvToRt(c, d.copy, d.hdr);
     }
 
 } // namespace Dark

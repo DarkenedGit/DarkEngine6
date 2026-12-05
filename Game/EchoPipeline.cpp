@@ -268,11 +268,9 @@ bool EchoPipeline::drawSnapshot(Rg::PassContext& c, const EchoSnapshotPass& d, c
 bool EchoPipeline::drawComposite(Rg::PassContext& c, const EchoCompositePass& d, const Renderer& renderer, const EchoCompositeFrame& frame) const
 {
     ID3D12GraphicsCommandList* const cmd = c.cmd();
-    if (!cmd || !m_compositePso || !m_compositeRoot)
-        return false;
-    const D3D12_GPU_DESCRIPTOR_HANDLE table = rgSrvTable(c, { d.snapshot, d.depth, d.beauty });
-    if (table.ptr == 0 || rgRtv(c, d.hdr).ptr == 0)
-        return false;
+    const D3D12_GPU_DESCRIPTOR_HANDLE table = (cmd && m_compositePso && m_compositeRoot) ? rgSrvTable(c, { d.snapshot, d.depth, d.beauty }) : D3D12_GPU_DESCRIPTOR_HANDLE{};
+    if (!cmd || !m_compositePso || !m_compositeRoot || table.ptr == 0 || rgRtv(c, d.hdr).ptr == 0)
+        return copyHdrSrvToRt(c, d.beauty, d.hdr);
     // Pass-through: strength 0 and a zero chirp matrix (clip.w == 0 skips the snapshot taps, which
     // may be uninitialized) leave lerp(beauty, 0, 0) == beauty.
     const bool live = hasSnapshot() && frame.strength > 0.0f;

@@ -1,6 +1,7 @@
 #include "Render/HdrPassViews.h"
 
 #include "Core/Log.h"
+#include "Render/EnhancedBarrierEmitter.h"
 #include "Render/HdrDrawInputs.h"
 #include "Render/LightingViews.h"
 #include "Render/Renderer.h"
@@ -82,6 +83,23 @@ namespace Dark
         box.front  = 0;
         box.back   = 1;
         c.cmd()->CopyTextureRegion(&dstLoc, x, y, 0, &srcLoc, &box);
+    }
+
+    bool copyHdrSrvToRt(Rg::PassContext& c, Rg::TextureHandle src, Rg::TextureHandle dst)
+    {
+        ID3D12GraphicsCommandList* const cmd = c.cmd();
+        ID3D12Resource* const            srcRes = c.resource(src);
+        ID3D12Resource* const            dstRes = c.resource(dst);
+        if (!cmd || !srcRes || !dstRes || srcRes == dstRes)
+            return false;
+        EnhancedBarrierList barriers(cmd);
+        barriers.transition(srcRes, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        barriers.transition(dstRes, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_DEST);
+        barriers.record();
+        cmd->CopyResource(dstRes, srcRes);
+        barriers.transition(srcRes, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        barriers.transition(dstRes, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        return true;
     }
 
     void logMissingSceneTargets(const char* entry)
