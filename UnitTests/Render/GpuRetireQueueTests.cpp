@@ -160,3 +160,25 @@ TEST(UploadListPool, AbandonDropsASlotThatNeverGotAPair)
     pool.abandon(a);
     EXPECT_EQ(pool.size(), 0u);
 }
+
+TEST(UploadListPool, DiscardDropsTheSlotSoItDoesNotCountTowardTheCap)
+{
+    // Reset or Close failed before ExecuteCommandLists: the GPU never saw the pair.
+    // lost() would pin the slot until teardown and fill the pool with eight failures.
+    UploadListPool pool;
+    for (size_t i = 0; i < UploadListPool::kMaxSlots; ++i)
+        ASSERT_NE(acquireReady(pool, 0), UploadListPool::kNone);
+    EXPECT_EQ(pool.acquire(0), UploadListPool::kNone);
+    pool.discard(0);
+    EXPECT_EQ(pool.size(), UploadListPool::kMaxSlots - 1);
+    EXPECT_NE(pool.acquire(0), UploadListPool::kNone);
+    EXPECT_EQ(pool.size(), UploadListPool::kMaxSlots);
+}
+
+TEST(UploadListPool, DiscardOfABadIndexIsANoOp)
+{
+    UploadListPool pool;
+    pool.discard(UploadListPool::kNone);
+    pool.discard(0);
+    EXPECT_EQ(pool.size(), 0u);
+}

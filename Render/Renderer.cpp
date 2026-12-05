@@ -1093,7 +1093,7 @@ namespace Dark
                 return true;
             }
             // A pair that will not reset is dropped from reuse; the GPU is done with it.
-            pool.lost(out.slot);
+            pool.discard(out.slot);
             out.slot = UploadListPool::kNone;
         }
 
@@ -1173,7 +1173,7 @@ namespace Dark
         {
             // A failed Close leaves the list unusable: never reset it.
             if (ul.slot != UploadListPool::kNone)
-                pool.lost(ul.slot);
+                pool.discard(ul.slot);
             return false;
         }
         ID3D12CommandList* lists[] = { list };
@@ -1241,7 +1241,7 @@ namespace Dark
         if (!checkHr(list->Close(), "Close texture copy list"))
         {
             if (ul.slot != UploadListPool::kNone)
-                m_directUploadLists.lost(ul.slot);
+                m_directUploadLists.discard(ul.slot);
             return false;
         }
         ID3D12CommandList* lists[] = { list };

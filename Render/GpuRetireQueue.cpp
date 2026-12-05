@@ -1,6 +1,7 @@
 #include "Render/GpuRetireQueue.h"
 
-#include <algorithm>
+#include <cstddef>
+#include <utility>
 
 namespace Dark
 {
@@ -61,6 +62,15 @@ namespace Dark
         s.busy  = false;
         if (!s.ready)
             m_slots.erase(m_slots.begin() + static_cast<std::ptrdiff_t>(index));
+    }
+
+    void UploadListPool::discard(size_t index)
+    {
+        if (index >= m_slots.size())
+            return;
+        m_slots[index].alloc.Reset();
+        m_slots[index].list.Reset();
+        m_slots.erase(m_slots.begin() + static_cast<std::ptrdiff_t>(index));
     }
 
     void UploadListPool::lost(size_t index)

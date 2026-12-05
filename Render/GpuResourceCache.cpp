@@ -9,6 +9,7 @@
 #include "Render/Renderer.h"
 #include "Render/Texture2D.h"
 #include "Core/Log.h"
+#include <vector>
 
 namespace Dark
 {

@@ -9,6 +9,7 @@
 #include "Core/Log.h"
 
 #include <cstring>
+#include <vector>
 
 namespace Dark
 {

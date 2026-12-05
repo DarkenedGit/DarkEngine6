@@ -8,6 +8,7 @@
 #include "Sky/SkyFeatures.h"
 
 #include <algorithm>
+#include <vector>
 
 using namespace Dark;
 

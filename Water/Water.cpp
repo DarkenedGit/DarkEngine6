@@ -12,6 +12,7 @@
 #include "Math/Vector2f.h"
 
 #include <cstring>
+#include <vector>
 
 namespace Dark
 {

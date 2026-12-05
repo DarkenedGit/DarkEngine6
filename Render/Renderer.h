@@ -15,7 +15,6 @@
 #include <dxgi1_6.h>
 #include <memory>
 #include <unknwn.h>
-#include <vector>
 #include <wrl/client.h>
 
 namespace Dark

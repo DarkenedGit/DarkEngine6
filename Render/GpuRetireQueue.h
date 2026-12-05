@@ -56,12 +56,15 @@ namespace Dark
         // An idle ready slot whose fence value is <= completed (the caller resets its pair), else a
         // new slot that is not ready while under kMaxSlots (the caller creates the pair and sets
         // ready), else kNone.
-        // The returned slot is busy until submitted, abandoned or lost.
+        // The returned slot is busy until submitted, abandoned, discarded or lost.
         size_t acquire(uint64_t completed);
         // The pair was executed and fenceValue was signaled after it on the slot's fence.
         void submitted(size_t index, uint64_t fenceValue);
         // Nothing was executed. The pair keeps its previous fence value. A slot that is not ready is dropped.
         void abandon(size_t index);
+        // The pair will not be executed (Reset or Close failed). The GPU never saw it: Release the
+        // objects and drop the slot so it does not count toward kMaxSlots.
+        void discard(size_t index);
         // Executed but no fence value was signaled: the GPU may use the pair for an unknown time.
         void lost(size_t index);
         Slot& slot(size_t index)
