@@ -1,5 +1,8 @@
 #include "SandboxPlay/SandboxPlay.h"
 
+#include "Play/PlayFeedback.h"
+#include "Play/PlaySession.h"
+
 #include "Core/Log.h"
 #include "Game/EchoChirpFile.h"
 #include "Input/Input.h"
@@ -133,6 +136,73 @@ namespace Dark
         state.echo          = 0.0f;
         state.echoHaveChirp = false;
         state.echoCapture   = false;
+    }
+
+    bool sandboxFillPlayHost(const SandboxPlayServices& services, PlayHost& host)
+    {
+        if (!services.world)
+            return false;
+
+        host.world             = services.world;
+        host.renderer          = services.renderer;
+        host.scene             = services.scene;
+        host.assets            = services.assets;
+        host.pins              = services.pins;
+        host.audio             = services.audio;
+        host.physics           = services.physics;
+        host.ai                = services.ai;
+        host.camera            = services.camera;
+        host.input             = services.input;
+        host.terrain           = services.terrain;
+        host.ground            = services.ground;
+        host.groundBody        = services.groundBody;
+        host.guardVoice        = services.guardVoice;
+        host.crows             = services.crows;
+        host.foliageCollision  = services.foliageCollision;
+        host.foliage           = services.foliage;
+
+        host.player       = services.player;
+        host.shield       = services.shield;
+        host.cameraEntity = services.cameraEntity;
+        host.muzzle       = services.muzzle;
+        host.session      = services.session;
+
+        host.waterLevel   = services.waterLevel;
+        host.sunElevation = services.sunElevation;
+        host.sunDir       = services.sunDir;
+        host.cloudTime    = services.cloudTime;
+
+        host.groundProbeY = services.groundProbeY;
+        host.groundIgnore = services.groundIgnore;
+        host.camouflage   = services.camouflage;
+        host.uiKeys            = services.uiKeys;
+        host.applyMouseLook    = services.applyMouseLook;
+        host.uiMouse           = services.uiMouse;
+        host.allowMouseButtons = services.allowMouseButtons;
+        host.chaseReady        = services.chaseReady;
+
+        host.cubes             = services.cubes;
+        host.cubeCount         = services.cubeCount;
+        host.spheres           = services.spheres;
+        host.sphereCount       = services.sphereCount;
+        host.cubeEntities      = services.cubeEntities;
+        host.cubeEntityCount   = services.cubeEntityCount;
+        host.sphereEntities    = services.sphereEntities;
+        host.sphereEntityCount = services.sphereEntityCount;
+
+        host.preparePlayer = services.preparePlayer;
+        host.stepPhysics   = services.stepPhysics;
+        host.onQuestNote   = services.onQuestNote;
+        host.onDefenseText = services.onDefenseText;
+        host.onLoot        = services.onLoot;
+        host.spawnUnit     = services.spawnUnit;
+        host.heightAt      = services.heightAt;
+        host.groundContact = services.groundContact;
+        host.user          = services.user;
+
+        if (services.feedback)
+            installPlayFeedback(host, services.feedback);
+        return true;
     }
 
 } // namespace Dark

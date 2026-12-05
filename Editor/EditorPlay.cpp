@@ -31,6 +31,7 @@
 #include "Play/ShoulderCamera.h"
 #include "Play/PlayerFlashlight.h"
 #include "Play/WeaponFire.h"
+#include "SandboxPlay/SandboxPlay.h"
 
 #include "AI/AiComponents.h"
 #include "AI/Brain.h"
@@ -445,66 +446,69 @@ void EditorApp::fillPlayHost(void* user, PlayHost& host)
     auto* app = static_cast<EditorApp*>(user);
     if (!app)
         return;
-    host.world    = &app->world();
-    host.renderer = &app->renderer();
-    host.scene    = &app->m_scene;
-    host.assets   = &app->assets();
-    host.pins     = &app->pins();
-    host.audio    = &app->audio();
-    host.physics  = app->m_sceneWorld.physics.valid() ? &app->m_sceneWorld.physics : nullptr;
-    host.ai       = &app->m_ai;
-    host.camera   = &app->m_camera;
-    host.input    = &app->input();
-    host.terrain  = &app->m_sceneWorld.terrain;
-    host.ground   = &app->m_sceneWorld.ground;
-    host.groundBody = app->m_sceneWorld.physicsGround;
-    host.guardVoice = &app->m_play.guardVoice();
-    host.crows    = &app->m_play.crows();
-    host.foliageCollision = &app->m_sceneWorld.foliageCollision;
-    host.foliage  = app->m_sceneWorld.foliage.empty() ? nullptr : &app->m_sceneWorld.foliage;
 
-    host.player  = app->m_playPlayer;
-    host.shield  = app->m_play.shield();
-    host.session = app->m_play.session();
+    SandboxPlayServices services;
+    services.world    = &app->world();
+    services.renderer = &app->renderer();
+    services.scene    = &app->m_scene;
+    services.assets   = &app->assets();
+    services.pins     = &app->pins();
+    services.audio    = &app->audio();
+    services.physics  = app->m_sceneWorld.physics.valid() ? &app->m_sceneWorld.physics : nullptr;
+    services.ai       = &app->m_ai;
+    services.camera   = &app->m_camera;
+    services.input    = &app->input();
+    services.terrain  = &app->m_sceneWorld.terrain;
+    services.ground   = &app->m_sceneWorld.ground;
+    services.groundBody = app->m_sceneWorld.physicsGround;
+    services.guardVoice = &app->m_play.guardVoice();
+    services.crows    = &app->m_play.crows();
+    services.foliageCollision = &app->m_sceneWorld.foliageCollision;
+    services.foliage  = app->m_sceneWorld.foliage.empty() ? nullptr : &app->m_sceneWorld.foliage;
 
-    host.waterLevel   = app->m_sceneWorld.water.chunksX() > 0 ? app->m_sceneWorld.water.params().waterLevel : -1.0e9f;
-    host.sunElevation = app->m_sceneWorld.env.sunElevation();
-    host.sunDir       = app->m_sceneWorld.env.sunDir();
-    host.cloudTime    = app->m_sceneWorld.cloudTime;
+    services.player  = app->m_playPlayer;
+    services.shield  = app->m_play.shield();
+    services.session = app->m_play.session();
 
-    host.groundProbeY = &app->m_playGroundProbeY;
-    host.groundIgnore = &app->m_sceneWorld.groundIgnore;
-    host.camouflage   = false;
+    services.waterLevel   = app->m_sceneWorld.water.chunksX() > 0 ? app->m_sceneWorld.water.params().waterLevel : -1.0e9f;
+    services.sunElevation = app->m_sceneWorld.env.sunElevation();
+    services.sunDir       = app->m_sceneWorld.env.sunDir();
+    services.cloudTime    = app->m_sceneWorld.cloudTime;
+
+    services.groundProbeY = &app->m_playGroundProbeY;
+    services.groundIgnore = &app->m_sceneWorld.groundIgnore;
+    services.camouflage   = false;
 
     const bool playUi      = app->m_lootTarget.valid() || app->m_showUpgrades;
     const bool rml         = app->m_rml.capturesInput();
     const bool pointerFree = !playUi && !rml && (app->window().cursorCaptured() || !(app->m_imgui.isReady() && app->m_imgui.wantCaptureMouse()));
-    host.applyMouseLook    = pointerFree;
-    host.allowMouseButtons = pointerFree;
-    host.uiMouse           = !pointerFree;
-    host.uiKeys            = (app->m_imgui.isReady() && app->m_imgui.wantCaptureKeyboard()) || rml || app->m_rml.ateCancel();
-    host.chaseReady        = app->m_playMode;
+    services.applyMouseLook    = pointerFree;
+    services.allowMouseButtons = pointerFree;
+    services.uiMouse           = !pointerFree;
+    services.uiKeys            = (app->m_imgui.isReady() && app->m_imgui.wantCaptureKeyboard()) || rml || app->m_rml.ateCancel();
+    services.chaseReady        = app->m_playMode;
 
-    host.cubes            = app->m_playCubes.empty() ? nullptr : app->m_playCubes.data();
-    host.cubeCount        = static_cast<int>(app->m_playCubes.size());
-    host.spheres          = app->m_playSpheres.empty() ? nullptr : app->m_playSpheres.data();
-    host.sphereCount      = static_cast<int>(app->m_playSpheres.size());
-    host.cubeEntities     = app->m_playCubeEntities.empty() ? nullptr : app->m_playCubeEntities.data();
-    host.cubeEntityCount  = static_cast<int>(app->m_playCubeEntities.size());
-    host.sphereEntities   = app->m_playSphereEntities.empty() ? nullptr : app->m_playSphereEntities.data();
-    host.sphereEntityCount = static_cast<int>(app->m_playSphereEntities.size());
+    services.cubes             = app->m_playCubes.empty() ? nullptr : app->m_playCubes.data();
+    services.cubeCount         = static_cast<int>(app->m_playCubes.size());
+    services.spheres           = app->m_playSpheres.empty() ? nullptr : app->m_playSpheres.data();
+    services.sphereCount       = static_cast<int>(app->m_playSpheres.size());
+    services.cubeEntities      = app->m_playCubeEntities.empty() ? nullptr : app->m_playCubeEntities.data();
+    services.cubeEntityCount   = static_cast<int>(app->m_playCubeEntities.size());
+    services.sphereEntities    = app->m_playSphereEntities.empty() ? nullptr : app->m_playSphereEntities.data();
+    services.sphereEntityCount = static_cast<int>(app->m_playSphereEntities.size());
 
-    host.preparePlayer = &EditorApp::onPlayPrepare;
-    host.onQuestNote   = &EditorApp::onPlayQuestNote;
-    host.onDefenseText = &EditorApp::onPlayDefenseText;
-    host.onLoot        = &EditorApp::onPlayLoot;
-    host.stepPhysics   = &EditorApp::onPlayStepPhysics;
-    host.spawnUnit     = &EditorApp::onPlaySpawnUnit;
-    host.heightAt      = &EditorApp::onPlayHeight;
-    host.groundContact = &EditorApp::onPlayGroundContact;
-    host.user          = app;
+    services.preparePlayer = &EditorApp::onPlayPrepare;
+    services.onQuestNote   = &EditorApp::onPlayQuestNote;
+    services.onDefenseText = &EditorApp::onPlayDefenseText;
+    services.onLoot        = &EditorApp::onPlayLoot;
+    services.stepPhysics   = &EditorApp::onPlayStepPhysics;
+    services.spawnUnit     = &EditorApp::onPlaySpawnUnit;
+    services.heightAt      = &EditorApp::onPlayHeight;
+    services.groundContact = &EditorApp::onPlayGroundContact;
+    services.user          = app;
     app->bindPlayFeedback();
-    installPlayFeedback(host, &app->m_play.feedback());
+    services.feedback = &app->m_play.feedback();
+    sandboxFillPlayHost(services, host);
 }
 
 void EditorApp::bindPlayFeedback()

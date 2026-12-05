@@ -347,38 +347,40 @@ void SandboxApp::fillPlayHost(void* user, PlayHost& host)
     auto* app = static_cast<SandboxApp*>(user);
     if (!app)
         return;
-    host.world     = &app->world();
-    host.renderer  = &app->renderer();
-    host.scene     = &app->m_frame.scene();
-    host.assets    = &app->assets();
-    host.pins      = &app->pins();
-    host.audio     = &app->audio();
-    host.physics   = app->m_sceneWorld.physics.valid() ? &app->m_sceneWorld.physics : nullptr;
-    host.ai        = &app->m_chase.ai();
-    host.camera    = &app->m_sceneWorld.camera;
-    host.input     = &app->input();
-    host.terrain   = &app->m_sceneWorld.terrain;
-    host.ground    = &app->m_sceneWorld.ground;
-    host.groundBody = app->m_sceneWorld.physicsGround;
-    host.guardVoice = &app->m_play.guardVoice();
-    host.crows     = &app->m_play.crows();
-    host.foliageCollision = &app->m_sceneWorld.foliageCollision;
-    host.foliage   = app->m_sceneWorld.foliage.empty() ? nullptr : &app->m_sceneWorld.foliage;
 
-    host.player       = app->possessedBody();
-    host.shield       = app->m_play.shield();
-    host.cameraEntity = app->m_play.cameraEntity();
-    host.muzzle       = app->m_play.muzzle();
-    host.session      = app->m_play.session();
+    SandboxPlayServices services;
+    services.world     = &app->world();
+    services.renderer  = &app->renderer();
+    services.scene     = &app->m_frame.scene();
+    services.assets    = &app->assets();
+    services.pins      = &app->pins();
+    services.audio     = &app->audio();
+    services.physics   = app->m_sceneWorld.physics.valid() ? &app->m_sceneWorld.physics : nullptr;
+    services.ai        = &app->m_chase.ai();
+    services.camera    = &app->m_sceneWorld.camera;
+    services.input     = &app->input();
+    services.terrain   = &app->m_sceneWorld.terrain;
+    services.ground    = &app->m_sceneWorld.ground;
+    services.groundBody = app->m_sceneWorld.physicsGround;
+    services.guardVoice = &app->m_play.guardVoice();
+    services.crows     = &app->m_play.crows();
+    services.foliageCollision = &app->m_sceneWorld.foliageCollision;
+    services.foliage   = app->m_sceneWorld.foliage.empty() ? nullptr : &app->m_sceneWorld.foliage;
 
-    host.waterLevel   = app->m_sceneWorld.water.params().waterLevel;
-    host.sunElevation = app->m_sceneWorld.env.sunElevation();
-    host.sunDir       = app->m_sceneWorld.env.sunDir();
-    host.cloudTime    = app->m_sceneWorld.cloudTime;
+    services.player       = app->possessedBody();
+    services.shield       = app->m_play.shield();
+    services.cameraEntity = app->m_play.cameraEntity();
+    services.muzzle       = app->m_play.muzzle();
+    services.session      = app->m_play.session();
 
-    host.groundProbeY = &app->m_play.runtime().groundProbeY;
-    host.groundIgnore = &app->m_sceneWorld.groundIgnore;
-    host.camouflage   = app->m_vision.camouflage;
+    services.waterLevel   = app->m_sceneWorld.water.params().waterLevel;
+    services.sunElevation = app->m_sceneWorld.env.sunElevation();
+    services.sunDir       = app->m_sceneWorld.env.sunDir();
+    services.cloudTime    = app->m_sceneWorld.cloudTime;
+
+    services.groundProbeY = &app->m_play.runtime().groundProbeY;
+    services.groundIgnore = &app->m_sceneWorld.groundIgnore;
+    services.camouflage   = app->m_vision.camouflage;
 
     const bool ui    = app->uiOpen();
     const bool imgui = app->m_hud.m_imgui.isReady();
@@ -386,29 +388,30 @@ void SandboxApp::fillPlayHost(void* user, PlayHost& host)
     const bool rml        = app->m_hud.m_rml.capturesInput();
     const bool rmlCancel  = app->m_hud.m_rml.ateCancel();
     const bool rmlAction  = app->m_hud.m_rml.ateAction();
-    host.uiKeys            = (ui && imgui && app->m_hud.m_imgui.wantCaptureKeyboard()) || dialogueUi || rml || rmlCancel || rmlAction;
-    host.applyMouseLook    = !ui && !dialogueUi && !rml;
-    host.allowMouseButtons = !ui && !dialogueUi && !rml;
-    host.uiMouse           = (ui && imgui && app->m_hud.m_imgui.wantCaptureMouse()) || rml;
-    host.chaseReady        = app->m_chaseOk;
+    services.uiKeys            = (ui && imgui && app->m_hud.m_imgui.wantCaptureKeyboard()) || dialogueUi || rml || rmlCancel || rmlAction;
+    services.applyMouseLook    = !ui && !dialogueUi && !rml;
+    services.allowMouseButtons = !ui && !dialogueUi && !rml;
+    services.uiMouse           = (ui && imgui && app->m_hud.m_imgui.wantCaptureMouse()) || rml;
+    services.chaseReady        = app->m_chaseOk;
 
-    const std::vector<AABox3f>& cubes = app->m_chase.cubes();
+    const std::vector<AABox3f>&  cubes   = app->m_chase.cubes();
     const std::vector<Sphere3f>& spheres = app->m_chase.spheres();
-    host.cubes       = cubes.empty() ? nullptr : cubes.data();
-    host.cubeCount   = static_cast<int>(cubes.size());
-    host.spheres     = spheres.empty() ? nullptr : spheres.data();
-    host.sphereCount = static_cast<int>(spheres.size());
+    services.cubes       = cubes.empty() ? nullptr : cubes.data();
+    services.cubeCount   = static_cast<int>(cubes.size());
+    services.spheres     = spheres.empty() ? nullptr : spheres.data();
+    services.sphereCount = static_cast<int>(spheres.size());
 
-    host.stepPhysics   = &SandboxApp::stepPlayPhysics;
-    host.onQuestNote   = &SandboxApp::onPlayQuestNote;
-    host.onDefenseText = &SandboxApp::onPlayDefenseText;
-    host.onLoot        = &SandboxApp::onPlayLoot;
-    host.spawnUnit     = &SandboxApp::onPlaySpawnUnit;
-    host.heightAt      = &SandboxApp::onPlayHeight;
-    host.groundContact = &SandboxApp::onPlayGroundContact;
-    host.user          = app;
+    services.stepPhysics   = &SandboxApp::stepPlayPhysics;
+    services.onQuestNote   = &SandboxApp::onPlayQuestNote;
+    services.onDefenseText = &SandboxApp::onPlayDefenseText;
+    services.onLoot        = &SandboxApp::onPlayLoot;
+    services.spawnUnit     = &SandboxApp::onPlaySpawnUnit;
+    services.heightAt      = &SandboxApp::onPlayHeight;
+    services.groundContact = &SandboxApp::onPlayGroundContact;
+    services.user          = app;
     app->bindPlayFeedback();
-    installPlayFeedback(host, &app->m_play.feedback());
+    services.feedback = &app->m_play.feedback();
+    sandboxFillPlayHost(services, host);
 }
 
 void SandboxApp::stepPlayPhysics(void* user, float dt)
