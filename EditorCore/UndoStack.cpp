@@ -63,15 +63,9 @@ namespace Dark
     void UndoStack::dropDead()
     {
         auto eraseDead = [](std::vector<std::unique_ptr<EditorCommand>>& commands) {
-            std::vector<std::unique_ptr<EditorCommand>> kept;
-            kept.reserve(commands.size());
-            for (std::unique_ptr<EditorCommand>& command : commands)
-            {
-                if (command && command->dead())
-                    continue;
-                kept.push_back(std::move(command));
-            }
-            commands.swap(kept);
+            std::erase_if(commands, [](const std::unique_ptr<EditorCommand>& command) {
+                return command && command->dead();
+            });
         };
         eraseDead(m_undo);
         eraseDead(m_redo);
