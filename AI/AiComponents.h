@@ -61,6 +61,8 @@ namespace Dark
         AI::PathResult               path;
         int                          waypoint = 0;
         float                        repathAt = 0.0f;
+        // A moving goal replans no sooner than this (AI clock seconds).
+        float                        repathMinAt = 0.0f;
         float                        radius   = 0.8f;
     };
 

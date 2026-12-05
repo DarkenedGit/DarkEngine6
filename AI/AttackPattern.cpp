@@ -4,6 +4,7 @@
 
 #include "third_party/nlohmann/json.hpp"
 
+#include <cmath>
 #include <fstream>
 #include <sstream>
 
@@ -13,9 +14,7 @@ namespace Dark::AI
     {
         using json = nlohmann::json;
 
-        constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
-
-        bool jsonToFloat(const json& v, float& out)
+        bool jsonToFloatRaw(const json& v, float& out)
         {
             if (const auto* f = v.get_ptr<const json::number_float_t*>())
             {
@@ -35,6 +34,26 @@ namespace Dark::AI
             return false;
         }
 
+        constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
+        constexpr float          kMaxChainCount = 64.0f;
+        // Every duration, range and speed in a pattern must stay below this (seconds, metres, m/s).
+        constexpr float kMaxPatternValue = 1.0e4f;
+
+        // Numbers only, finite after narrowing to float.
+        bool jsonToFloat(const json& v, float& out)
+        {
+            float f = 0.0f;
+            if (!jsonToFloatRaw(v, f) || !std::isfinite(f))
+                return false;
+            out = f;
+            return true;
+        }
+
+        bool inRange(float v)
+        {
+            return v >= 0.0f && v <= kMaxPatternValue; // false for NaN
+        }
+
         bool readString(const json& obj, const char* key, std::string& out)
         {
             const auto it = obj.find(key);
@@ -48,12 +67,17 @@ namespace Dark::AI
             return false;
         }
 
+        // A number that does not fit a finite float reads as NaN, so the range checks reject it.
         bool readFloat(const json& obj, const char* key, float& out)
         {
             const auto it = obj.find(key);
             if (it == obj.end())
                 return false;
-            return jsonToFloat(*it, out);
+            float f = 0.0f;
+            if (!jsonToFloatRaw(*it, f))
+                return false;
+            out = std::isfinite(f) ? f : std::nanf("");
+            return true;
         }
 
         AttackKind kindFrom(std::string_view text)
@@ -83,7 +107,7 @@ namespace Dark::AI
         if (verIt != root.end())
         {
             float ver = 0.0f;
-            if (!jsonToFloat(*verIt, ver) || static_cast<int>(ver) != 1)
+            if (!jsonToFloat(*verIt, ver) || ver != 1.0f)
             {
                 DE_LOG_ERROR(LogCategory::AI, "AttackPattern: unsupported version");
                 return false;
@@ -99,12 +123,19 @@ namespace Dark::AI
         readFloat(root, "packGapSeconds", parsed.packGapSeconds);
         float chain = static_cast<float>(parsed.chainCount);
         if (readFloat(root, "chainCount", chain))
+        {
+            if (!(chain >= 1.0f && chain <= kMaxChainCount))
+            {
+                DE_LOG_ERROR(LogCategory::AI, "AttackPattern: chainCount out of range for '{}'", parsed.id);
+                return false;
+            }
             parsed.chainCount = static_cast<int>(chain);
+        }
         std::string after;
         if (readString(root, "afterChain", after) && after == "reposition")
             parsed.afterChain = AttackAfterChain::Reposition;
 
-        if (parsed.gapSeconds < 0.0f || parsed.pauseSeconds < 0.0f || parsed.chainCount < 1 || parsed.repositionDistance < 0.0f)
+        if (!inRange(parsed.gapSeconds) || !inRange(parsed.pauseSeconds) || parsed.chainCount < 1 || !inRange(parsed.repositionDistance) || !inRange(parsed.repositionSeconds) || !inRange(parsed.packGapSeconds))
         {
             DE_LOG_ERROR(LogCategory::AI, "AttackPattern: bad cadence for '{}'", parsed.id);
             return false;
@@ -144,7 +175,7 @@ namespace Dark::AI
             readFloat(item, "knockbackSeconds", move.knockbackSeconds);
             readFloat(item, "rushSpeed", move.rushSpeed);
             readFloat(item, "rushSeconds", move.rushSeconds);
-            if (move.maxRange < move.minRange || move.windup < 0.0f || move.damage < 0.0f || move.stunSeconds < 0.0f || move.closeChance < 0.0f || move.closeChance > 1.0f || move.contactRange < 0.0f || move.knockback < 0.0f || move.knockbackSeconds < 0.0f || move.rushSpeed < 0.0f || move.rushSeconds < 0.0f)
+            if (move.maxRange < move.minRange || !inRange(move.minRange) || !inRange(move.maxRange) || !inRange(move.windup) || !inRange(move.damage) || !inRange(move.stunSeconds) || !(move.closeChance >= 0.0f && move.closeChance <= 1.0f) || !inRange(move.contactRange) || !inRange(move.knockback) || !inRange(move.knockbackSeconds) || !inRange(move.rushSpeed) || !inRange(move.rushSeconds) || !inRange(move.poise))
             {
                 DE_LOG_ERROR(LogCategory::AI, "AttackPattern: bad move '{}'", move.id);
                 return false;

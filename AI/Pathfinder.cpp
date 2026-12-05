@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <queue>
 
 namespace Dark::AI
 {
@@ -11,18 +10,20 @@ namespace Dark::AI
     constexpr float kDiag     = 1.41421356f;
     constexpr float kAgentMul = 12.0f;
 
-    struct OpenItem
+    namespace
     {
-        float f = 0.0f;
-        float g = 0.0f;
-        int   i = 0;
-        bool operator<(const OpenItem& o) const
+        // Max-heap comparator yielding the lowest f first; ties prefer the deeper (larger g) node.
+        struct OpenLess
         {
-            if (f != o.f)
-                return f > o.f;
-            return g < o.g;
-        }
-    };
+            template <class T>
+            bool operator()(const T& a, const T& b) const
+            {
+                if (a.f != b.f)
+                    return a.f > b.f;
+                return a.g < b.g;
+            }
+        };
+    } // namespace
 
     bool Pathfinder::bind(const Walkability* walk)
     {
@@ -36,9 +37,10 @@ namespace Dark::AI
         return true;
     }
 
-    bool Pathfinder::find(const PathRequest& req, PathResult& out) const
+    bool Pathfinder::find(const PathRequest& req, PathResult& out)
     {
         out.points.clear();
+        m_lastExpanded = 0;
         if (!m_walk || !m_walk->valid())
             return false;
 
@@ -88,28 +90,40 @@ namespace Dark::AI
         if (m_walk->destWet(req.destX, req.destZ))
             return false;
 
-        const int startIsland = m_walk->island(startCx, startCz);
-        int       bestCx      = -1;
-        int       bestCz      = -1;
-        float     bestD2      = 1.0e30f;
-        const int cellsX      = m_walk->cellsX();
-        const int cellsZ      = m_walk->cellsZ();
-        for (int cz = 0; cz < cellsZ; ++cz)
-        {
-            for (int cx = 0; cx < cellsX; ++cx)
+        const int   startIsland = m_walk->island(startCx, startCz);
+        const float cs          = m_walk->cellSize();
+        const int   cx0         = dx;
+        const int   cz0         = dz;
+        int         bestCx      = -1;
+        int         bestCz      = -1;
+        float       bestD2      = 1.0e30f;
+        auto        consider    = [&](int cx, int cz) {
+            if (!m_walk->inBoundsCell(cx, cz) || !m_walk->walkable(cx, cz) || m_walk->island(cx, cz) != startIsland)
+                return;
+            const float ddx = m_walk->cellCenterX(cx) - req.destX;
+            const float ddz = m_walk->cellCenterZ(cz) - req.destZ;
+            const float d2  = ddx * ddx + ddz * ddz;
+            if (d2 < bestD2)
             {
-                if (!m_walk->walkable(cx, cz) || m_walk->island(cx, cz) != startIsland)
-                    continue;
-                const float wx = m_walk->cellCenterX(cx);
-                const float wz = m_walk->cellCenterZ(cz);
-                const float ddx = wx - req.destX;
-                const float ddz = wz - req.destZ;
-                const float d2  = ddx * ddx + ddz * ddz;
-                if (d2 < bestD2)
+                bestD2 = d2;
+                bestCx = cx;
+                bestCz = cz;
+            }
+        };
+        for (int r = 1; r <= kPathSnapRadiusCells; ++r)
+        {
+            // Every cell on ring r is at least (r - 1) cells from the destination point.
+            const float ringMin = static_cast<float>(r - 1) * cs;
+            if (bestCx >= 0 && ringMin * ringMin > bestD2)
+                break;
+            for (int i = -r; i <= r; ++i)
+            {
+                consider(cx0 + i, cz0 - r);
+                consider(cx0 + i, cz0 + r);
+                if (i != -r && i != r)
                 {
-                    bestD2 = d2;
-                    bestCx = cx;
-                    bestCz = cz;
+                    consider(cx0 - r, cz0 + i);
+                    consider(cx0 + r, cz0 + i);
                 }
             }
         }
@@ -159,7 +173,7 @@ namespace Dark::AI
         return base;
     }
 
-    bool Pathfinder::search(int sx, int sz, int dx, int dz, const PathRequest& req, std::vector<int>& cells) const
+    bool Pathfinder::search(int sx, int sz, int dx, int dz, const PathRequest& req, std::vector<int>& cells)
     {
         const int cellsX = m_walk->cellsX();
         const int cellsZ = m_walk->cellsZ();
@@ -167,31 +181,59 @@ namespace Dark::AI
         const int start  = sz * cellsX + sx;
         const int goal   = dz * cellsX + dx;
 
-        std::vector<float> g(static_cast<size_t>(n), 1.0e30f);
-        std::vector<int>   parent(static_cast<size_t>(n), -1);
-        std::vector<uint8_t> closed(static_cast<size_t>(n), 0);
-        std::priority_queue<OpenItem> open;
+        if (m_seen.size() != static_cast<size_t>(n))
+        {
+            m_g.assign(static_cast<size_t>(n), 0.0f);
+            m_parent.assign(static_cast<size_t>(n), -1);
+            m_seen.assign(static_cast<size_t>(n), 0u);
+            m_closed.assign(static_cast<size_t>(n), 0u);
+            m_gen = 0;
+        }
+        if (++m_gen == 0)
+        {
+            std::fill(m_seen.begin(), m_seen.end(), 0u);
+            std::fill(m_closed.begin(), m_closed.end(), 0u);
+            m_gen = 1;
+        }
+        const uint32_t gen = m_gen;
+        auto gOf = [&](int i) {
+            return m_seen[static_cast<size_t>(i)] == gen ? m_g[static_cast<size_t>(i)] : 1.0e30f;
+        };
 
-        g[static_cast<size_t>(start)] = 0.0f;
-        open.push(OpenItem{ heuristic(sx, sz, dx, dz), 0.0f, start });
+        const float tripCells = heuristic(sx, sz, dx, dz);
+        const float w         = tripCells > static_cast<float>(kPathWeightedFromCells) ? kPathLongTripWeight : 1.0f;
+        const int   minCap    = req.expansionCap > 0 ? req.expansionCap : 4096;
+        const float tripCap   = tripCells * static_cast<float>(kPathExpansionsPerCell);
+        int         cap       = tripCap > static_cast<float>(minCap) ? static_cast<int>(tripCap) : minCap;
+        cap                   = std::min(cap, kPathMaxExpansions);
+
+        m_open.clear();
+        m_seen[static_cast<size_t>(start)]   = gen;
+        m_g[static_cast<size_t>(start)]      = 0.0f;
+        m_parent[static_cast<size_t>(start)] = -1;
+        m_open.push_back(OpenItem{ w * tripCells, 0.0f, start });
 
         const int kDx[8] = { 1, -1, 0, 0, 1, 1, -1, -1 };
         const int kDz[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
         int       expanded = 0;
-        const int cap      = req.expansionCap > 0 ? req.expansionCap : 4096;
+        bool      reached  = start == goal;
 
-        while (!open.empty())
+        while (!m_open.empty() && !reached)
         {
-            const OpenItem cur = open.top();
-            open.pop();
-            if (closed[static_cast<size_t>(cur.i)])
+            std::pop_heap(m_open.begin(), m_open.end(), OpenLess{});
+            const OpenItem cur = m_open.back();
+            m_open.pop_back();
+            if (m_closed[static_cast<size_t>(cur.i)] == gen)
                 continue;
-            closed[static_cast<size_t>(cur.i)] = 1;
+            m_closed[static_cast<size_t>(cur.i)] = gen;
             ++expanded;
             if (expanded > cap)
-                return false;
-            if (cur.i == goal)
                 break;
+            if (cur.i == goal)
+            {
+                reached = true;
+                break;
+            }
 
             const int x = cur.i % cellsX;
             const int z = cur.i / cellsX;
@@ -202,28 +244,31 @@ namespace Dark::AI
                 if (!m_walk->edgeOk(x, z, nx, nz))
                     continue;
                 const int ni = nz * cellsX + nx;
-                if (closed[static_cast<size_t>(ni)])
+                if (m_closed[static_cast<size_t>(ni)] == gen)
                     continue;
-                const float ng = g[static_cast<size_t>(cur.i)] + stepCost(x, z, nx, nz, req, sx, sz);
-                if (ng >= g[static_cast<size_t>(ni)])
+                const float ng = m_g[static_cast<size_t>(cur.i)] + stepCost(x, z, nx, nz, req, sx, sz);
+                if (ng >= gOf(ni))
                     continue;
-                g[static_cast<size_t>(ni)]      = ng;
-                parent[static_cast<size_t>(ni)] = cur.i;
-                open.push(OpenItem{ ng + heuristic(nx, nz, dx, dz), ng, ni });
+                m_seen[static_cast<size_t>(ni)]   = gen;
+                m_g[static_cast<size_t>(ni)]      = ng;
+                m_parent[static_cast<size_t>(ni)] = cur.i;
+                m_open.push_back(OpenItem{ ng + w * heuristic(nx, nz, dx, dz), ng, ni });
+                std::push_heap(m_open.begin(), m_open.end(), OpenLess{});
             }
         }
+        m_lastExpanded = expanded;
 
-        if (parent[static_cast<size_t>(goal)] < 0 && start != goal)
+        if (!reached)
             return false;
 
         cells.clear();
         int at = goal;
-        while (at >= 0)
+        while (at >= 0 && static_cast<int>(cells.size()) <= n)
         {
             cells.push_back(at);
             if (at == start)
                 break;
-            at = parent[static_cast<size_t>(at)];
+            at = m_parent[static_cast<size_t>(at)];
         }
         if (cells.empty() || cells.back() != start)
             return false;

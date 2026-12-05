@@ -136,6 +136,12 @@ namespace Dark
                     return false;
                 }
                 node->setParent(parent);
+                if (node->parent() != parent)
+                {
+                    DE_LOG_ERROR(LogCategory::AI, "HsmGraph: state '{}' parent '{}' makes a cycle", st.name, st.parent);
+                    reset();
+                    return false;
+                }
             }
             node->setHistory(st.history);
             node->setInheritEntryExit(st.inheritEntryExit);
@@ -149,11 +155,30 @@ namespace Dark
                     return false;
                 }
                 node->setBase(base);
+                if (node->base() != base)
+                {
+                    DE_LOG_ERROR(LogCategory::AI, "HsmGraph: state '{}' base '{}' makes a cycle", st.name, st.base);
+                    reset();
+                    return false;
+                }
             }
             if (AI::HsmAction enter = bindAction(st.onEnter, actions))
                 node->onEnter(std::move(enter));
             if (AI::HsmAction exit = bindAction(st.onExit, actions))
                 node->onExit(std::move(exit));
+        }
+
+        for (const auto& node : m_states)
+        {
+            int baseDepth = 0;
+            for (const AI::HsmState* b = node->base(); b; b = b->base())
+                ++baseDepth;
+            if (node->depth() > AI::kMaxHsmDepth || baseDepth > AI::kMaxHsmDepth)
+            {
+                DE_LOG_ERROR(LogCategory::AI, "HsmGraph: state '{}' is nested deeper than {}", node->name(), AI::kMaxHsmDepth);
+                reset();
+                return false;
+            }
         }
 
         for (const HsmStateDef& st : def.states)

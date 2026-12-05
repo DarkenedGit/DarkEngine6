@@ -1,4 +1,5 @@
 #include "AI/AiSystem.h"
+#include "AI/AiRandom.h"
 #include "AI/HunterJump.h"
 #include "AI/Motive.h"
 #include "AI/MotiveSample.h"
@@ -48,6 +49,8 @@ namespace Dark
 
     namespace
     {
+        // Shortest gap between replans while chasing a goal that keeps moving.
+        constexpr float kMovingGoalRepathSec = 0.2f;
         constexpr float kPeerShown = 0.6f;
 
         float terrainHeightAt(void* user, float x, float z)
@@ -771,8 +774,7 @@ namespace Dark
             v.ai->forward    = Vector3f{ std::sin(yaw + step), 0.0f, std::cos(yaw + step) };
         };
         auto hash = [&](float salt) {
-            const float x = std::sin(static_cast<float>(v.e.id()) * 12.9898f + salt * 78.233f) * 43758.5453f;
-            return x - std::floor(x);
+            return AI::aiUnit(v.e.id(), salt);
         };
         auto lookAround = [&]() {
             v.ai->glanceLeft -= dt;
@@ -809,7 +811,8 @@ namespace Dark
             const float gx = goal.x - v.ai->wanderDest.x;
             const float gz = goal.z - v.ai->wanderDest.z;
             const bool  done = v.path->path.points.empty() || v.path->waypoint >= static_cast<int>(v.path->path.points.size());
-            if (done || m_time >= v.path->repathAt || gx * gx + gz * gz > 0.25f)
+            const bool goalMoved = gx * gx + gz * gz > 0.25f && m_time >= v.path->repathMinAt;
+            if (done || m_time >= v.path->repathAt || goalMoved)
             {
                 v.ai->wanderDest = Vector3f{ goal.x, 0.0f, goal.z };
                 repath(world, v, goal.x, goal.z);
@@ -1124,6 +1127,7 @@ namespace Dark
         req.others     = stamps;
         req.otherCount = n;
         AI::PathResult next;
+        v.path->repathMinAt = m_time + kMovingGoalRepathSec;
         if (!m_finder.find(req, next) || next.points.empty())
         {
             v.ai->givenUp = true;
@@ -1141,7 +1145,7 @@ namespace Dark
     bool AiSystem::pickWanderDest(World& world, View& v)
     {
         const EntityCombat&                   combat = entityCombatProfile(world, v.e);
-        std::mt19937                          rng{ static_cast<unsigned>(m_time * 1000.0f) + 17u };
+        std::mt19937                          rng{ AI::aiAgentSeed(v.e.id(), m_time) };
         std::uniform_real_distribution<float> off(-combat.wanderRadius, combat.wanderRadius);
         const int                             island = m_walk.islandWorld(v.xf->position.x, v.xf->position.z);
         for (int tries = 0; tries < 48; ++tries)
