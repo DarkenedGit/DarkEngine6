@@ -56,16 +56,6 @@ namespace
         return AABox2f::FromCenterExtents(Vector2f(object.position.x, object.position.y), half);
     }
 
-    void editLooseObject(SceneObjectData& object)
-    {
-        if (!BeginPropTable("loose"))
-            return;
-        PropFloat2("Position", &object.position.x, 0.05f);
-        PropFloat3("Scale", &object.scale.x, 0.05f);
-        PropColor4("Color", object.color);
-        EndPropTable();
-    }
-
 } // namespace
 
 Sandbox2DEditorApp::Sandbox2DEditorApp(const AppConfig& config)
@@ -473,8 +463,13 @@ void Sandbox2DEditorApp::drawUi()
     {
         SceneObjectData& object = m_doc.objects[static_cast<size_t>(m_selected)];
         m_inspectTarget.object  = &object;
-        if (!m_playing && object.archetype != "core:coin" && object.archetype != "core:platform")
-            editLooseObject(object);
+        if (!m_playing && object.archetype != "core:coin" && object.archetype != "core:platform" && BeginPropTable("loose"))
+        {
+            PropFloat2("Position", &object.position.x, 0.05f);
+            PropFloat3("Scale", &object.scale.x, 0.05f);
+            PropColor4("Color", object.color);
+            EndPropTable();
+        }
     }
     ImGui::End();
 
