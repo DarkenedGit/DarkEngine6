@@ -46,7 +46,6 @@ namespace Dark::Terrain
         constexpr int      kDemoteBudget    = 8;
         constexpr int      kGenerateBudget  = 4;
         constexpr int      kGenerateWarm    = 8;
-        static_assert(kGrassFrameSlots == 2, "lod stale mask is two frame slots");
         constexpr float    kWarmRadius      = 48.0f;
 
         void storeRootHeight(const std::vector<GrassBlade>& blades, float& minY, float& maxY)
@@ -293,9 +292,11 @@ namespace Dark::Terrain
         m_lookup.clear();
         for (int lod = 0; lod < kGrassLodCount; ++lod)
         {
-            if (!m_region[lod].blades.empty())
-                markLodStale(lod);
+            // No tile is left to draw, so nothing needs uploading.
             m_region[lod].blades.clear();
+            m_region[lod].holes.clear();
+            m_region[lod].live = 0;
+            m_region[lod].dirty.clear();
         }
         if (!m_wind.empty())
         {
@@ -468,26 +469,40 @@ namespace Dark::Terrain
         return span;
     }
 
-    uint8_t GrassField::lodStaleMask(int lod) const
+    uint32_t GrassField::liveBlades(int lod) const
     {
         if (lod < 0 || lod >= kGrassLodCount)
             return 0;
-        return m_lodStale[lod];
+        return m_region[lod].live;
     }
 
-    void GrassField::clearLodStale(int lod, uint32_t frameSlot)
+    const GrassRangeSet& GrassField::dirtyRanges(int lod) const
     {
-        if (lod < 0 || lod >= kGrassLodCount || frameSlot >= kGrassFrameSlots)
-            return;
-        const uint8_t bit = static_cast<uint8_t>(1u << frameSlot);
-        m_lodStale[lod]   = static_cast<uint8_t>(m_lodStale[lod] & static_cast<uint8_t>(~bit));
+        static const GrassRangeSet kEmpty{};
+        if (lod < 0 || lod >= kGrassLodCount)
+            return kEmpty;
+        return m_region[lod].dirty;
     }
 
-    void GrassField::markLodStale(int lod)
+    void GrassField::clearDirty(int lod)
     {
         if (lod < 0 || lod >= kGrassLodCount)
             return;
-        m_lodStale[lod] = static_cast<uint8_t>(m_lodStale[lod] | 0x3u);
+        m_region[lod].dirty.clear();
+    }
+
+    void GrassField::markDirty(int lod, uint32_t begin, uint32_t count)
+    {
+        if (lod < 0 || lod >= kGrassLodCount)
+            return;
+        m_region[lod].dirty.add(begin, count);
+    }
+
+    uint32_t GrassField::freeSlots(int lod) const
+    {
+        const uint32_t slots = regionSlots(lod);
+        const uint32_t live  = m_region[lod].live;
+        return live < slots ? slots - live : 0u;
     }
 
     uint32_t selectVisibleGrassTiles(const GrassTileVolume* tiles, uint32_t tileCount, const GrassTileWind* wind, uint32_t windCount, const Frustum3f& frustum,
@@ -628,13 +643,35 @@ namespace Dark::Terrain
 
     uint32_t GrassField::appendBlades(int lod, const GrassBlade* src, uint32_t count)
     {
-        Region&        region = m_region[lod];
-        const uint32_t begin  = static_cast<uint32_t>(region.blades.size());
+        Region& region = m_region[lod];
         if (count == 0 || !src)
+            return 0;
+        // Callers check freeSlots first, so live + count fits the LOD's slots.
+        DE_ASSERT(count <= freeSlots(lod));
+
+        // First fit into a hole keeps every other tile where it is.
+        for (size_t i = 0; i < region.holes.size(); ++i)
+        {
+            GrassBladeRange& hole = region.holes[i];
+            if (hole.count < count)
+                continue;
+            const uint32_t begin = hole.begin;
+            std::memcpy(region.blades.data() + begin, src, sizeof(GrassBlade) * count);
+            hole.begin += count;
+            hole.count -= count;
+            if (hole.count == 0)
+                region.holes.erase(region.holes.begin() + static_cast<std::ptrdiff_t>(i));
+            region.live += count;
+            markDirty(lod, begin, count);
             return begin;
+        }
+
+        if (region.blades.size() + count > regionSlots(lod))
+            compact(lod);
+        const uint32_t begin = static_cast<uint32_t>(region.blades.size());
         region.blades.insert(region.blades.end(), src, src + count);
-        // A later tile's begin shifts on any insert into this packed region. Mark the whole LOD, both slots.
-        markLodStale(lod);
+        region.live += count;
+        markDirty(lod, begin, count);
         return begin;
     }
 
@@ -645,16 +682,64 @@ namespace Dark::Terrain
         Region&        region = m_region[lod];
         const uint32_t end    = begin + count;
         DE_ASSERT(end <= region.blades.size());
-        const auto first = region.blades.begin() + static_cast<std::ptrdiff_t>(begin);
-        const auto last  = region.blades.begin() + static_cast<std::ptrdiff_t>(end);
-        region.blades.erase(first, last);
+        DE_ASSERT(count <= region.live);
+        region.live -= count;
+
+        // The slots become a hole. No tile draws a hole, so nothing is uploaded.
+        auto it = region.holes.begin();
+        while (it != region.holes.end() && it->begin + it->count < begin)
+            ++it;
+        uint32_t lo = begin;
+        uint32_t hi = end;
+        while (it != region.holes.end() && it->begin <= hi)
+        {
+            lo = std::min(lo, it->begin);
+            hi = std::max(hi, it->begin + it->count);
+            it = region.holes.erase(it);
+        }
+        region.holes.insert(it, GrassBladeRange{ lo, hi - lo });
+
+        // A hole at the end shrinks the extent instead.
+        if (!region.holes.empty())
+        {
+            const GrassBladeRange tail = region.holes.back();
+            if (tail.begin + tail.count == region.blades.size())
+            {
+                region.blades.resize(tail.begin);
+                region.holes.pop_back();
+                region.dirty.clampTo(tail.begin);
+            }
+        }
+    }
+
+    void GrassField::compact(int lod)
+    {
+        Region& region = m_region[lod];
+        if (region.holes.empty())
+            return;
+        std::vector<Tile*> order;
+        order.reserve(m_tiles.size());
         for (Tile& tile : m_tiles)
         {
-            if (tile.lod == lod && tile.begin >= end)
-                tile.begin -= count;
+            if (tile.lod == lod && tile.count > 0)
+                order.push_back(&tile);
         }
-        // Erasing a span slides every later tile. A per-tile upload would copy the wrong bytes.
-        markLodStale(lod);
+        std::sort(order.begin(), order.end(), [](const Tile* a, const Tile* b) { return a->begin < b->begin; });
+        uint32_t cursor = 0;
+        for (Tile* tile : order)
+        {
+            if (tile->begin != cursor)
+            {
+                std::memmove(region.blades.data() + cursor, region.blades.data() + tile->begin, sizeof(GrassBlade) * tile->count);
+                tile->begin = cursor;
+                markDirty(lod, cursor, tile->count);
+            }
+            cursor += tile->count;
+        }
+        DE_ASSERT(cursor == region.live);
+        region.blades.resize(cursor);
+        region.holes.clear();
+        region.dirty.clampTo(cursor);
     }
 
     void GrassField::eraseTileAt(size_t index)
@@ -863,7 +948,7 @@ namespace Dark::Terrain
             return false;
         }
 
-        const uint32_t free = regionSlots(lod) - static_cast<uint32_t>(m_region[lod].blades.size());
+        const uint32_t free = freeSlots(lod);
         const int      k    = fitKeep(lod, m_params.densityScale, free, -1, 0, nullptr, tilePhase(tileX, tileZ));
         if (k < 0)
         {
@@ -906,7 +991,7 @@ namespace Dark::Terrain
     bool GrassField::tryPromote(const TerrainGrid& grid, size_t index, int newLod, float waterLevel)
     {
         const Tile&    tile = m_tiles[index];
-        const uint32_t free = regionSlots(newLod) - static_cast<uint32_t>(m_region[newLod].blades.size());
+        const uint32_t free = freeSlots(newLod);
         const int      k    = fitKeep(newLod, m_params.densityScale, free, tile.keepK, tile.count, tile.kept, tilePhase(tile.tileX, tile.tileZ));
         if (k < 0)
         {
@@ -928,9 +1013,7 @@ namespace Dark::Terrain
     bool GrassField::tryRebuild(const TerrainGrid& grid, size_t index, float waterLevel)
     {
         const Tile&    tile = m_tiles[index];
-        const uint32_t used = static_cast<uint32_t>(m_region[tile.lod].blades.size());
-        const uint32_t free = regionSlots(tile.lod) - used;
-        const uint32_t room = free + tile.count;
+        const uint32_t room = freeSlots(tile.lod) + tile.count;
         const int      k    = fitKeep(tile.lod, m_params.densityScale, room, -1, 0, nullptr, tilePhase(tile.tileX, tile.tileZ));
         if (k < 0)
         {
@@ -959,7 +1042,7 @@ namespace Dark::Terrain
         if (k > tile.keepK)
             k = tile.keepK;
         const int      need = countKept(tile.kept, k, tilePhase(tile.tileX, tile.tileZ));
-        const uint32_t free = regionSlots(newLod) - static_cast<uint32_t>(m_region[newLod].blades.size());
+        const uint32_t free = freeSlots(newLod);
         if (static_cast<uint32_t>(need) > free)
         {
             warnFull(newLod);
