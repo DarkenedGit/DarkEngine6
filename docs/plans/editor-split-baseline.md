@@ -37,11 +37,9 @@ Exact keyword command from the brief (`-c` is per file; the total is the sum):
 rg -i -c 'power|crow|wolf|hunter|quest|facility' Editor
 ```
 
-- `EditorApp::drawInspector3D`: **490** lines, `Editor/EditorUi.cpp` 718-1207 inclusive (the signature through the function's closing brace). The next function is `EditorApp::onUpdate` at line 1209. A brace scan that skips comments and string and character literals returns to depth 0 at line 1207.
-- Lines in `Editor/` matching `power|crow|wolf|hunter|quest|facility` (case-insensitive, one count per line): **169**. That is the sum of per-file counts from the brief's `rg -i -c` command. `crow` is a substring, so it also matches tree-crown identifiers. This tree has **0** lines containing `crown`, so none of the 169 are tree-crown. The same substring means `quest` also matches `request` (`requestQuit`, `requestState`, and similar): **35** of the 169 lines match only that way.
-- Per-file counts (sum 169): `EditorPlay.cpp` 67, `EditorUi.cpp` 20, `EditorSave.cpp` 13, `EditorAppInit.cpp` 12, `EditorSceneFile.cpp` 11, `EditorApp.h` 9, `EditorSpawn.cpp` 7, `HsmEditorPanel.cpp` 6, `EditorRender3D.cpp` 4, `ParticleEditorPanel.cpp` 4, `AnimEditorPanel.cpp` 3, `DialogueEditorPanel.cpp` 3, `ParticleEditorPanel.h` 3, `EditorObject.h` 2, `AnimEditorPanel_More.inl` 1, `DialogueEditorPanel.h` 1, `EditorRender.cpp` 1, `EditorTypeIcon.h` 1, `HsmEditorPanel.h` 1.
-- Lines that contain each token (a line can contain more than one): power 6, crow 14, wolf 10, hunter 50, quest 79, facility 13.
+- `EditorApp::drawInspector3D`: **490** lines, `Editor/EditorUi.cpp` 718-1207 inclusive (the signature through the function's closing brace).
+- Lines in `Editor/` matching `power|crow|wolf|hunter|quest|facility` (case-insensitive, one count per line): **169**. `crow` is a substring, so it also matches tree-crown identifiers. Per-file counts (sum 169): `EditorPlay.cpp` 67, `EditorUi.cpp` 20, `EditorSave.cpp` 13, `EditorAppInit.cpp` 12, `EditorSceneFile.cpp` 11, `EditorApp.h` 9, `EditorSpawn.cpp` 7, `HsmEditorPanel.cpp` 6, `EditorRender3D.cpp` 4, `ParticleEditorPanel.cpp` 4, `AnimEditorPanel.cpp` 3, `DialogueEditorPanel.cpp` 3, `ParticleEditorPanel.h` 3, `EditorObject.h` 2, `AnimEditorPanel_More.inl` 1, `DialogueEditorPanel.h` 1, `EditorRender.cpp` 1, `EditorTypeIcon.h` 1, `HsmEditorPanel.h` 1.
 - Layering-baseline size: **TBD until P0-B**. `scripts/check-layering.ps1` and `scripts/layering/layering-baseline.txt` are not in this tree. The command that would measure it is `.\scripts\check-layering.ps1` (P0-B prints the baseline size).
-- Total lines in `Editor/`: **16247** across **46** files. Physical lines; a CRLF pair is one line; a trailing newline does not add a blank line. Every file ends with a newline.
+- Total lines in `Editor/`: **16247** across **46** files.
 
 The capture PNG is not in this commit because no capture was run.
