@@ -159,6 +159,9 @@ namespace Dark::Audio
         struct VoiceSlot;
 
         bool createDevice();
+        // Tears the device down and builds it on the current default output. Main thread only.
+        void recoverDevice();
+        void releaseCom();
         void apply3D(VoiceSlot& slot) const;
         void applyMix(VoiceSlot& slot) const;
         int  allocSlot(bool allowSteal);
@@ -199,6 +202,12 @@ namespace Dark::Audio
         bool           m_comInited      = false;
         VoiceId        m_musicId        = 0;
         bool           m_worldHeld      = false;
+        // A lost device that could not be rebuilt yet; tick() retries after m_retryTicks.
+        bool           m_deviceLost     = false;
+        uint32_t       m_retryTicks     = 0;
+        // The looping music clip, replayed after a device rebuild.
+        ::Dark::AssetRef<SoundClip> m_musicClip{};
+        float                       m_musicVolume = 0.18f;
     };
 
 } // namespace Dark::Audio
