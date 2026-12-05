@@ -501,7 +501,7 @@ void EditorApp::drawEditorUi()
         ImGui::End();
     }
 
-    // Closed audio still stops its preview, and F9 still toggles dialogue, so every registered draw runs.
+    // Draw callbacks own their open checks: a closed audio panel must stop preview, and F9 must toggle dialogue.
     EditorContext ctx{};
     ctx.world    = &world();
     ctx.selected = m_selected;
