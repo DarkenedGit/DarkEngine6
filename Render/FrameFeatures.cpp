@@ -148,126 +148,174 @@ namespace Dark
         return false;
     }
 
+    namespace
+    {
+        // Each pass is defined once here: what it reads and writes, and whether a frame may leave it out.
+        // A host list below is only an order over these, so a read or write cannot drift between hosts.
+        const FeaturePass& passNode(PassId id)
+        {
+            static const FeaturePass kNodes[] = {
+                makeNode(PassId::FrameCull, true, {}, {}),
+                makeNode(PassId::Shadows, true, {}, { R::Shadow }),
+                makeNode(PassId::LocalShadows, true, {}, { R::LocalShadow }),
+                makeNode(PassId::GBuffer, false, {}, { R::Albedo, R::Attrib, R::Velocity, R::Depth }),
+                makeNode(PassId::Decals, false, { R::Depth }, { R::Albedo, R::Attrib, R::Hdr }),
+                makeNode(PassId::Gtao, false, { R::Depth, R::Attrib }, { R::Ao, R::GtaoHistory }),
+                makeNode(PassId::Ssr, false, { R::Depth, R::Albedo }, { R::SsrHistory }),
+                makeNode(PassId::Lighting, false, { R::Albedo, R::Attrib, R::Depth, R::Shadow }, { R::Hdr }),
+                makeNode(PassId::LocalVolumes, false, { R::Hdr }, { R::Hdr }),
+                makeNode(PassId::Sky, true, { R::Depth }, { R::Hdr }),
+                makeNode(PassId::SsrCapture, true, { R::Hdr }, { R::Post }),
+                makeNode(PassId::Water, true, { R::Depth }, { R::Hdr }),
+                makeNode(PassId::Clouds, true, {}, { R::Hdr }),
+                makeNode(PassId::Game, true, {}, { R::Hdr }),
+                makeNode(PassId::Translucent, false, { R::Depth }, { R::Hdr }),
+                // GPU particles read this frame's Depth and, on Bounce, Attrib; the non-deferred blood splats run at the end.
+                makeNode(PassId::Particles, true, {}, { R::Hdr }),
+                makeNode(PassId::Underwater, true, { R::Hdr, R::Depth }, { R::Hdr }),
+                makeNode(PassId::Post, false, { R::Hdr }, { R::Swap, R::TaaHistory }),
+                makeNode(PassId::Overlay, true, {}, { R::Swap }),
+                makeNode(PassId::EditorGrid, true, {}, { R::Hdr }),
+                makeNode(PassId::EditorGizmos, true, {}, { R::Hdr }),
+                makeNode(PassId::DebugOverlays, true, { R::Depth }, { R::Hdr }),
+                // Declared only when the GPU particle sim runs on the async compute queue, where it overlaps the G-buffer.
+                makeNode(PassId::ParticleSim, true, {}, {}),
+            };
+            static_assert(sizeof(kNodes) / sizeof(kNodes[0]) == kPassIdCount, "one node per PassId");
+            for (const FeaturePass& node : kNodes)
+            {
+                if (node.id == id)
+                    return node;
+            }
+            return kNodes[0];
+        }
+
+        enum class Need : uint8_t
+        {
+            Default, // the node's own flag
+            Required,
+        };
+
+        struct HostEntry
+        {
+            PassId id;
+            Need   need = Need::Default;
+        };
+
+        // After the G-buffer: no G-buffer, decal, GTAO or SSR shader reads a shadow map.
+        constexpr HostEntry kSandboxOrder[] = {
+            { PassId::FrameCull },
+            { PassId::ParticleSim },
+            { PassId::GBuffer },
+            { PassId::Shadows },
+            { PassId::LocalShadows },
+            { PassId::Decals },
+            { PassId::Gtao },
+            { PassId::Ssr },
+            { PassId::Lighting },
+            { PassId::LocalVolumes },
+            { PassId::Sky },
+            { PassId::SsrCapture },
+            { PassId::Water },
+            { PassId::Clouds },
+            { PassId::Game },
+            { PassId::Translucent },
+            { PassId::DebugOverlays },
+            { PassId::Particles },
+            { PassId::Underwater },
+            { PassId::Post },
+            { PassId::Overlay },
+        };
+        // The Editor differs in three ways: it has the grid and gizmos after the game slot, its overlays
+        // draw before Translucent, and SsrCapture is required (an omitted entry fails the order check).
+        constexpr HostEntry kEditorOrder[] = {
+            { PassId::FrameCull },
+            { PassId::ParticleSim },
+            { PassId::GBuffer },
+            { PassId::Shadows },
+            { PassId::LocalShadows },
+            { PassId::Decals },
+            { PassId::Gtao },
+            { PassId::Ssr },
+            { PassId::Lighting },
+            { PassId::LocalVolumes },
+            { PassId::Sky },
+            { PassId::SsrCapture, Need::Required },
+            { PassId::Water },
+            { PassId::Clouds },
+            { PassId::Game },
+            { PassId::EditorGrid },
+            { PassId::EditorGizmos },
+            { PassId::DebugOverlays },
+            { PassId::Translucent },
+            { PassId::Particles },
+            { PassId::Underwater },
+            { PassId::Post },
+            { PassId::Overlay },
+        };
+
+        constexpr uint32_t kMaxHostPasses = kPassIdCount;
+
+        struct HostLists
+        {
+            FeaturePass list[2][kMaxHostPasses]{}; // [asyncCompute]
+            uint32_t    count = 0;
+        };
+
+        // asyncCompute: Shadows and LocalShadows run after Decals, so GTAO's compute passes, which wait
+        // only for Decals, overlap them. The two lists hold the same entries.
+        template <size_t N> HostLists buildHostLists(const HostEntry (&order)[N])
+        {
+            static_assert(N <= kMaxHostPasses, "a PassId appears once per host list");
+            HostLists out;
+            out.count = static_cast<uint32_t>(N);
+            const auto nodeOf = [](const HostEntry& entry)
+            {
+                FeaturePass node = passNode(entry.id);
+                if (entry.need == Need::Required)
+                    node.optional = false;
+                return node;
+            };
+            uint32_t sync = 0;
+            for (const HostEntry& entry : order)
+                out.list[0][sync++] = nodeOf(entry);
+
+            uint32_t async = 0;
+            for (const HostEntry& entry : order)
+            {
+                if (entry.id == PassId::Shadows || entry.id == PassId::LocalShadows)
+                    continue;
+                out.list[1][async++] = nodeOf(entry);
+                if (entry.id == PassId::Decals)
+                {
+                    for (const HostEntry& moved : order)
+                    {
+                        if (moved.id == PassId::Shadows || moved.id == PassId::LocalShadows)
+                            out.list[1][async++] = nodeOf(moved);
+                    }
+                }
+            }
+            return out;
+        }
+    } // namespace
+
+    const FeaturePass* hostFeatures(FeatureHost host, uint32_t& count, bool asyncCompute)
+    {
+        static const HostLists kSandbox = buildHostLists(kSandboxOrder);
+        static const HostLists kEditor  = buildHostLists(kEditorOrder);
+        const HostLists&       lists    = host == FeatureHost::Editor ? kEditor : kSandbox;
+        count                           = lists.count;
+        return lists.list[asyncCompute ? 1 : 0];
+    }
+
     const FeaturePass* sandboxFeatures(uint32_t& count, bool asyncCompute)
     {
-        static const FeaturePass kList[] = {
-            makeNode(PassId::FrameCull, true, {}, {}),
-            // Declared only when the GPU particle sim runs on the async compute queue, where it overlaps the G-buffer.
-            makeNode(PassId::ParticleSim, true, {}, {}),
-            makeNode(PassId::GBuffer, false, {}, { R::Albedo, R::Attrib, R::Velocity, R::Depth }),
-            // After the G-buffer: no G-buffer, decal, GTAO or SSR shader reads a shadow map.
-            makeNode(PassId::Shadows, true, {}, { R::Shadow }),
-            makeNode(PassId::LocalShadows, true, {}, { R::LocalShadow }),
-            makeNode(PassId::Decals, false, { R::Depth }, { R::Albedo, R::Attrib, R::Hdr }),
-            makeNode(PassId::Gtao, false, { R::Depth, R::Attrib }, { R::Ao, R::GtaoHistory }),
-            makeNode(PassId::Ssr, false, { R::Depth, R::Albedo }, { R::SsrHistory }),
-            makeNode(PassId::Lighting, false, { R::Albedo, R::Attrib, R::Depth, R::Shadow }, { R::Hdr }),
-            makeNode(PassId::LocalVolumes, false, { R::Hdr }, { R::Hdr }),
-            makeNode(PassId::Sky, true, { R::Depth }, { R::Hdr }),
-            makeNode(PassId::SsrCapture, true, { R::Hdr }, { R::Post }),
-            makeNode(PassId::Water, true, { R::Depth }, { R::Hdr }),
-            makeNode(PassId::Clouds, true, {}, { R::Hdr }),
-            makeNode(PassId::Game, true, {}, { R::Hdr }),
-            makeNode(PassId::Translucent, false, { R::Depth }, { R::Hdr }),
-            makeNode(PassId::DebugOverlays, true, { R::Depth }, { R::Hdr }),
-            // GPU particles read this frame's Depth and, on Bounce, Attrib; the non-deferred blood splats run at the end.
-            makeNode(PassId::Particles, true, {}, { R::Hdr }),
-            makeNode(PassId::Underwater, true, { R::Hdr, R::Depth }, { R::Hdr }),
-            makeNode(PassId::Post, false, { R::Hdr }, { R::Swap, R::TaaHistory }),
-            makeNode(PassId::Overlay, true, {}, { R::Swap }),
-        };
-        static const FeaturePass kAsyncList[] = {
-            makeNode(PassId::FrameCull, true, {}, {}),
-            // Declared only when the GPU particle sim runs on the async compute queue, where it overlaps the G-buffer.
-            makeNode(PassId::ParticleSim, true, {}, {}),
-            makeNode(PassId::GBuffer, false, {}, { R::Albedo, R::Attrib, R::Velocity, R::Depth }),
-            makeNode(PassId::Decals, false, { R::Depth }, { R::Albedo, R::Attrib, R::Hdr }),
-            // After Decals: the GTAO compute passes wait only for Decals and overlap these on graphics.
-            makeNode(PassId::Shadows, true, {}, { R::Shadow }),
-            makeNode(PassId::LocalShadows, true, {}, { R::LocalShadow }),
-            makeNode(PassId::Gtao, false, { R::Depth, R::Attrib }, { R::Ao, R::GtaoHistory }),
-            makeNode(PassId::Ssr, false, { R::Depth, R::Albedo }, { R::SsrHistory }),
-            makeNode(PassId::Lighting, false, { R::Albedo, R::Attrib, R::Depth, R::Shadow }, { R::Hdr }),
-            makeNode(PassId::LocalVolumes, false, { R::Hdr }, { R::Hdr }),
-            makeNode(PassId::Sky, true, { R::Depth }, { R::Hdr }),
-            makeNode(PassId::SsrCapture, true, { R::Hdr }, { R::Post }),
-            makeNode(PassId::Water, true, { R::Depth }, { R::Hdr }),
-            makeNode(PassId::Clouds, true, {}, { R::Hdr }),
-            makeNode(PassId::Game, true, {}, { R::Hdr }),
-            makeNode(PassId::Translucent, false, { R::Depth }, { R::Hdr }),
-            makeNode(PassId::DebugOverlays, true, { R::Depth }, { R::Hdr }),
-            // GPU particles read this frame's Depth and, on Bounce, Attrib; the non-deferred blood splats run at the end.
-            makeNode(PassId::Particles, true, {}, { R::Hdr }),
-            makeNode(PassId::Underwater, true, { R::Hdr, R::Depth }, { R::Hdr }),
-            makeNode(PassId::Post, false, { R::Hdr }, { R::Swap, R::TaaHistory }),
-            makeNode(PassId::Overlay, true, {}, { R::Swap }),
-        };
-        static_assert(sizeof(kAsyncList) == sizeof(kList), "the async list reorders the same entries");
-        count = static_cast<uint32_t>(sizeof(kList) / sizeof(kList[0]));
-        return asyncCompute ? kAsyncList : kList;
+        return hostFeatures(FeatureHost::Sandbox, count, asyncCompute);
     }
 
     const FeaturePass* editorFeatures(uint32_t& count, bool asyncCompute)
     {
-        static const FeaturePass kList[] = {
-            makeNode(PassId::FrameCull, true, {}, {}),
-            // Declared only when the GPU particle sim runs on the async compute queue, where it overlaps the G-buffer.
-            makeNode(PassId::ParticleSim, true, {}, {}),
-            makeNode(PassId::GBuffer, false, {}, { R::Albedo, R::Attrib, R::Velocity, R::Depth }),
-            // After the G-buffer: no G-buffer, decal, GTAO or SSR shader reads a shadow map.
-            makeNode(PassId::Shadows, true, {}, { R::Shadow }),
-            makeNode(PassId::LocalShadows, true, {}, { R::LocalShadow }),
-            makeNode(PassId::Decals, false, { R::Depth }, { R::Albedo, R::Attrib, R::Hdr }),
-            makeNode(PassId::Gtao, false, { R::Depth, R::Attrib }, { R::Ao, R::GtaoHistory }),
-            makeNode(PassId::Ssr, false, { R::Depth, R::Albedo }, { R::SsrHistory }),
-            makeNode(PassId::Lighting, false, { R::Albedo, R::Attrib, R::Depth, R::Shadow }, { R::Hdr }),
-            makeNode(PassId::LocalVolumes, false, { R::Hdr }, { R::Hdr }),
-            makeNode(PassId::Sky, true, { R::Depth }, { R::Hdr }),
-            makeNode(PassId::SsrCapture, false, { R::Hdr }, { R::Post }),
-            makeNode(PassId::Water, true, { R::Depth }, { R::Hdr }),
-            makeNode(PassId::Clouds, true, {}, { R::Hdr }),
-            makeNode(PassId::Game, true, {}, { R::Hdr }),
-            makeNode(PassId::EditorGrid, true, {}, { R::Hdr }),
-            makeNode(PassId::EditorGizmos, true, {}, { R::Hdr }),
-            makeNode(PassId::DebugOverlays, true, { R::Depth }, { R::Hdr }),
-            makeNode(PassId::Translucent, false, { R::Depth }, { R::Hdr }),
-            // GPU particles read this frame's Depth and, on Bounce, Attrib; the non-deferred blood splats run at the end.
-            makeNode(PassId::Particles, true, {}, { R::Hdr }),
-            makeNode(PassId::Underwater, true, { R::Hdr, R::Depth }, { R::Hdr }),
-            makeNode(PassId::Post, false, { R::Hdr }, { R::Swap, R::TaaHistory }),
-            makeNode(PassId::Overlay, true, {}, { R::Swap }),
-        };
-        static const FeaturePass kAsyncList[] = {
-            makeNode(PassId::FrameCull, true, {}, {}),
-            // Declared only when the GPU particle sim runs on the async compute queue, where it overlaps the G-buffer.
-            makeNode(PassId::ParticleSim, true, {}, {}),
-            makeNode(PassId::GBuffer, false, {}, { R::Albedo, R::Attrib, R::Velocity, R::Depth }),
-            makeNode(PassId::Decals, false, { R::Depth }, { R::Albedo, R::Attrib, R::Hdr }),
-            // After Decals: the GTAO compute passes wait only for Decals and overlap these on graphics.
-            makeNode(PassId::Shadows, true, {}, { R::Shadow }),
-            makeNode(PassId::LocalShadows, true, {}, { R::LocalShadow }),
-            makeNode(PassId::Gtao, false, { R::Depth, R::Attrib }, { R::Ao, R::GtaoHistory }),
-            makeNode(PassId::Ssr, false, { R::Depth, R::Albedo }, { R::SsrHistory }),
-            makeNode(PassId::Lighting, false, { R::Albedo, R::Attrib, R::Depth, R::Shadow }, { R::Hdr }),
-            makeNode(PassId::LocalVolumes, false, { R::Hdr }, { R::Hdr }),
-            makeNode(PassId::Sky, true, { R::Depth }, { R::Hdr }),
-            makeNode(PassId::SsrCapture, false, { R::Hdr }, { R::Post }),
-            makeNode(PassId::Water, true, { R::Depth }, { R::Hdr }),
-            makeNode(PassId::Clouds, true, {}, { R::Hdr }),
-            makeNode(PassId::Game, true, {}, { R::Hdr }),
-            makeNode(PassId::EditorGrid, true, {}, { R::Hdr }),
-            makeNode(PassId::EditorGizmos, true, {}, { R::Hdr }),
-            makeNode(PassId::DebugOverlays, true, { R::Depth }, { R::Hdr }),
-            makeNode(PassId::Translucent, false, { R::Depth }, { R::Hdr }),
-            // GPU particles read this frame's Depth and, on Bounce, Attrib; the non-deferred blood splats run at the end.
-            makeNode(PassId::Particles, true, {}, { R::Hdr }),
-            makeNode(PassId::Underwater, true, { R::Hdr, R::Depth }, { R::Hdr }),
-            makeNode(PassId::Post, false, { R::Hdr }, { R::Swap, R::TaaHistory }),
-            makeNode(PassId::Overlay, true, {}, { R::Swap }),
-        };
-        static_assert(sizeof(kAsyncList) == sizeof(kList), "the async list reorders the same entries");
-        count = static_cast<uint32_t>(sizeof(kList) / sizeof(kList[0]));
-        return asyncCompute ? kAsyncList : kList;
+        return hostFeatures(FeatureHost::Editor, count, asyncCompute);
     }
 
     // ---------------------------------------------------------------- FeatureFrame

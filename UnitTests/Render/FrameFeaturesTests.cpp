@@ -2161,3 +2161,107 @@ TEST(FrameFeatures, AsyncComputeListsRunTheShadowsAfterDecalsAndTheDefaultListsA
         EXPECT_EQ(at(ids, PassId::ParticleSim), at(ids, PassId::GBuffer) - 1) << editor;
     }
 }
+
+namespace
+{
+    const FeaturePass* findPass(const FeaturePass* list, uint32_t count, PassId id)
+    {
+        for (uint32_t i = 0; i < count; ++i)
+            if (list[i].id == id)
+                return &list[i];
+        return nullptr;
+    }
+
+    bool sameUses(const FeaturePass& a, const FeaturePass& b)
+    {
+        if (a.readCount != b.readCount || a.writeCount != b.writeCount)
+            return false;
+        for (uint32_t i = 0; i < a.readCount; ++i)
+            if (a.reads[i] != b.reads[i])
+                return false;
+        for (uint32_t i = 0; i < a.writeCount; ++i)
+            if (a.writes[i] != b.writes[i])
+                return false;
+        return true;
+    }
+} // namespace
+
+TEST(FrameFeatures, EveryHostListHoldsEachPassOnce)
+{
+    for (const FeatureHost host : { FeatureHost::Sandbox, FeatureHost::Editor })
+        for (const bool async : { false, true })
+        {
+            uint32_t                  count = 0;
+            const FeaturePass*        list  = hostFeatures(host, count, async);
+            const std::vector<PassId> ids   = listIds(list, count);
+            for (const PassId id : ids)
+                EXPECT_EQ(std::count(ids.begin(), ids.end(), id), 1) << passName(id);
+        }
+}
+
+TEST(FrameFeatures, AnAsyncListIsTheSyncListWithOnlyTheShadowsMovedAfterDecals)
+{
+    for (const FeatureHost host : { FeatureHost::Sandbox, FeatureHost::Editor })
+    {
+        uint32_t           count      = 0;
+        uint32_t           asyncCount = 0;
+        const FeaturePass* sync       = hostFeatures(host, count, false);
+        const FeaturePass* async      = hostFeatures(host, asyncCount, true);
+        ASSERT_EQ(count, asyncCount);
+        ASSERT_NE(sync, async);
+
+        // Take the shadows out of both: what is left is in the same order.
+        EXPECT_EQ(without(listIds(sync, count), { PassId::Shadows, PassId::LocalShadows }), without(listIds(async, count), { PassId::Shadows, PassId::LocalShadows }));
+
+        const std::vector<PassId> ids = listIds(async, count);
+        const auto                at  = [&ids](PassId id) { return std::find(ids.begin(), ids.end(), id) - ids.begin(); };
+        EXPECT_EQ(at(PassId::Shadows), at(PassId::Decals) + 1);
+        EXPECT_EQ(at(PassId::LocalShadows), at(PassId::Shadows) + 1);
+        EXPECT_EQ(at(PassId::Gtao), at(PassId::LocalShadows) + 1);
+
+        // The entries themselves are the same.
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            const FeaturePass* other = findPass(sync, count, async[i].id);
+            ASSERT_NE(other, nullptr);
+            EXPECT_EQ(other->optional, async[i].optional) << passName(async[i].id);
+            EXPECT_TRUE(sameUses(*other, async[i])) << passName(async[i].id);
+        }
+    }
+}
+
+TEST(FrameFeatures, HostsShareEachPassDefinitionAndOnlyDifferInTheDocumentedWays)
+{
+    uint32_t           sandboxCount = 0;
+    uint32_t           editorCount  = 0;
+    const FeaturePass* sandbox      = hostFeatures(FeatureHost::Sandbox, sandboxCount);
+    const FeaturePass* editor       = hostFeatures(FeatureHost::Editor, editorCount);
+
+    // The Editor adds the grid and gizmos and nothing else.
+    EXPECT_EQ(editorCount, sandboxCount + 2);
+    EXPECT_EQ(findPass(sandbox, sandboxCount, PassId::EditorGrid), nullptr);
+    EXPECT_EQ(findPass(sandbox, sandboxCount, PassId::EditorGizmos), nullptr);
+
+    for (uint32_t i = 0; i < sandboxCount; ++i)
+    {
+        const FeaturePass* other = findPass(editor, editorCount, sandbox[i].id);
+        ASSERT_NE(other, nullptr) << passName(sandbox[i].id);
+        EXPECT_TRUE(sameUses(sandbox[i], *other)) << passName(sandbox[i].id);
+        // SsrCapture is the one pass the Editor requires.
+        if (sandbox[i].id == PassId::SsrCapture)
+        {
+            EXPECT_TRUE(sandbox[i].optional);
+            EXPECT_FALSE(other->optional);
+        }
+        else
+            EXPECT_EQ(sandbox[i].optional, other->optional) << passName(sandbox[i].id);
+    }
+}
+
+TEST(FrameFeatures, HostListsHaveAStableAddress)
+{
+    uint32_t count = 0;
+    EXPECT_EQ(hostFeatures(FeatureHost::Sandbox, count, false), sandboxFeatures(count, false));
+    EXPECT_EQ(hostFeatures(FeatureHost::Editor, count, true), editorFeatures(count, true));
+    EXPECT_EQ(sandboxFeatures(count, false), sandboxFeatures(count, false));
+}
