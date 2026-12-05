@@ -161,6 +161,7 @@ namespace Dark
 		m_playing = true;
 		m_finished = false;
 		cacheIncomingRootEndpoints();
+		m_notifyFromStart = true;
 		// Root motion follows each clip's own root track, so the incoming track starts at its first key.
 		m_prevRootPos = m_clipStartRoot;
 		if (!canBlend)
@@ -271,7 +272,7 @@ namespace Dark
 		return a.name == b.name && fabsf(a.time - b.time) <= 1.0e-4f;
 	}
 
-	void AnimPlayer::collectNotifies(const AnimationClip& clip, uint32_t clipIndex, float prevT, float newT, uint32_t laps,
+	void AnimPlayer::collectNotifies(const AnimationClip& clip, uint32_t clipIndex, float prevT, float newT, uint32_t laps, bool fromStart,
 		const AnimMarker* overlay, uint32_t overlayCount, AnimNotifyQueue& q) const
 	{
 		auto overridden = [&](const AnimMarker& m) {
@@ -306,7 +307,7 @@ namespace Dark
 				pushIf(overlay[i], inWindow(overlay[i].time));
 		};
 
-		const auto afterPrev = [&](float t) { return t > prevT; };
+		const auto afterPrev = [&](float t) { return fromStart ? t >= prevT : t > prevT; };
 		if (laps == 0)
 		{
 			pass([&](float t) { return afterPrev(t) && t <= newT; });
@@ -497,7 +498,8 @@ namespace Dark
 
 		if (!overlay)
 			overlayCount = 0;
-		collectNotifies(*inClip, m_incoming, m_prevTime, m_time, laps, overlay, overlayCount, outNotifies);
+		collectNotifies(*inClip, m_incoming, m_prevTime, m_time, laps, m_notifyFromStart, overlay, overlayCount, outNotifies);
+		m_notifyFromStart = false;
 		dispatch(outNotifies);
 	}
 }

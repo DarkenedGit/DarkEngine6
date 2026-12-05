@@ -70,8 +70,9 @@ namespace Dark
 		void evalPose(const Math::Vector3f* T, const Math::Quaternion* R, const Math::Vector3f* S);
 		Math::Vector3f rootTranslation(const Math::Vector3f* T, const Math::Quaternion* R, const Math::Vector3f* S) const;
 		void cacheIncomingRootEndpoints();
-		// laps is how many times the clip wrapped this step (0: no wrap).
-		void collectNotifies(const AnimationClip& clip, uint32_t clipIndex, float prevT, float newT, uint32_t laps,
+		// laps is how many times the clip wrapped this step (0: no wrap). fromStart includes markers at prevT
+		// (a marker at t=0 on the first play, or after a restart).
+		void collectNotifies(const AnimationClip& clip, uint32_t clipIndex, float prevT, float newT, uint32_t laps, bool fromStart,
 			const AnimMarker* overlay, uint32_t overlayCount, AnimNotifyQueue& q) const;
 		void dispatch(const AnimNotifyQueue& q);
 
@@ -110,5 +111,7 @@ namespace Dark
 		Math::Vector3f      m_outEndRoot{ 0.0f, 0.0f, 0.0f };
 		AnimNotifyListener  m_listeners[kMaxAnimNotifyListeners]{};
 		uint32_t            m_listenerCount = 0;
+		bool                m_notifyFromStart = false; // the next update also fires markers at the start time
+
 	};
 }

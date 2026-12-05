@@ -125,7 +125,7 @@ TEST(AnimNotify, LoopWrapFiresEndThenZero)
 	EXPECT_EQ(fires[1].name, "zero");
 }
 
-TEST(AnimNotify, ZeroDoesNotFireOnPlay)
+TEST(AnimNotify, MarkerAtZeroFiresOnFirstPlay)
 {
 	Skeleton sk = oneBone();
 	AnimationSet set = makeSet({ makeClip("Idle", 1.0f, { { "spawn", 0.0f } }) });
@@ -136,7 +136,15 @@ TEST(AnimNotify, ZeroDoesNotFireOnPlay)
 	p.play("Idle", 0.0f);
 	AnimNotifyQueue q;
 	p.update(0.1f, q);
-	EXPECT_TRUE(fires.empty());
+	ASSERT_EQ(fires.size(), 1u);
+	EXPECT_EQ(fires[0].name, "spawn");
+	EXPECT_NEAR(fires[0].time, 0.0f, 1.0e-4f);
+	p.update(0.1f, q);
+	EXPECT_EQ(fires.size(), 1u);
+	ASSERT_TRUE(p.play("Idle", 0.0f, true));
+	p.update(0.1f, q);
+	ASSERT_EQ(fires.size(), 2u);
+	EXPECT_EQ(fires[1].name, "spawn");
 }
 
 TEST(AnimNotify, BlendSuppressesOutgoing)
