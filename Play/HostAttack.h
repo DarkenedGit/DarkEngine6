@@ -16,16 +16,19 @@ namespace Dark
     }
 
     // Host-side limits for client attack requests. Distances are metres between body centres;
-    // ticks are host net ticks (kNetTickHz). The slack covers interpolation delay and body radius.
+    // ticks are host net ticks (kNetTickHz 20). Target poses are rewound to the client's view tick
+    // (at most rewindTicks back), so the slack covers only body radius, the sub-tick interpolation
+    // offset (under one tick of NPC motion, about 0.3 m at a run) and pose quantisation.
     struct HostAttackRules
     {
-        float    meleeReach      = 4.5f;  // MeleeWeaponDesc::range 2.7 + slack
-        float    rangedReach     = 95.0f; // ProjectileWeaponDesc::maxRange 90 + slack
+        float    meleeReach      = 3.5f;  // MeleeWeaponDesc::range 2.7 + 0.8
+        float    rangedReach     = 92.0f; // ProjectileWeaponDesc::maxRange 90 + 2
         float    takedownReach   = 3.0f;
-        float    parryReach      = 5.0f;
-        float    aimOriginSlack  = 2.5f; // aim origin from the attacker's body
-        float    hitPointSlack   = 2.5f; // claimed hit point from the target's body
-        float    eyeHeight       = 1.4f; // line-of-sight endpoints above body origins
+        float    parryReach      = 4.0f;
+        float    aimOriginSlack  = 2.5f;  // aim origin from the attacker's body; the attacker is not rewound
+        float    hitPointSlack   = 1.75f; // claimed hit point from the target's rewound chest (feet to head)
+        float    eyeHeight       = 1.4f;  // line-of-sight endpoints above body origins
+        uint32_t rewindTicks     = 5;     // 250 ms: older view ticks are clamped to this
         uint32_t meleeCooldownTicks    = 6; // 0.30 s: below MeleeWeaponDesc::cooldown 0.45 s to absorb jitter
         uint32_t rangedCooldownTicks   = 6; // 0.30 s: below ProjectileWeaponDesc::cooldown 0.40 s
         uint32_t takedownCooldownTicks = 20;
@@ -50,7 +53,8 @@ namespace Dark
 
     const char* attackVerdictName(AttackVerdict verdict);
 
-    // What the host knows when a request arrives. Positions are the host's, at arrival.
+    // What the host knows when a request arrives. Positions are the host's, at arrival; the gate
+    // replaces targetPos with the target's recorded pose at the client's view tick when it has one.
     struct AttackCheck
     {
         EntityID         attacker = 0;
@@ -84,12 +88,32 @@ namespace Dark
         void forget(EntityID attacker);
         void clear();
 
+        // Lag compensation. History is per actor, at most kPoseHistoryCap host ticks.
+        static constexpr uint32_t kPoseHistoryCap = 8;
+        void recordPose(EntityID actor, uint32_t hostTick, const Math::Vector3f& pos);
+        // Drops actors with no pose inside the rewind window (dead, despawned).
+        void prunePoses(uint32_t hostTick);
+        // The tick a request is checked at: its view tick, clamped to [hostTick - rewindTicks, hostTick].
+        uint32_t rewindTick(uint32_t viewTick, uint32_t hostTick) const;
+        // The recorded pose nearest `tick`; false when the actor has none.
+        bool poseAt(EntityID actor, uint32_t tick, Math::Vector3f& out) const;
+        size_t trackedActors() const { return m_poses.size(); }
+
     private:
+        struct PoseRing
+        {
+            uint32_t       ticks[kPoseHistoryCap]{};
+            Math::Vector3f pos[kPoseHistoryCap]{};
+            uint32_t       count = 0;
+            uint32_t       next  = 0;
+        };
+
         static uint64_t key(EntityID a, EntityID b) { return (static_cast<uint64_t>(a) << 32) | b; }
 
         HostAttackRules                        m_rules;
         std::unordered_map<uint64_t, uint32_t> m_lastTick;  // (attacker, kind) -> request tick
         std::unordered_map<uint64_t, uint32_t> m_pawnHits;  // (pawn, source) -> host tick
+        std::unordered_map<EntityID, PoseRing> m_poses;
     };
 
 } // namespace Dark

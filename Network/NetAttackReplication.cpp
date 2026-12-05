@@ -52,6 +52,7 @@ namespace Dark
             p.kind        = static_cast<uint8_t>(r.kind);
             p.part        = r.part;
             p.flags       = r.flags;
+            p.seq         = r.seq;
             p.targetNetId = target;
             p.tick        = r.tick;
             p.ox = r.aimOrigin.x;
@@ -73,6 +74,7 @@ namespace Dark
             r.kind      = static_cast<NetAttackKind>(p.kind);
             r.part      = p.part;
             r.flags     = p.flags;
+            r.seq       = p.seq;
             r.tick      = p.tick;
             r.aimOrigin = Math::Vector3f(p.ox, p.oy, p.oz);
             r.aimDir    = Math::Vector3f(p.ax, p.ay, p.az);
@@ -121,9 +123,13 @@ namespace Dark
         auto drop = [&](const char* why) {
             ++m_attacksDropped;
             warnDrop(why);
+            // A numbered request gets an answer, so the client can drop its prediction now.
+            if (p.seq != 0 && peer.tokenSeen)
+                sendAttackReject(peer.id, p.seq, kAttackRejectDropped);
         };
         if (!payload || !r.begin(payload, size) || !readAttackRequest(r, p))
         {
+            p.seq = 0; // a short payload's number is not trusted
             drop("attack request size");
             return;
         }
@@ -174,6 +180,7 @@ namespace Dark
         p.kind        = static_cast<uint8_t>(hit.kind);
         p.part        = hit.part;
         p.result      = hit.result;
+        p.seq         = hit.seq;
         p.amount      = hit.amount;
         p.health      = hit.health;
         p.hx = hit.hitPoint.x;
@@ -221,11 +228,39 @@ namespace Dark
         hit.kind     = static_cast<NetAttackKind>(p.kind);
         hit.part     = p.part;
         hit.result   = p.result;
+        hit.seq      = p.seq;
         hit.amount   = p.amount;
         hit.health   = p.health;
         hit.hitPoint = Math::Vector3f(p.hx, p.hy, p.hz);
         hit.hitDir   = Math::Vector3f(p.dx, p.dy, p.dz);
         m_hitFn(world, target, source.valid() && world.alive(source) ? source : Entity{}, hit, m_hitUser);
+    }
+
+    bool NetworkSystem::sendAttackReject(ClientId to, uint8_t seq, uint8_t verdict)
+    {
+        if (m_role != NetRole::Host || seq == 0)
+            return false;
+        Peer* peer = findPeerById(to);
+        if (!peer || !peer->tokenSeen)
+            return false;
+        AttackRejectPayload p;
+        p.seq     = seq;
+        p.verdict = verdict;
+        uint8_t      buf[kAttackRejectBytes];
+        PacketWriter w;
+        if (!w.begin(buf, sizeof(buf)) || !writeAttackReject(w, p))
+            return false;
+        return peer->channel.queueReliable(static_cast<uint8_t>(NetOpcode::AttackReject), buf, w.size());
+    }
+
+    void NetworkSystem::applyAttackReject(World& world, const uint8_t* payload, uint32_t size)
+    {
+        PacketReader        r;
+        AttackRejectPayload p;
+        if (!payload || !r.begin(payload, size) || !readAttackReject(r, p) || p.seq == 0)
+            return;
+        if (m_rejectFn)
+            m_rejectFn(world, p.seq, p.verdict, m_rejectUser);
     }
 
 } // namespace Dark

@@ -323,11 +323,13 @@ namespace Dark
         }
     }
 
-    void reportActorHit(PlayHost& host, Entity target, Entity source, NetAttackKind kind, const WeaponHit& hit, const WeaponHitOutcome& out)
+    void reportActorHit(PlayHost& host, Entity target, Entity source, NetAttackKind kind, const WeaponHit& hit, const WeaponHitOutcome& out, uint8_t seq)
     {
-        if (!host.simAuthority || !host.onActorHit || !(out.damaged || out.blocked || out.killed))
+        // A numbered request is always answered, even when it changed nothing, so its prediction settles.
+        if (!host.simAuthority || !host.onActorHit || !(out.damaged || out.blocked || out.killed || seq != 0))
             return;
         NetHitEvent ev;
+        ev.seq    = seq;
         ev.kind   = kind;
         ev.part   = static_cast<uint8_t>(hit.part);
         ev.result = static_cast<uint8_t>((out.damaged ? NetHitResult::Damaged : 0) | (out.killed ? NetHitResult::Killed : 0) | (out.blocked ? NetHitResult::Blocked : 0) |
@@ -381,60 +383,58 @@ namespace Dark
         punishParriedAttacker(host, attacker, host.player, combat.parryInterrupt);
     }
 
-    void playRemoteHitFeedback(PlayHost& host, PlayRuntime& runtime, Entity target, Entity source, const NetHitEvent& hit)
+    void playHitCues(PlayHost& host, PlayRuntime& runtime, Entity target, Entity source, const NetHitEvent& hit, uint8_t cues)
     {
         World* world = host.world;
-        if (!world || !host.audio || !host.assets || !target.valid() || !world->alive(target))
+        if (cues == 0 || !world || !host.audio || !host.assets || !target.valid() || !world->alive(target))
             return;
         const bool          mine    = source.valid() && source == host.player;
-        const bool          melee   = hit.kind == NetAttackKind::Melee;
         const EntityCombat& profile = host.player.valid() ? entityCombatProfile(*world, host.player) : combatProfileForId("core:player");
         const float         pitch   = AI::appliedCuePitch(world->get<AI::MotiveComponent>(target));
-        if (hit.result & NetHitResult::Blocked)
-        {
+        const bool          blocked = (hit.result & NetHitResult::Blocked) != 0;
+        if (cues & HitCue::Impact)
             playSoundCueAt(*world, *host.audio, *host.assets, target, "impact", hit.hitPoint);
+        if ((cues & HitCue::HitStop) && mine)
+        {
+            faceTarget(host, runtime, target);
+            runtime.hitStop = blocked ? profile.hitStopBlock : (hit.result & NetHitResult::Killed) ? profile.hitStopHeavy : profile.hitStopLight;
+        }
+        if (cues & HitCue::Block)
+        {
             if (AnimGraphComponent* vag = world->get<AnimGraphComponent>(target))
                 vag->graph.setTrigger("block");
             if (mine)
             {
-                faceTarget(host, runtime, target);
-                runtime.hitStop     = profile.hitStopBlock;
                 runtime.shake       = profile.shakeBlock;
                 runtime.blockRecoil = profile.blockRecoil;
                 if (AnimGraphComponent* pag = world->get<AnimGraphComponent>(host.player))
                     pag->graph.setTrigger("hit");
             }
-            return;
         }
-        if (hit.kind == NetAttackKind::Takedown)
-        {
+        if (cues & HitCue::Grunt)
             playSoundCueAt(*world, *host.audio, *host.assets, target, "grunt", hit.hitPoint, pitch);
-            return;
-        }
-        if (!(hit.result & (NetHitResult::Damaged | NetHitResult::Killed)))
-            return;
-        if (melee)
+        if (cues & HitCue::Wound)
         {
-            playSoundCueAt(*world, *host.audio, *host.assets, target, "impact", hit.hitPoint);
-            if (mine)
+            playSoundCueAt(*world, *host.audio, *host.assets, target, "pain", hit.hitPoint, pitch);
+            playSoundCueAt(*world, *host.audio, *host.assets, target, "grunt", hit.hitPoint, pitch);
+            if (host.onBloodBurst)
+                host.onBloodBurst(playHookUser(host), hit.hitPoint);
+            const Math::Vector3f normal = hit.hitDir * -1.0f;
+            if (hit.result & NetHitResult::Killed)
             {
-                faceTarget(host, runtime, target);
-                runtime.hitStop = (hit.result & NetHitResult::Killed) ? profile.hitStopHeavy : profile.hitStopLight;
+                spawnDeathBloodDecal(impactOf(host, runtime), hit.hitPoint, normal);
+                if (!impactDecalsReady(impactOf(host, runtime)) && host.onBloodSplat)
+                    host.onBloodSplat(playHookUser(host), hit.hitPoint.x, hit.hitPoint.z);
             }
+            else
+                spawnLivingBloodDecal(impactOf(host, runtime), target, hit.hitPoint, normal);
         }
-        playSoundCueAt(*world, *host.audio, *host.assets, target, "pain", hit.hitPoint, pitch);
-        playSoundCueAt(*world, *host.audio, *host.assets, target, "grunt", hit.hitPoint, pitch);
-        if (host.onBloodBurst)
-            host.onBloodBurst(playHookUser(host), hit.hitPoint);
-        const Math::Vector3f normal = hit.hitDir * -1.0f;
-        if (hit.result & NetHitResult::Killed)
-        {
-            spawnDeathBloodDecal(impactOf(host, runtime), hit.hitPoint, normal);
-            if (!impactDecalsReady(impactOf(host, runtime)) && host.onBloodSplat)
-                host.onBloodSplat(playHookUser(host), hit.hitPoint.x, hit.hitPoint.z);
-        }
-        else
-            spawnLivingBloodDecal(impactOf(host, runtime), target, hit.hitPoint, normal);
+    }
+
+    void playRemoteHitFeedback(PlayHost& host, PlayRuntime& runtime, Entity target, Entity source, const NetHitEvent& hit, uint8_t alreadyPlayed)
+    {
+        const bool mine = source.valid() && source == host.player;
+        playHitCues(host, runtime, target, source, hit, static_cast<uint8_t>(hostHitCues(hit, mine) & ~alreadyPlayed));
     }
 
     void punishParriedAttacker(PlayHost& host, Entity attacker, Entity parrier, float recover)
@@ -604,8 +604,27 @@ namespace Dark
         // A host-simulated actor: the host checks and applies the hit and reports it back (HitEvent).
         if (!host.simAuthority && isReplicaActor(*world, victim))
         {
-            if (host.onRemoteAttack)
-                host.onRemoteAttack(host.user, victim, remoteAttackRequest(host, hit, runtime.swingCharged));
+            if (!host.onRemoteAttack)
+                return;
+            // Predicted: the swing's impact and hit stop play now; the host's answer adds the rest
+            // (block or wound) or cuts the prediction short.
+            NetAttackRequest req = remoteAttackRequest(host, hit, runtime.swingCharged);
+            const uint8_t    cues = predictedHitCues(req.kind);
+            req.seq              = runtime.predictor.begin(victim.id(), req.kind, cues);
+            if (!host.onRemoteAttack(host.user, victim, req))
+            {
+                uint8_t dropped = 0;
+                float   age     = 0.0f;
+                runtime.predictor.reject(req.seq, dropped, age);
+                return;
+            }
+            NetHitEvent predicted;
+            predicted.kind     = req.kind;
+            predicted.part     = req.part;
+            predicted.result   = NetHitResult::Damaged;
+            predicted.hitPoint = hit.point;
+            predicted.hitDir   = req.aimDir;
+            playHitCues(host, runtime, victim, host.player, predicted, cues);
             return;
         }
         const WeaponHitOutcome out = applyWeaponHitFrom(host, runtime, combat, host.player, victim, hit, runtime.swingCharged);

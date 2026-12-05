@@ -114,7 +114,7 @@ namespace Dark
     using NetPeerFn = void (*)(const NetPeerInfo& info, NetPeerEvent event, void* user);
 
     constexpr uint32_t kNetMagic            = 0x314E4544u;
-    constexpr uint8_t  kNetProtocolVersion  = 5; // 5: client attacks on host actors (AttackRequest, HitEvent)
+    constexpr uint8_t  kNetProtocolVersion  = 6; // 6: request numbers in AttackRequest and HitEvent, AttackReject
     constexpr uint8_t  kNetHeaderSize       = 24;
     constexpr uint16_t kNetDefaultPort      = 26160;
     constexpr uint16_t kNetBeaconPort       = 26161;

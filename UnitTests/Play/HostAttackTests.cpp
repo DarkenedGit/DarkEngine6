@@ -172,6 +172,138 @@ TEST(HostAttackGate, CapsDamagePerKind)
     EXPECT_STREQ(attackVerdictName(AttackVerdict::Cooldown), "cooldown");
 }
 
+namespace
+{
+    // A guard running straight away from the attacker at 0.5 m per host tick (10 m/s at 20 Hz),
+    // recorded for host ticks 91..100; at tick 100 it stands at 5.0 m.
+    void recordRetreat(HostAttackGate& gate)
+    {
+        for (uint32_t t = 91; t <= 100; ++t)
+            gate.recordPose(kGuard, t, Vector3f{ 0.0f, 0.0f, 5.0f - 0.5f * static_cast<float>(100 - t) });
+    }
+
+    AttackCheck lateSwing(uint32_t viewTick, float seenAt)
+    {
+        AttackCheck c      = meleeAt(5.0f, viewTick); // host pose at arrival: 5.0 m
+        c.hostTick         = 100;
+        c.request.hitPoint = Vector3f{ 0.0f, 1.4f, seenAt - 0.3f };
+        return c;
+    }
+} // namespace
+
+TEST(HostLagComp, RewindTickIsTheViewTickClampedToTheWindow)
+{
+    HostAttackGate gate;
+    ASSERT_EQ(gate.rules().rewindTicks, 5u); // 250 ms at 20 Hz
+    EXPECT_EQ(gate.rewindTick(98, 100), 98u);
+    EXPECT_EQ(gate.rewindTick(95, 100), 95u);
+    EXPECT_EQ(gate.rewindTick(94, 100), 95u);
+    EXPECT_EQ(gate.rewindTick(10, 100), 95u);
+    EXPECT_EQ(gate.rewindTick(100, 100), 100u);
+    EXPECT_EQ(gate.rewindTick(104, 100), 100u); // a view from the future is checked now
+    EXPECT_EQ(gate.rewindTick(0xFFFFFFFEu, 2), 0xFFFFFFFEu); // across the tick wrap
+    HostAttackRules wide;
+    wide.rewindTicks = 50; // the history cap bounds any configured window
+    HostAttackGate wideGate(wide);
+    EXPECT_EQ(wideGate.rewindTick(0, 100), 100u - (HostAttackGate::kPoseHistoryCap - 1));
+}
+
+TEST(HostLagComp, PoseHistoryIsBoundedAndForgetsActorsThatStopReporting)
+{
+    HostAttackGate gate;
+    for (uint32_t t = 1; t <= 40; ++t)
+        gate.recordPose(kGuard, t, Vector3f{ static_cast<float>(t), 0.0f, 0.0f });
+    Vector3f at;
+    ASSERT_TRUE(gate.poseAt(kGuard, 38, at));
+    EXPECT_FLOAT_EQ(at.x, 38.0f);
+    // Only the last kPoseHistoryCap ticks are kept: an older tick gets the oldest kept pose.
+    ASSERT_TRUE(gate.poseAt(kGuard, 1, at));
+    EXPECT_FLOAT_EQ(at.x, static_cast<float>(40 - HostAttackGate::kPoseHistoryCap + 1));
+    // Re-recording a tick replaces it.
+    gate.recordPose(kGuard, 40, Vector3f{ -1.0f, 0.0f, 0.0f });
+    ASSERT_TRUE(gate.poseAt(kGuard, 40, at));
+    EXPECT_FLOAT_EQ(at.x, -1.0f);
+    ASSERT_TRUE(gate.poseAt(kGuard, 39, at));
+    EXPECT_FLOAT_EQ(at.x, 39.0f);
+    EXPECT_FALSE(gate.poseAt(kGuard + 1, 40, at));
+
+    gate.recordPose(kGuard + 1, 40, Vector3f{});
+    EXPECT_EQ(gate.trackedActors(), 2u);
+    gate.prunePoses(40 + gate.rules().rewindTicks);
+    EXPECT_EQ(gate.trackedActors(), 2u);
+    gate.prunePoses(40 + gate.rules().rewindTicks + 1);
+    EXPECT_EQ(gate.trackedActors(), 0u);
+}
+
+TEST(HostLagComp, AcceptsAMeleeHitOnTheTargetWhereTheClientSawIt)
+{
+    // 200 ms behind, the client saw the guard at 3.0 m and swung; on arrival it is 5.0 m away.
+    // Without history (stage 2) the host checks the arrival pose: out of reach.
+    HostAttackGate plain;
+    EXPECT_EQ(plain.check(lateSwing(96, 3.0f)), AttackVerdict::TooFar);
+
+    HostAttackGate gate;
+    recordRetreat(gate);
+    Vector3f seen;
+    ASSERT_TRUE(gate.poseAt(kGuard, 96, seen));
+    EXPECT_FLOAT_EQ(seen.z, 3.0f);
+    EXPECT_EQ(gate.check(lateSwing(96, 3.0f)), AttackVerdict::Accepted);
+
+    // The claimed hit point must be on the rewound body, not the current one.
+    HostAttackGate gate2;
+    recordRetreat(gate2);
+    EXPECT_EQ(gate2.check(lateSwing(96, 5.3f)), AttackVerdict::HitTooFar);
+}
+
+TEST(HostLagComp, ARewindNeverReachesPastTheWindow)
+{
+    HostAttackGate gate;
+    recordRetreat(gate);
+    // The client claims tick 91 (guard at 0.5 m); the view is clamped to tick 95, where it was at 2.5 m.
+    Vector3f clamped;
+    ASSERT_TRUE(gate.poseAt(kGuard, gate.rewindTick(91, 100), clamped));
+    EXPECT_FLOAT_EQ(clamped.z, 2.5f);
+    EXPECT_EQ(gate.check(lateSwing(91, 0.5f)), AttackVerdict::HitTooFar);
+
+    // A faster target, 1 m per tick: at the clamp it was 5 m away, out of reach, though the client saw 1 m.
+    HostAttackGate fast;
+    for (uint32_t t = 91; t <= 100; ++t)
+        fast.recordPose(kGuard, t, Vector3f{ 0.0f, 0.0f, 10.0f - static_cast<float>(100 - t) });
+    AttackCheck c = lateSwing(91, 1.0f);
+    c.targetPos   = Vector3f{ 0.0f, 0.0f, 10.0f };
+    EXPECT_EQ(fast.check(c), AttackVerdict::TooFar);
+}
+
+TEST(HostLagComp, LineOfSightUsesTheRewoundPose)
+{
+    // A wall between the attacker and (3, 1): the guard stood in the open at (0, 3) until tick 97,
+    // then stepped behind the wall.
+    const Math::AABox3f wall = Math::AABox3f::FromCenterExtents(Vector3f{ 1.5f, 1.5f, 0.5f }, Vector3f{ 0.2f, 2.0f, 0.6f });
+    auto                swingAt = [&](uint32_t viewTick, const Vector3f& seenAt) {
+        AttackCheck c      = meleeAt(3.0f, viewTick);
+        c.hostTick         = 100;
+        c.targetPos        = Vector3f{ 3.0f, 0.0f, 1.0f };
+        c.request.hitPoint = Vector3f{ seenAt.x, 1.4f, seenAt.z };
+        c.solids           = &wall;
+        c.solidCount       = 1;
+        return c;
+    };
+    auto record = [](HostAttackGate& g) {
+        for (uint32_t t = 95; t <= 100; ++t)
+            g.recordPose(kGuard, t, t <= 97 ? Vector3f{ 0.0f, 0.0f, 3.0f } : Vector3f{ 3.0f, 0.0f, 1.0f });
+    };
+
+    HostAttackGate plain; // stage 2: the arrival pose is behind the wall
+    EXPECT_EQ(plain.check(swingAt(96, Vector3f{ 3.0f, 0.0f, 1.0f })), AttackVerdict::Blocked);
+
+    HostAttackGate gate;
+    record(gate);
+    EXPECT_EQ(gate.check(swingAt(96, Vector3f{ 0.0f, 0.0f, 2.8f })), AttackVerdict::Accepted);
+    HostAttackGate late;
+    record(late);
+    EXPECT_EQ(late.check(swingAt(99, Vector3f{ 3.0f, 0.0f, 1.0f })), AttackVerdict::Blocked);
+}
+
 TEST(HostTakedown, AllowedOnlyFromBehindAnUnalertedGuard)
 {
     World        world;

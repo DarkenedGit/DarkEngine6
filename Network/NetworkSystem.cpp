@@ -80,6 +80,18 @@ namespace Dark
         m_hitUser = user;
     }
 
+    void NetworkSystem::setHostTickCallback(NetHostTickFn fn, void* user)
+    {
+        m_hostTickFn   = fn;
+        m_hostTickUser = user;
+    }
+
+    void NetworkSystem::setAttackRejectCallback(NetAttackRejectFn fn, void* user)
+    {
+        m_rejectFn   = fn;
+        m_rejectUser = user;
+    }
+
     void NetworkSystem::setPeerCallback(NetPeerFn fn, void* user)
     {
         m_peerFn   = fn;

@@ -53,6 +53,12 @@ namespace Dark
         void setHitEventCallback(NetHitEventFn fn, void* user);
         // Host only. Queues a reliable HitEvent to every verified client. `source` may be {}.
         bool broadcastHitEvent(World& world, Entity target, Entity source, const NetHitEvent& hit);
+        // Host only. Tells client `to` that its request `seq` was refused (reliable AttackReject).
+        bool sendAttackReject(ClientId to, uint8_t seq, uint8_t verdict);
+        // Client: receives refusals of its own requests.
+        void setAttackRejectCallback(NetAttackRejectFn fn, void* user);
+        // Host: told of each new host tick, in order, so gameplay can keep per-tick history.
+        void setHostTickCallback(NetHostTickFn fn, void* user);
         // Host: attack requests dropped by the network checks since host().
         uint64_t attackRequestsDropped() const { return m_attacksDropped; }
         void setSceneMode(uint8_t mode);
@@ -211,6 +217,7 @@ namespace Dark
         void applyPawnDamage(World& world, const uint8_t* payload, uint32_t size);
         void applyAttackRequest(World& world, Peer& peer, const uint8_t* payload, uint32_t size);
         void applyHitEvent(World& world, const uint8_t* payload, uint32_t size);
+        void applyAttackReject(World& world, const uint8_t* payload, uint32_t size);
 
         void bindWorld(World& world);
         void assignIdleNetIds(World& world);
@@ -291,6 +298,10 @@ namespace Dark
         void*              m_attackUser      = nullptr;
         NetHitEventFn      m_hitFn           = nullptr;
         void*              m_hitUser         = nullptr;
+        NetAttackRejectFn  m_rejectFn        = nullptr;
+        void*              m_rejectUser      = nullptr;
+        NetHostTickFn      m_hostTickFn      = nullptr;
+        void*              m_hostTickUser    = nullptr;
         uint64_t           m_attacksDropped  = 0;
         void*        m_peerUser   = nullptr;
 

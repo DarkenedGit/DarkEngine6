@@ -494,7 +494,11 @@ namespace Dark
             m_netAccum -= interval;
             ++steps;
             if (m_role == NetRole::Host)
+            {
                 ++m_serverTick;
+                if (m_hostTickFn)
+                    m_hostTickFn(world, m_serverTick, m_hostTickUser);
+            }
 
             if (m_role == NetRole::Host)
             {

@@ -1408,6 +1408,8 @@ bool SandboxApp::advanceSpawnBatch()
             network().setActorCallbacks(&netReadReplicatedActor, &netApplyReplicatedActor, nullptr);
             network().setPawnDamageCallback(&SandboxApp::onNetPawnDamage, this);
             network().setAttackRequestCallback(&SandboxApp::onNetAttackRequest, this);
+            network().setAttackRejectCallback(&SandboxApp::onNetAttackReject, this);
+            network().setHostTickCallback(&SandboxApp::onNetHostTick, this);
             network().setHitEventCallback(&SandboxApp::onNetHitEvent, this);
             network().setPeerCallback(&SandboxApp::onNetPeer, this);
             if (!network().registerEntity(world(), m_demo.cube(), NetPrefab::Cube))

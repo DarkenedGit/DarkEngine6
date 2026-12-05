@@ -11,6 +11,7 @@
 #include "Gameplay/Item.h"
 #include "Gameplay/QuestRuntime.h"
 #include "Play/AimStance.h"
+#include "Play/HitPrediction.h"
 #include "Play/HostAttack.h"
 #include "Play/Facility.h"
 #include "Play/ImpactFx.h"
@@ -135,6 +136,7 @@ namespace Dark
         ChargeWindup                 chargeWindup{};
         ThrowableFlights             throws{};
         WeaponTargetList             targets{};
+        HitPredictor                 predictor{}; // client: own attacks on host actors awaiting the host's answer
         QuestRuntime                 quest{};
         const ItemDef*               wornArmor[static_cast<int>(EquipSlot::Count)]{};
 
@@ -339,6 +341,11 @@ namespace Dark
         void noteHitOnRemotePawn(Entity pawn, Entity source, uint32_t hostTick);
         // Host: a player left; its pawn's cooldowns and parry windows go with it.
         void forgetRemoteAttacker(Entity pawn);
+        // Host: records every AI actor's pose for host tick `hostTick` (lag compensation).
+        void recordActorPoses(uint32_t hostTick);
+        // Client: the host refused numbered request `seq`; false when no prediction was pending.
+        bool rejectPrediction(uint8_t seq);
+        const HitPredictor& predictor() const { return m_rt.predictor; }
         // Client: the host reported a hit on `target`. Plays victim feedback, and attacker feedback when
         // `source` is the local player.
         void playActorHitFeedback(Entity target, Entity source, const NetHitEvent& hit);

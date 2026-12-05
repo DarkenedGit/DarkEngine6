@@ -1709,7 +1709,25 @@ void SandboxApp::onNetAttackRequest(World&, ClientId from, Entity attacker, Enti
         return;
     const AttackVerdict verdict = app->m_play.applyRemoteAttack(attacker, target, request, hostTick);
     if (verdict != AttackVerdict::Accepted)
+    {
         DE_LOG_INFO(LogCategory::Networking, "Sandbox: client {} attack on #{} refused: {}", static_cast<unsigned>(from), target.id(), attackVerdictName(verdict));
+        app->network().sendAttackReject(from, request.seq, static_cast<uint8_t>(verdict));
+    }
+}
+
+void SandboxApp::onNetAttackReject(World&, uint8_t seq, uint8_t verdict, void* user)
+{
+    auto* app = static_cast<SandboxApp*>(user);
+    if (app && app->m_play.rejectPrediction(seq))
+        DE_LOG_INFO(LogCategory::Networking, "Sandbox: host refused attack {}: {}", static_cast<unsigned>(seq),
+                    verdict == kAttackRejectDropped ? "dropped" : attackVerdictName(static_cast<AttackVerdict>(verdict)));
+}
+
+void SandboxApp::onNetHostTick(World&, uint32_t hostTick, void* user)
+{
+    auto* app = static_cast<SandboxApp*>(user);
+    if (app)
+        app->m_play.recordActorPoses(hostTick);
 }
 
 void SandboxApp::onNetHitEvent(World&, Entity target, Entity source, const NetHitEvent& hit, void* user)

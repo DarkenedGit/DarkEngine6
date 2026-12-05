@@ -54,10 +54,12 @@ namespace Dark
 
     // Host: hands a hit on an actor to PlayHost::onActorHit so peers play its feedback. Nothing when
     // the hit did nothing or this peer does not simulate.
-    void reportActorHit(PlayHost& host, Entity target, Entity source, NetAttackKind kind, const WeaponHit& hit, const WeaponHitOutcome& out);
+    void reportActorHit(PlayHost& host, Entity target, Entity source, NetAttackKind kind, const WeaponHit& hit, const WeaponHitOutcome& out, uint8_t seq = 0);
 
-    // Client: feedback for a hit the host applied to `target`; attacker feedback when `source` is the local player.
-    void playRemoteHitFeedback(PlayHost& host, PlayRuntime& runtime, Entity target, Entity source, const NetHitEvent& hit);
+    // Plays the HitCue parts in `cues` for `hit`; attacker parts only when `source` is the local player.
+    void playHitCues(PlayHost& host, PlayRuntime& runtime, Entity target, Entity source, const NetHitEvent& hit, uint8_t cues);
+    // Client: feedback for a hit the host applied to `target`, less the HitCue parts a prediction already played.
+    void playRemoteHitFeedback(PlayHost& host, PlayRuntime& runtime, Entity target, Entity source, const NetHitEvent& hit, uint8_t alreadyPlayed = 0);
 
     // A parry by `parrier` interrupts the AI `attacker`'s swing and staggers it for `recover` seconds.
     void punishParriedAttacker(PlayHost& host, Entity attacker, Entity parrier, float recover);

@@ -54,7 +54,16 @@ namespace
         std::vector<NetHitEvent> hits;
         std::vector<Entity>      targets;
         std::vector<Entity>      sources;
+        std::vector<uint8_t>     rejectSeqs;
+        std::vector<uint8_t>     rejectVerdicts;
     };
+
+    void clientReject(World&, uint8_t seq, uint8_t verdict, void* user)
+    {
+        auto* log = static_cast<ClientHits*>(user);
+        log->rejectSeqs.push_back(seq);
+        log->rejectVerdicts.push_back(verdict);
+    }
 
     void clientHit(World&, Entity target, Entity source, const NetHitEvent& hit, void* user)
     {
@@ -76,6 +85,7 @@ namespace
         {
             net.setTransport(&transport);
             net.setHitEventCallback(&clientHit, &log);
+            net.setAttackRejectCallback(&clientReject, &log);
         }
     };
 
@@ -264,7 +274,7 @@ TEST(AttackProtocol, OpcodesFifteenAndSixteenAndVersionFive)
 {
     EXPECT_EQ(static_cast<uint8_t>(NetOpcode::AttackRequest), 15u);
     EXPECT_EQ(static_cast<uint8_t>(NetOpcode::HitEvent), 16u);
-    EXPECT_EQ(kNetProtocolVersion, 5u);
+    EXPECT_GE(kNetProtocolVersion, 5u);
 }
 
 TEST(AttackRequest, ReachesTheHostWithSenderPawnAndViewTick)
@@ -377,4 +387,106 @@ TEST(HitEvent, HostRefusesBadValuesAndClientsCannotSendIt)
     s.pump(kTick, 4);
     EXPECT_TRUE(s.a.log.hits.empty());
     EXPECT_TRUE(s.b.log.hits.empty());
+}
+
+TEST(AttackProtocol, RequestNumbersRoundTripAndAttackRejectIsOpcodeSeventeen)
+{
+    EXPECT_EQ(static_cast<uint8_t>(NetOpcode::AttackReject), 17u);
+    EXPECT_EQ(kNetProtocolVersion, 6u);
+
+    AttackRequestPayload req;
+    req.kind = static_cast<uint8_t>(NetAttackKind::Melee);
+    req.seq  = 201;
+    req.az   = 1.f;
+    uint8_t      buf[kAttackRequestBytes];
+    PacketWriter w;
+    ASSERT_TRUE(w.begin(buf, sizeof(buf)));
+    ASSERT_TRUE(writeAttackRequest(w, req));
+    EXPECT_EQ(w.size(), kAttackRequestBytes);
+    PacketReader         r;
+    AttackRequestPayload reqOut;
+    ASSERT_TRUE(r.begin(buf, w.size()));
+    ASSERT_TRUE(readAttackRequest(r, reqOut));
+    EXPECT_EQ(reqOut.seq, 201u);
+
+    HitEventPayload hit;
+    hit.kind = static_cast<uint8_t>(NetAttackKind::Melee);
+    hit.seq  = 77;
+    uint8_t      hbuf[kHitEventBytes];
+    PacketWriter hw;
+    ASSERT_TRUE(hw.begin(hbuf, sizeof(hbuf)));
+    ASSERT_TRUE(writeHitEvent(hw, hit));
+    EXPECT_EQ(hw.size(), kHitEventBytes);
+    PacketReader    hr;
+    HitEventPayload hitOut;
+    ASSERT_TRUE(hr.begin(hbuf, hw.size()));
+    ASSERT_TRUE(readHitEvent(hr, hitOut));
+    EXPECT_EQ(hitOut.seq, 77u);
+
+    AttackRejectPayload rej;
+    rej.seq     = 9;
+    rej.verdict = 4;
+    uint8_t      rbuf[kAttackRejectBytes];
+    PacketWriter rw;
+    ASSERT_TRUE(rw.begin(rbuf, sizeof(rbuf)));
+    ASSERT_TRUE(writeAttackReject(rw, rej));
+    EXPECT_EQ(rw.size(), kAttackRejectBytes);
+    PacketReader        rr;
+    AttackRejectPayload rejOut;
+    ASSERT_TRUE(rr.begin(rbuf, rw.size()));
+    ASSERT_TRUE(readAttackReject(rr, rejOut));
+    EXPECT_EQ(rejOut.seq, 9u);
+    EXPECT_EQ(rejOut.verdict, 4u);
+}
+
+TEST(AttackRequest, SequenceNumberReachesTheHostAndComesBackInTheHitEvent)
+{
+    Session s;
+    Entity  actor, pawnA;
+    ASSERT_TRUE(s.ready(actor, pawnA));
+    const Entity     replica = s.a.net.entityFor(s.host.netIdFor(actor));
+    NetAttackRequest req     = swing(16.f);
+    req.seq                  = 42;
+    ASSERT_TRUE(s.a.net.sendAttackRequest(s.a.world, replica, req));
+    s.pump(kTick, 4);
+    ASSERT_EQ(s.log.requests.size(), 1u);
+    EXPECT_EQ(s.log.requests[0].seq, 42u);
+    NetHitEvent hit = sampleHitEvent();
+    hit.seq         = 42;
+    ASSERT_TRUE(s.host.broadcastHitEvent(s.hw, actor, pawnA, hit));
+    s.pump(kTick, 4);
+    ASSERT_EQ(s.a.log.hits.size(), 1u);
+    EXPECT_EQ(s.a.log.hits[0].seq, 42u);
+}
+
+TEST(AttackReject, ReachesOnlyTheRequestingClient)
+{
+    Session s;
+    Entity  actor, pawnA;
+    ASSERT_TRUE(s.ready(actor, pawnA));
+    EXPECT_FALSE(s.host.sendAttackReject(s.a.net.localClientId(), 0, 3)); // unnumbered requests get no answer
+    ASSERT_TRUE(s.host.sendAttackReject(s.a.net.localClientId(), 7, 3));
+    EXPECT_FALSE(s.a.net.sendAttackReject(s.a.net.localClientId(), 7, 3));
+    s.pump(kTick, 4);
+    ASSERT_EQ(s.a.log.rejectSeqs.size(), 1u);
+    EXPECT_EQ(s.a.log.rejectSeqs[0], 7u);
+    EXPECT_EQ(s.a.log.rejectVerdicts[0], 3u);
+    EXPECT_TRUE(s.b.log.rejectSeqs.empty());
+}
+
+TEST(AttackReject, NetworkDropOfANumberedRequestIsAnswered)
+{
+    Session s;
+    Entity  actor, pawnA;
+    ASSERT_TRUE(s.ready(actor, pawnA));
+    const Entity replica = s.a.net.entityFor(s.host.netIdFor(actor));
+    s.pumpHostOnly(kTick, static_cast<int>(kNetMaxAttackAgeTicks) + 6);
+    NetAttackRequest req = swing(16.f);
+    req.seq              = 5;
+    ASSERT_TRUE(s.a.net.sendAttackRequest(s.a.world, replica, req));
+    s.pump(kTick, 6);
+    EXPECT_TRUE(s.log.requests.empty());
+    ASSERT_EQ(s.a.log.rejectSeqs.size(), 1u);
+    EXPECT_EQ(s.a.log.rejectSeqs[0], 5u);
+    EXPECT_EQ(s.a.log.rejectVerdicts[0], kAttackRejectDropped);
 }

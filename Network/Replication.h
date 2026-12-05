@@ -142,6 +142,7 @@ namespace Dark
         Math::Vector3f hitPoint{ 0.0f, 0.0f, 0.0f };
         float          amount = 0.f; // damage the client's weapon computed; the host caps it
         uint32_t       tick   = 0;   // host tick the client was looking at; set by sendAttackRequest
+        uint8_t        seq    = 0;   // client's request number (1-255, wrapping); 0 when unnumbered
     };
 
     // What a hit on a host actor did. Every client plays the matching feedback.
@@ -163,7 +164,11 @@ namespace Dark
         float          health = 0.f; // target health after the hit
         Math::Vector3f hitPoint{ 0.0f, 0.0f, 0.0f };
         Math::Vector3f hitDir{ 0.0f, 0.0f, 0.0f };
+        uint8_t        seq = 0; // the source client's request this answers; 0 when not a reply
     };
+
+    // Sent to a client in place of a HitEvent when its request was refused.
+    constexpr uint8_t kAttackRejectDropped = 255;
 
     // Host: a client's request passed the network checks (sender owns a live pawn, the target is a
     // replicated non-pawn entity, values finite and bounded, view tick recent). Gameplay checks are
@@ -171,5 +176,9 @@ namespace Dark
     using NetAttackRequestFn = void (*)(World& world, ClientId from, Entity attacker, Entity target, const NetAttackRequest& request, uint32_t hostTick, void* user);
     // Client: a hit on `target` happened on the host. `source` is {} when the attacker is not replicated.
     using NetHitEventFn = void (*)(World& world, Entity target, Entity source, const NetHitEvent& hit, void* user);
+    // Host: a new host tick began; called before that tick's snapshot is collected.
+    using NetHostTickFn = void (*)(World& world, uint32_t hostTick, void* user);
+    // Client: the host refused request `seq` (`verdict` as in AttackReject).
+    using NetAttackRejectFn = void (*)(World& world, uint8_t seq, uint8_t verdict, void* user);
 
 } // namespace Dark

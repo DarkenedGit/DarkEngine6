@@ -248,6 +248,7 @@ namespace Dark
         r.shake             = 0.0f;
         r.shakeTime         = 0.0f;
         r.hitStop           = 0.0f;
+        r.predictor.clear();
         r.underAmount       = 0.0f;
         r.groundProbeY      = 0.0f;
         r.climbOffer        = false;
@@ -311,6 +312,7 @@ namespace Dark
     {
         if (!(dt > 0.0f))
             return 0.0f;
+        m_rt.predictor.tick(dt);
         dt = planSimTicks(dt, m_simTimeScale).total;
         if (m_rt.shake > 0.0f)
         {
@@ -611,9 +613,12 @@ namespace Dark
     namespace
     {
         // Host: a client's takedown is checked a little wider than the client's own pick, for latency.
+        // Takedowns check the guard's current pose: its awareness and facing must be current too.
         constexpr float kRemoteTakedownSlack = 0.75f;
+        // A refused prediction stops its hit stop only if the refusal arrives while it could still be running.
+        constexpr float kPredictedHitStopCut = 0.25f;
 
-        void reportTakedown(PlayHost& host, Entity target, Entity source)
+        void reportTakedown(PlayHost& host, Entity target, Entity source, uint8_t seq)
         {
             World* world = host.world;
             if (!world || !host.onActorHit)
@@ -622,6 +627,7 @@ namespace Dark
             const HealthComponent*    hp  = world->get<HealthComponent>(target);
             NetHitEvent               ev;
             ev.kind     = NetAttackKind::Takedown;
+            ev.seq      = seq;
             ev.result   = NetHitResult::Damaged | NetHitResult::Killed;
             ev.health   = hp ? hp->health.hp() : 0.0f;
             ev.hitPoint = gxf ? gxf->position : Math::Vector3f{};
@@ -678,7 +684,7 @@ namespace Dark
         if (const TransformComponent* gxf = world->get<TransformComponent>(target))
         {
             playSoundCueAt(*world, *m_host.audio, *m_host.assets, target, "grunt", gxf->position, AI::appliedCuePitch(world->get<AI::MotiveComponent>(target)));
-            reportTakedown(m_host, target, m_host.player);
+            reportTakedown(m_host, target, m_host.player, 0);
         }
         DE_LOG_INFO("Player: takedown");
         m_rt.quest.event("takedown");
@@ -729,7 +735,7 @@ namespace Dark
             hit.weapon       = request.kind == NetAttackKind::Melee ? WeaponKind::Melee : WeaponKind::Projectile;
             hit.part         = request.part <= static_cast<uint8_t>(Combat::HitPart::Waist) ? static_cast<Combat::HitPart>(request.part) : Combat::HitPart::None;
             const WeaponHitOutcome out = applyWeaponHitFrom(m_host, m_rt, m_combat, attacker, target, hit, (request.flags & NetAttackFlags::Charged) != 0);
-            reportActorHit(m_host, target, attacker, request.kind, hit, out);
+            reportActorHit(m_host, target, attacker, request.kind, hit, out, request.seq);
             return AttackVerdict::Accepted;
         }
         case NetAttackKind::Takedown:
@@ -742,7 +748,7 @@ namespace Dark
             m_host.ai->applyHunterDamage(*world, target, 1.0e6f);
             if (m_host.audio && m_host.assets)
                 playSoundCueAt(*world, *m_host.audio, *m_host.assets, target, "grunt", txf->position, AI::appliedCuePitch(world->get<AI::MotiveComponent>(target)));
-            reportTakedown(m_host, target, attacker);
+            reportTakedown(m_host, target, attacker, request.seq);
             return AttackVerdict::Accepted;
         }
         case NetAttackKind::Parry:
@@ -752,6 +758,7 @@ namespace Dark
             {
                 NetHitEvent ev;
                 ev.kind     = NetAttackKind::Parry;
+                ev.seq      = request.seq;
                 ev.result   = NetHitResult::Parried | NetHitResult::Staggered;
                 ev.health   = hp ? hp->health.hp() : 0.0f;
                 ev.hitPoint = txf->position;
@@ -763,6 +770,31 @@ namespace Dark
         default:
             return AttackVerdict::BadKind;
         }
+    }
+
+    bool PlaySession::rejectPrediction(uint8_t seq)
+    {
+        uint8_t cues = 0;
+        float   age  = 0.0f;
+        if (!m_rt.predictor.reject(seq, cues, age))
+            return false;
+        // Sounds and sparks already played; a hit stop still running is cut short.
+        if ((cues & HitCue::HitStop) && age < kPredictedHitStopCut)
+            m_rt.hitStop = 0.0f;
+        return true;
+    }
+
+    void PlaySession::recordActorPoses(uint32_t hostTick)
+    {
+        pull();
+        World* world = m_host.world;
+        if (!world || !m_host.simAuthority)
+            return;
+        world->each<AiAgentComponent>([&](Entity e, AiAgentComponent&) {
+            if (const TransformComponent* xf = world->get<TransformComponent>(e))
+                m_attackGate.recordPose(e.id(), hostTick, xf->position);
+        });
+        m_attackGate.prunePoses(hostTick);
     }
 
     void PlaySession::noteHitOnRemotePawn(Entity pawn, Entity source, uint32_t hostTick)
@@ -780,7 +812,11 @@ namespace Dark
         pull();
         if (!m_host.world)
             return;
-        playRemoteHitFeedback(m_host, m_rt, target, source, hit);
+        uint8_t predicted = 0;
+        if (hit.seq != 0 && source.valid() && source == m_host.player &&
+            m_rt.predictor.confirm(hit.seq, predicted) == HitReconcile::Duplicate)
+            return;
+        playRemoteHitFeedback(m_host, m_rt, target, source, hit, predicted);
         if (hit.kind == NetAttackKind::Takedown && source.valid() && source == m_host.player)
         {
             DE_LOG_INFO("Player: takedown");

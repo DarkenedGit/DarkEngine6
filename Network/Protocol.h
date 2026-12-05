@@ -27,7 +27,8 @@ namespace Dark
         ActorState       = 13, // host to client: health, motion and animation inputs of host-simulated actors; a reliable copy carries a death
         PawnDamage       = 14, // host to the owning client: a hit the host landed on that client's pawn, resolved by the owner
         AttackRequest    = 15, // client to host: a melee, ranged, takedown or parry the client wants applied to a host actor
-        HitEvent         = 16  // host to every client: the outcome of a hit on a host actor, for feedback
+        HitEvent         = 16, // host to every client: the outcome of a hit on a host actor, for feedback
+        AttackReject     = 17  // host to the requesting client: an AttackRequest was refused
     };
 
     constexpr uint32_t kConnectRequestBytes   = 60;
@@ -346,6 +347,7 @@ namespace Dark
         uint8_t  kind        = 0;
         uint8_t  part        = 0;
         uint8_t  flags       = 0;
+        uint8_t  seq         = 0; // client's request number, echoed in HitEvent or AttackReject
         uint32_t targetNetId = 0;
         uint32_t tick        = 0;
         float    ox = 0.f, oy = 0.f, oz = 0.f; // aim origin
@@ -356,15 +358,14 @@ namespace Dark
 
     inline bool writeAttackRequest(PacketWriter& w, const AttackRequestPayload& p)
     {
-        return w.writeU8(p.kind) && w.writeU8(p.part) && w.writeU8(p.flags) && w.writeU8(0) && w.writeU32(p.targetNetId) && w.writeU32(p.tick) && w.writeF32(p.ox) &&
+        return w.writeU8(p.kind) && w.writeU8(p.part) && w.writeU8(p.flags) && w.writeU8(p.seq) && w.writeU32(p.targetNetId) && w.writeU32(p.tick) && w.writeF32(p.ox) &&
                w.writeF32(p.oy) && w.writeF32(p.oz) && w.writeF32(p.ax) && w.writeF32(p.ay) && w.writeF32(p.az) && w.writeF32(p.hx) && w.writeF32(p.hy) && w.writeF32(p.hz) &&
                w.writeF32(p.amount);
     }
 
     inline bool readAttackRequest(PacketReader& r, AttackRequestPayload& p)
     {
-        uint8_t pad = 0;
-        return r.readU8(p.kind) && r.readU8(p.part) && r.readU8(p.flags) && r.readU8(pad) && r.readU32(p.targetNetId) && r.readU32(p.tick) && r.readF32(p.ox) && r.readF32(p.oy) &&
+        return r.readU8(p.kind) && r.readU8(p.part) && r.readU8(p.flags) && r.readU8(p.seq) && r.readU32(p.targetNetId) && r.readU32(p.tick) && r.readF32(p.ox) && r.readF32(p.oy) &&
                r.readF32(p.oz) && r.readF32(p.ax) && r.readF32(p.ay) && r.readF32(p.az) && r.readF32(p.hx) && r.readF32(p.hy) && r.readF32(p.hz) && r.readF32(p.amount);
     }
 
@@ -378,6 +379,7 @@ namespace Dark
         uint8_t  kind        = 0;
         uint8_t  part        = 0;
         uint8_t  result      = 0;
+        uint8_t  seq         = 0; // the AttackRequest this answers (0: not a reply)
         float    amount      = 0.f;
         float    health      = 0.f;
         float    hx = 0.f, hy = 0.f, hz = 0.f; // hit point
@@ -386,14 +388,13 @@ namespace Dark
 
     inline bool writeHitEvent(PacketWriter& w, const HitEventPayload& p)
     {
-        return w.writeU32(p.targetNetId) && w.writeU32(p.sourceNetId) && w.writeU8(p.kind) && w.writeU8(p.part) && w.writeU8(p.result) && w.writeU8(0) && w.writeF32(p.amount) &&
+        return w.writeU32(p.targetNetId) && w.writeU32(p.sourceNetId) && w.writeU8(p.kind) && w.writeU8(p.part) && w.writeU8(p.result) && w.writeU8(p.seq) && w.writeF32(p.amount) &&
                w.writeF32(p.health) && w.writeF32(p.hx) && w.writeF32(p.hy) && w.writeF32(p.hz) && w.writeF32(p.dx) && w.writeF32(p.dy) && w.writeF32(p.dz);
     }
 
     inline bool readHitEvent(PacketReader& r, HitEventPayload& p)
     {
-        uint8_t pad = 0;
-        return r.readU32(p.targetNetId) && r.readU32(p.sourceNetId) && r.readU8(p.kind) && r.readU8(p.part) && r.readU8(p.result) && r.readU8(pad) && r.readF32(p.amount) &&
+        return r.readU32(p.targetNetId) && r.readU32(p.sourceNetId) && r.readU8(p.kind) && r.readU8(p.part) && r.readU8(p.result) && r.readU8(p.seq) && r.readF32(p.amount) &&
                r.readF32(p.health) && r.readF32(p.hx) && r.readF32(p.hy) && r.readF32(p.hz) && r.readF32(p.dx) && r.readF32(p.dy) && r.readF32(p.dz);
     }
 
@@ -416,6 +417,27 @@ namespace Dark
     inline bool readSnapshotPose(PacketReader& r, uint32_t& netId, float& px, float& py, float& pz, float& qw, float& qx, float& qy, float& qz)
     {
         return r.readU32(netId) && r.readF32(px) && r.readF32(py) && r.readF32(pz) && r.readF32(qw) && r.readF32(qx) && r.readF32(qy) && r.readF32(qz);
+    }
+
+    constexpr uint32_t kAttackRejectBytes = 4;
+
+    // The host refused request `seq`. `verdict` is the gameplay reason (Play AttackVerdict), or
+    // kAttackRejectDropped when the network checks dropped it.
+    struct AttackRejectPayload
+    {
+        uint8_t seq     = 0;
+        uint8_t verdict = 0;
+    };
+
+    inline bool writeAttackReject(PacketWriter& w, const AttackRejectPayload& p)
+    {
+        return w.writeU8(p.seq) && w.writeU8(p.verdict) && w.writeU8(0) && w.writeU8(0);
+    }
+
+    inline bool readAttackReject(PacketReader& r, AttackRejectPayload& p)
+    {
+        uint8_t pad = 0;
+        return r.readU8(p.seq) && r.readU8(p.verdict) && r.readU8(pad) && r.readU8(pad);
     }
 
 } // namespace Dark
