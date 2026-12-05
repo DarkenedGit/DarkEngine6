@@ -236,10 +236,15 @@ void EditorApp::renderScene3D()
         && renderer().debugState().lightingActive();
     FrameComposer&  frame = m_frameComposer;
     FrameView       view;
+    // m_vision stays across Stop so the next Play keeps its toggles. The picture is play and
+    // capture only. setFrame keeps the last modes until this frame writes them.
+    const bool playVision = m_playMode || frameCaptureActive();
     // Echolocation strobes: no TAA / GTAO / SSR history from (or into) a held frame, no motion blur.
-    view.holdTemporal     = m_vision.echo > 0.0f;
+    view.holdTemporal     = playVision && m_vision.echo > 0.0f;
     view.debug            = &renderer().debugState();
-    m_features.vision.setFrame({ { m_vision.infrared, m_vision.ultraviolet }, &m_camera, m_sceneWorld.env.sunDir() });
+    const float infrared    = playVision ? m_vision.infrared : 0.0f;
+    const float ultraviolet = playVision ? m_vision.ultraviolet : 0.0f;
+    m_features.vision.setFrame({ { infrared, ultraviolet }, &m_camera, m_sceneWorld.env.sunDir() });
     const FrameSetup setup = frame.resolveSetup(view);
     m_scene.setFrameSetup(setup);
     m_shadowFeature.updateLocal(world(), m_camera, cameraCull, renderer().frameIndex(), selectLocalShadows, setup);
@@ -707,7 +712,7 @@ void EditorApp::renderScene3D()
     };
     // Lives until after execute(): the copy pass reads these, and viewProj, when it records.
     CamouflageBodyBounds camoBody{};
-    if (m_vision.camouflage)
+    if (playVision && m_vision.camouflage)
     {
         const Entity              body  = m_playPlayer;
         const TransformComponent* xf    = body.valid() ? world().get<TransformComponent>(body) : nullptr;
@@ -728,8 +733,14 @@ void EditorApp::renderScene3D()
         }
         else
             m_features.camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Empty });
+        m_features.camouflage.setFrameDraw(CamouflageFeature::Draw::of(drawBody));
     }
-    m_features.camouflage.setFrameDraw(m_vision.camouflage ? CamouflageFeature::Draw::of(drawBody) : CamouflageFeature::Draw{});
+    else
+    {
+        // addPasses adds the copy and depth write whenever draw.fn is set.
+        m_features.camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Empty });
+        m_features.camouflage.setFrameDraw({});
+    }
 
     if (m_showGrid && m_gridMesh.valid())
     {
@@ -965,9 +976,11 @@ void EditorApp::renderScene3D()
                   });
 
     // Post (a core feature): no auto exposure. Echo, when on, declares its passes ahead of Post.
+    // Night sight matches Sandbox's living player: echo replaces it, and edit frames stay at 0.
     TonemapSettings postFx{};
-    postFx.mode     = renderer().debugState().aces && renderer().debugState().lightingActive() ? 1.0f : 0.0f;
-    postFx.exposure = 1.0f;
+    postFx.mode       = renderer().debugState().aces && renderer().debugState().lightingActive() ? 1.0f : 0.0f;
+    postFx.exposure   = 1.0f;
+    postFx.nightSight = playVision ? ((m_vision.echo > 0.0f) ? 0.0f : m_vision.nightSight) : 0.0f;
     core.post       = &postFx;
     core.viewProj   = &viewProj;
     // Echolocation as declared passes ahead of Post: a snapshot on chirp frames, then the composite
@@ -1045,7 +1058,7 @@ void EditorApp::renderScene3D()
             });
         return out;
     };
-    if (m_vision.echo > 0.0f && m_features.echo.isValid())
+    if (playVision && m_vision.echo > 0.0f && m_features.echo.isValid())
         core.beforePostPasses = CorePassDeclare::of(echoPasses);
 
     DebugTileRequest tiles;
