@@ -564,6 +564,38 @@ Coherence check an implementer can do by hand: at 0.004 cycles/m the Perlin grad
 
 Sky `windSpeed` (0.04 in `level.json`) is a cloud parameter. It is not multiplied in.
 
+### Foliage and tree wind on the GPU
+
+Grass takes its wind from a per-tile table (above). Trees, flowers, rocks and tufts drawn by `FoliagePipeline` bend in the vertex shader instead, from one shared constant buffer. This section describes that path as it is.
+
+**Settings.** `Terrain::WindSettings` (`Terrain/WindTypes.h`) holds the shared field (`strength`, `headingRad`, `deflection`, `spatialFreq`, `temporalFreq`, `gustStrength`, `gustFreq`, `seed`) and one `TreeWindParams` per `WindKind` (Tree, Flower, Rock, GrassTuft). `clampWindSettings` runs on every `FoliagePipeline::setWind`. The host owns the clock (`Terrain::WindClock`, `time` and `prevTime` in `SceneWorld`); the Sandbox ticks it by `m_simDt` only while the simulation is not held.
+
+**Constant buffer.** `FoliageViewConstants` (`Terrain/WindGpu.h`) is `b1` in `FoliageGBuffer.hlsl` and `FoliageDepth.hlsl`. It is 384 bytes, written once per view per frame slot at a 512-byte stride (`kFoliageViewCbStride`), and the offsets are `static_assert`ed on the C++ side. A shader's `cbuffer FoliageView` has to match it field for field.
+
+| Field | Offset | Contents |
+|-------|--------|----------|
+| `viewProj`, `prevViewProj` | 0, 64 | row-major, translation in the last row; previous is for velocity |
+| `windCur` | 128 | `x = sin(heading)`, `y = cos(heading)`, `z = strength * gust(t)`, `w = t` |
+| `windPrev` | 144 | the same, evaluated at `prevTime` |
+| `field` | 160 | `spatialFreq`, `temporalFreq`, `deflection`, and the seed's bits (`asuint(field.w)`) |
+| `kindA[kind]` | 176 | `stiffness`, `mainBendMetres * influence`, `branchAmp * influence`, `edgeAmp * influence` |
+| `kindB[kind]` | 240 | `flutterFreq`, `detailFadeStart`, `detailFadeEnd`, `bendFadeStart` |
+| `kindC[kind]` | 304 | `bendFadeEnd`, drawn height (`boundsMax.y * foliageDrawScaleY`), `influence`, unused |
+| `eye` | 368 | viewer position; `w > 0.5` turns the bend on |
+
+**Time.** The clock is a `double` on the CPU. `gustAt` runs on the CPU, in double, and only its result goes into `windCur.z`. The time itself is sent as `float(timeSec)` in `windCur.w` and `windPrev.w`. `windPrev` exists so the G-buffer pass can compute the previous position of every vertex with the same function and write real velocity for TAA and motion blur; the depth pass for shadows uses `windCur` only.
+
+**Vertex shader.** `TreeWindOffset` (`content/shaders/TreeWind.hlsli`), called once for the current and once for the previous position:
+
+1. `bendW` fades the whole effect with eye distance (`bendFadeStart`..`bendFadeEnd`); `detailW` fades the small flutter earlier (`detailFadeStart`..`detailFadeEnd`). An instance with `bendW <= 0` or zero influence returns no offset.
+2. The wind at the instance origin comes from `SampleWindWS` (`WindField.hlsli`), the same Perlin as the grass table: direction from the base yaw plus a bounded deflection, strength from a second noise sample, scrolled by `t * temporalFreq`.
+3. Main bend: a horizontal offset of `mainBendMetres * influence / stiffness`, scaled by `(height fraction)^2`, then renormalised to the vertex's original distance from the pivot so the crown dips instead of stretching.
+4. Flutter: four triangle waves at `t * flutterFreq` times `{1.975, 0.793, 0.375, 0.193}`, offset by a phase from the object and vertex positions, smoothed, summed in pairs, and applied along the normal (`edgeAmp`) and vertically (`branchAmp`), scaled by the wind strength and both fades.
+
+**Culling margin.** The AABBs the cull tests against do not include the sway. `kindSwayMetres(settings, kind)` returns a bound on `TreeWindOffset` for that kind's clamped parameters (main bend over stiffness plus twice the flutter amplitude, times strength and the gust ceiling). `FoliagePipeline::setWind` caches it per kind. The CPU gather inflates each instance's box by it, and the GPU cull gets it in `boundsMax[kind].w`, so a bending tree is not culled while its tip is still on screen. Change `TreeWindOffset` and `kindSwayMetres` together.
+
+**Float time precision.** `windCur.w` is a 32-bit float. The Perlin scroll (`t * 0.015`) is insensitive to that. The flutter phase `t * flutterFreq * 1.975` is not: with the default `flutterFreq` of 1.6 the phase is about `3.2 * t` cycles, so a float has a resolution of about 0.004 cycle after 3 hours of session time and about 0.06 cycle after 50 hours (`WindClock` starts at 0 for each loaded scene and is not saved). Below a few hours the error is invisible. A session far beyond that would see the flutter step instead of glide. If that ever matters, send a per-kind phase wrapped in double on the CPU at a period of 1000 cycles, since `1000 * {1.975, 0.793, 0.375, 0.193}` are all integers and the wrap is seamless; that changes the `TreeWindOffset` signature and the constant buffer, so it needs the shaders recompiled and a visual check.
+
 ### Player interaction
 
 The interactor is the possessed body.
