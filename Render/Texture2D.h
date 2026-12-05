@@ -29,7 +29,8 @@ namespace Dark
     // Shader-visible heap is 1 slot matching cpuHandle(). Hud/Data have no sRGB view.
     // Loaded from common image formats via WIC (PNG, JPEG, BMP, etc.).
     // Sampled uploads copy on the graphics queue and do not call waitForGpu.
-    // Albedo, normal, ORM, data, HUD, and IBL equirect images get a full mip chain.
+    // Albedo, normal, ORM, data, HUD, and IBL equirect images get a full mip chain. The GPU builds it
+    // from mip 0 when Renderer::gpuMipGenReady and the format has typed UAV stores; otherwise the CPU does.
     // Height, the BRDF LUT, fonts, and UAV targets stay one level.
     // Reloading deferReleases the previous resource. Dropping a texture the GPU
     // may still sample is the caller's deferRelease, same as Mesh.
@@ -117,8 +118,9 @@ namespace Dark
         }
 
     private:
+        // gpuMips other than None: levels is mip 0 only and the GPU builds the rest with that filter.
         bool createFromRaw(Renderer& renderer, const MipSource* levels, uint32_t levelCount, DXGI_FORMAT resourceFormat, DXGI_FORMAT srvFormat, DXGI_FORMAT footprintFormat,
-                           uint32_t bytesPerPixel);
+                           uint32_t bytesPerPixel, MipFilter gpuMips = MipFilter::None);
         bool createUavTyped(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format);
 
         ComPtr<ID3D12Resource>       m_resource;

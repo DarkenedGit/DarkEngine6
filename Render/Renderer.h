@@ -26,6 +26,8 @@ namespace Dark
     class SceneBuffers;
     class Texture2D;
     class GpuResourceCache;
+    class MipGenerator;
+    enum class MipFilter : uint8_t;
 
     // No device and no window. debugState() and frameIndex() stay usable.
     struct RendererTestDevice
@@ -204,6 +206,17 @@ namespace Dark
         // dst or upload; on false with queued, keep both alive via deferRelease.
         // The pooled pair is reused only after the texUpdateFence value signaled behind it.
         bool submitTextureCopies(ID3D12Resource* dst, ID3D12Resource* upload, const D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprints, UINT count, bool* queued = nullptr);
+
+        // generateTextureMips needs both: the generator's pipelines (built at init) and typed UAV
+        // stores for the view format (cached per format). Without them, build mips on the CPU.
+        bool gpuMipGenReady() const;
+        bool typedUavStoreSupported(DXGI_FORMAT viewFormat);
+
+        // Fills mips 1 and lower of texture from mip 0 with a compute downsample on the graphics
+        // queue, after any copy already submitted there. Every subresource is in
+        // PIXEL_SHADER_RESOURCE before and after. texture has ALLOW_UNORDERED_ACCESS and the full
+        // chain for width x height. viewFormat is a typed, non-_SRGB view of it. False submits nothing.
+        bool generateTextureMips(ID3D12Resource* texture, DXGI_FORMAT viewFormat, MipFilter filter, uint32_t width, uint32_t height);
 
         // Per-frame upload into a texture left in COMMON (first use of the slot) or
         // PIXEL_SHADER_RESOURCE. One graphics list: that state → COPY_DEST, copy,
@@ -504,6 +517,7 @@ namespace Dark
         ComPtr<ID3D12DescriptorHeap>      m_iblDummyCubeCpuHeap;
         D3D12_CPU_DESCRIPTOR_HANDLE       m_iblDummyCubeCpu{};
         std::unique_ptr<GpuResourceCache> m_gpuResources;
+        std::unique_ptr<MipGenerator>     m_mipGen; // null when its pipelines failed to build
         D3D12_CPU_DESCRIPTOR_HANDLE   m_heightCpu{};
         D3D12_CPU_DESCRIPTOR_HANDLE   m_iblIrrCpu{};
         D3D12_CPU_DESCRIPTOR_HANDLE   m_iblPrefCpu{};

@@ -13,16 +13,6 @@ namespace Dark
             return filter == MipFilter::LinearFloat ? 16u : 4u;
         }
 
-        void texelRange(uint32_t dst, uint32_t dstCount, uint32_t srcCount, uint32_t& begin, uint32_t& end)
-        {
-            begin = dst << 1u;
-            end   = (dst + 1u == dstCount) ? srcCount : (begin + 2u);
-            if (begin > srcCount)
-                begin = srcCount;
-            if (end > srcCount)
-                end = srcCount;
-        }
-
         const uint8_t* pixelAt(const MipLevel& level, uint32_t x, uint32_t y, uint32_t bpp)
         {
             return level.pixels.data() + static_cast<size_t>(y) * level.rowPitchBytes + static_cast<size_t>(x) * bpp;
@@ -64,12 +54,12 @@ namespace Dark
             {
                 uint32_t y0 = 0;
                 uint32_t y1 = 0;
-                texelRange(y, dst.height, src.height, y0, y1);
+                mipTexelRange(y, dst.height, src.height, y0, y1);
                 for (uint32_t x = 0; x < dst.width; ++x)
                 {
                     uint32_t x0 = 0;
                     uint32_t x1 = 0;
-                    texelRange(x, dst.width, src.width, x0, x1);
+                    mipTexelRange(x, dst.width, src.width, x0, x1);
                     const uint32_t count = (x1 - x0) * (y1 - y0);
                     uint8_t*       out   = pixelAt(dst, x, y, bpp);
                     if (count == 0)
@@ -179,6 +169,16 @@ namespace Dark
         }
 
     } // namespace
+
+    void mipTexelRange(uint32_t dst, uint32_t dstCount, uint32_t srcCount, uint32_t& begin, uint32_t& end)
+    {
+        begin = dst << 1u;
+        end   = (dst + 1u == dstCount) ? srcCount : (begin + 2u);
+        if (begin > srcCount)
+            begin = srcCount;
+        if (end > srcCount)
+            end = srcCount;
+    }
 
     uint32_t textureMipCount(uint32_t width, uint32_t height)
     {

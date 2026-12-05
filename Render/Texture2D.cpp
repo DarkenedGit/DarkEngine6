@@ -1,6 +1,7 @@
 #include "Render/Texture2D.h"
 #include "Assets/Image.h"
 #include "Render/EnhancedBarrierEmitter.h"
+#include "Render/MipGenPlan.h"
 #include "Render/Renderer.h"
 #include "Core/Log.h"
 
@@ -187,62 +188,83 @@ namespace Dark
         const uint32_t  width  = image.width();
         const uint32_t  height = image.height();
 
+        const bool          gpuReady = filter != MipFilter::None && renderer.gpuMipGenReady();
+        const MipSourcePath path     = chooseMipPath(filter, width, height, gpuReady, gpuReady && renderer.typedUavStoreSupported(footprintFmt));
+
         if (image.format() == ImageFormat::RGBA32F)
         {
-            std::vector<MipLevel> floatMips;
-            if (filter == MipFilter::LinearFloat)
+            // gpu: upload mip 0 and build the rest on the GPU. Otherwise the CPU chain (or one level).
+            const auto uploadFloat = [&](bool gpu)
             {
-                if (!buildMipChain(image.pixels(), width, height, image.rowPitchBytes(), filter, floatMips))
+                std::vector<MipLevel> floatMips;
+                if (filter == MipFilter::LinearFloat && !gpu)
                 {
-                    DE_LOG_ERROR(LogCategory::Render, "Texture2D: RGBA32F mip chain failed");
-                    return false;
-                }
-            }
-            else
-            {
-                floatMips.resize(1);
-                floatMips[0].width         = width;
-                floatMips[0].height        = height;
-                floatMips[0].rowPitchBytes = image.rowPitchBytes();
-                const size_t bytes         = static_cast<size_t>(image.rowPitchBytes()) * height;
-                floatMips[0].pixels.resize(bytes);
-                std::memcpy(floatMips[0].pixels.data(), image.pixels(), bytes);
-            }
-
-            std::vector<std::vector<uint16_t>> half(floatMips.size());
-            std::vector<MipSource>             sources(floatMips.size());
-            for (size_t mip = 0; mip < floatMips.size(); ++mip)
-            {
-                const MipLevel& src = floatMips[mip];
-                half[mip].resize(static_cast<size_t>(src.width) * src.height * 4u);
-                for (uint32_t y = 0; y < src.height; ++y)
-                {
-                    const uint8_t* srcRow = src.pixels.data() + static_cast<size_t>(y) * src.rowPitchBytes;
-                    uint16_t*      dstRow = half[mip].data() + static_cast<size_t>(y) * src.width * 4u;
-                    for (uint32_t x = 0; x < src.width; ++x)
+                    if (!buildMipChain(image.pixels(), width, height, image.rowPitchBytes(), filter, floatMips))
                     {
-                        float rgba[4];
-                        std::memcpy(rgba, srcRow + static_cast<size_t>(x) * 16u, sizeof(rgba));
-                        dstRow[x * 4u + 0] = FloatToHalf(rgba[0]);
-                        dstRow[x * 4u + 1] = FloatToHalf(rgba[1]);
-                        dstRow[x * 4u + 2] = FloatToHalf(rgba[2]);
-                        dstRow[x * 4u + 3] = FloatToHalf(rgba[3]);
+                        DE_LOG_ERROR(LogCategory::Render, "Texture2D: RGBA32F mip chain failed");
+                        return false;
                     }
                 }
-                sources[mip].data          = half[mip].data();
-                sources[mip].width         = src.width;
-                sources[mip].height        = src.height;
-                sources[mip].rowPitchBytes = src.width * 8u;
+                else
+                {
+                    floatMips.resize(1);
+                    floatMips[0].width         = width;
+                    floatMips[0].height        = height;
+                    floatMips[0].rowPitchBytes = image.rowPitchBytes();
+                    const size_t bytes         = static_cast<size_t>(image.rowPitchBytes()) * height;
+                    floatMips[0].pixels.resize(bytes);
+                    std::memcpy(floatMips[0].pixels.data(), image.pixels(), bytes);
+                }
+
+                std::vector<std::vector<uint16_t>> half(floatMips.size());
+                std::vector<MipSource>             sources(floatMips.size());
+                for (size_t mip = 0; mip < floatMips.size(); ++mip)
+                {
+                    const MipLevel& src = floatMips[mip];
+                    half[mip].resize(static_cast<size_t>(src.width) * src.height * 4u);
+                    for (uint32_t y = 0; y < src.height; ++y)
+                    {
+                        const uint8_t* srcRow = src.pixels.data() + static_cast<size_t>(y) * src.rowPitchBytes;
+                        uint16_t*      dstRow = half[mip].data() + static_cast<size_t>(y) * src.width * 4u;
+                        for (uint32_t x = 0; x < src.width; ++x)
+                        {
+                            float rgba[4];
+                            std::memcpy(rgba, srcRow + static_cast<size_t>(x) * 16u, sizeof(rgba));
+                            dstRow[x * 4u + 0] = FloatToHalf(rgba[0]);
+                            dstRow[x * 4u + 1] = FloatToHalf(rgba[1]);
+                            dstRow[x * 4u + 2] = FloatToHalf(rgba[2]);
+                            dstRow[x * 4u + 3] = FloatToHalf(rgba[3]);
+                        }
+                    }
+                    sources[mip].data          = half[mip].data();
+                    sources[mip].width         = src.width;
+                    sources[mip].height        = src.height;
+                    sources[mip].rowPitchBytes = src.width * 8u;
+                }
+                return createFromRaw(renderer, sources.data(), static_cast<uint32_t>(sources.size()), resourceFmt, srvFmt, footprintFmt, 8u, gpu ? filter : MipFilter::None);
+            };
+            if (path == MipSourcePath::Gpu)
+            {
+                if (uploadFloat(true))
+                    return true;
+                DE_LOG_WARN(LogCategory::Render, "Texture2D: GPU mips failed; building them on the CPU");
             }
-            return createFromRaw(renderer, sources.data(), static_cast<uint32_t>(sources.size()), resourceFmt, srvFmt, footprintFmt, 8u);
+            return uploadFloat(false);
+        }
+
+        MipSource single{ image.pixels(), width, height, image.rowPitchBytes() };
+        if (path == MipSourcePath::Gpu)
+        {
+            if (createFromRaw(renderer, &single, 1, resourceFmt, srvFmt, footprintFmt, image.bytesPerPixel(), filter))
+                return true;
+            DE_LOG_WARN(LogCategory::Render, "Texture2D: GPU mips failed; building them on the CPU");
         }
 
         std::vector<MipLevel>  chain;
         std::vector<MipSource> generated;
-        MipSource              single{ image.pixels(), width, height, image.rowPitchBytes() };
         const MipSource*       levels     = &single;
         uint32_t               levelCount = 1;
-        if (filter != MipFilter::None && textureMipCount(width, height) > 1)
+        if (path != MipSourcePath::Single)
         {
             if (!buildMipChain(image.pixels(), width, height, image.rowPitchBytes(), filter, chain))
             {
@@ -446,9 +468,9 @@ namespace Dark
     }
 
     bool Texture2D::createFromRaw(Renderer& renderer, const MipSource* levels, uint32_t levelCount, DXGI_FORMAT resourceFormat, DXGI_FORMAT srvFormat, DXGI_FORMAT footprintFormat,
-                                  uint32_t bytesPerPixel)
+                                  uint32_t bytesPerPixel, MipFilter gpuMips)
     {
-        if (!levels || levelCount == 0 || levelCount > 32 || bytesPerPixel == 0)
+        if (!levels || levelCount == 0 || levelCount > 32 || bytesPerPixel == 0 || (gpuMips != MipFilter::None && levelCount != 1))
         {
             DE_LOG_ERROR(LogCategory::Render, "Texture2D: invalid pixel data");
             return false;
@@ -503,17 +525,21 @@ namespace Dark
 
         const uint32_t width  = levels[0].width;
         const uint32_t height = levels[0].height;
+        // GPU mips: the resource has the full chain, only mip 0 is uploaded, and the compute pass
+        // writes the rest through UNORDERED_ACCESS.
+        const bool     gpuGen       = gpuMips != MipFilter::None;
+        const uint32_t resourceMips = gpuGen ? textureMipCount(width, height) : levelCount;
 
         D3D12_RESOURCE_DESC texDesc{};
         texDesc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         texDesc.Width            = width;
         texDesc.Height           = height;
         texDesc.DepthOrArraySize = 1;
-        texDesc.MipLevels        = static_cast<UINT16>(levelCount);
+        texDesc.MipLevels        = static_cast<UINT16>(resourceMips);
         texDesc.Format           = resourceFormat;
         texDesc.SampleDesc       = { 1, 0 };
         texDesc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-        texDesc.Flags            = D3D12_RESOURCE_FLAG_NONE;
+        texDesc.Flags            = gpuGen ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_NONE;
 
         D3D12_HEAP_PROPERTIES defaultHeap{};
         defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -594,7 +620,7 @@ namespace Dark
         const bool submitted = renderer.submitTextureCopies(m_resource.Get(), upload.Get(), footprints.data(), levelCount, &queued);
         if (queued)
             renderer.deferRelease(upload.Get());
-        if (!submitted)
+        if (!submitted || (gpuGen && !renderer.generateTextureMips(m_resource.Get(), footprintFormat, gpuMips, width, height)))
         {
             if (queued)
                 renderer.deferRelease(m_resource.Get());
@@ -636,21 +662,21 @@ namespace Dark
             const UINT incr = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
             m_cpuHandleSrgb = m_cpuHandleRaw;
             m_cpuHandleSrgb.ptr += incr;
-            CreateTexSrv(device, m_resource.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, levelCount, m_cpuHandleRaw);
-            CreateTexSrv(device, m_resource.Get(), DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, levelCount, m_cpuHandleSrgb);
+            CreateTexSrv(device, m_resource.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, resourceMips, m_cpuHandleRaw);
+            CreateTexSrv(device, m_resource.Get(), DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, resourceMips, m_cpuHandleSrgb);
             m_cpuHandle = m_cpuHandleSrgb;
         }
         else
         {
             m_cpuHandle     = m_cpuHandleRaw;
             m_cpuHandleSrgb = {};
-            CreateTexSrv(device, m_resource.Get(), srvFormat, levelCount, m_cpuHandle);
+            CreateTexSrv(device, m_resource.Get(), srvFormat, resourceMips, m_cpuHandle);
         }
-        CreateTexSrv(device, m_resource.Get(), srvFormat, levelCount, m_srvHeap->GetCPUDescriptorHandleForHeapStart());
+        CreateTexSrv(device, m_resource.Get(), srvFormat, resourceMips, m_srvHeap->GetCPUDescriptorHandleForHeapStart());
 
         m_width    = width;
         m_height   = height;
-        m_mipCount = levelCount;
+        m_mipCount = resourceMips;
         return true;
     }
 
