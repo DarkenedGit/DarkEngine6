@@ -267,6 +267,14 @@ namespace Dark::Rg
         {
             (void)ctx;
         }
+        // Problems that make recording a pass body unsafe: a missing command list, barrier or wait.
+        // execute() skips that body when this grew during the pass's waits, BeforePass batch or
+        // beginPass. AfterPass batches and signals update the baseline after the skip check, so a
+        // failed AfterPass batch cannot drop the next body.
+        virtual uint32_t unsafeCount() const
+        {
+            return 0;
+        }
         // Copies `count` CPU descriptors into one contiguous shader-visible table for this frame and
         // returns its GPU handle (D3D12_GPU_DESCRIPTOR_HANDLE::ptr); 0 when there is no ring or it is
         // full. CPU-only executors have none.
@@ -679,6 +687,12 @@ namespace Dark::Rg
         {
             return m_aliasSlots;
         }
+        // Node vectors (a pass's accesses, a resource's versions, a version's readers) handed back from
+        // an earlier frame instead of allocated. 0 on a graph's first frame.
+        uint32_t nodeBufferReuses() const
+        {
+            return m_nodeBufferReuses;
+        }
         uint64_t transientBytesUnaliased() const
         {
             return m_transientBytesUnaliased;
@@ -819,12 +833,22 @@ namespace Dark::Rg
         uint64_t            computePlanKey() const;
         bool                resourceFollows(uint16_t earlier, uint16_t later) const;
         const ResourceNode* resourceAt(uint16_t index, ResourceKind kind) const;
+        // beginFrame clears the node arrays. Their nested vectors go to the pools below, and these hand
+        // them to the next frame's nodes, so a steady frame does not free and reallocate them.
+        void                recycleNodeBuffers();
+        ResourceNode        newResourceNode();
+        void                addAccess(uint32_t pass, const AccessRec& access);
+        void                addReader(VersionNode& version, uint32_t pass);
 
         Arena                     m_arena;
         Blackboard                m_blackboard;
         CompileOptions            m_options;
         std::vector<PassNode>     m_passes;
         std::vector<ResourceNode> m_resources;
+        std::vector<std::vector<AccessRec>>   m_accessPool;
+        std::vector<std::vector<uint32_t>>    m_readerPool;
+        std::vector<std::vector<VersionNode>> m_versionPool;
+        uint32_t                              m_nodeBufferReuses = 0;
         std::vector<HistoryEntry> m_history;
         std::vector<Error>        m_errors;
         std::vector<uint64_t>     m_loggedErrors;

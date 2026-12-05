@@ -126,7 +126,7 @@ namespace Dark::Rg
 
     TextureHandle PassBuilder::create(const char* name, const TextureDesc& desc)
     {
-        RenderGraph::ResourceNode node;
+        RenderGraph::ResourceNode node = m_graph.newResourceNode();
         node.name     = m_graph.m_arena.copyString(name);
         node.kind     = ResourceKind::Texture;
         node.lifetime = Lifetime::Transient;
@@ -140,7 +140,7 @@ namespace Dark::Rg
 
     BufferHandle PassBuilder::create(const char* name, const BufferDesc& desc)
     {
-        RenderGraph::ResourceNode node;
+        RenderGraph::ResourceNode node = m_graph.newResourceNode();
         node.name     = m_graph.m_arena.copyString(name);
         node.kind     = ResourceKind::Buffer;
         node.lifetime = Lifetime::Transient;
@@ -475,6 +475,7 @@ namespace Dark::Rg
         ++m_frameIndex;
         m_outputWidth  = outputWidth;
         m_outputHeight = outputHeight;
+        recycleNodeBuffers();
         m_passes.clear();
         m_resources.clear();
         m_errors.clear();
@@ -484,6 +485,61 @@ namespace Dark::Rg
         m_executed   = false;
         m_compiledOk = false;
         m_fromCache  = false;
+    }
+
+    void RenderGraph::recycleNodeBuffers()
+    {
+        const auto keep = [](auto& pool, auto& buffer)
+        {
+            buffer.clear();
+            if (buffer.capacity() != 0)
+                pool.push_back(std::move(buffer));
+        };
+        for (PassNode& pass : m_passes)
+            keep(m_accessPool, pass.accesses);
+        for (ResourceNode& resource : m_resources)
+        {
+            for (VersionNode& version : resource.versions)
+                keep(m_readerPool, version.readers);
+            keep(m_versionPool, resource.versions);
+        }
+    }
+
+    RenderGraph::ResourceNode RenderGraph::newResourceNode()
+    {
+        ResourceNode node;
+        if (!m_versionPool.empty())
+        {
+            node.versions = std::move(m_versionPool.back());
+            m_versionPool.pop_back();
+            ++m_nodeBufferReuses;
+        }
+        return node;
+    }
+
+    void RenderGraph::addAccess(uint32_t pass, const AccessRec& access)
+    {
+        std::vector<AccessRec>& accesses = m_passes[pass].accesses;
+        if (accesses.capacity() == 0 && !m_accessPool.empty())
+        {
+            accesses = std::move(m_accessPool.back());
+            m_accessPool.pop_back();
+            ++m_nodeBufferReuses;
+        }
+        accesses.push_back(access);
+    }
+
+    void RenderGraph::addReader(VersionNode& version, uint32_t pass)
+    {
+        if (std::find(version.readers.begin(), version.readers.end(), pass) != version.readers.end())
+            return;
+        if (version.readers.capacity() == 0 && !m_readerPool.empty())
+        {
+            version.readers = std::move(m_readerPool.back());
+            m_readerPool.pop_back();
+            ++m_nodeBufferReuses;
+        }
+        version.readers.push_back(pass);
     }
 
     uint32_t RenderGraph::beginPassRecord(const char* name)
@@ -617,10 +673,8 @@ namespace Dark::Rg
         a.use      = use;
         a.read     = true;
         a.mip      = mip;
-        m_passes[pass].accesses.push_back(a);
-        auto& readers = r.versions[version].readers;
-        if (std::find(readers.begin(), readers.end(), pass) == readers.end())
-            readers.push_back(pass);
+        addAccess(pass, a);
+        addReader(r.versions[version], pass);
         return version;
     }
 
@@ -673,7 +727,7 @@ namespace Dark::Rg
         a.use      = use;
         a.read     = alsoRead;
         a.write    = true;
-        m_passes[pass].accesses.push_back(a);
+        addAccess(pass, a);
         return static_cast<uint16_t>(version + 1);
     }
 
@@ -681,7 +735,7 @@ namespace Dark::Rg
 
     TextureHandle RenderGraph::importTexture(const char* name, const TextureDesc& desc, ID3D12Resource* native, Layout initial, Layout finalLayout)
     {
-        ResourceNode node;
+        ResourceNode node = newResourceNode();
         node.name        = m_arena.copyString(name);
         node.kind        = ResourceKind::Texture;
         node.lifetime    = Lifetime::Imported;
@@ -718,7 +772,7 @@ namespace Dark::Rg
 
     BufferHandle RenderGraph::importBuffer(const char* name, const BufferDesc& desc, ID3D12Resource* native)
     {
-        ResourceNode node;
+        ResourceNode node = newResourceNode();
         node.name     = m_arena.copyString(name);
         node.kind     = ResourceKind::Buffer;
         node.lifetime = Lifetime::Imported;
@@ -808,7 +862,7 @@ namespace Dark::Rg
 
         HistoryPair pair;
         {
-            ResourceNode curr;
+            ResourceNode curr = newResourceNode();
             curr.name        = m_arena.copyString((key + ".curr").c_str());
             curr.kind        = ResourceKind::Texture;
             curr.lifetime    = Lifetime::History;
@@ -826,7 +880,7 @@ namespace Dark::Rg
         }
         if (entry->prevValid)
         {
-            ResourceNode prev;
+            ResourceNode prev = newResourceNode();
             prev.name        = m_arena.copyString((key + ".prev").c_str());
             prev.kind        = ResourceKind::Texture;
             prev.lifetime    = Lifetime::History;
@@ -941,6 +995,13 @@ namespace Dark::Rg
                 }
         };
 
+        // A pass whose list, barriers or waits could not be recorded must not run its body: a null
+        // cmd() would be dereferenced, a missing wait would race another queue. Only that pass is
+        // skipped; its AfterPass barriers, its signals and the later passes still run. The count is
+        // sampled after beginPass (waits, the BeforePass batch and begin are in the window) and
+        // advanced only after AfterPass and the signal, so a failed AfterPass batch cannot drop the
+        // next body.
+        uint32_t unsafeSeen = executor ? executor->unsafeCount() : 0;
         runBatch(BarrierPlacement::Prologue, kPrologue);
         signals(kPrologue, Queue::Graphics);
         for (const uint32_t p : m_order)
@@ -951,12 +1012,16 @@ namespace Dark::Rg
             PassContext ctx(*this, p, executor);
             if (executor)
                 executor->beginPass(ctx);
-            if (m_passes[p].thunk)
+            const uint32_t unsafeNow = executor ? executor->unsafeCount() : 0;
+            const bool     safe      = unsafeNow == unsafeSeen;
+            if (safe && m_passes[p].thunk)
                 m_passes[p].thunk(m_passes[p].exec, m_passes[p].data, ctx);
             if (executor)
                 executor->endPass(ctx);
             runBatch(BarrierPlacement::AfterPass, p);
             signals(p, q);
+            if (executor)
+                unsafeSeen = executor->unsafeCount();
         }
         waits(kEpilogue, Queue::Graphics);
         runBatch(BarrierPlacement::Epilogue, kEpilogue);

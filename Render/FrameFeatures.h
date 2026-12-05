@@ -87,8 +87,18 @@ namespace Dark
         RenderResource writes[4];
     };
 
+    enum class FeatureHost : uint8_t
+    {
+        Sandbox,
+        Editor,
+    };
+
+    // The pass order for a host. Every pass is defined once (its reads, writes and optional flag) and a
+    // host list is an order over those definitions, so hosts cannot drift apart on what a pass touches.
     // asyncCompute (the frame's graph compiles with it): Shadows and LocalShadows run after Decals, so
-    // GTAO's compute passes, which wait only for Decals, overlap them. Off: the lists as before.
+    // GTAO's compute passes, which wait only for Decals, overlap them. The returned list is a static
+    // with a stable address.
+    const FeaturePass* hostFeatures(FeatureHost host, uint32_t& count, bool asyncCompute = false);
     const FeaturePass* sandboxFeatures(uint32_t& count, bool asyncCompute = false);
     const FeaturePass* editorFeatures(uint32_t& count, bool asyncCompute = false);
     const char*        passName(PassId id);

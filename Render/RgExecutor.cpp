@@ -22,6 +22,7 @@ namespace Dark
         m_queues = &queues;
         m_graph  = &graph;
         m_ok     = true;
+        m_unsafe = 0;
         for (std::vector<uint64_t>& fences : m_fenceOf)
             fences.clear();
         resetSplits();
@@ -43,6 +44,12 @@ namespace Dark
         DE_LOG_ERROR(LogCategory::Render, "RgExecutor: {} (logs once)", message);
     }
 
+    void RgExecutor::failUnsafe(uint32_t what, const char* message)
+    {
+        ++m_unsafe;
+        fail(what, message);
+    }
+
     ID3D12Resource* RgExecutor::resolve(const void* context, uint16_t resource)
     {
         return static_cast<const Rg::RenderGraph*>(context)->nativeResource(resource);
@@ -53,7 +60,7 @@ namespace Dark
         ID3D12GraphicsCommandList* cmd = commandList(batch.queue);
         if (!cmd || !m_graph)
         {
-            fail(0, "a barrier batch without its queue's list");
+            failUnsafe(0, "a barrier batch without its queue's list");
             return;
         }
         m_emitter.record(cmd, records, batch.count, &RgExecutor::resolve, m_graph, m_graph->options().validate);
@@ -63,7 +70,7 @@ namespace Dark
     {
         // Compute passes are compiled only when the compute queue exists (FrameComposer).
         if (ctx.queue() != Rg::Queue::Graphics && !ctx.cmd())
-            fail(1, "a pass on the async compute queue without the compute list");
+            failUnsafe(1, "a pass on the async compute queue without the compute list");
         // A compute pass gets its own profiler range (the graphics list's ranges come from the host
         // scopes around execute), so its time is not folded into the enclosing graphics range.
         if (ctx.scopeName() && ctx.queue() != Rg::Queue::Graphics)
@@ -157,7 +164,7 @@ namespace Dark
         const std::vector<uint64_t>& fences = m_fenceOf[static_cast<uint32_t>(signalQueue)];
         const uint64_t               fence  = value < fences.size() ? fences[value] : 0;
         if (fence == 0 || !m_queues || !m_queues->waitQueue(waitQueue, signalQueue, fence))
-            fail(4, "a cross-queue wait without its signal");
+            failUnsafe(4, "a cross-queue wait without its signal");
     }
 
 } // namespace Dark

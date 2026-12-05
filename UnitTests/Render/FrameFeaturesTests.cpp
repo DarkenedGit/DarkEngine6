@@ -2053,7 +2053,7 @@ TEST(FrameFeatures, EditorGridAndGizmosDrawOntoHdrBeforeTheOverlays)
     uint32_t                 count = 0;
     const FeaturePass*       list  = editorFeatures(count);
     std::vector<std::string> ran;
-    HdrDrawTargets           grid{}, gizmos{}, overlays{};
+    HdrDrawTargets           grid{}, gizmos{}, translucent{}, overlays{};
     g.beginFrame(1280, 720);
     host.features.begin(list, count);
     for (uint32_t r = 0; r < kRenderResourceCount; ++r)
@@ -2065,7 +2065,7 @@ TEST(FrameFeatures, EditorGridAndGizmosDrawOntoHdrBeforeTheOverlays)
             layout = Rg::Layout::RenderTarget;
         host.features.importResource(g, res, fakeResource(r), absDesc(1280, 720, fmt), layout);
     }
-    const std::initializer_list<PassId> declared = { PassId::EditorGrid, PassId::EditorGizmos, PassId::DebugOverlays };
+    const std::initializer_list<PassId> declared = { PassId::EditorGrid, PassId::EditorGizmos, PassId::Translucent, PassId::DebugOverlays };
     for (const PassId id : without(listIds(list, count), declared))
         host.features.set(id, [&ran, id](Rg::PassContext&) { ran.push_back(passName(id)); });
     const auto draw = [&](PassId id, const char* name, HdrDrawTargets* out)
@@ -2083,6 +2083,7 @@ TEST(FrameFeatures, EditorGridAndGizmosDrawOntoHdrBeforeTheOverlays)
     };
     draw(PassId::EditorGrid, "EditorGrid", &grid);
     draw(PassId::EditorGizmos, "EditorGizmos", &gizmos);
+    draw(PassId::Translucent, "Translucent", &translucent);
     draw(PassId::DebugOverlays, "DebugOverlays", &overlays);
     ASSERT_TRUE(host.features.compileFrame(g, "test"));
     ASSERT_TRUE(g.execute());
@@ -2090,12 +2091,15 @@ TEST(FrameFeatures, EditorGridAndGizmosDrawOntoHdrBeforeTheOverlays)
     const auto at = [&](const char* n) { return std::find(ran.begin(), ran.end(), std::string(n)) - ran.begin(); };
     EXPECT_LT(at("Clouds"), at("EditorGrid"));
     EXPECT_LT(at("EditorGrid"), at("EditorGizmos"));
-    EXPECT_LT(at("EditorGizmos"), at("DebugOverlays"));
-    EXPECT_LT(at("DebugOverlays"), at("Translucent"));
-    ASSERT_TRUE(grid.valid() && gizmos.valid() && overlays.valid());
+    EXPECT_LT(at("EditorGizmos"), at("Translucent"));
+    EXPECT_LT(at("Translucent"), at("DebugOverlays"));
+    EXPECT_LT(at("DebugOverlays"), at("Particles"));
+    ASSERT_TRUE(grid.valid() && gizmos.valid() && translucent.valid() && overlays.valid());
     EXPECT_EQ(gizmos.hdr.version, grid.hdr.version + 1);
-    EXPECT_EQ(overlays.hdr.version, gizmos.hdr.version + 1);
+    EXPECT_EQ(translucent.hdr.version, gizmos.hdr.version + 1);
+    EXPECT_EQ(overlays.hdr.version, translucent.hdr.version + 1);
     EXPECT_EQ(gizmos.depth, grid.depth);
+    EXPECT_EQ(translucent.depth, grid.depth);
     EXPECT_EQ(overlays.depth, grid.depth);
     // Opaque Clouds before the grid: one tracked barrier into read-only depth, none after it.
     const std::vector<Rg::BarrierRec> depth    = recordsOn(g, "Depth");
@@ -2111,7 +2115,7 @@ TEST(FrameFeatures, EditorGridAndGizmosDrawOntoHdrBeforeTheOverlays)
             EXPECT_EQ(b.after.layout, Rg::Layout::DirectQueueGenericRead);
             EXPECT_TRUE(b.tracked);
         }
-        else if (name == "EditorGizmos" || name == "DebugOverlays")
+        else if (name == "EditorGizmos" || name == "Translucent" || name == "DebugOverlays")
             ++intoOthers;
     }
     EXPECT_EQ(intoGrid, 1u);
@@ -2160,4 +2164,122 @@ TEST(FrameFeatures, AsyncComputeListsRunTheShadowsAfterDecalsAndTheDefaultListsA
         EXPECT_EQ(at(asyncIds, PassId::ParticleSim), at(asyncIds, PassId::GBuffer) - 1) << editor;
         EXPECT_EQ(at(ids, PassId::ParticleSim), at(ids, PassId::GBuffer) - 1) << editor;
     }
+}
+
+namespace
+{
+    const FeaturePass* findPass(const FeaturePass* list, uint32_t count, PassId id)
+    {
+        for (uint32_t i = 0; i < count; ++i)
+            if (list[i].id == id)
+                return &list[i];
+        return nullptr;
+    }
+
+    bool sameUses(const FeaturePass& a, const FeaturePass& b)
+    {
+        if (a.readCount != b.readCount || a.writeCount != b.writeCount)
+            return false;
+        for (uint32_t i = 0; i < a.readCount; ++i)
+            if (a.reads[i] != b.reads[i])
+                return false;
+        for (uint32_t i = 0; i < a.writeCount; ++i)
+            if (a.writes[i] != b.writes[i])
+                return false;
+        return true;
+    }
+} // namespace
+
+TEST(FrameFeatures, EveryHostListHoldsEachPassOnce)
+{
+    for (const FeatureHost host : { FeatureHost::Sandbox, FeatureHost::Editor })
+        for (const bool async : { false, true })
+        {
+            uint32_t                  count = 0;
+            const FeaturePass*        list  = hostFeatures(host, count, async);
+            const std::vector<PassId> ids   = listIds(list, count);
+            for (const PassId id : ids)
+                EXPECT_EQ(std::count(ids.begin(), ids.end(), id), 1) << passName(id);
+        }
+}
+
+TEST(FrameFeatures, AnAsyncListIsTheSyncListWithOnlyTheShadowsMovedAfterDecals)
+{
+    for (const FeatureHost host : { FeatureHost::Sandbox, FeatureHost::Editor })
+    {
+        uint32_t           count      = 0;
+        uint32_t           asyncCount = 0;
+        const FeaturePass* sync       = hostFeatures(host, count, false);
+        const FeaturePass* async      = hostFeatures(host, asyncCount, true);
+        ASSERT_EQ(count, asyncCount);
+        ASSERT_NE(sync, async);
+
+        // Take the shadows out of both: what is left is in the same order.
+        EXPECT_EQ(without(listIds(sync, count), { PassId::Shadows, PassId::LocalShadows }), without(listIds(async, count), { PassId::Shadows, PassId::LocalShadows }));
+
+        const std::vector<PassId> ids = listIds(async, count);
+        const auto                at  = [&ids](PassId id) { return std::find(ids.begin(), ids.end(), id) - ids.begin(); };
+        EXPECT_EQ(at(PassId::Shadows), at(PassId::Decals) + 1);
+        EXPECT_EQ(at(PassId::LocalShadows), at(PassId::Shadows) + 1);
+        EXPECT_EQ(at(PassId::Gtao), at(PassId::LocalShadows) + 1);
+
+        // The entries themselves are the same.
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            const FeaturePass* other = findPass(sync, count, async[i].id);
+            ASSERT_NE(other, nullptr);
+            EXPECT_EQ(other->optional, async[i].optional) << passName(async[i].id);
+            EXPECT_TRUE(sameUses(*other, async[i])) << passName(async[i].id);
+        }
+    }
+}
+
+TEST(FrameFeatures, DebugOverlaysRunAfterTranslucentOnBothHosts)
+{
+    for (const FeatureHost host : { FeatureHost::Sandbox, FeatureHost::Editor })
+        for (const bool async : { false, true })
+        {
+            uint32_t                  count = 0;
+            const FeaturePass*        list  = hostFeatures(host, count, async);
+            const std::vector<PassId> ids   = listIds(list, count);
+            const auto                at    = [&ids](PassId id) { return std::find(ids.begin(), ids.end(), id) - ids.begin(); };
+            EXPECT_LT(at(PassId::Translucent), at(PassId::DebugOverlays)) << (host == FeatureHost::Editor ? "editor" : "sandbox") << async;
+            EXPECT_LT(at(PassId::DebugOverlays), at(PassId::Particles)) << (host == FeatureHost::Editor ? "editor" : "sandbox") << async;
+        }
+}
+
+TEST(FrameFeatures, HostsShareEachPassDefinitionAndOnlyDifferInTheDocumentedWays)
+{
+    uint32_t           sandboxCount = 0;
+    uint32_t           editorCount  = 0;
+    const FeaturePass* sandbox      = hostFeatures(FeatureHost::Sandbox, sandboxCount);
+    const FeaturePass* editor       = hostFeatures(FeatureHost::Editor, editorCount);
+
+    // The Editor adds the grid and gizmos and nothing else.
+    EXPECT_EQ(editorCount, sandboxCount + 2);
+    EXPECT_EQ(findPass(sandbox, sandboxCount, PassId::EditorGrid), nullptr);
+    EXPECT_EQ(findPass(sandbox, sandboxCount, PassId::EditorGizmos), nullptr);
+
+    for (uint32_t i = 0; i < sandboxCount; ++i)
+    {
+        const FeaturePass* other = findPass(editor, editorCount, sandbox[i].id);
+        ASSERT_NE(other, nullptr) << passName(sandbox[i].id);
+        EXPECT_TRUE(sameUses(sandbox[i], *other)) << passName(sandbox[i].id);
+        // SsrCapture is the one pass the Editor requires.
+        if (sandbox[i].id == PassId::SsrCapture)
+        {
+            EXPECT_TRUE(sandbox[i].optional);
+            EXPECT_FALSE(other->optional);
+        }
+        else
+            EXPECT_EQ(sandbox[i].optional, other->optional) << passName(sandbox[i].id);
+    }
+}
+
+TEST(FrameFeatures, HostListsHaveAStableAddress)
+{
+    uint32_t count = 0;
+    EXPECT_EQ(hostFeatures(FeatureHost::Sandbox, count, false), sandboxFeatures(count, false));
+    EXPECT_EQ(hostFeatures(FeatureHost::Editor, count, true), editorFeatures(count, true));
+    EXPECT_EQ(sandboxFeatures(count, false), sandboxFeatures(count, false));
 }
