@@ -30,6 +30,28 @@ namespace Dark::Physics
         static_assert(sizeof(b3BodyId) == sizeof(uint64_t));
         static_assert(sizeof(b3ShapeId) == sizeof(uint64_t));
 
+        bool finite3(const Math::Vector3f& v)
+        {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        }
+
+        bool finiteQuat(const Math::Quaternion& q)
+        {
+            return std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z) && std::isfinite(q.w);
+        }
+
+        // One NaN in Box3D poisons the broadphase for every body, so non-finite input is
+        // rejected at this boundary. Logs once per call site.
+        bool rejectNonFinite(bool& warned, const char* what)
+        {
+            if (!warned)
+            {
+                warned = true;
+                DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: non-finite {} rejected (logs once)", what);
+            }
+            return false;
+        }
+
         Math::Vector3f fromB3(const b3Vec3& v)
         {
             return Math::Vector3f(v.x, v.y, v.z);
@@ -263,9 +285,14 @@ namespace Dark::Physics
         installAssertHook();
         destroy();
 
-        if (desc.timeStep <= 0.0f || desc.subSteps < 1 || desc.maxSteps < 1)
+        if (!(desc.timeStep > 0.0f) || !std::isfinite(desc.timeStep) || desc.subSteps < 1 || desc.maxSteps < 1)
         {
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: invalid step settings (dt={}, sub={}, max={})", desc.timeStep, desc.subSteps, desc.maxSteps);
+            return false;
+        }
+        if (!std::isfinite(desc.gravity))
+        {
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: gravity must be finite");
             return false;
         }
 
@@ -357,8 +384,13 @@ namespace Dark::Physics
             return kNullPhysicsBody;
         }
 
+        if (!finite3(desc.position) || !finiteQuat(desc.rotation))
+        {
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBox pose must be finite");
+            return kNullPhysicsBody;
+        }
         const Math::Vector3f hx = bakeBoxHalfExtents(desc.halfExtents, desc.scale);
-        if (hx.x <= 0.0f || hx.y <= 0.0f || hx.z <= 0.0f)
+        if (!(hx.x > 0.0f) || !(hx.y > 0.0f) || !(hx.z > 0.0f) || !finite3(hx))
         {
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBox half-extents must be positive ({}, {}, {})", hx.x, hx.y, hx.z);
             return kNullPhysicsBody;
@@ -407,20 +439,45 @@ namespace Dark::Physics
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField needs at least 2x2 heights");
             return kNullPhysicsBody;
         }
-        if (desc.cellSize <= 0.0f || desc.heightScale <= 0.0f)
+        if (!(desc.cellSize > 0.0f) || !(desc.heightScale > 0.0f) || !std::isfinite(desc.cellSize) || !std::isfinite(desc.heightScale))
         {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField cellSize/heightScale must be positive");
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField cellSize/heightScale must be positive and finite");
+            return kNullPhysicsBody;
+        }
+        if (!finite3(desc.origin))
+        {
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField origin must be finite");
             return kNullPhysicsBody;
         }
 
+        // The min and max set Box3D's 16-bit quantization range, so one NaN breaks the whole
+        // field. Non-finite samples take the lowest finite height.
         const size_t       count = static_cast<size_t>(desc.countX) * desc.countZ;
         std::vector<float> heights(desc.heights, desc.heights + count);
-        float              minH = heights[0];
-        float              maxH = heights[0];
+        float              minH       = 0.0f;
+        float              maxH       = 0.0f;
+        size_t             finiteSeen = 0;
         for (float h : heights)
         {
-            minH = std::min(minH, h);
-            maxH = std::max(maxH, h);
+            if (!std::isfinite(h))
+                continue;
+            minH = finiteSeen == 0 ? h : std::min(minH, h);
+            maxH = finiteSeen == 0 ? h : std::max(maxH, h);
+            ++finiteSeen;
+        }
+        if (finiteSeen == 0)
+        {
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField has no finite heights");
+            return kNullPhysicsBody;
+        }
+        if (finiteSeen < count)
+        {
+            for (float& h : heights)
+            {
+                if (!std::isfinite(h))
+                    h = minH;
+            }
+            DE_LOG_WARN(LogCategory::Collision, "PhysicsWorld: createHeightField replaced {} non-finite heights with {}", count - finiteSeen, minH);
         }
 
         b3HeightFieldDef hfDef{};
@@ -486,6 +543,11 @@ namespace Dark::Physics
         if (!xf)
         {
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBody requires TransformComponent");
+            return false;
+        }
+        if (!finite3(xf->position) || !finiteQuat(xf->rotation) || !finite3(xf->scale))
+        {
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBody transform must be finite");
             return false;
         }
         if (!desc.shape || !desc.shape->valid())
@@ -637,6 +699,9 @@ namespace Dark::Physics
     {
         if (!bodyValid(id))
             return false;
+        static bool s_warned = false;
+        if (!finite3(position) || !finiteQuat(rotation))
+            return rejectNonFinite(s_warned, "setBodyPose pose");
         Math::Quaternion rot = rotation;
         const float      mag = rot.x * rot.x + rot.y * rot.y + rot.z * rot.z + rot.w * rot.w;
         if (mag < 1.0e-8f)
@@ -670,6 +735,9 @@ namespace Dark::Physics
     {
         if (!bodyValid(id))
             return false;
+        static bool s_warned = false;
+        if (!finite3(linear) || !finite3(angular))
+            return rejectNonFinite(s_warned, "setBodyVelocity velocity");
         const b3BodyId body = loadBody(id);
         if (b3Body_GetType(body) != b3_dynamicBody)
             return false;
@@ -680,8 +748,11 @@ namespace Dark::Physics
 
     bool PhysicsWorld::moveKinematicTo(PhysicsBodyId id, const Math::Vector3f& position, const Math::Quaternion& rotation, float dt)
     {
-        if (!bodyValid(id) || dt <= 1.0e-6f)
+        if (!bodyValid(id) || !(dt > 1.0e-6f) || !std::isfinite(dt))
             return false;
+        static bool s_warned = false;
+        if (!finite3(position) || !finiteQuat(rotation))
+            return rejectNonFinite(s_warned, "moveKinematicTo target");
         const b3BodyId body = loadBody(id);
         if (b3Body_GetType(body) != b3_kinematicBody)
             return false;
@@ -917,7 +988,7 @@ namespace Dark::Physics
     bool PhysicsWorld::castRay(const RayQuery& query, RayHit& out) const
     {
         out = {};
-        if (!valid() || query.maxDistance <= 1.0e-4f)
+        if (!valid() || !(query.maxDistance > 1.0e-4f) || !std::isfinite(query.maxDistance) || !finite3(query.origin) || !finite3(query.direction))
             return false;
         const float lenSq = query.direction.x * query.direction.x + query.direction.y * query.direction.y + query.direction.z * query.direction.z;
         if (lenSq < 1.0e-10f)
