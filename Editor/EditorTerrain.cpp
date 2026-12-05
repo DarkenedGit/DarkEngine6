@@ -599,7 +599,7 @@ bool EditorApp::uploadTerrainSplatGpu()
         return false;
     m_sceneWorld.terrain.applyWorkingRect(0, 0, static_cast<int>(working->width()) - 1, static_cast<int>(working->height()) - 1, false, true);
     m_sceneWorld.terrain.rebindResidentHeaps(renderer(), m_terrainMaterial);
-    m_terrainMaterial.setLayerSamplingRaw(renderer().device(), renderer().debugState().legacyUnormAlbedo);
+    m_terrainMaterial.setLayerSamplingRaw(renderer(), renderer().debugState().legacyUnormAlbedo);
     m_terrainSplatDirty = false;
     return true;
 }
@@ -613,7 +613,7 @@ bool EditorApp::rebuildTerrainGpuFromSurface()
         DE_LOG_ERROR(LogCategory::Render, "Editor: terrain surface pack failed");
         return false;
     }
-    m_terrainMaterial.setLayerSamplingRaw(renderer().device(), renderer().debugState().legacyUnormAlbedo);
+    m_terrainMaterial.setLayerSamplingRaw(renderer(), renderer().debugState().legacyUnormAlbedo);
     m_sceneWorld.terrain.rebindResidentHeaps(renderer(), m_terrainMaterial);
     return true;
 }
@@ -1300,7 +1300,7 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
         for (int i = 0; i < Terrain::kMaxTerrainLayers; ++i)
             m_terrainMaterial.layer(i) = m_terrainSurface.layers[i];
     }
-    m_terrainMaterial.setLayerSamplingRaw(renderer().device(), renderer().debugState().legacyUnormAlbedo);
+    m_terrainMaterial.setLayerSamplingRaw(renderer(), renderer().debugState().legacyUnormAlbedo);
 
     m_terrainHeightFile  = heightFile;
     m_terrainSplatFile   = splatFile;
@@ -1862,7 +1862,7 @@ bool EditorApp::loadWorldEngineTerrain(const std::filesystem::path& directory, f
         removeEditorTerrain();
         return false;
     }
-    m_terrainMaterial.setLayerSamplingRaw(renderer().device(), renderer().debugState().legacyUnormAlbedo);
+    m_terrainMaterial.setLayerSamplingRaw(renderer(), renderer().debugState().legacyUnormAlbedo);
     if (!maps.diffuse.empty())
         m_terrainAlbedoPath[0] = terrainMapKey(assets(), maps.diffuse);
 

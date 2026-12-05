@@ -91,7 +91,9 @@ namespace Dark
 
         // Albedo slots 0,3,6,9 from cpuHandleRaw vs cpuHandle. Data maps stay UNORM.
         // Stores the flag; packSrvHeap re-applies it after a rebuild (like GpuMaterial pack).
-        void setLayerSamplingRaw(ID3D12Device* device, bool raw);
+        // The live heap is shader-visible and may be bound by submitted work, so the patch runs
+        // after Renderer::waitForGpu. Boot, load, and the debug toggle: it stalls the frame.
+        void setLayerSamplingRaw(Renderer& renderer, bool raw);
 
         bool isValid() const { return m_heap.heap != nullptr && m_splat.valid(); }
 
