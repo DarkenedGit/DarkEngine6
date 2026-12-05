@@ -2204,7 +2204,7 @@ void SandboxApp::onUpdate(float dt)
     if (!m_movie.blocksWorld() && !m_simHeld)
         m_dialogue.tick(m_simDt);
     m_save.service(world());
-    m_sceneWorld.water.updateLod(m_sceneWorld.camera.GetPosition());
+    m_sceneWorld.water.updateLod(m_sceneWorld.camera.GetPosition(), &renderer());
     syncTerrainLod();
     if (!m_simHeld)
     {

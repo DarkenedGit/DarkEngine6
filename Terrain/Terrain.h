@@ -62,7 +62,7 @@ namespace Terrain
         bool uploadsHeightTexture() const { return m_uploadHeightTexture; }
         void setNormalHeightMap(const HeightMap* map) { m_normalMap = map; }
         void rebuildDirtyCpuMeshes();
-        void tickGpuRetire() { m_gpuRetire.tick(); }
+        void tickGpuRetire(Renderer* renderer) { m_gpuRetire.tick(renderer); }
         void giveGpuMeshes(GpuMeshRetire& dst);
         bool needsRebuild() const;
         int  pendingGpuUploads() const;

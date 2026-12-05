@@ -1294,22 +1294,36 @@ namespace Dark
         if (steps.empty())
             return false;
 
-        ComPtr<ID3D12CommandAllocator>    alloc;
-        ComPtr<ID3D12GraphicsCommandList> list;
-        if (!checkHr(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc)), "CreateCommandAllocator (mip gen)")
-            || !checkHr(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.Get(), nullptr, IID_PPV_ARGS(&list)), "CreateCommandList (mip gen)"))
+        UploadList ul;
+        if (!acquireUploadList(m_directUploadLists, m_texUpdateFence.Get(), D3D12_COMMAND_LIST_TYPE_DIRECT, "Upload list (mip gen)", ul))
             return false;
+        ID3D12GraphicsCommandList* list = ul.list.Get();
 
         ComPtr<ID3D12DescriptorHeap> heap;
-        if (!m_mipGen->record(m_device.Get(), list.Get(), texture, viewFormat, mipGenKernel(filter), steps, heap))
+        if (!m_mipGen->record(m_device.Get(), list, texture, viewFormat, mipGenKernel(filter), steps, heap))
+        {
+            // Nothing was submitted. A half-recorded list is closed before its slot is reused.
+            if (ul.slot != UploadListPool::kNone)
+            {
+                if (SUCCEEDED(list->Close()))
+                    m_directUploadLists.abandon(ul.slot);
+                else
+                    m_directUploadLists.discard(ul.slot);
+            }
             return false;
+        }
         if (!checkHr(list->Close(), "Close mip gen list"))
+        {
+            // A failed Close leaves the list unusable: never reset it.
+            if (ul.slot != UploadListPool::kNone)
+                m_directUploadLists.discard(ul.slot);
             return false;
-        ID3D12CommandList* lists[] = { list.Get() };
+        }
+        ID3D12CommandList* lists[] = { list };
         m_commandQueue->ExecuteCommandLists(1, lists);
-        deferRelease(alloc.Get());
-        deferRelease(list.Get());
         deferRelease(heap.Get());
+        const uint64_t retireValue = signalTexUpdate(m_commandQueue.Get(), "Mip gen Signal") ? m_texUpdateFenceValue : 0;
+        submitUploadList(m_directUploadLists, ul, retireValue);
         return true;
     }
 

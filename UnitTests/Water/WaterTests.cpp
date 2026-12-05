@@ -197,7 +197,7 @@ TEST(WaterWorld, WeldedLodSharesEdgeXZ)
 
     WaterWorld water;
     ASSERT_TRUE(water.create(hm, desc));
-    water.updateLod(Vector3f{ 4.0f, 2.0f, 4.0f });
+    water.updateLod(Vector3f{ 4.0f, 2.0f, 4.0f }, nullptr);
     water.rebuildDirtyCpuMeshes();
 
     const WaterChunk* a = water.chunk(0, 0);
@@ -318,7 +318,7 @@ TEST(WaterWorld, BoundsTrackWaveHeight)
     EXPECT_NEAR(chunk->bounds.Min.y, 2.0f - amp, 1.0e-4f);
 
     water.params().amplitudeScale = 2.0f;
-    water.updateLod(Vector3f(0.0f, 0.0f, 0.0f));
+    water.updateLod(Vector3f(0.0f, 0.0f, 0.0f), nullptr);
     chunk = water.chunk(0, 0);
     ASSERT_NE(chunk, nullptr);
     const float amp2 = maxWaveAmplitude(water.params());
@@ -532,7 +532,7 @@ TEST(WaterBody, AdjacentChunksShareTheSeam)
     EXPECT_EQ(body.chunksX(), 2);
     EXPECT_EQ(body.chunksZ(), 1);
 
-    body.updateLod(Vector3f(-32.0f, 2.0f, 0.0f));
+    body.updateLod(Vector3f(-32.0f, 2.0f, 0.0f), nullptr);
     ASSERT_TRUE(body.needsRebuild());
     body.rebuildDirtyCpuMeshes();
 

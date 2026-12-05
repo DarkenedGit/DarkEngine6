@@ -352,11 +352,11 @@ namespace Dark
         refreshBounds();
     }
 
-    void WaterBody::updateLod(const Vector3f& cameraPos)
+    void WaterBody::updateLod(const Vector3f& cameraPos, Renderer* renderer)
     {
         if (m_chunks.empty() || m_maxLod < 0)
             return;
-        m_retire.tick();
+        m_retire.tick(renderer);
         refreshBounds();
 
         std::vector<int> lods(static_cast<size_t>(m_chunksX * m_chunksZ), -1);

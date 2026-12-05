@@ -27,6 +27,7 @@ namespace Dark
         // A live heap is retired through retire (see retirePackedHeap); with no retire, re-packing fails.
         bool pack(ID3D12Device* device, const Texture2D& albedo, const Texture2D& normal, const Texture2D& orm, const Texture2D& emissive, const Texture2D& uv, Renderer* retire);
         void bind(ID3D12GraphicsCommandList* cmd, UINT albedoSrvRootIndex) const;
+        // In-place write: only with no submitted work reading the heap (see copyShadow).
         void setShadowSrv(ID3D12Device* device, D3D12_CPU_DESCRIPTOR_HANDLE shadowCpu);
 
         void           setPackedMapIds(AssetID albedo, AssetID normal, AssetID orm, AssetID emissive, AssetID uv);

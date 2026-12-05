@@ -76,6 +76,8 @@ namespace Dark
 
         // Patches every registered packed heap's shadowSlot. Remembers handle for later ensure*.
         // Does not patch SceneBuffers, sky, or water.
+        // Registered heaps are shader-visible and may be bound by submitted work, so the patch runs
+        // after Renderer::waitForGpu. Boot and load only: it stalls the frame.
         void setShadowSrv(D3D12_CPU_DESCRIPTOR_HANDLE shadowCpu);
 
         // Pack GpuMaterial albedo from cpuHandleRaw (true) vs cpuHandle (false, _SRGB).

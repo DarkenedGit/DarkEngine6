@@ -771,18 +771,17 @@ void TerrainGrid::deferDestroyGpu(PackedSrvHeap heap, Texture2D splat)
     m_retiredGpu.push_back(std::move(retired));
 }
 
-void TerrainGrid::tickRetiredGpu()
+void TerrainGrid::tickRetiredGpu(Renderer* renderer)
 {
-    for (size_t i = 0; i < m_retiredGpu.size();)
+    if (renderer)
     {
-        if (--m_retiredGpu[i].frames <= 0)
+        for (RetiredTileGpu& retired : m_retiredGpu)
         {
-            m_retiredGpu[i] = std::move(m_retiredGpu.back());
-            m_retiredGpu.pop_back();
+            retirePackedHeap(retired.heap, renderer);
+            retired.splat.deferRelease(*renderer);
         }
-        else
-            ++i;
     }
+    m_retiredGpu.clear();
 }
 
 void TerrainGrid::unregisterTileHeap(TileSlot& slot)
@@ -1073,14 +1072,14 @@ void TerrainGrid::updateStreaming(const Vector3f& cameraPos, Renderer* renderer,
     if (!m_valid)
         return;
 
-    m_gpuRetire.tick();
-    tickRetiredGpu();
+    m_gpuRetire.tick(renderer);
+    tickRetiredGpu(renderer);
     for (int tz = 0; tz < static_cast<int>(m_tilesZ); ++tz)
     {
         for (int tx = 0; tx < static_cast<int>(m_tilesX); ++tx)
         {
             if (m_slots[tz][tx].resident)
-                m_slots[tz][tx].world.tickGpuRetire();
+                m_slots[tz][tx].world.tickGpuRetire(renderer);
         }
     }
 

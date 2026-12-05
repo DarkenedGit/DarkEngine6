@@ -188,7 +188,8 @@ private:
     // SetDescriptorHeaps does not keep the heap alive. Evict/repack used to
     // release it before the in-flight command list finished (#921).
     void deferDestroyGpu(PackedSrvHeap heap, Texture2D splat);
-    void tickRetiredGpu();
+    // Hands every parked heap and splat to renderer->deferRelease (freed on the graphics fence). Null renderer: freed now.
+    void tickRetiredGpu(Renderer* renderer);
     const HeightMap* heightSourceAt(float x, float z) const;
     bool packTileHeapGpu(Renderer& renderer, TileSlot& slot, const TerrainMaterial& material);
     void applyGpu(Renderer& renderer, const TerrainMaterial* material);
@@ -227,7 +228,6 @@ private:
     {
         PackedSrvHeap heap;
         Texture2D     splat;
-        int           frames = GpuMeshRetire::kFrames;
     };
 
     TileSlot  m_slots[kMaxWorldTiles][kMaxWorldTiles];
