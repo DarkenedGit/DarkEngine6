@@ -369,11 +369,6 @@ namespace Dark
             uint32_t       count = lods[lod].blades ? lods[lod].count : 0u;
             if (count > slots)
                 count = slots;
-            if (const Terrain::GrassRangeSet* dirty = lods[lod].dirty)
-            {
-                for (uint32_t i = 0; i < dirty->size(); ++i)
-                    m_pending[lod].add(dirty->data()[i].begin, dirty->data()[i].count);
-            }
             // Slots past the extent hold no tile, so there is nothing to copy for them.
             m_pending[lod].clampTo(count);
             counts[lod]  = count;
@@ -391,31 +386,47 @@ namespace Dark
             m_identityStage.Reset();
         }
 
-        // Near LODs first. Ranges that do not fit stay pending for the next frame.
+        // Near LODs first. Ranges that do not fit stay pending for the next frame. Ranges already pending
+        // upload before this frame's dirty set is merged, so a compaction that re-dirties a prefix larger
+        // than the budget cannot keep restarting the copy at the front and starve the pending tail.
         constexpr uint32_t kBladeBytes = static_cast<uint32_t>(sizeof(Terrain::GrassBlade));
         const uint64_t     stageBase   = static_cast<uint64_t>(slot) * kUploadBytesPerFrame;
         uint32_t           budget      = static_cast<uint32_t>(kUploadBytesPerFrame / kBladeBytes);
         uint64_t           stageOff    = 0;
         bool               copying     = false;
-        for (int lod = 0; lod < 4 && budget > 0; ++lod)
+        const auto         uploadPending = [&]()
         {
-            Terrain::GrassBladeRange range;
-            while (budget > 0 && m_pending[lod].popFront(budget, range))
+            for (int lod = 0; lod < 4 && budget > 0; ++lod)
             {
-                if (!copying)
+                Terrain::GrassBladeRange range;
+                while (budget > 0 && m_pending[lod].popFront(budget, range))
                 {
-                    recordTransition(cmd, m_blades.Get(), m_bladeState, D3D12_RESOURCE_STATE_COPY_DEST);
-                    m_bladeState = D3D12_RESOURCE_STATE_COPY_DEST;
-                    copying      = true;
+                    if (!copying)
+                    {
+                        recordTransition(cmd, m_blades.Get(), m_bladeState, D3D12_RESOURCE_STATE_COPY_DEST);
+                        m_bladeState = D3D12_RESOURCE_STATE_COPY_DEST;
+                        copying      = true;
+                    }
+                    const uint64_t bytes = static_cast<uint64_t>(range.count) * kBladeBytes;
+                    std::memcpy(m_stageMap + stageBase + stageOff, lods[lod].blades + range.begin, static_cast<size_t>(bytes));
+                    const uint64_t dst = static_cast<uint64_t>(lodBase[lod] + range.begin) * kBladeBytes;
+                    cmd->CopyBufferRegion(m_blades.Get(), dst, m_stage.Get(), stageBase + stageOff, bytes);
+                    stageOff += bytes;
+                    budget -= range.count;
                 }
-                const uint64_t bytes = static_cast<uint64_t>(range.count) * kBladeBytes;
-                std::memcpy(m_stageMap + stageBase + stageOff, lods[lod].blades + range.begin, static_cast<size_t>(bytes));
-                const uint64_t dst = static_cast<uint64_t>(lodBase[lod] + range.begin) * kBladeBytes;
-                cmd->CopyBufferRegion(m_blades.Get(), dst, m_stage.Get(), stageBase + stageOff, bytes);
-                stageOff += bytes;
-                budget -= range.count;
             }
+        };
+        uploadPending();
+        for (int lod = 0; lod < 4; ++lod)
+        {
+            if (const Terrain::GrassRangeSet* dirty = lods[lod].dirty)
+            {
+                for (uint32_t i = 0; i < dirty->size(); ++i)
+                    m_pending[lod].add(dirty->data()[i].begin, dirty->data()[i].count);
+            }
+            m_pending[lod].clampTo(counts[lod]);
         }
+        uploadPending();
         if (m_bladeState != kBladeRead)
         {
             recordTransition(cmd, m_blades.Get(), m_bladeState, kBladeRead);

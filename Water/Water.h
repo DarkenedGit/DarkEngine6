@@ -79,7 +79,11 @@ namespace Dark
         static double          wrapWaterTime(double t);
 
         void  tick(float dt);
-        float time() const { return static_cast<float>(m_time); }
+        float time() const
+        {
+            const float t = static_cast<float>(m_time);
+            return t >= kWaterTimePeriodSec ? 0.0f : t;
+        }
         void  setTime(float t) { m_time = wrapWaterTime(t); }
 
         // renderer: parked GPU meshes are retired through it (null: freed now, no GPU).
