@@ -106,46 +106,38 @@ namespace Dark::Collision
 		}
 	}
 
-	// Binary-search first TOI in [0,1] given a static overlap predicate.
-	template <typename OverlapFn>
-	static bool BinarySearchToi(OverlapFn&& overlaps, float& tOut)
+	// Conservative advancement: gapAt(t) is the surface separation at time t (0 if overlapping).
+	// maxTravel is an upper bound on how much that gap can close over t in [0,1] (the relative
+	// path length). A 1/16 sample would miss anything thinner than that fraction of the path.
+	template <typename GapFn>
+	static bool ConservativeAdvanceToi(GapFn&& gapAt, float maxTravel, float& tOut)
 	{
-		if (overlaps(0.0f))
+		const float hitGap = 1.0e-5f;
+		const float g0     = gapAt(0.0f);
+		if (g0 <= hitGap)
 		{
 			tOut = 0.0f;
 			return true;
 		}
-
-		float lo = 0.0f;
-		float hi = 1.0f;
-		bool found = false;
-		const int samples = 16;
-		for (int i = 1; i <= samples; ++i)
-		{
-			float t = static_cast<float>(i) / static_cast<float>(samples);
-			if (overlaps(t))
-			{
-				found = true;
-				hi = t;
-				break;
-			}
-			lo = t;
-		}
-		if (!found)
+		if (!(maxTravel > hitGap))
 			return false;
 
-		for (int i = 0; i < 24; ++i)
+		float t = 0.0f;
+		for (int i = 0; i < 64; ++i)
 		{
-			float mid = 0.5f * (lo + hi);
-			if (overlaps(mid))
-				hi = mid;
-			else
-				lo = mid;
+			const float g = i == 0 ? g0 : gapAt(t);
+			if (g <= hitGap)
+			{
+				tOut = t;
+				return true;
+			}
+			t += g / maxTravel;
+			if (t > 1.0f)
+				return false;
 		}
-
-		tOut = hi;
-		return true;
+		return gapAt(1.0f) <= hitGap ? (tOut = 1.0f, true) : false;
 	}
+
 
 	// ---------------------------------------------------------------------
 	// Static capsule tests
@@ -349,15 +341,13 @@ namespace Dark::Collision
 		if (!broad.hit)
 			return hit;
 
-		auto overlaps = [&](float t) -> bool
+		auto gap = [&](float t) -> float
 		{
-			Capsule3f at = CapsuleTranslated(a, deltaA, t);
-			Capsule3f bt = CapsuleTranslated(b, deltaB, t);
-			return Intersects(at, bt);
+			return CapsuleTranslated(a, deltaA, t).Distance(CapsuleTranslated(b, deltaB, t));
 		};
 
 		float toi = 0.0f;
-		if (!BinarySearchToi(overlaps, toi))
+		if (!ConservativeAdvanceToi(gap, (deltaA - deltaB).Magnitude(), toi))
 			return hit;
 
 		hit.hit = true;
@@ -381,13 +371,15 @@ namespace Dark::Collision
 		if (!broad.hit)
 			return hit;
 
-		auto overlaps = [&](float t) -> bool
+		auto gap = [&](float t) -> float
 		{
-			return Intersects(CapsuleTranslated(capsule, delta, t), box);
+			const Capsule3f at = CapsuleTranslated(capsule, delta, t);
+			const float     d2 = DistanceSqSegmentAabb(at.PointA, at.PointB, box);
+			return (d2 > 0.0f ? sqrtf(d2) : 0.0f) - at.Radius;
 		};
 
 		float toi = 0.0f;
-		if (!BinarySearchToi(overlaps, toi))
+		if (!ConservativeAdvanceToi(gap, delta.Magnitude(), toi))
 			return hit;
 
 		hit.hit = true;
@@ -433,13 +425,15 @@ namespace Dark::Collision
 		if (!broad.hit)
 			return hit;
 
-		auto overlaps = [&](float t) -> bool
+		auto gap = [&](float t) -> float
 		{
-			return Intersects(CapsuleTranslated(capsule, delta, t), box);
+			const Capsule3f at = CapsuleTranslated(capsule, delta, t);
+			const float     d2 = DistanceSqSegmentObb(at.PointA, at.PointB, box);
+			return (d2 > 0.0f ? sqrtf(d2) : 0.0f) - at.Radius;
 		};
 
 		float toi = 0.0f;
-		if (!BinarySearchToi(overlaps, toi))
+		if (!ConservativeAdvanceToi(gap, delta.Magnitude(), toi))
 			return hit;
 
 		hit.hit = true;
@@ -750,15 +744,13 @@ namespace Dark::Collision
 		if (!broad.hit)
 			return hit;
 
-		auto overlaps = [&](float t) -> bool
+		auto gap = [&](float t) -> float
 		{
-			Capsule2f at = CapsuleTranslated2(a, deltaA, t);
-			Capsule2f bt = CapsuleTranslated2(b, deltaB, t);
-			return Intersects(at, bt);
+			return CapsuleTranslated2(a, deltaA, t).Distance(CapsuleTranslated2(b, deltaB, t));
 		};
 
 		float toi = 0.0f;
-		if (!BinarySearchToi(overlaps, toi))
+		if (!ConservativeAdvanceToi(gap, (deltaA - deltaB).Magnitude(), toi))
 			return hit;
 
 		hit.hit = true;
@@ -782,13 +774,15 @@ namespace Dark::Collision
 		if (!broad.hit)
 			return hit;
 
-		auto overlaps = [&](float t) -> bool
+		auto gap = [&](float t) -> float
 		{
-			return Intersects(CapsuleTranslated2(capsule, delta, t), box);
+			const Capsule2f at = CapsuleTranslated2(capsule, delta, t);
+			const float     d2 = DistanceSqSegmentAabb2(at.PointA, at.PointB, box);
+			return (d2 > 0.0f ? sqrtf(d2) : 0.0f) - at.Radius;
 		};
 
 		float toi = 0.0f;
-		if (!BinarySearchToi(overlaps, toi))
+		if (!ConservativeAdvanceToi(gap, delta.Magnitude(), toi))
 			return hit;
 
 		hit.hit = true;
@@ -826,13 +820,15 @@ namespace Dark::Collision
 		if (!broad.hit)
 			return hit;
 
-		auto overlaps = [&](float t) -> bool
+		auto gap = [&](float t) -> float
 		{
-			return Intersects(CapsuleTranslated2(capsule, delta, t), box);
+			const Capsule2f at = CapsuleTranslated2(capsule, delta, t);
+			const float     d2 = DistanceSqSegmentObb2(at.PointA, at.PointB, box);
+			return (d2 > 0.0f ? sqrtf(d2) : 0.0f) - at.Radius;
 		};
 
 		float toi = 0.0f;
-		if (!BinarySearchToi(overlaps, toi))
+		if (!ConservativeAdvanceToi(gap, delta.Magnitude(), toi))
 			return hit;
 
 		hit.hit = true;

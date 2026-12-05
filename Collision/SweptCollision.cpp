@@ -10,6 +10,112 @@ namespace Dark::Collision
 {
 	using namespace Math;
 
+	// Conservative advancement: gapAt(t) is the surface separation at time t (0 if overlapping).
+	// maxTravel is an upper bound on how much that gap can close over t in [0,1].
+	template <typename GapFn>
+	static bool ConservativeAdvanceToi(GapFn&& gapAt, float maxTravel, float& tOut)
+	{
+		const float hitGap = 1.0e-5f;
+		const float g0     = gapAt(0.0f);
+		if (g0 <= hitGap)
+		{
+			tOut = 0.0f;
+			return true;
+		}
+		if (!(maxTravel > hitGap))
+			return false;
+
+		float t = 0.0f;
+		for (int i = 0; i < 64; ++i)
+		{
+			const float g = i == 0 ? g0 : gapAt(t);
+			if (g <= hitGap)
+			{
+				tOut = t;
+				return true;
+			}
+			t += g / maxTravel;
+			if (t > 1.0f)
+				return false;
+		}
+		return gapAt(1.0f) <= hitGap ? (tOut = 1.0f, true) : false;
+	}
+
+	// Projected gap along a unit axis: >0 if separated, <=0 if the projections overlap.
+	static float axisGap(float minA, float maxA, float minB, float maxB)
+	{
+		if (maxA < minB)
+			return minB - maxA;
+		if (maxB < minA)
+			return minA - maxB;
+		return 0.0f;
+	}
+
+	// SAT separation in metres. 0 if the boxes overlap; otherwise the best-axis gap
+	// (a lower bound on the Euclidean distance).
+	static float ObbSeparation(const Box3f& a, const Box3f& b)
+	{
+		Vector3f ca[8], cb[8];
+		a.GetCorners(ca);
+		b.GetCorners(cb);
+		float best = 0.0f;
+		auto consider = [&](Vector3f axis) {
+			const float lenSq = axis.MagnitudeSqrd();
+			if (lenSq < 1.0e-12f)
+				return;
+			axis *= 1.0f / std::sqrt(lenSq);
+			float minA = ca[0].Dot(axis), maxA = minA;
+			float minB = cb[0].Dot(axis), maxB = minB;
+			for (int k = 1; k < 8; ++k)
+			{
+				const float pa = ca[k].Dot(axis);
+				const float pb = cb[k].Dot(axis);
+				minA = std::min(minA, pa); maxA = std::max(maxA, pa);
+				minB = std::min(minB, pb); maxB = std::max(maxB, pb);
+			}
+			best = std::max(best, axisGap(minA, maxA, minB, maxB));
+		};
+		for (int i = 0; i < 3; ++i)
+		{
+			consider(a.Axis[i]);
+			consider(b.Axis[i]);
+		}
+		for (int i = 0; i < 3; ++i)
+			for (int j = 0; j < 3; ++j)
+				consider(a.Axis[i].Cross(b.Axis[j]));
+		return best;
+	}
+
+	static float ObbSeparation(const Box2f& a, const Box2f& b)
+	{
+		Vector2f ca[4], cb[4];
+		a.GetCorners(ca);
+		b.GetCorners(cb);
+		float best = 0.0f;
+		auto consider = [&](Vector2f axis) {
+			const float lenSq = axis.MagnitudeSqrd();
+			if (lenSq < 1.0e-12f)
+				return;
+			axis *= 1.0f / std::sqrt(lenSq);
+			float minA = ca[0].Dot(axis), maxA = minA;
+			float minB = cb[0].Dot(axis), maxB = minB;
+			for (int k = 1; k < 4; ++k)
+			{
+				const float pa = ca[k].Dot(axis);
+				const float pb = cb[k].Dot(axis);
+				minA = std::min(minA, pa); maxA = std::max(maxA, pa);
+				minB = std::min(minB, pb); maxB = std::max(maxB, pb);
+			}
+			best = std::max(best, axisGap(minA, maxA, minB, maxB));
+		};
+		for (int i = 0; i < 2; ++i)
+		{
+			consider(a.Axis[i]);
+			consider(b.Axis[i]);
+		}
+		return best;
+	}
+
 	// ─────────────────────────────────────────────────────────────────────
 	// Shared solvers
 	// ─────────────────────────────────────────────────────────────────────
@@ -531,66 +637,23 @@ namespace Dark::Collision
 			return hit;
 		}
 
-		if (Intersects(a, b))
+		auto gap = [&](float t) -> float
 		{
-			hit.hit = true;
-			hit.t = 0.0f;
-			hit.point = (a.Center + b.Center) * 0.5f;
-			return hit;
-		}
-
-		float lo = 0.0f;
-		float hi = broad.t;
-		// Expand search to 1 in case broad TOI is late contact of spheres after OBB contact
-		// Actually sphere TOI is lower bound for OBB TOI (outer spheres).
-		// OBB can only hit at t >= sphere miss... wait outer spheres: if OBBs hit, spheres hit.
-		// Sphere TOI <= OBB TOI. So first OBB hit is in [broad.t, 1] only if already
-		// overlapping spheres early... Outer sphere TOI is when spheres first touch,
-		// which is necessary before OBB touch only if spheres are outer — OBB is inside
-		// sphere, so OBB contact implies spheres already overlap. So OBB TOI >= 0 and
-		// spheres overlap for t in [tSphereEnter, tSphereExit]. Binary search [0,1]
-		// with static OBB is safest.
-
-		lo = 0.0f;
-		hi = 1.0f;
-		bool found = false;
-		// Find any hit via sampling then refine
-		const int samples = 16;
-		for (int i = 0; i <= samples; ++i)
-		{
-			float t = static_cast<float>(i) / static_cast<float>(samples);
 			Box3f at = a;
 			Box3f bt = b;
 			at.Center = a.Center + deltaA * t;
 			bt.Center = b.Center + deltaB * t;
-			if (Intersects(at, bt))
-			{
-				found = true;
-				hi = t;
-				break;
-			}
-			lo = t;
-		}
-		if (!found)
+			return ObbSeparation(at, bt);
+		};
+
+		float toi = 0.0f;
+		if (!ConservativeAdvanceToi(gap, (deltaA - deltaB).Magnitude(), toi))
 			return hit;
 
-		for (int i = 0; i < 24; ++i)
-		{
-			float mid = 0.5f * (lo + hi);
-			Box3f at = a;
-			Box3f bt = b;
-			at.Center = a.Center + deltaA * mid;
-			bt.Center = b.Center + deltaB * mid;
-			if (Intersects(at, bt))
-				hi = mid;
-			else
-				lo = mid;
-		}
-
 		hit.hit = true;
-		hit.t = hi;
-		hit.point = a.Center + deltaA * hi;
-		Vector3f n = (a.Center + deltaA * hi) - (b.Center + deltaB * hi);
+		hit.t = toi;
+		hit.point = a.Center + deltaA * toi;
+		Vector3f n = (a.Center + deltaA * toi) - (b.Center + deltaB * toi);
 		if (n.MagnitudeSqrd() > Epsilon)
 		{
 			n.Normalize();
@@ -790,49 +853,22 @@ namespace Dark::Collision
 		                        const Box2f& b, const Vector2f& deltaB)
 	{
 		SweptHit2D hit;
-		if (Intersects(a, b))
+		auto gap = [&](float t) -> float
 		{
-			hit.hit = true;
-			hit.t = 0.0f;
-			hit.point = (a.Center + b.Center) * 0.5f;
-			return hit;
-		}
-
-		float lo = 0.0f, hi = 1.0f;
-		bool found = false;
-		for (int i = 1; i <= 16; ++i)
-		{
-			float t = static_cast<float>(i) / 16.0f;
 			Box2f at = a;
 			Box2f bt = b;
 			at.Center = a.Center + deltaA * t;
 			bt.Center = b.Center + deltaB * t;
-			if (Intersects(at, bt))
-			{
-				found = true;
-				hi = t;
-				break;
-			}
-			lo = t;
-		}
-		if (!found)
+			return ObbSeparation(at, bt);
+		};
+
+		float toi = 0.0f;
+		if (!ConservativeAdvanceToi(gap, (deltaA - deltaB).Magnitude(), toi))
 			return hit;
 
-		for (int i = 0; i < 20; ++i)
-		{
-			float mid = 0.5f * (lo + hi);
-			Box2f at = a;
-			Box2f bt = b;
-			at.Center = a.Center + deltaA * mid;
-			bt.Center = b.Center + deltaB * mid;
-			if (Intersects(at, bt))
-				hi = mid;
-			else
-				lo = mid;
-		}
 		hit.hit = true;
-		hit.t = hi;
-		hit.point = a.Center + deltaA * hi;
+		hit.t = toi;
+		hit.point = a.Center + deltaA * toi;
 		return hit;
 	}
 } // Dark::Collision
