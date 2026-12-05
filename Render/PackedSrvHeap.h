@@ -30,6 +30,8 @@ namespace Dark
 
     // Replaces out.heap through retirePackedHeap, then packs src into a new shader-visible heap.
     bool packFromCpuHandles(ID3D12Device* device, PackedSrvHeap& out, const D3D12_CPU_DESCRIPTOR_HANDLE* src, UINT count, Renderer* retire);
+    // copyShadow and copySplat write into a shader-visible heap in place. No submitted work may read
+    // the heap: call them on a heap packFromCpuHandles just made, or after Renderer::waitForGpu.
     void copyShadow(ID3D12Device* device, PackedSrvHeap& heap, D3D12_CPU_DESCRIPTOR_HANDLE shadowCpu);
     void copySplat(ID3D12Device* device, PackedSrvHeap& heap, D3D12_CPU_DESCRIPTOR_HANDLE splatCpu);
 

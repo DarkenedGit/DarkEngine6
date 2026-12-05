@@ -511,6 +511,20 @@ namespace Dark
         if (shadowCpu.ptr == 0 || !m_renderer || !m_renderer->device())
             return;
         ID3D12Device* device = m_renderer->device();
+
+        // Registered heaps are shader-visible and may be bound by submitted work: a CPU write
+        // into one is undefined until that work has finished. Drain once, then patch them all.
+        bool anyLive = false;
+        for (const PackedSrvHeap* heap : m_packedHeaps)
+            anyLive = anyLive || (heap && heap->heap);
+        if (!anyLive)
+            return;
+        if (!m_renderer->waitForGpu())
+        {
+            // Leave the old descriptor in place. m_shadowCpu is already set, so later packs get the new one.
+            DE_LOG_ERROR(LogCategory::Render, "GpuResourceCache::setShadowSrv: GPU drain failed; live heaps keep the previous shadow SRV");
+            return;
+        }
         for (PackedSrvHeap* heap : m_packedHeaps)
         {
             if (!heap)
