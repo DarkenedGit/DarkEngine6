@@ -231,3 +231,107 @@ TEST(Pathfinder, DynamicDetourAroundAgent)
         EXPECT_GT(dx * dx + dz * dz, 0.5f);
     }
 }
+
+TEST(Pathfinder, LongOpenDiagonalWithinDefaultBudget)
+{
+    HeightMap       hm = MakeFlat(301, 10.0f);
+    Walkability     w;
+    WalkabilityDesc d;
+    d.heightMap = &hm;
+    ASSERT_TRUE(w.bake(d));
+    Pathfinder pf;
+    ASSERT_TRUE(pf.bind(&w));
+    PathRequest req;
+    req.startX = 5.5f;
+    req.startZ = 5.5f;
+    req.destX  = 290.5f;
+    req.destZ  = 290.5f;
+    PathResult out;
+    ASSERT_TRUE(pf.find(req, out));
+    ASSERT_FALSE(out.points.empty());
+    EXPECT_NEAR(out.points.back().x, 290.5f, 1.0f);
+    EXPECT_NEAR(out.points.back().z, 290.5f, 1.0f);
+}
+
+TEST(Pathfinder, LongDiagonalAroundAWallWithinDefaultBudget)
+{
+    HeightMap hm = MakeFlat(301, 10.0f);
+    for (int i = 60; i < 240; ++i)
+        hm.setHeight(i, 300 - i, 0.0f);
+    Walkability     w;
+    WalkabilityDesc d;
+    d.heightMap  = &hm;
+    d.waterLevel = 5.0f;
+    ASSERT_TRUE(w.bake(d));
+    Pathfinder pf;
+    ASSERT_TRUE(pf.bind(&w));
+    PathRequest req;
+    req.startX = 50.5f;
+    req.startZ = 50.5f;
+    req.destX  = 250.5f;
+    req.destZ  = 250.5f;
+    PathResult out;
+    ASSERT_TRUE(pf.find(req, out));
+    EXPECT_TRUE(PathDry(w, out, 5.0f));
+}
+
+TEST(Pathfinder, ReusedScratchGivesTheSameAnswer)
+{
+    HeightMap hm = MakeFlat(65, 10.0f);
+    for (int z = 0; z < 50; ++z)
+        hm.setHeight(30, z, 0.0f);
+    Walkability     w;
+    WalkabilityDesc d;
+    d.heightMap  = &hm;
+    d.waterLevel = 5.0f;
+    ASSERT_TRUE(w.bake(d));
+    Pathfinder pf;
+    ASSERT_TRUE(pf.bind(&w));
+    PathRequest req;
+    req.startX = 5.5f;
+    req.startZ = 5.5f;
+    req.destX  = 55.5f;
+    req.destZ  = 5.5f;
+    PathResult first;
+    ASSERT_TRUE(pf.find(req, first));
+    const int firstExpanded = pf.lastExpanded();
+    for (int i = 0; i < 5; ++i)
+    {
+        PathRequest blocked = req;
+        blocked.destX       = 30.5f;
+        blocked.destZ       = 20.5f;
+        PathResult scratch;
+        pf.find(blocked, scratch);
+        PathResult again;
+        ASSERT_TRUE(pf.find(req, again));
+        ASSERT_EQ(again.points.size(), first.points.size());
+        for (size_t k = 0; k < again.points.size(); ++k)
+        {
+            EXPECT_FLOAT_EQ(again.points[k].x, first.points[k].x);
+            EXPECT_FLOAT_EQ(again.points[k].z, first.points[k].z);
+        }
+        EXPECT_EQ(pf.lastExpanded(), firstExpanded);
+    }
+}
+
+TEST(Pathfinder, LongTripStaysUnderTheHardCeiling)
+{
+    HeightMap hm = MakeFlat(301, 10.0f);
+    for (int i = 20; i < 280; ++i)
+        hm.setHeight(i, 300 - i, 0.0f);
+    Walkability     w;
+    WalkabilityDesc d;
+    d.heightMap  = &hm;
+    d.waterLevel = 5.0f;
+    ASSERT_TRUE(w.bake(d));
+    Pathfinder pf;
+    ASSERT_TRUE(pf.bind(&w));
+    PathRequest req;
+    req.startX = 60.5f;
+    req.startZ = 60.5f;
+    req.destX  = 240.5f;
+    req.destZ  = 240.5f;
+    PathResult out;
+    pf.find(req, out);
+    EXPECT_LE(pf.lastExpanded(), kPathMaxExpansions + 1);
+}
