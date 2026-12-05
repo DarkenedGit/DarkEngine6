@@ -187,7 +187,7 @@ TEST(EntityInput, ContentFileFeedsSandboxAndEditor)
     EXPECT_TRUE(hasKey(editor, "crouch", Key::LeftControl, 1.0f));
     EXPECT_TRUE(hasKey(editor, "crouch", Key::RightControl, 1.0f));
     EXPECT_FALSE(hasKey(editor, "crouch", Key::X, 1.0f));
-    EXPECT_FALSE(hasKey(editor, "camouflage", Key::C, 1.0f));
+    EXPECT_TRUE(hasKey(editor, "camouflage", Key::C, 1.0f));
     EXPECT_FALSE(hasKey(editor, "pickup", Key::G, 1.0f));
     EXPECT_TRUE(hasKey(editor, "pickup", Key::E, 1.0f));
     EXPECT_FALSE(hasKey(editor, "takedown", Key::E, 1.0f));
@@ -195,10 +195,10 @@ TEST(EntityInput, ContentFileFeedsSandboxAndEditor)
     EXPECT_TRUE(hasButton(editor, "lean_left", GamepadButton::DPadLeft, 1.0f));
     EXPECT_TRUE(hasKey(editor, "lean_right", Key::E, 1.0f));
     EXPECT_TRUE(hasButton(editor, "lean_right", GamepadButton::DPadRight, 1.0f));
-    EXPECT_FALSE(hasKey(editor, "night_sight", Key::N, 1.0f));
-    EXPECT_FALSE(hasKey(editor, "infrared", Key::H, 1.0f));
-    EXPECT_FALSE(hasKey(editor, "ultraviolet", Key::U, 1.0f));
-    EXPECT_FALSE(hasKey(editor, "echolocation", Key::B, 1.0f));
+    EXPECT_TRUE(hasKey(editor, "night_sight", Key::N, 1.0f));
+    EXPECT_TRUE(hasKey(editor, "infrared", Key::H, 1.0f));
+    EXPECT_TRUE(hasKey(editor, "ultraviolet", Key::U, 1.0f));
+    EXPECT_TRUE(hasKey(editor, "echolocation", Key::B, 1.0f));
     EXPECT_TRUE(hasKey(editor, "move_x", Key::D, 1.0f));
     const std::vector<ActionMap::Binding>* lookY = editor.bindings("look_y");
     ASSERT_NE(lookY, nullptr);
@@ -363,7 +363,7 @@ TEST(EntityInput, EditorFileThenPlayerFile)
     EXPECT_TRUE(hasKey(map, "jump", Key::Space, 1.0f));
     EXPECT_TRUE(hasKey(map, "crouch", Key::LeftControl, 1.0f));
     EXPECT_FALSE(hasKey(map, "crouch", Key::X, 1.0f));
-    EXPECT_FALSE(hasKey(map, "camouflage", Key::C, 1.0f));
+    EXPECT_TRUE(hasKey(map, "camouflage", Key::C, 1.0f));
     EXPECT_FALSE(hasKey(map, "pickup", Key::G, 1.0f));
     EXPECT_TRUE(hasKey(map, "cycle_color", Key::C, 1.0f));
     EXPECT_TRUE(hasKey(map, "toggle_grid", Key::G, 1.0f));

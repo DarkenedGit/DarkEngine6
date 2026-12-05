@@ -267,7 +267,7 @@ Key, mouse, and gamepad bindings live in JSON, not in code. Each host loads its 
 | File | Loaded by | Holds |
 |------|-----------|-------|
 | `content/sandbox.input.json` | Sandbox | App commands: quit, pause, step, saves, lighting, reset, speed, fly camera, Dev Tools, profiler, inventory, journal |
-| `content/entities/player.entity.input.json` | Sandbox, Editor (Play) | Player move, look, jump, sprint, crouch, attack, aim, shield, flashlight, weapons 1–3, dodge, pickup (E in Editor Play), takedown, vision modes, camouflage |
+| `content/entities/player.entity.input.json` | Sandbox, Editor (Play) | Player move, look, jump, sprint, crouch, attack, aim, shield, flashlight, weapons 1–3, dodge, pickup (E in Editor Play), takedown. Camouflage, night sight, infrared, ultraviolet, and echolocation are per-app rows for both shells |
 | `content/editor.input.json` | Editor | Editor commands: place, delete, type select, panels, debug views, save / load |
 | `content/sandbox2d.input.json` | Sandbox2D | App commands: quit, reset, debug, net host / join / disconnect, debug listen |
 | `content/entities/player2d.entity.input.json` | Sandbox2D | 2D jump and move |
