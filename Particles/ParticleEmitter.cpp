@@ -55,6 +55,24 @@ namespace Dark
         MemoryTracker::set(m_memName, static_cast<uint64_t>(m_aliveCount) * stride, static_cast<uint64_t>(m_particles.size()) * stride, m_aliveCount);
     }
 
+    namespace
+    {
+        float clampFinite(float v, float lo, float hi, float fallback)
+        {
+            if (!std::isfinite(v))
+                return fallback;
+            return v < lo ? lo : (v > hi ? hi : v);
+        }
+
+        void clampLifetime(FloatRange& r, FloatRange fallback)
+        {
+            r.min = clampFinite(r.min, 0.0f, kMaxParticleLifetime, fallback.min);
+            r.max = clampFinite(r.max, 0.0f, kMaxParticleLifetime, fallback.max);
+            if (r.max < r.min)
+                r.max = r.min;
+        }
+    } // namespace
+
     void ParticleEmitter::setDesc(const ParticleEmitterDesc& desc)
     {
         const uint32_t        prevMax      = m_desc.maxParticles;
@@ -63,6 +81,16 @@ namespace Dark
         const uint32_t        prevChildCap = m_desc.secondary.maxParticles;
 
         m_desc = desc;
+        {
+            const ParticleEmitterDesc defaults{};
+            clampLifetime(m_desc.lifetime, defaults.lifetime);
+            clampLifetime(m_desc.secondary.lifetime, defaults.secondary.lifetime);
+            m_desc.emissionRate    = clampFinite(m_desc.emissionRate, 0.0f, kMaxEmissionRate, defaults.emissionRate);
+            m_desc.duration        = clampFinite(m_desc.duration, 0.0f, kMaxEmitterDuration, defaults.duration);
+            m_desc.simulationSpeed = clampFinite(m_desc.simulationSpeed, 0.0f, kMaxSimulationSpeed, defaults.simulationSpeed);
+            m_desc.restLifetime    = clampFinite(m_desc.restLifetime, 0.0f, kMaxParticleLifetime, defaults.restLifetime);
+            m_desc.secondary.restLifetime = clampFinite(m_desc.secondary.restLifetime, 0.0f, kMaxParticleLifetime, defaults.secondary.restLifetime);
+        }
         if (m_desc.renderMode == ParticleEmitterDesc::RenderMode::Ribbon && m_desc.simMode == ParticleSimMode::Gpu)
         {
             m_desc.simMode = ParticleSimMode::Cpu;
@@ -153,15 +181,12 @@ namespace Dark
         play();
         if (m_desc.prewarm && m_desc.lifetime.max > 0.0f)
         {
-            // Rough prewarm: simulate a few seconds
-            const float step = 1.0f / 30.0f;
-            float       t    = 0.0f;
-            const float pre  = m_desc.lifetime.max;
-            while (t < pre)
-            {
+            // Prewarm simulates one particle lifetime, at most kMaxPrewarmSeconds, at 30 Hz.
+            const float step  = 1.0f / 30.0f;
+            const float pre   = clampFinite(m_desc.lifetime.max, 0.0f, kMaxPrewarmSeconds, 0.0f);
+            const int   steps = static_cast<int>(std::ceil(pre / step));
+            for (int i = 0; i < steps; ++i)
                 update(step);
-                t += step;
-            }
         }
     }
 
@@ -353,7 +378,8 @@ namespace Dark
         if (dt <= 0.0f)
             return;
 
-        dt *= m_desc.simulationSpeed;
+        // desc() is writable without setDesc, so the timing values are clamped where they are used too.
+        dt *= clampFinite(m_desc.simulationSpeed, 0.0f, kMaxSimulationSpeed, 0.0f);
         if (dt <= 0.0f)
             return;
 
@@ -370,14 +396,18 @@ namespace Dark
                 m_playing = false;
             }
 
-            if (m_playing && m_desc.emissionRate > 0.0f)
+            const float rate = clampFinite(m_desc.emissionRate, 0.0f, kMaxEmissionRate, 0.0f);
+            if (m_playing && rate > 0.0f)
             {
-                m_emitCarry += m_desc.emissionRate * dt;
-                while (m_emitCarry >= 1.0f)
-                {
+                // Spawning more than the pool holds in one step only overwrites live particles.
+                m_emitCarry += rate * dt;
+                const float poolCap = static_cast<float>(m_desc.maxParticles);
+                if (m_emitCarry > poolCap)
+                    m_emitCarry = poolCap;
+                const uint32_t spawns = static_cast<uint32_t>(m_emitCarry);
+                for (uint32_t i = 0; i < spawns; ++i)
                     spawnOne();
-                    m_emitCarry -= 1.0f;
-                }
+                m_emitCarry -= static_cast<float>(spawns);
             }
         }
 
