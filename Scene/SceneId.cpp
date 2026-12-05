@@ -165,15 +165,19 @@ namespace Dark
         return std::string(kUnresolvedScenePrefix) + path;
     }
 
-    std::string sceneContentId(const std::filesystem::path& scenePath)
+    namespace
     {
         // Roots and the path are compared in the same canonical form, so "..", symlinks and a relative root still match.
-        const auto canonicalOf = [](const std::filesystem::path& p)
+        std::filesystem::path canonicalOf(const std::filesystem::path& p)
         {
             std::error_code             ec;
             const std::filesystem::path c = std::filesystem::weakly_canonical(p, ec);
             return ec ? p : c;
-        };
+        }
+    } // namespace
+
+    std::vector<SceneIdRoot> currentSceneIdRoots()
+    {
         std::vector<SceneIdRoot> roots;
         for (const ContentPackage& package : contentPackages())
         {
@@ -182,11 +186,21 @@ namespace Dark
         }
         for (const std::filesystem::path& root : contentRootCandidates())
             roots.push_back(SceneIdRoot{ canonicalOf(root), std::string{} });
+        return roots;
+    }
+
+    std::string sceneContentIdResolved(const std::filesystem::path& scenePath, const std::vector<SceneIdRoot>& canonicalRoots)
+    {
         // "scenes/x.json" and "pkg:scenes/x.json" are ids already. Any other relative path is a file under the cwd.
         const std::string text   = lowerSlashes(genericUtf8(scenePath));
         const bool        isId   = text.starts_with("scenes/") || text.find(':') != std::string::npos;
         const bool        onDisk = scenePath.is_absolute() || (!isId && !text.empty());
-        return sceneContentId(onDisk ? canonicalOf(scenePath) : scenePath, roots);
+        return sceneContentId(onDisk ? canonicalOf(scenePath) : scenePath, canonicalRoots);
+    }
+
+    std::string sceneContentId(const std::filesystem::path& scenePath)
+    {
+        return sceneContentIdResolved(scenePath, currentSceneIdRoots());
     }
 
     bool sameSceneId(const std::filesystem::path& a, const std::filesystem::path& b)
@@ -203,12 +217,17 @@ namespace Dark
         return gateIds(sceneContentId(pathFromId(fileIdentity), roots), ours, fileIdentity);
     }
 
-    bool sceneIdAccepts(const std::string& fileIdentity, const std::string& ourId)
+    bool sceneIdAcceptsResolved(const std::string& fileIdentity, const std::string& ourId, const std::vector<SceneIdRoot>& canonicalRoots)
     {
-        const std::string ours = sceneContentId(pathFromId(ourId));
+        const std::string ours = sceneContentIdResolved(pathFromId(ourId), canonicalRoots);
         if (fileIdentity.empty())
             return ours.empty() || ours == kDefaultSceneId;
-        return gateIds(sceneContentId(pathFromId(fileIdentity)), ours, fileIdentity);
+        return gateIds(sceneContentIdResolved(pathFromId(fileIdentity), canonicalRoots), ours, fileIdentity);
+    }
+
+    bool sceneIdAccepts(const std::string& fileIdentity, const std::string& ourId)
+    {
+        return sceneIdAcceptsResolved(fileIdentity, ourId, currentSceneIdRoots());
     }
 
 } // namespace Dark

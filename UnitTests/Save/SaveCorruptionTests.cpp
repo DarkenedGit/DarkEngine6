@@ -128,17 +128,17 @@ TEST(SaveCorruption, TruncatedFileDoesNotApply)
 
 TEST(SaveCorruption, BadDocumentIsRenamedAndReadableSiblingRemains)
 {
-    ASSERT_FALSE(Save::savesDirectory().empty());
+    ScratchSavesDir scratch("de6_corrupt_newest");
+    HeldSave readable;
     HeldSave parseFail;
     HeldSave badUtc;
-    HeldSave readable;
-    ASSERT_EQ(writeSave(parseFail, "quick_2099-11-01_00-00-01_a011.json", "{"), Save::SaveResult::Ok);
-    ASSERT_EQ(writeSave(badUtc, "quick_2099-11-01_00-00-02_a012.json", "{\"savedAtUtc\":1}"), Save::SaveResult::Ok);
-    ASSERT_EQ(writeSave(readable, "quick_2099-11-01_00-00-03_a013.json", "{\"savedAtUtc\":\"2001-01-01T00:00:00Z\"}"), Save::SaveResult::Ok);
+    // Names carry the save time: the two bad files are newer than the readable one.
+    ASSERT_EQ(writeSave(readable, "quick_2099-11-01_00-00-01_a011.json", "{\"savedAtUtc\":\"2001-01-01T00:00:00Z\"}"), Save::SaveResult::Ok);
+    ASSERT_EQ(writeSave(parseFail, "quick_2099-11-01_00-00-02_a012.json", "{"), Save::SaveResult::Ok);
+    ASSERT_EQ(writeSave(badUtc, "quick_2099-11-01_00-00-03_a013.json", "{\"savedAtUtc\":1}"), Save::SaveResult::Ok);
 
     Save::SaveSystem save;
-    const Save::SaveResult result = save.requestLoadNewest(Save::SaveKind::Quick);
-    EXPECT_TRUE(result == Save::SaveResult::Ok || result == Save::SaveResult::IoReadFailed);
+    EXPECT_EQ(save.requestLoadNewest(Save::SaveKind::Quick), Save::SaveResult::Ok);
     EXPECT_FALSE(regularFile(parseFail.path));
     EXPECT_TRUE(regularFile(corruptPath(parseFail.path)));
     EXPECT_FALSE(regularFile(badUtc.path));
@@ -149,14 +149,14 @@ TEST(SaveCorruption, BadDocumentIsRenamedAndReadableSiblingRemains)
 
 TEST(SaveCorruption, UnreadableSaveIsLeftAndNewestLoadFails)
 {
-    ASSERT_FALSE(Save::savesDirectory().empty());
+    ScratchSavesDir scratch("de6_corrupt_locked");
     HeldSave older;
     HeldSave locked;
-    ASSERT_EQ(writeSave(older, "quick_2099-11-01_00-00-05_a015.json", "{\"savedAtUtc\":\"2001-01-01T00:00:00Z\"}"), Save::SaveResult::Ok);
-    ASSERT_EQ(writeSave(locked, "quick_2099-11-01_00-00-04_a014.json", "{\"savedAtUtc\":\"2099-06-01T00:00:00Z\"}"), Save::SaveResult::Ok);
+    ASSERT_EQ(writeSave(older, "quick_2099-11-01_00-00-04_a014.json", "{\"savedAtUtc\":\"2001-01-01T00:00:00Z\"}"), Save::SaveResult::Ok);
+    ASSERT_EQ(writeSave(locked, "quick_2099-11-01_00-00-05_a015.json", "{\"savedAtUtc\":\"2099-06-01T00:00:00Z\"}"), Save::SaveResult::Ok);
     locked.handle = CreateFileW(locked.path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     ASSERT_NE(locked.handle, INVALID_HANDLE_VALUE);
-    ASSERT_TRUE(listedAs("quick_2099-11-01_00-00-04_a014.json"));
+    ASSERT_TRUE(listedAs("quick_2099-11-01_00-00-05_a015.json"));
 
     Save::SaveSystem save;
     EXPECT_EQ(save.requestLoadNewest(Save::SaveKind::Quick), Save::SaveResult::IoReadFailed);
@@ -164,4 +164,18 @@ TEST(SaveCorruption, UnreadableSaveIsLeftAndNewestLoadFails)
     EXPECT_FALSE(regularFile(corruptPath(locked.path)));
     EXPECT_TRUE(regularFile(older.path));
     EXPECT_FALSE(regularFile(corruptPath(older.path)));
+}
+
+TEST(SaveCorruption, NewestLoadOpensOnlyFilesNewerThanTheFirstGoodOne)
+{
+    ScratchSavesDir scratch("de6_newest_by_name");
+    HeldSave olderBad;
+    HeldSave newest;
+    ASSERT_EQ(writeSave(olderBad, "quick_2099-11-01_00-00-06_a016.json", "{"), Save::SaveResult::Ok);
+    ASSERT_EQ(writeSave(newest, "quick_2099-11-01_00-00-07_a017.json", "{\"savedAtUtc\":\"2001-01-01T00:00:00Z\"}"), Save::SaveResult::Ok);
+    Save::SaveSystem save;
+    EXPECT_EQ(save.requestLoadNewest(Save::SaveKind::Quick), Save::SaveResult::Ok);
+    // The older file was never opened, so it is not moved aside.
+    EXPECT_TRUE(regularFile(olderBad.path));
+    EXPECT_FALSE(regularFile(corruptPath(olderBad.path)));
 }
