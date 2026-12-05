@@ -129,7 +129,6 @@ set(DE_GAMEPLAY_FOLDERS
     Weapons
     Gameplay
     Combat
-    Game
 )
 # The game's shader root (Game/GameShaders.h), baked beside content/shaders by de_shaders.
 set(DE_GAME_SHADER_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/content/game/shaders")
@@ -173,7 +172,7 @@ file(GLOB DE_CONTENT_CODE_SOURCES CONFIGURE_DEPENDS
 list(APPEND DE_ENGINE_REST_SOURCES ${DE_CONTENT_CODE_SOURCES})
 
 # Runtime HLSL lives under content/shaders (not a Shaders/ source folder), the game's under
-# DE_GAME_SHADER_ROOT. Add them to DarkEngine and DarkGameplay so they appear in the VS solution;
+# DE_GAME_SHADER_ROOT. Add them to DarkEngine and SandboxGame so they appear in the VS solution;
 # do not compile them.
 file(GLOB_RECURSE DE_SHADER_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/content/shaders/*.hlsl"
@@ -184,7 +183,9 @@ file(GLOB_RECURSE DE_GAME_SHADER_SOURCES CONFIGURE_DEPENDS
     "${DE_GAME_SHADER_ROOT}/*.hlsl"
     "${DE_GAME_SHADER_ROOT}/*.hlsli"
 )
-list(APPEND DE_GAMEPLAY_SOURCES ${DE_GAME_SHADER_SOURCES})
+
+de_glob_folder(DE_SANDBOXGAME_SOURCES Game)
+list(APPEND DE_SANDBOXGAME_SOURCES ${DE_GAME_SHADER_SOURCES})
 
 de_glob_folder(DE_SANDBOX_SOURCES Sandbox)
 de_glob_folder(DE_SANDBOX2D_SOURCES Sandbox2D)
@@ -222,6 +223,7 @@ de_mark_ide_only(
     ${DE_NET_SOURCES}
     ${DE_GAMEPLAY_SOURCES}
     ${DE_ENGINE_REST_SOURCES}
+    ${DE_SANDBOXGAME_SOURCES}
     ${DE_SANDBOX_SOURCES}
     ${DE_SANDBOX2D_SOURCES}
     ${DE_EDITOR_SOURCES}
@@ -253,17 +255,18 @@ include(cmake/HostExe.cmake)
 #        |        `-- DarkRender  (Render/* + D3D12 stack; PUBLIC-links DarkAssets)
 #        |
 #        |-- DarkNet       (Network/*; PRIVATE ws2_32)
-#        `-- DarkGameplay  (Weapons/* + Gameplay/* + Combat/* + Game/*; PUBLIC Foundation)
+#        `-- DarkGameplay  (Weapons/* + Gameplay/* + Combat/*; PUBLIC Foundation)
 #
 #   DarkEngine umbrella PUBLIC-links all layers and compiles the rest
 #   (AI Animation Audio Character Debug Input Media Particles Scene Sky Sprite
 #    Terrain Water + Application/Window/MemoryTracker + content shaders).
+#   SandboxGame compiles Game/* and lists content/game/shaders. It PRIVATE-links
+#   DarkEngine. DarkEngine does not link SandboxGame.
 #
 #   Assets headers include Animation types; Animation/*.cpp stay in DarkEngine.
 #   Gameplay/HealthPack includes Character/Health; ProjectileWeapon includes
 #   Audio/Particles. Those .cpp stay in DarkEngine — unresolved symbols in
-#   DarkAssets / DarkGameplay resolve at final link. Game/* (the game's render code)
-#   calls DarkRender the same way.
+#   DarkAssets / DarkGameplay resolve at final link.
 #
 #   DarkEditorCore links DarkFoundation only and must not see imgui.
 #   DarkEditor links DarkEditorCore and imgui_editor. Only editor exes
@@ -374,6 +377,12 @@ target_link_libraries(DarkEngine
 # Box3D is added in the root CMakeLists after this file. Root appends
 # target_link_libraries(DarkEngine PRIVATE box3d::box3d).
 set_target_properties(DarkEngine PROPERTIES FOLDER "Engine")
+
+add_library(SandboxGame STATIC ${DE_SANDBOXGAME_SOURCES})
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_SANDBOXGAME_SOURCES})
+de_engine_target_common(SandboxGame)
+target_link_libraries(SandboxGame PRIVATE DarkEngine)
+set_target_properties(SandboxGame PROPERTIES FOLDER "Engine")
 
 add_library(DarkEditorCore STATIC ${DE_EDITORCORE_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_EDITORCORE_SOURCES})

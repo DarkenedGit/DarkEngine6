@@ -193,7 +193,7 @@ add_executable(Sandbox WIN32 ${DE_SANDBOX_SOURCES})
 
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_SANDBOX_SOURCES})
 
-target_link_libraries(Sandbox PRIVATE DarkEngine)
+target_link_libraries(Sandbox PRIVATE DarkEngine SandboxGame)
 
 if (COMMAND de_set_compiler_options)
     de_set_compiler_options(Sandbox)
@@ -376,7 +376,7 @@ add_executable(Editor WIN32 ${DE_EDITOR_SOURCES})
 
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_EDITOR_SOURCES})
 
-target_link_libraries(Editor PRIVATE DarkEditor DarkEngine imgui_editor RmlUi::Core RmlUi::Debugger comdlg32)
+target_link_libraries(Editor PRIVATE DarkEditor DarkEngine SandboxGame imgui_editor RmlUi::Core RmlUi::Debugger comdlg32)
 
 target_include_directories(Editor PRIVATE
     "${CMAKE_SOURCE_DIR}/third_party"

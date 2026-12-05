@@ -44,6 +44,7 @@ source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_UNITTEST_SOURCES})
 target_link_libraries(UnitTests
     PRIVATE
         DarkEngine
+        SandboxGame
         GTest::gtest_main
 )
 
