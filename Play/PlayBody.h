@@ -12,7 +12,8 @@ namespace Dark
         class PhysicsWorld;
     }
 
-    // Teleport the possessed body to the motor pose, then step. Does not sweep and does not restore a previous pose.
+    // Drives the possessed kinematic body to the motor pose over the fixed steps this frame runs,
+    // so it pushes dynamic props, then steps. Does not sweep and does not restore a previous pose.
     void stepPossessedBody(Physics::PhysicsWorld& physics, World& world, Entity player, float dt);
 
 } // namespace Dark

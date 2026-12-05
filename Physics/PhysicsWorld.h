@@ -109,6 +109,14 @@ namespace Dark::Physics
         // Kinematic bodies only. Sets the velocity that reaches `position` over `dt` so the
         // next step sweeps into dynamic bodies and pushes them. A teleport does not.
         bool          moveKinematicTo(PhysicsBodyId id, const Math::Vector3f& position, const Math::Quaternion& rotation, float dt);
+        // Moves a kinematic body for the fixed steps that `step(frameDt)` will run, so it pushes
+        // dynamic bodies. With no step due the body holds its pose, because a teleport between
+        // steps would skip the push. A jump faster than kKinematicTeleportSpeed teleports.
+        // Non-kinematic bodies teleport.
+        bool          driveKinematic(PhysicsBodyId id, const Math::Vector3f& position, const Math::Quaternion& rotation, float frameDt);
+        static constexpr float kKinematicTeleportSpeed = 50.0f;
+        // Simulated time `step(frameDt)` will run: whole fixed steps, capped at maxSteps.
+        float         pendingStepTime(float frameDt) const;
 
         // Capsule is relative to `origin`. `bottom` and `top` are local Y of the outer ends.
         // Returns the fraction of `translation` before a static or kinematic shape. Dynamic
@@ -169,7 +177,9 @@ namespace Dark::Physics
 
         // Edit mode keeps every bound body on its Transform. Play pushes static and kinematic
         // bodies, steps, then copies dynamic poses back so the mesh follows the solver.
-        void pushPoses(World& world, bool includeDynamic, Entity skip = {});
+        // A positive `frameDt` drives kinematic bodies with driveKinematic so they push
+        // dynamics; zero teleports them.
+        void pushPoses(World& world, bool includeDynamic, Entity skip = {}, float frameDt = 0.0f);
         void writeDynamicPoses(World& world) const;
 
         Math::Vector3f gravity() const;

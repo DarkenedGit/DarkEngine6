@@ -700,6 +700,37 @@ namespace Dark::Physics
         return true;
     }
 
+    float PhysicsWorld::pendingStepTime(float frameDt) const
+    {
+        if (!m_desc.enabled || !valid())
+            return 0.0f;
+        FixedStepAccumulator fixed{ m_accum };
+        return static_cast<float>(fixed.advance(frameDt, m_desc.timeStep, m_desc.maxSteps)) * m_desc.timeStep;
+    }
+
+    bool PhysicsWorld::driveKinematic(PhysicsBodyId id, const Math::Vector3f& position, const Math::Quaternion& rotation, float frameDt)
+    {
+        if (!bodyValid(id))
+            return false;
+        const b3BodyId body = loadBody(id);
+        if (b3Body_GetType(body) != b3_kinematicBody)
+            return setBodyPose(id, position, rotation);
+        const float simDt = pendingStepTime(frameDt);
+        if (simDt <= 0.0f)
+            return true;
+        const Math::Vector3f current = fromB3Pos(b3Body_GetPosition(body));
+        const Math::Vector3f delta   = position - current;
+        const float          limit   = kKinematicTeleportSpeed * simDt;
+        if (delta.x * delta.x + delta.y * delta.y + delta.z * delta.z > limit * limit)
+        {
+            if (!setBodyPose(id, position, rotation))
+                return false;
+            clearBodyVelocity(id);
+            return true;
+        }
+        return moveKinematicTo(id, position, rotation, simDt);
+    }
+
     namespace
     {
         struct MoverIgnore
@@ -938,7 +969,7 @@ namespace Dark::Physics
         return true;
     }
 
-    void PhysicsWorld::pushPoses(World& world, bool includeDynamic, Entity skip)
+    void PhysicsWorld::pushPoses(World& world, bool includeDynamic, Entity skip, float frameDt)
     {
         if (!valid())
             return;
@@ -955,6 +986,11 @@ namespace Dark::Physics
             const bool dynamic = body->mode == PhysicsBodyMode::Dynamic;
             if (dynamic && !includeDynamic)
                 continue;
+            if (frameDt > 0.0f && body->mode != PhysicsBodyMode::Static && !dynamic)
+            {
+                driveKinematic(bound.body, xf->position, xf->rotation, frameDt);
+                continue;
+            }
             if (!setBodyPose(bound.body, xf->position, xf->rotation))
                 continue;
             const b3BodyId id = loadBody(bound.body);
