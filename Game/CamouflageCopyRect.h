@@ -49,4 +49,9 @@ namespace Dark
     CamouflageCopyRect camouflageCopyRect(const CamouflageBodyBounds* bodies, uint32_t count, const Math::Matrix4f& viewProj, uint32_t viewportWidth, uint32_t viewportHeight,
                                           float distort = kCamouflageDistort);
 
+    // A skinned body whose pose may leave the inflated bind-pose AABB copies the whole target.
+    // Otherwise this is camouflageCopyRect. viewProj is this frame's camera projection.
+    CamouflageCopyRect camouflageBodyCopyRect(const CamouflageBodyBounds* bodies, uint32_t count, bool skinned, const Math::Matrix4f& viewProj, uint32_t viewportWidth, uint32_t viewportHeight,
+                                              float distort = kCamouflageDistort);
+
 } // namespace Dark

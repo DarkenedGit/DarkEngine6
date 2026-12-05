@@ -28,8 +28,15 @@ namespace Dark
 
     void CamouflageFeature::addPasses(FeatureBuilder& b, Renderer& renderer, const WorldDrawContext& draws)
     {
-        const Draw               draw = std::exchange(m_draw, Draw{});
-        const CamouflageCopyRect rect = std::exchange(m_copyRect, CamouflageCopyRect{ CamouflageCopyKind::Full });
+        const Draw draw = std::exchange(m_draw, Draw{});
+        const bool deferred = std::exchange(m_copyDeferred, false);
+        const CamouflageBodyBounds* const bodies = std::exchange(m_copyBodies, nullptr);
+        const uint32_t                    count  = std::exchange(m_copyBodyCount, 0u);
+        const Math::Matrix4f* const       viewProj = std::exchange(m_copyViewProj, nullptr);
+        const uint32_t                    width  = std::exchange(m_copyWidth, 0u);
+        const uint32_t                    height = std::exchange(m_copyHeight, 0u);
+        const bool                        skinned = std::exchange(m_copySkinned, false);
+        const CamouflageCopyRect          fixed = std::exchange(m_copyRect, CamouflageCopyRect{ CamouflageCopyKind::Full });
         if (!draw.fn || !m_pipeline.isValid())
             return;
         Renderer* const rr = &renderer;
@@ -39,8 +46,20 @@ namespace Dark
         HdrTransientCopy          copy;
         copy.name        = "DE.Camouflage.SceneCopy";
         copy.desc.format = static_cast<uint32_t>(m_pipeline.copyFormat());
-        const auto copyExec = [rect](Rg::PassContext& c, const HdrCopyTargets& d)
+        const auto copyExec = [deferred, bodies, count, viewProj, width, height, skinned, fixed](Rg::PassContext& c, const HdrCopyTargets& d)
         {
+            // viewProj is written by the G-buffer execute body; this runs after that pass.
+            CamouflageCopyRect rect = fixed;
+            if (deferred)
+            {
+                if (!viewProj && !skinned)
+                {
+                    rect      = CamouflageCopyRect{};
+                    rect.kind = CamouflageCopyKind::Full;
+                }
+                else
+                    rect = camouflageBodyCopyRect(bodies, count, skinned, viewProj ? *viewProj : Math::Matrix4f(), width, height);
+            }
             if (rect.kind == CamouflageCopyKind::Empty)
                 return;
             if (rect.kind == CamouflageCopyKind::Region)

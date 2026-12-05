@@ -116,4 +116,16 @@ namespace Dark
         return out;
     }
 
+    CamouflageCopyRect camouflageBodyCopyRect(const CamouflageBodyBounds* bodies, uint32_t count, bool skinned, const Math::Matrix4f& viewProj, uint32_t viewportWidth, uint32_t viewportHeight,
+                                              float distort)
+    {
+        if (skinned)
+        {
+            CamouflageCopyRect out{};
+            out.kind = CamouflageCopyKind::Full;
+            return out;
+        }
+        return camouflageCopyRect(bodies, count, viewProj, viewportWidth, viewportHeight, distort);
+    }
+
 } // namespace Dark

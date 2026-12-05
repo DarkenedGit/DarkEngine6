@@ -871,7 +871,8 @@ void SandboxFrame::render()
                                                                app().m_sceneWorld.cloudTime, fill);
         }
     };
-    CamouflageCopyRect camoRect{};
+    // Lives until after execute(): the copy pass reads these, and viewProj, when it records.
+    CamouflageBodyBounds camoBody{};
     if (app().m_vision.camouflage)
     {
         const Entity              body  = app().possessedBody();
@@ -880,12 +881,21 @@ void SandboxFrame::render()
         const Model*              model = (mc && xf) ? app().assets().find<Model>(mc->modelAssetID) : nullptr;
         if (xf && model)
         {
-            const CamouflageBodyBounds bodyBounds{ model->bounds(), makeWorldMatrix(*xf) };
-            camoRect = camouflageCopyRect(&bodyBounds, 1, viewProj, app().renderer().width(), app().renderer().height());
+            // A skinned pose may leave the inflated bind AABB, so that copy is the whole target.
+            // Otherwise the copy pass projects these bounds when it records, after the G-buffer
+            // has written this frame's camera into viewProj.
+            if (model->skinned())
+                m_camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Full });
+            else
+            {
+                camoBody = CamouflageBodyBounds{ model->bounds(), makeWorldMatrix(*xf) };
+                m_camouflage.setFrameCopyBodies(&camoBody, 1, &viewProj, app().renderer().width(), app().renderer().height());
+            }
         }
+        else
+            m_camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Empty });
     }
     m_camouflage.setFrameDraw(app().m_vision.camouflage ? CamouflageFeature::Draw::of(drawBody) : CamouflageFeature::Draw{});
-    m_camouflage.setFrameCopyRect(camoRect);
 
     const auto drawTranslucent = [&](Rg::PassContext& pass, const WorldDrawContext& worldDraws) {
         ID3D12GraphicsCommandList* const cmd = pass.cmd();

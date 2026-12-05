@@ -10,6 +10,7 @@
 using Dark::CamouflageBodyBounds;
 using Dark::CamouflageCopyKind;
 using Dark::CamouflageCopyRect;
+using Dark::camouflageBodyCopyRect;
 using Dark::camouflageCopyRect;
 using Dark::camouflageSamplePadPixels;
 using Dark::Math::AABox3f;
@@ -158,3 +159,35 @@ TEST(CamouflageCopyRect, InvalidBoundsOrAZeroViewportFallBackToAFullCopy)
     EXPECT_EQ(camouflageCopyRect(&ok, 1, Matrix4f(), 0, 1000).kind, CamouflageCopyKind::Full);
     EXPECT_EQ(camouflageCopyRect(&ok, 1, Matrix4f(), 1000, 0).kind, CamouflageCopyKind::Full);
 }
+
+TEST(CamouflageCopyRect, ADefaultViewProjIsNotTheCameraProjection)
+{
+    // Sandbox's viewProj is identity until the G-buffer execute writes the camera. Identity
+    // treats world XY as NDC, so a body outside the unit cube is Empty or the wrong region.
+    const CamouflageBodyBounds body = boxBody(Vector3f(-0.5f, -0.5f, 4.0f), Vector3f(0.5f, 0.5f, 5.0f));
+    Matrix4f                   viewProj;
+    const CamouflageCopyRect   tooEarly = rectOf(&body, 1, viewProj);
+    viewProj                              = viewProjLookingDownZ();
+    const CamouflageCopyRect atExecute    = rectOf(&body, 1, viewProj);
+    ASSERT_EQ(atExecute.kind, CamouflageCopyKind::Region);
+    EXPECT_TRUE(tooEarly.kind != atExecute.kind || tooEarly.x != atExecute.x || tooEarly.y != atExecute.y || tooEarly.width != atExecute.width || tooEarly.height != atExecute.height);
+}
+
+TEST(CamouflageCopyRect, ASkinnedBodyFallsBackToAFullCopy)
+{
+    // The bind AABB (inflated 1.25x on load) can still miss a pose. Until posed bounds are
+    // available, a skinned body copies the whole target. A rigid body with the same box does not.
+    const CamouflageBodyBounds body = boxBody(Vector3f(-0.5f, -0.5f, 4.0f), Vector3f(0.5f, 0.5f, 5.0f));
+    const Matrix4f             vp   = viewProjLookingDownZ();
+    const CamouflageCopyRect   bind = camouflageCopyRect(&body, 1, vp, 1000, 1000);
+    ASSERT_EQ(bind.kind, CamouflageCopyKind::Region);
+    const CamouflageCopyRect skinned = camouflageBodyCopyRect(&body, 1, true, vp, 1000, 1000);
+    EXPECT_EQ(skinned.kind, CamouflageCopyKind::Full);
+    const CamouflageCopyRect rigid = camouflageBodyCopyRect(&body, 1, false, vp, 1000, 1000);
+    EXPECT_EQ(rigid.kind, bind.kind);
+    EXPECT_EQ(rigid.x, bind.x);
+    EXPECT_EQ(rigid.y, bind.y);
+    EXPECT_EQ(rigid.width, bind.width);
+    EXPECT_EQ(rigid.height, bind.height);
+}
+
