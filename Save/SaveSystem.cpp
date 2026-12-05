@@ -942,7 +942,7 @@ namespace Dark::Save
                 DE_LOG_ERROR("Save: could not move {} aside ({})", utf8, ec.message());
                 return;
             }
-            DE_LOG_WARN("Save: moved {} aside (corrupt)", path.filename().string());
+            DE_LOG_WARN("Save: moved {} aside (corrupt)", fileNameUtf8(path));
             trimCorruptSaves(kMaxCorruptSaves);
             quarantineNotice = "1 save was moved aside";
         }
@@ -1298,7 +1298,7 @@ namespace Dark::Save
 
     SaveResult SaveSystem::saveNow(World& world, const std::filesystem::path& path, SaveKind kind, std::string_view displayName)
     {
-        const auto name = path.filename().string();
+        const auto name = fileNameUtf8(path);
         if (!validSaveFileName(name))
             return SaveResult::PathInvalid;
         SaveResult why = SaveResult::Ok;
@@ -1318,7 +1318,7 @@ namespace Dark::Save
     SaveResult SaveSystem::loadNow(World& world, const std::filesystem::path& path)
     {
         m->quarantineNotice.clear();
-        const auto name = path.filename().string();
+        const auto name = fileNameUtf8(path);
         if (!validSaveFileName(name))
             return SaveResult::PathInvalid;
         const SaveResult gate = m->allowLoad();

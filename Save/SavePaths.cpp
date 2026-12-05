@@ -60,7 +60,7 @@ namespace Dark::Save
                 std::error_code itemEc;
                 if (!it->is_regular_file(itemEc))
                     continue;
-                const auto name = it->path().filename().string();
+                const auto name = fileNameUtf8(it->path());
                 if (name.size() < 5 || name.rfind(".tmp") != name.size() - 4)
                     continue;
                 const auto stamp = it->last_write_time(itemEc);
@@ -80,7 +80,7 @@ namespace Dark::Save
             for (std::filesystem::directory_iterator it(dir, ec); !ec && it != std::filesystem::directory_iterator(); it.increment(ec))
             {
                 std::error_code itemEc;
-                if (it->is_regular_file(itemEc) && validSaveFileName(it->path().filename().string()))
+                if (it->is_regular_file(itemEc) && validSaveFileName(fileNameUtf8(it->path())))
                     return true;
             }
             return false;
@@ -167,7 +167,8 @@ namespace Dark::Save
 
         SYSTEMTIME st{};
         GetSystemTime(&st);
-        const unsigned suffix = static_cast<unsigned>(static_cast<uint64_t>(UUID{}) & 0xFFFFu);
+        const uint64_t secondKey = ((((static_cast<uint64_t>(st.wYear) * 12 + st.wMonth) * 31 + st.wDay) * 24 + st.wHour) * 60 + st.wMinute) * 60 + st.wSecond;
+        const unsigned suffix    = nextSaveNameSuffix(secondKey, static_cast<unsigned>(static_cast<uint64_t>(UUID{}) & 0xFFFFu));
         outName = std::format("{}_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}_{:04x}.json", prefix, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, suffix);
         if (!validSaveFileName(outName))
             return SaveResult::PathInvalid;
@@ -189,7 +190,7 @@ namespace Dark::Save
             std::error_code itemEc;
             if (!it->is_regular_file(itemEc))
                 continue;
-            const auto name = it->path().filename().string();
+            const auto name = fileNameUtf8(it->path());
             if (!validSaveFileName(name))
                 continue;
             const auto size = it->file_size(itemEc);

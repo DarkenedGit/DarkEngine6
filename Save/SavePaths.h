@@ -2,6 +2,7 @@
 
 #include "Save/SaveTypes.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -19,6 +20,11 @@ namespace Dark::Save
     // Empty restores the normal choice.
     void setSavesDirectoryOverride(const std::filesystem::path& dir);
     bool                  validSaveFileName(std::string_view name);
+    // The file name as UTF-8. path::string() throws on MSVC when a name is not representable in the active code page.
+    std::string           fileNameUtf8(const std::filesystem::path& path);
+    // Suffix for a save name made in the second `secondKey`. Names made in one second get rising suffixes, so a
+    // plain string compare of equal-length names orders them oldest to newest. Fits four lowercase hex digits.
+    unsigned              nextSaveNameSuffix(uint64_t secondKey, unsigned randomStart);
     SaveResult            makeSaveName(SaveKind kind, std::string& outName);
 
     struct SaveFileInfo

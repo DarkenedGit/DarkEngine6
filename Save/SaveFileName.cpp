@@ -1,5 +1,7 @@
 #include "Save/SavePaths.h"
 
+#include <mutex>
+
 namespace Dark::Save
 {
     namespace
@@ -53,6 +55,26 @@ namespace Dark::Save
                 return false;
         }
         return rest.substr(24) == ".json";
+    }
+
+    std::string fileNameUtf8(const std::filesystem::path& path)
+    {
+        const std::u8string u8 = path.filename().generic_u8string();
+        return std::string(u8.begin(), u8.end());
+    }
+
+    unsigned nextSaveNameSuffix(uint64_t secondKey, unsigned randomStart)
+    {
+        static std::mutex m;
+        static uint64_t   lastKey    = ~uint64_t{ 0 };
+        static unsigned   lastSuffix = 0;
+        const std::lock_guard<std::mutex> lock(m);
+        if (secondKey == lastKey && lastSuffix < 0xFFFFu)
+            ++lastSuffix;
+        else
+            lastSuffix = randomStart & 0x7FFFu;
+        lastKey = secondKey;
+        return lastSuffix;
     }
 
 }
