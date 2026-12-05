@@ -20,3 +20,26 @@ TEST(Inventory, CountItemSumsBagAndEquipped)
     EXPECT_EQ(countItem(inv, "medkit"), 4);
     EXPECT_EQ(countItem(inv, "missing"), 0);
 }
+
+TEST(Inventory, UnequipIntoNearlyFullBagKeepsTheRest)
+{
+    ItemDef ammo;
+    ammo.id       = "arrows";
+    ammo.maxStack = 5;
+    ItemDef filler;
+    filler.id       = "rock";
+    filler.maxStack = 1;
+
+    InventoryComponent inv;
+    for (int i = 0; i < InventoryComponent::kBagSize; ++i)
+        inv.bag[i] = { &filler, 1 };
+    inv.bag[0] = { &ammo, 3 }; // room for 2 more
+    ItemStack& worn = inv.equipped[static_cast<int>(EquipSlot::Light)];
+    worn            = { &ammo, 4 };
+
+    EXPECT_TRUE(unequipItem(inv, EquipSlot::Light));
+    EXPECT_EQ(inv.bag[0].count, 5);
+    EXPECT_EQ(worn.def, &ammo);
+    EXPECT_EQ(worn.count, 2);
+    EXPECT_EQ(countItem(inv, "arrows"), 7);
+}
