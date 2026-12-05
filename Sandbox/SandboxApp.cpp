@@ -1768,7 +1768,11 @@ void SandboxApp::onInit()
             return;
         }
         if (!m_frame.features.create(renderer(), m_frame.scene(), m_frame.composer(), "SandboxApp"))
+        {
             m_frame.features.release(m_frame.scene(), m_frame.composer());
+            requestQuit();
+            return;
+        }
         if (!m_frame.water().create(renderer(), "SandboxApp", true))
         {
             requestQuit();
