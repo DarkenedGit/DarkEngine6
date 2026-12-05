@@ -134,6 +134,7 @@ namespace Dark::Audio
         if (m_thread.joinable())
             return true;
         m_quit.store(false);
+        m_exited.store(false);
         m_thread = std::thread([this] { run(); });
         return true;
 #else
@@ -160,6 +161,9 @@ namespace Dark::Audio
         if (!m_thread.joinable() || text.empty())
             return 0;
         std::lock_guard<std::mutex> lock(m_mutex);
+        // A worker that found no voice has exited; a queued job would never be answered.
+        if (m_exited.load())
+            return 0;
         const uint64_t id = m_nextId++;
         m_jobs.push_back(Job{ id, std::move(text), voice, rate, pitch });
         m_wake.notify_one();
@@ -199,6 +203,11 @@ namespace Dark::Audio
         if (FAILED(CoCreateInstance(CLSID_SpVoice, nullptr, CLSCTX_ALL, IID_ISpVoice, reinterpret_cast<void**>(&voice))))
         {
             DE_LOG_WARN(LogCategory::Audio, "Speech: no SAPI voice available, guards will only show subtitles");
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_exited.store(true);
+                m_jobs.clear();
+            }
             if (SUCCEEDED(com))
                 CoUninitialize();
             return;
