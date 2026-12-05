@@ -60,6 +60,11 @@ namespace Dark::Physics
         static void applyCatalogMaterial(const PhysicsSurfaceCatalog* catalog, uint32_t surfaceId,
                                          float& density, float& friction, float& restitution);
 
+        // Same limits createBody uses. Call after applyCatalogMaterial, before writing shapeDef.
+        // A catalog density of 0 (water, hurt) becomes kMinDensity on a dynamic solid; sensors
+        // still store 0 on the shape because fillShapeDef forces that separately.
+        static void clampMaterial(float& density, float& friction, float& restitution);
+
     private:
         std::vector<PhysicsSurface> m_surfaces;
     };

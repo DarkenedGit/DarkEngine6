@@ -1,5 +1,6 @@
 #include "Physics/PhysicsSurface.h"
 #include "Physics/PhysicsComponent.h"
+#include "Physics/PhysicsLimits.h"
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
 
@@ -407,5 +408,12 @@ namespace Dark::Physics
             friction = surface->friction;
         if (restitution == PhysicsComponent::kDefaultRestitution)
             restitution = surface->restitution;
+    }
+
+    void PhysicsSurfaceCatalog::clampMaterial(float& density, float& friction, float& restitution)
+    {
+        density     = clampLimit(density, kMinDensity, kMaxDensity);
+        friction    = clampLimit(friction, 0.0f, kMaxFriction);
+        restitution = clampLimit(restitution, 0.0f, 1.0f);
     }
 } // namespace Dark::Physics

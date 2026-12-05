@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "Physics/PhysicsComponent.h"
+#include "Physics/PhysicsLimits.h"
 #include "Physics/PhysicsSurface.h"
 
 using namespace Dark::Math;
@@ -191,4 +192,55 @@ TEST(PhysicsSurface, ApplyCatalogMaterialUsesCatalogUnlessBodyOverrides)
     EXPECT_NEAR(density, PhysicsComponent::kDefaultDensity, 1.0e-5f);
     PhysicsSurfaceCatalog::applyCatalogMaterial(nullptr, metal, density, friction, restitution);
     EXPECT_NEAR(density, PhysicsComponent::kDefaultDensity, 1.0e-5f);
+}
+
+TEST(PhysicsSurface, ClampMaterialAfterCatalog)
+{
+    PhysicsSurfaceCatalog catalog;
+    ASSERT_TRUE(catalog.parse(kCatalogJson));
+
+    // Water/hurt catalog density is 0, below kMinDensity. After clamp, a dynamic
+    // solid gets the floor; sensors still store 0 on the shape in fillShapeDef.
+    const uint32_t water = catalog.idOf("water");
+    const uint32_t hurt  = catalog.idOf("hurt");
+    ASSERT_NE(water, 0u);
+    ASSERT_NE(hurt, 0u);
+
+    float density     = PhysicsComponent::kDefaultDensity;
+    float friction    = PhysicsComponent::kDefaultFriction;
+    float restitution = PhysicsComponent::kDefaultRestitution;
+    PhysicsSurfaceCatalog::applyCatalogMaterial(&catalog, water, density, friction, restitution);
+    EXPECT_NEAR(density, 0.0f, 1.0e-6f);
+    PhysicsSurfaceCatalog::clampMaterial(density, friction, restitution);
+    EXPECT_NEAR(density, kMinDensity, 1.0e-6f);
+    EXPECT_NEAR(friction, 0.0f, 1.0e-6f);
+    EXPECT_NEAR(restitution, 0.0f, 1.0e-6f);
+
+    density     = PhysicsComponent::kDefaultDensity;
+    friction    = PhysicsComponent::kDefaultFriction;
+    restitution = PhysicsComponent::kDefaultRestitution;
+    PhysicsSurfaceCatalog::applyCatalogMaterial(&catalog, hurt, density, friction, restitution);
+    PhysicsSurfaceCatalog::clampMaterial(density, friction, restitution);
+    EXPECT_NEAR(density, kMinDensity, 1.0e-6f);
+
+    // Metal is already in range; clamp must not change it.
+    const uint32_t metal = catalog.idOf("metal");
+    ASSERT_NE(metal, 0u);
+    density     = PhysicsComponent::kDefaultDensity;
+    friction    = PhysicsComponent::kDefaultFriction;
+    restitution = PhysicsComponent::kDefaultRestitution;
+    PhysicsSurfaceCatalog::applyCatalogMaterial(&catalog, metal, density, friction, restitution);
+    PhysicsSurfaceCatalog::clampMaterial(density, friction, restitution);
+    EXPECT_NEAR(density, 3.0f, 1.0e-5f);
+    EXPECT_NEAR(friction, 0.4f, 1.0e-5f);
+    EXPECT_NEAR(restitution, 0.2f, 1.0e-5f);
+
+    // Out-of-range body values (no catalog override) are also clamped.
+    density     = 0.0f;
+    friction    = kMaxFriction + 1.0f;
+    restitution = 2.0f;
+    PhysicsSurfaceCatalog::clampMaterial(density, friction, restitution);
+    EXPECT_NEAR(density, kMinDensity, 1.0e-6f);
+    EXPECT_NEAR(friction, kMaxFriction, 1.0e-6f);
+    EXPECT_NEAR(restitution, 1.0f, 1.0e-6f);
 }

@@ -447,8 +447,7 @@ namespace Dark::Physics
             CollisionPart part;
             part.geom   = CollisionGeom::Capsule;
             part.radius = kPawnCapsuleRadius;
-            // The solid covers [y0, y1]. Endpoints sit a radius in from each end so the capsule
-            // no longer hangs 0.45 m below the origin when the model stands on y = 0.
+            // Endpoints sit a radius in from each end so the capsule solid covers [y0, y1].
             float y0 = 0.0f;
             float y1 = kPawnDefaultHeight;
             float cx = 0.0f;

@@ -1,7 +1,6 @@
 #include "Physics/PhysicsWorld.h"
 #include "Physics/CollisionShape.h"
 #include "Physics/PhysicsLimits.h"
-#include "Physics/PhysicsComponent.h"
 #include "Physics/PhysicsMath.h"
 #include "Core/FixedStep.h"
 #include "Core/Log.h"
@@ -176,6 +175,7 @@ namespace Dark::Physics
             float friction    = desc.friction;
             float restitution = desc.restitution;
             PhysicsSurfaceCatalog::applyCatalogMaterial(catalog, surfaceId, density, friction, restitution);
+            PhysicsSurfaceCatalog::clampMaterial(density, friction, restitution);
             shapeDef.isSensor = sensor;
             shapeDef.density  = (dynamic && !sensor) ? density : 0.0f;
             shapeDef.baseMaterial.friction       = friction;
