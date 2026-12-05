@@ -2,6 +2,7 @@
 
 #include "ECS/Entity.h"
 #include "Network/NetTypes.h"
+#include "Network/Protocol.h"
 #include "Network/Reliability.h"
 #include "Network/Replication.h"
 #include "Network/Transport.h"
@@ -33,6 +34,8 @@ namespace Dark
         void setSpawnCallback(NetSpawnFn fn, void* user);
         void setDespawnCallback(NetDespawnFn fn, void* user);
         void setPeerCallback(NetPeerFn fn, void* user);
+        // Either may be null. The host needs `read`; a client needs `apply`.
+        void setPhysicsCallbacks(NetPhysicsReadFn read, NetPhysicsApplyFn apply, void* user);
         void setSceneMode(uint8_t mode);
         void setWantsPawn(bool wants);
         void setPlayerName(const char* name);
@@ -177,6 +180,10 @@ namespace Dark
         bool buildSnapshot(World& world, uint8_t* buf, uint32_t cap, uint32_t& outSize);
         bool sendSnapshot(Peer& peer, const uint8_t* snapshot, uint32_t size);
         bool sendPawnState(Peer& peer, World& world);
+        void collectPhysicsStates(World& world);
+        void sendPhysicsStates(Peer& peer);
+        void applyPhysicsState(World& world, const uint8_t* payload, uint32_t size);
+        bool physicsDriven(NetId id) const;
 
         void bindWorld(World& world);
         void assignIdleNetIds(World& world);
@@ -245,6 +252,9 @@ namespace Dark
         NetDespawnFn m_despawnFn  = nullptr;
         void*        m_despawnUser = nullptr;
         NetPeerFn    m_peerFn     = nullptr;
+        NetPhysicsReadFn  m_physReadFn  = nullptr;
+        NetPhysicsApplyFn m_physApplyFn = nullptr;
+        void*             m_physUser    = nullptr;
         void*        m_peerUser   = nullptr;
 
         uint32_t m_sessionToken = 0; // Client only; the host keeps one token per Peer channel.
@@ -266,6 +276,16 @@ namespace Dark
         std::unordered_map<EntityID, NetId>  m_entityToNet;
         std::unordered_map<NetId, InterpTrack>   m_interp;
         std::unordered_map<NetId, PawnAccepted> m_pawnLast;
+        // Host: props that were awake at the last net tick (so the next sleep sends a rest pose).
+        std::unordered_map<NetId, bool>      m_physAwake;
+        std::vector<PhysicsStateEntry>       m_physOut; // awake entries for the current net tick
+        // Client: newest accepted host tick per prop, and whether the app drives it.
+        struct PhysicsApplied
+        {
+            uint32_t tick   = 0;
+            bool     driven = false;
+        };
+        std::unordered_map<NetId, PhysicsApplied> m_physIn;
         std::vector<EntityID>               m_idScratch;
         uint32_t                             m_latestRecvTick = 0;
         bool                                 m_hasRecvTick    = false;

@@ -665,6 +665,11 @@ namespace Dark::Physics
         b3Body_SetAngularVelocity(body, b3Vec3{0.0f, 0.0f, 0.0f});
     }
 
+    bool PhysicsWorld::bodyAwake(PhysicsBodyId id) const
+    {
+        return bodyValid(id) && b3Body_IsAwake(loadBody(id));
+    }
+
     bool PhysicsWorld::getBodyVelocity(PhysicsBodyId id, Math::Vector3f& linear, Math::Vector3f& angular) const
     {
         if (!bodyValid(id))

@@ -1388,6 +1388,7 @@ bool SandboxApp::advanceSpawnBatch()
             network().setPlayerName("Sandbox");
             network().setSpawnCallback(&SandboxApp::onNetSpawn, this);
             network().setDespawnCallback(&SandboxApp::onNetDespawn, this);
+            network().setPhysicsCallbacks(&SandboxApp::onNetPhysicsRead, &SandboxApp::onNetPhysicsApply, this);
             network().setPeerCallback(&SandboxApp::onNetPeer, this);
             if (!network().registerEntity(world(), m_demo.cube(), NetPrefab::Cube))
             {

@@ -2,6 +2,8 @@
 
 #include "ECS/Components.h"
 #include "ECS/Entity.h"
+#include "Math/Quaternion.h"
+#include "Math/Vector3f.h"
 #include "Network/NetTypes.h"
 
 namespace Dark
@@ -38,5 +40,31 @@ namespace Dark
     // (resolveNetSpawnArchetype in Network/ArchetypeNet.h) before trusting it.
     using NetSpawnFn   = bool (*)(World& world, Entity e, NetPrefab prefab, uint16_t archetypeIndex, const TransformComponent& xf, uint32_t colorRgba8, void* user);
     using NetDespawnFn = void (*)(World& world, Entity e, NetId id, void* user);
+
+    // Physics props (host-simulated). The network layer knows nothing about the physics engine:
+    // the app samples bodies and drives replicas through these callbacks.
+    struct NetPhysicsSample
+    {
+        Math::Vector3f   position{ 0.0f, 0.0f, 0.0f };
+        Math::Quaternion rotation{};
+        Math::Vector3f   linearVelocity{ 0.0f, 0.0f, 0.0f };
+        bool             awake = false;
+    };
+
+    struct NetPhysicsState
+    {
+        Math::Vector3f   position{ 0.0f, 0.0f, 0.0f };
+        Math::Quaternion rotation{};
+        Math::Vector3f   linearVelocity{ 0.0f, 0.0f, 0.0f };
+        bool             rest = false; // final pose of a prop that fell asleep on the host
+        uint32_t         tick = 0;     // host tick the sample was taken on
+    };
+
+    // Host: fill `out` and return true for an entity that the host physics simulates and replicates.
+    // False means the entity is not a physics prop, and only the snapshot carries its pose.
+    using NetPhysicsReadFn = bool (*)(World& world, Entity e, NetPhysicsSample& out, void* user);
+    // Client: drive the replica toward `state`. Return true when the app drives this entity
+    // (the network layer then stops writing snapshot poses to it); false leaves the snapshot path.
+    using NetPhysicsApplyFn = bool (*)(World& world, Entity e, NetId id, const NetPhysicsState& state, void* user);
 
 } // namespace Dark

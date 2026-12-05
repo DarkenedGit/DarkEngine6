@@ -25,12 +25,18 @@
 #include "Play/DialogueController.h"
 #include "Play/ImpactFx.h"
 #include "Play/PlaySession.h"
+#include "Play/ReplicatedProps.h"
 #include "Play/Spawner.h"
 #include "Save/SaveSystem.h"
 
 namespace Dark::Combat
 {
     struct DamageEvent;
+}
+
+namespace Dark
+{
+    struct Archetype;
 }
 
 class SandboxApp : public Dark::Application
@@ -189,8 +195,12 @@ private:
     static bool onNetSpawn(Dark::World& world, Dark::Entity e, Dark::NetPrefab prefab, uint16_t archetypeIndex, const Dark::TransformComponent& xf, uint32_t colorRgba8, void* user);
     static void onNetDespawn(Dark::World& world, Dark::Entity e, Dark::NetId id, void* user);
     static void onNetPeer(const Dark::NetPeerInfo& info, Dark::NetPeerEvent event, void* user);
+    static bool onNetPhysicsRead(Dark::World& world, Dark::Entity e, Dark::NetPhysicsSample& out, void* user);
+    static bool onNetPhysicsApply(Dark::World& world, Dark::Entity e, Dark::NetId id, const Dark::NetPhysicsState& state, void* user);
+    void        bindReplicaPropBody(Dark::Entity e, const Dark::Archetype& archetype);
 
     SandboxDemo  m_demo;
+    Dark::ReplicatedPropDriver m_propDriver;
     SandboxFrame m_frame;
     Dark::PlaySession                   m_play;
     bool                            m_sceneStarted = false;

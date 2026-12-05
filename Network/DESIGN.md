@@ -95,7 +95,7 @@ The engine already has a world, transforms, an editor that mutates a scene, and 
 - TCP as the gameplay path, and **dual TCP+UDP** in the same process (extra bind/firewall/test surface). TCP remains a future editor command-channel idea only.
 - Third-party net stacks (ENet, GameNetworkingSockets, Steam) as a v1 dependency.
 - Full-world replication: terrain streaming, water, sky, particles, audio, materials, `AssetID`s.
-- Physics authority, client-side prediction, lag compensation, rewind, hit registration.
+- Client-side physics prediction, lag compensation, rewind, hit registration. Physics props are host-authoritative: the host sends `PhysicsState` (opcode 12; pose and velocity of awake dynamic props whose archetype is `replicate`, and a reliable rest pose when one falls asleep). Clients move a kinematic body toward it (`Play/ReplicatedProps.h`) and ignore snapshot poses for that prop. Remote players are not bodies on the host, so they cannot push props there.
 - Interest management / relevancy (v1 sends **all** tagged entities to **all** peers, **up to the 32 cap**).
 - IPv6, dual-stack, **multicast** (v1 discovery is **UDP broadcast**, not IGMP multicast).
 - RPC framework, networked animation, inventory, chat UI.
