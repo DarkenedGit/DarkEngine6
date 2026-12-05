@@ -26,7 +26,7 @@ TEST(GpuMaterial, Pack_NullAlbedo_Fails)
     Texture2D   emissive;
     Texture2D   uv;
     GpuMaterial mat;
-    EXPECT_FALSE(mat.pack(nullptr, albedo, normal, orm, emissive, uv));
+    EXPECT_FALSE(mat.pack(nullptr, albedo, normal, orm, emissive, uv, nullptr));
     EXPECT_FALSE(mat.isValid());
 }
 

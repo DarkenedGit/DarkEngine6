@@ -85,7 +85,9 @@ namespace Dark
         // Layers 0–11 + dummy splat from this template. Slot 13 is empty (copyShadow).
         bool fillPackedCpuHandles(D3D12_CPU_DESCRIPTOR_HANDLE out[kSrvCount]) const;
         // Pack a resident-tile 14-slot table from this template, then copySplat into slot 12.
-        bool packTileHeap(ID3D12Device* device, PackedSrvHeap& out, D3D12_CPU_DESCRIPTOR_HANDLE splatCpu) const;
+        // A live out.heap is retired through renderer (see retirePackedHeap). Null renderer: no
+        // device, so only the splat source is recorded.
+        bool packTileHeap(Renderer* renderer, PackedSrvHeap& out, D3D12_CPU_DESCRIPTOR_HANDLE splatCpu) const;
 
         // Albedo slots 0,3,6,9 from cpuHandleRaw vs cpuHandle. Data maps stay UNORM.
         // Stores the flag; packSrvHeap re-applies it after a rebuild (like GpuMaterial pack).

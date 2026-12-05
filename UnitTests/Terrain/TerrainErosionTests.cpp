@@ -102,6 +102,22 @@ TEST(TerrainErosion, CreateUavR32Float_WithDevice)
     EXPECT_EQ(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, 0u);
 }
 
+TEST(TerrainErosion, CreateUav_IntoLiveTexture_FailsAndKeepsIt)
+{
+    ComPtr<ID3D12Device> device = TryCreateDevice();
+    if (!device)
+        GTEST_SKIP() << "no D3D12 device (WARP or hardware)";
+
+    // No renderer to defer the old resource to: replacing it in place could free it under the GPU.
+    Texture2D tex;
+    ASSERT_TRUE(tex.createUavR32Float(device.Get(), 16, 16));
+    ID3D12Resource* const before = tex.resource();
+    EXPECT_FALSE(tex.createUavR32Float(device.Get(), 8, 8));
+    EXPECT_EQ(tex.resource(), before);
+    EXPECT_EQ(tex.width(), 16u);
+    EXPECT_TRUE(tex.valid());
+}
+
 TEST(TerrainErosion, CreateUavRgba32Float_WithDevice)
 {
     ComPtr<ID3D12Device> device = TryCreateDevice();
