@@ -7,7 +7,6 @@
 #include "Physics/PhysicsWorld.h"
 #include "Terrain/TerrainGrid.h"
 
-#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -19,21 +18,6 @@ namespace Dark::Physics
     {
         constexpr float kRadiusSq  = kFoliageBodyRadiusM * kFoliageBodyRadiusM;
         constexpr float kRebuildSq = kFoliageBodyRebuildM * kFoliageBodyRebuildM;
-
-        struct FoliageCand
-        {
-            float    distSq = 0.0f;
-            uint32_t index  = 0;
-        };
-
-        bool nearerCand(const FoliageCand& a, const FoliageCand& b)
-        {
-            if (a.distSq < b.distSq)
-                return true;
-            if (b.distSq < a.distSq)
-                return false;
-            return a.index < b.index;
-        }
 
         uint64_t mixStamp(uint64_t hash, uint64_t value)
         {
@@ -247,69 +231,30 @@ namespace Dark::Physics
         }
     } // namespace
 
-    uint32_t selectFoliageBodies(
-        const Terrain::FoliageRecord* records,
-        uint32_t count,
-        float playerX,
-        float playerZ,
-        uint32_t* outIndices,
-        uint32_t outCapacity,
-        uint32_t* qualified)
+    void rebuildBodiesList(FoliageCollisionSet& set)
     {
-        if (qualified)
-            *qualified = 0;
-        if (!records || count == 0)
-            return 0;
+        set.bodies.clear();
+        set.bodies.reserve(set.live.size());
+        for (const auto& entry : set.live)
+            set.bodies.push_back(entry.second);
+    }
 
-        std::vector<FoliageCand> cands;
-        cands.reserve(static_cast<size_t>(count) < 4096u ? count : 4096u);
-        for (uint32_t i = 0; i < count; ++i)
+    void clearLiveBodies(PhysicsWorld& world, FoliageCollisionSet& set)
+    {
+        if (world.valid())
         {
-            const Terrain::FoliageRecord& rec = records[i];
-            const uint8_t kind                = rec.kind;
-            if (kind != static_cast<uint8_t>(Terrain::FoliageKind::Tree) && kind != static_cast<uint8_t>(Terrain::FoliageKind::Rock))
-                continue;
-            const float dx = rec.x - playerX;
-            const float dz = rec.z - playerZ;
-            const float distSq = dx * dx + dz * dz;
-            if (!(distSq <= kRadiusSq))
-                continue;
-            FoliageCand cand;
-            cand.distSq = distSq;
-            cand.index  = i;
-            cands.push_back(cand);
+            for (const auto& entry : set.live)
+                world.destroyBody(entry.second);
         }
-
-        if (qualified)
-            *qualified = static_cast<uint32_t>(cands.size());
-
-        const uint32_t limit = outCapacity < kMaxLiveFoliageBodies ? outCapacity : kMaxLiveFoliageBodies;
-        uint32_t kept        = static_cast<uint32_t>(cands.size());
-        if (kept > limit)
-        {
-            std::nth_element(cands.begin(), cands.begin() + static_cast<std::ptrdiff_t>(limit), cands.end(), nearerCand);
-            kept = limit;
-        }
-        if (kept > 1)
-            std::sort(cands.begin(), cands.begin() + static_cast<std::ptrdiff_t>(kept), nearerCand);
-
-        if (outIndices)
-        {
-            for (uint32_t i = 0; i < kept; ++i)
-                outIndices[i] = cands[static_cast<size_t>(i)].index;
-        }
-        return kept;
+        set.live.clear();
+        set.bodies.clear();
+        set.built          = false;
+        set.rebuildPending = false;
     }
 
     void destroyFoliageCollision(PhysicsWorld& world, FoliageCollisionSet& set)
     {
-        if (world.valid())
-        {
-            for (PhysicsBodyId id : set.bodies)
-                world.destroyBody(id);
-        }
-        set.bodies.clear();
-        set.built = false;
+        clearLiveBodies(world, set);
     }
 
     void syncFoliageCollision(
@@ -322,8 +267,7 @@ namespace Dark::Physics
     {
         if (!world.valid())
         {
-            set.bodies.clear();
-            set.built = false;
+            clearLiveBodies(world, set);
             if (!set.invalidLogged)
             {
                 DE_LOG_WARN(LogCategory::Collision, "Foliage collision: physics world is not valid");
@@ -333,7 +277,7 @@ namespace Dark::Physics
         }
 
         const uint64_t stamp = editorFoliage ? editorStamp(grid, *editorFoliage) : sandboxStamp(grid);
-        if (set.built && set.sourceStamp == stamp)
+        if (!set.rebuildPending && set.built && set.sourceStamp == stamp)
         {
             const float dx = playerX - set.anchorX;
             const float dz = playerZ - set.anchorZ;
@@ -346,10 +290,6 @@ namespace Dark::Physics
             gatherEditor(grid, *editorFoliage, playerX, playerZ, gathered);
         else
             gatherSandbox(grid, playerX, playerZ, gathered);
-
-        for (PhysicsBodyId id : set.bodies)
-            world.destroyBody(id);
-        set.bodies.clear();
 
         uint32_t qualified = 0;
         std::vector<uint32_t> indices(static_cast<size_t>(kMaxLiveFoliageBodies));
@@ -367,21 +307,81 @@ namespace Dark::Physics
             DE_LOG_WARN(LogCategory::Collision, "Foliage collision: {} qualifying trees and rocks, keeping {}", qualified, kept);
         }
 
-        set.bodies.reserve(kept);
+        std::vector<uint64_t> desiredKeys;
+        std::unordered_map<uint64_t, const Terrain::FoliageRecord*> desiredRecs;
+        desiredKeys.reserve(kept);
+        desiredRecs.reserve(kept);
         for (uint32_t i = 0; i < kept; ++i)
         {
-            PhysicsBoxDesc box;
-            if (!fillFoliageBox(gathered[indices[static_cast<size_t>(i)]], box))
-                continue;
-            const PhysicsBodyId id = world.createBox(box);
-            if (id != kNullPhysicsBody)
-                set.bodies.push_back(id);
+            const Terrain::FoliageRecord& rec = gathered[indices[static_cast<size_t>(i)]];
+            const uint64_t key = foliageRecordKey(rec);
+            if (desiredRecs.emplace(key, &rec).second)
+                desiredKeys.push_back(key);
         }
 
-        set.anchorX     = playerX;
-        set.anchorZ     = playerZ;
-        set.sourceStamp = stamp;
-        set.built       = true;
+        std::vector<uint64_t> liveKeys;
+        liveKeys.reserve(set.live.size());
+        for (const auto& entry : set.live)
+            liveKeys.push_back(entry.first);
+
+        std::vector<uint64_t> toRemove;
+        std::vector<uint64_t> toAdd;
+        diffFoliageBodyKeys(
+            liveKeys.empty() ? nullptr : liveKeys.data(),
+            static_cast<uint32_t>(liveKeys.size()),
+            desiredKeys.empty() ? nullptr : desiredKeys.data(),
+            static_cast<uint32_t>(desiredKeys.size()),
+            toRemove,
+            toAdd);
+
+        uint32_t ops = 0;
+        bool removeBudgetHit = false;
+        for (uint64_t key : toRemove)
+        {
+            if (ops >= kFoliageBodyOpsPerFrame)
+            {
+                removeBudgetHit = true;
+                break;
+            }
+            const auto it = set.live.find(key);
+            if (it == set.live.end())
+                continue;
+            world.destroyBody(it->second);
+            set.live.erase(it);
+            ++ops;
+        }
+        bool addBudgetHit = false;
+        for (uint64_t key : toAdd)
+        {
+            if (ops >= kFoliageBodyOpsPerFrame)
+            {
+                addBudgetHit = true;
+                break;
+            }
+            const auto recIt = desiredRecs.find(key);
+            if (recIt == desiredRecs.end())
+                continue;
+            PhysicsBoxDesc box;
+            const bool fillOk = fillFoliageBox(*recIt->second, box);
+            PhysicsBodyId id = kNullPhysicsBody;
+            if (fillOk)
+                id = world.createBox(box);
+            bool emplaced = false;
+            if (id != kNullPhysicsBody)
+                emplaced = set.live.emplace(key, id).second;
+            const FoliageAddDecision decision = foliageAddDecision(fillOk, id != kNullPhysicsBody, emplaced);
+            if (decision == FoliageAddDecision::Duplicate)
+                world.destroyBody(id);
+            if (foliageAddConsumesOp(decision))
+                ++ops;
+        }
+
+        rebuildBodiesList(set);
+        set.anchorX        = playerX;
+        set.anchorZ        = playerZ;
+        set.sourceStamp    = stamp;
+        set.built          = true;
+        set.rebuildPending = foliageBudgetPending(removeBudgetHit, addBudgetHit);
     }
 
 } // namespace Dark::Physics

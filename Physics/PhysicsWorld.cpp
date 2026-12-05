@@ -361,9 +361,12 @@ namespace Dark::Physics
         : m_id(other.m_id)
         , m_desc(other.m_desc)
         , m_accum(other.m_accum)
+        , m_droppedStepWarned(other.m_droppedStepWarned)
         , m_surfaces(other.m_surfaces == &other.m_ownedSurfaces ? nullptr : other.m_surfaces)
         , m_ownedSurfaces(std::move(other.m_ownedSurfaces))
         , m_bound(std::move(other.m_bound))
+        , m_boundByEntity(std::move(other.m_boundByEntity))
+        , m_boundByBody(std::move(other.m_boundByBody))
         , m_heightFields(std::move(other.m_heightFields))
         , m_meshes(std::move(other.m_meshes))
     {
@@ -375,26 +378,32 @@ namespace Dark::Physics
         if (this == &other)
             return *this;
         destroy();
-        m_id            = other.m_id;
-        m_desc          = other.m_desc;
-        m_accum         = other.m_accum;
-        m_surfaces      = other.m_surfaces == &other.m_ownedSurfaces ? nullptr : other.m_surfaces;
-        m_ownedSurfaces = std::move(other.m_ownedSurfaces);
-        m_bound         = std::move(other.m_bound);
-        m_heightFields  = std::move(other.m_heightFields);
-        m_meshes        = std::move(other.m_meshes);
+        m_id                 = other.m_id;
+        m_desc               = other.m_desc;
+        m_accum              = other.m_accum;
+        m_droppedStepWarned  = other.m_droppedStepWarned;
+        m_surfaces           = other.m_surfaces == &other.m_ownedSurfaces ? nullptr : other.m_surfaces;
+        m_ownedSurfaces      = std::move(other.m_ownedSurfaces);
+        m_bound              = std::move(other.m_bound);
+        m_boundByEntity      = std::move(other.m_boundByEntity);
+        m_boundByBody        = std::move(other.m_boundByBody);
+        m_heightFields       = std::move(other.m_heightFields);
+        m_meshes             = std::move(other.m_meshes);
         other.resetState();
         return *this;
     }
 
     void PhysicsWorld::resetState()
     {
-        m_id    = kNullPhysicsWorld;
-        m_desc  = {};
-        m_accum = 0.0f;
-        m_surfaces = nullptr;
+        m_id                  = kNullPhysicsWorld;
+        m_desc                = {};
+        m_accum               = 0.0f;
+        m_droppedStepWarned   = false;
+        m_surfaces            = nullptr;
         m_ownedSurfaces.clear();
         m_bound.clear();
+        m_boundByEntity.clear();
+        m_boundByBody.clear();
         m_heightFields.clear();
         m_meshes.clear();
     }
@@ -479,16 +488,15 @@ namespace Dark::Physics
         FixedStepAccumulator fixed{ m_accum };
         const int            steps = fixed.advance(dt, m_desc.timeStep, m_desc.maxSteps);
         for (int i = 0; i < steps; ++i)
-            b3World_Step(loadWorld(m_id), m_desc.timeStep, m_desc.subSteps);
-        m_accum = fixed.accum;
-        if (fixed.lastDropped)
         {
-            static bool s_warned = false;
-            if (!s_warned)
-            {
-                s_warned = true;
-                DE_LOG_WARN(LogCategory::Collision, "PhysicsWorld: a {:.3f}s step needed more than {} fixed steps; the rest was dropped (warns once)", dt, m_desc.maxSteps);
-            }
+            b3World_Step(loadWorld(m_id), m_desc.timeStep, m_desc.subSteps);
+            captureBoundPoses(false);
+        }
+        m_accum = fixed.accum;
+        if (fixed.lastDropped && !m_droppedStepWarned)
+        {
+            m_droppedStepWarned = true;
+            DE_LOG_WARN(LogCategory::Collision, "PhysicsWorld: a {:.3f}s step needed more than {} fixed steps; the rest was dropped (warns once)", dt, m_desc.maxSteps);
         }
         return true;
     }
@@ -834,6 +842,8 @@ namespace Dark::Physics
         bound.entity = e;
         bound.body   = stored;
         m_bound.push_back(bound);
+        registerBound(m_bound.size() - 1);
+        captureBoundPose(m_bound.back(), true);
         return true;
     }
 
@@ -843,13 +853,26 @@ namespace Dark::Physics
             return;
         b3DestroyBody(loadBody(id));
         releaseOwnedData(id);
-        for (size_t i = 0; i < m_bound.size(); ++i)
+        const int bound = findBoundBody(id);
+        if (bound >= 0)
+            removeBoundAt(static_cast<size_t>(bound));
+    }
+
+    void PhysicsWorld::destroyBody(World& world, PhysicsBodyId id)
+    {
+        Entity e{};
+        const int bound = findBoundBody(id);
+        if (bound >= 0)
+            e = m_bound[static_cast<size_t>(bound)].entity;
+        destroyBody(id);
+        if (!e.valid() || !world.alive(e))
+            return;
+        if (PhysicsBodyComponent* c = world.get<PhysicsBodyComponent>(e))
         {
-            if (m_bound[i].body == id)
+            if (c->body == id)
             {
-                m_bound[i] = m_bound.back();
-                m_bound.pop_back();
-                break;
+                c->body  = kNullPhysicsBody;
+                c->valid = false;
             }
         }
     }
@@ -918,6 +941,7 @@ namespace Dark::Physics
         else
             rot.Normalize();
         b3Body_SetTransform(loadBody(id), toB3Pos(position), toB3(rot));
+        snapTeleportedPose(id);
         return true;
     }
 
@@ -1315,9 +1339,24 @@ namespace Dark::Physics
             TransformComponent* xf = world.get<TransformComponent>(bound.entity);
             if (!xf)
                 continue;
+            float alpha = 0.0f;
+            if (m_desc.timeStep > 0.0f && std::isfinite(m_accum) && std::isfinite(m_desc.timeStep))
+            {
+                alpha = m_accum / m_desc.timeStep;
+                if (alpha < 0.0f)
+                    alpha = 0.0f;
+                if (alpha > 1.0f)
+                    alpha = 1.0f;
+            }
             Math::Vector3f   pos;
             Math::Quaternion rot;
-            if (!getBodyPose(bound.body, pos, rot))
+            if (bound.hasPose)
+            {
+                const float one = 1.0f - alpha;
+                pos             = bound.prev.position * one + bound.curr.position * alpha;
+                rot             = Math::Quaternion::Slerp(bound.prev.rotation, bound.curr.rotation, alpha);
+            }
+            else if (!getBodyPose(bound.body, pos, rot))
                 continue;
             xf->position = pos;
             xf->rotation = rot;
@@ -1367,8 +1406,7 @@ namespace Dark::Physics
         if (bodyValid(id))
             b3DestroyBody(loadBody(id));
         releaseOwnedData(id);
-        m_bound[index] = m_bound.back();
-        m_bound.pop_back();
+        removeBoundAt(index);
     }
 
     void PhysicsWorld::releaseOwnedData(PhysicsBodyId id)
@@ -1393,11 +1431,74 @@ namespace Dark::Physics
 
     int PhysicsWorld::findBound(Entity e) const
     {
-        for (size_t i = 0; i < m_bound.size(); ++i)
+        if (!e.valid())
+            return -1;
+        const auto it = m_boundByEntity.find(e.id());
+        if (it == m_boundByEntity.end())
+            return -1;
+        return static_cast<int>(it->second);
+    }
+
+    int PhysicsWorld::findBoundBody(PhysicsBodyId id) const
+    {
+        const auto it = m_boundByBody.find(id);
+        if (it == m_boundByBody.end())
+            return -1;
+        return static_cast<int>(it->second);
+    }
+
+    void PhysicsWorld::registerBound(size_t index)
+    {
+        const BoundBody& bound = m_bound[index];
+        if (bound.entity.valid())
+            m_boundByEntity[bound.entity.id()] = index;
+        if (bound.body != kNullPhysicsBody)
+            m_boundByBody[bound.body] = index;
+    }
+
+    void PhysicsWorld::removeBoundAt(size_t index)
+    {
+        if (index >= m_bound.size())
+            return;
+        const BoundBody& leaving = m_bound[index];
+        if (leaving.entity.valid())
+            m_boundByEntity.erase(leaving.entity.id());
+        m_boundByBody.erase(leaving.body);
+        if (index + 1 != m_bound.size())
         {
-            if (m_bound[i].entity == e)
-                return static_cast<int>(i);
+            m_bound[index] = m_bound.back();
+            registerBound(index);
         }
-        return -1;
+        m_bound.pop_back();
+    }
+
+    void PhysicsWorld::captureBoundPose(BoundBody& bound, bool teleport)
+    {
+        BoundPose pose;
+        if (!getBodyPose(bound.body, pose.position, pose.rotation))
+            return;
+        if (teleport || !bound.hasPose)
+        {
+            bound.prev    = pose;
+            bound.curr    = pose;
+            bound.hasPose = true;
+            return;
+        }
+        bound.prev = bound.curr;
+        bound.curr = pose;
+    }
+
+    void PhysicsWorld::captureBoundPoses(bool teleport)
+    {
+        for (BoundBody& bound : m_bound)
+            captureBoundPose(bound, teleport);
+    }
+
+    void PhysicsWorld::snapTeleportedPose(PhysicsBodyId id)
+    {
+        const int idx = findBoundBody(id);
+        if (idx < 0)
+            return;
+        captureBoundPose(m_bound[static_cast<size_t>(idx)], true);
     }
 } // namespace Dark::Physics
