@@ -199,9 +199,11 @@ namespace Dark::Audio
 
     bool AudioSystem::createDevice()
     {
-        m_device = std::make_unique<Device>();
-        m_device->bufferCallback.fn   = &noteSourceBufferEnd;
-        m_device->bufferCallback.user = this;
+        // Built in a local and published under m_streamMutex once it works: the movie decode
+        // thread reads m_device under that mutex.
+        std::unique_ptr<Device> dev = std::make_unique<Device>();
+        dev->bufferCallback.fn   = &noteSourceBufferEnd;
+        dev->bufferCallback.user = this;
 
         HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         if (hr == S_OK || hr == S_FALSE)
@@ -211,7 +213,6 @@ namespace Dark::Audio
         else if (FAILED(hr))
         {
             DE_LOG_ERROR(LogCategory::Audio, "Audio: CoInitializeEx failed (HRESULT 0x{:08X})", static_cast<unsigned>(hr));
-            m_device.reset();
             return false;
         }
 
@@ -219,55 +220,59 @@ namespace Dark::Audio
 #if defined(_DEBUG)
         flags |= XAUDIO2_DEBUG_ENGINE;
 #endif
-        hr = XAudio2Create(&m_device->xaudio, flags, XAUDIO2_DEFAULT_PROCESSOR);
+        hr = XAudio2Create(&dev->xaudio, flags, XAUDIO2_DEFAULT_PROCESSOR);
         if (FAILED(hr))
         {
             // Debug engine is optional; retry without it.
-            hr = XAudio2Create(&m_device->xaudio, 0, XAUDIO2_DEFAULT_PROCESSOR);
+            hr = XAudio2Create(&dev->xaudio, 0, XAUDIO2_DEFAULT_PROCESSOR);
         }
-        if (FAILED(hr) || !m_device->xaudio)
+        if (FAILED(hr) || !dev->xaudio)
         {
             DE_LOG_ERROR(LogCategory::Audio, "Audio: XAudio2Create failed (HRESULT 0x{:08X})", static_cast<unsigned>(hr));
-            m_device.reset();
+            dev.reset(); // release XAudio2 before CoUninitialize
             releaseCom();
             return false;
         }
 
-        if (SUCCEEDED(m_device->xaudio->RegisterForCallbacks(&m_device->engineCallback)))
-            m_device->engineRegistered = true;
+        if (SUCCEEDED(dev->xaudio->RegisterForCallbacks(&dev->engineCallback)))
+            dev->engineRegistered = true;
         else
             DE_LOG_WARN(LogCategory::Audio, "Audio: RegisterForCallbacks failed; a lost output device will not be rebuilt");
 
 #if defined(_DEBUG)
         XAUDIO2_DEBUG_CONFIGURATION dbg{};
         dbg.TraceMask = XAUDIO2_LOG_ERRORS | XAUDIO2_LOG_WARNINGS;
-        m_device->xaudio->SetDebugConfiguration(&dbg, nullptr);
+        dev->xaudio->SetDebugConfiguration(&dbg, nullptr);
 #endif
 
-        hr = m_device->xaudio->CreateMasteringVoice(&m_device->master);
-        if (FAILED(hr) || !m_device->master)
+        hr = dev->xaudio->CreateMasteringVoice(&dev->master);
+        if (FAILED(hr) || !dev->master)
         {
             DE_LOG_ERROR(LogCategory::Audio, "Audio: CreateMasteringVoice failed (HRESULT 0x{:08X})", static_cast<unsigned>(hr));
-            m_device.reset();
+            dev.reset(); // release XAudio2 before CoUninitialize
             releaseCom();
             return false;
         }
 
         XAUDIO2_VOICE_DETAILS details{};
-        m_device->master->GetVoiceDetails(&details);
-        m_device->dstChannels = details.InputChannels ? details.InputChannels : 2;
-        if (m_device->dstChannels > kMaxOutputChannels)
-            m_device->dstChannels = kMaxOutputChannels;
+        dev->master->GetVoiceDetails(&details);
+        dev->dstChannels = details.InputChannels ? details.InputChannels : 2;
+        if (dev->dstChannels > kMaxOutputChannels)
+            dev->dstChannels = kMaxOutputChannels;
 
         DWORD mask = 0;
-        if (SUCCEEDED(m_device->master->GetChannelMask(&mask)) && mask != 0)
-            m_device->channelMask = mask;
+        if (SUCCEEDED(dev->master->GetChannelMask(&mask)) && mask != 0)
+            dev->channelMask = mask;
 
-        hr = X3DAudioInitialize(m_device->channelMask, X3DAUDIO_SPEED_OF_SOUND, m_device->x3d);
-        m_device->x3dReady = SUCCEEDED(hr);
-        if (!m_device->x3dReady)
+        hr = X3DAudioInitialize(dev->channelMask, X3DAUDIO_SPEED_OF_SOUND, dev->x3d);
+        dev->x3dReady = SUCCEEDED(hr);
+        if (!dev->x3dReady)
             DE_LOG_WARN(LogCategory::Audio, "Audio: X3DAudioInitialize failed (HRESULT 0x{:08X}); 3D voices play unpanned", static_cast<unsigned>(hr));
 
+        {
+            std::lock_guard<std::mutex> lock(m_streamMutex);
+            m_device = std::move(dev);
+        }
         m_voices.clear();
         m_voices.resize(kMaxVoices);
         for (uint32_t i = 0; i < kMaxVoices; ++i)
@@ -497,8 +502,9 @@ namespace Dark::Audio
         releaseCom();
         m_musicId = 0;
         m_valid   = false;
-        m_deviceLost = false;
-        m_musicClip  = {};
+        m_deviceLost  = false;
+        m_rebuildGate = {};
+        m_musicClip   = {};
         m_occlusionQuery = nullptr;
         m_occlusionUser  = nullptr;
     }
@@ -511,35 +517,45 @@ namespace Dark::Audio
         m_comInited = false;
     }
 
+    void AudioSystem::teardownDevice()
+    {
+        std::lock_guard<std::mutex> lock(m_streamMutex);
+        if (m_device)
+        {
+            for (auto& slot : m_voices)
+            {
+                if (slot)
+                    destroySlotVoice(*slot);
+            }
+            destroyAllKeeps();
+            m_voices.clear();
+            m_device.reset();
+        }
+        releaseCom();
+        m_musicId = 0;
+        m_valid   = false;
+    }
+
     void AudioSystem::recoverDevice()
     {
         const bool first = !m_deviceLost;
         if (first && m_device)
             DE_LOG_WARN(LogCategory::Audio, "Audio: output device lost (HRESULT 0x{:08X}); rebuilding", static_cast<unsigned>(m_device->engineCallback.error.load()));
-        const ::Dark::AssetRef<SoundClip> music       = m_musicClip;
+        // Music resumes only if it was playing, or was waiting on an earlier failed rebuild.
+        const ::Dark::AssetRef<SoundClip> music       = (m_musicId != 0 || m_deviceLost) ? m_musicClip : ::Dark::AssetRef<SoundClip>{};
         const float                       musicVolume = m_musicVolume;
         stopAll();
-        {
-            std::lock_guard<std::mutex> lock(m_streamMutex);
-            if (m_device)
-            {
-                for (auto& slot : m_voices)
-                {
-                    if (slot)
-                        destroySlotVoice(*slot);
-                }
-                destroyAllKeeps();
-                m_voices.clear();
-                m_device.reset();
-            }
-            releaseCom();
-            m_musicId = 0;
-            m_valid   = false;
-        }
-        if (!createDevice())
+        teardownDevice();
+        m_rebuildGate.arm();
+        const bool built = createDevice();
+        // An endpoint that fails as soon as it opens counts as a failed attempt, so it waits too.
+        if (built && m_device->engineCallback.lost.load())
+            teardownDevice();
+        if (!built || !m_device)
         {
             m_deviceLost = true;
-            m_retryTicks = kDeviceRetryTicks;
+            m_musicClip   = music;
+            m_musicVolume = musicVolume;
             if (first)
                 DE_LOG_WARN(LogCategory::Audio, "Audio: no output device yet; retrying every {} ticks", kDeviceRetryTicks);
             return;
@@ -711,6 +727,10 @@ namespace Dark::Audio
             emitter.ChannelRadius    = kStereoEmitterRadius;
             emitter.pChannelAzimuths = const_cast<float*>(kStereoEmitterAzimuths);
         }
+        // X3DAudio needs a unit, orthonormal emitter basis for multi-channel emitters; the channel
+        // azimuths are measured from OrientFront. Facing the listener's way keeps left on the left.
+        emitter.OrientFront       = listener.OrientFront;
+        emitter.OrientTop         = listener.OrientTop;
         emitter.DopplerScaler     = 1.0f;
         emitter.InnerRadius       = slot.desc.minDistance;
         emitter.InnerRadiusAngle  = X3DAUDIO_PI / 4.0f;
@@ -741,7 +761,7 @@ namespace Dark::Audio
             &dsp);
 
         slot.voice->SetOutputMatrix(nullptr, srcChannels, m_device->dstChannels, matrix);
-        slot.voice->SetFrequencyRatio(clampf(slot.desc.pitch * (slot.desc.doppler ? dsp.DopplerFactor : 1.0f), 0.5f, 2.0f));
+        slot.voice->SetFrequencyRatio(voiceFrequencyRatio(slot.desc.pitch, slot.desc.doppler ? dsp.DopplerFactor : 1.0f));
     }
 
     void AudioSystem::reportStimulus(const PlayDesc& desc)
@@ -965,7 +985,8 @@ namespace Dark::Audio
             if (slot.generation == 0)
                 slot.generation = 1;
         }
-        m_musicId = 0;
+        m_musicId   = 0;
+        m_musicClip = {};
     }
 
     void AudioSystem::stopAll()
@@ -1308,9 +1329,8 @@ namespace Dark::Audio
     void AudioSystem::tick()
     {
         assertMainThread();
-        if (m_device && m_device->engineCallback.lost.load())
-            recoverDevice();
-        else if (m_deviceLost && (m_retryTicks == 0 || --m_retryTicks == 0))
+        const bool lostNow = m_device && m_device->engineCallback.lost.load();
+        if (m_rebuildGate.tick(lostNow || m_deviceLost))
             recoverDevice();
         drainFinishedClips();
         reclaimIdleKeeps();

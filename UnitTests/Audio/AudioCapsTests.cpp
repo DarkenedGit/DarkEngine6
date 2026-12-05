@@ -54,3 +54,31 @@ TEST(AudioCaps, PcmWithMoreThanTwoChannelsIsRejected)
     pcm.channels = 2;
     EXPECT_TRUE(clip.createFromPcm(pcm));
 }
+
+TEST(AudioDevice, RebuildGateWaitsAfterEveryAttempt)
+{
+    DeviceRebuildGate gate;
+    // First loss after a long run rebuilds at once.
+    EXPECT_TRUE(gate.tick(true));
+    gate.arm();
+    // The new engine is lost again straight away: no rebuild until the wait is over.
+    int rebuilds = 0;
+    for (uint32_t i = 0; i < kDeviceRetryTicks - 1; ++i)
+        rebuilds += gate.tick(true) ? 1 : 0;
+    EXPECT_EQ(rebuilds, 0);
+    EXPECT_TRUE(gate.tick(true));
+    // Quiet ticks run the wait down, so a loss long after a rebuild is handled at once.
+    gate.arm();
+    for (uint32_t i = 0; i < kDeviceRetryTicks; ++i)
+        EXPECT_FALSE(gate.tick(false));
+    EXPECT_TRUE(gate.tick(true));
+}
+
+TEST(AudioDevice, NonFiniteDopplerKeepsThePitch)
+{
+    EXPECT_FLOAT_EQ(voiceFrequencyRatio(1.0f, std::numeric_limits<float>::quiet_NaN()), 1.0f);
+    EXPECT_FLOAT_EQ(voiceFrequencyRatio(1.5f, std::numeric_limits<float>::infinity()), 1.5f);
+    EXPECT_FLOAT_EQ(voiceFrequencyRatio(1.0f, 1.25f), 1.25f);
+    EXPECT_FLOAT_EQ(voiceFrequencyRatio(1.0f, 10.0f), 2.0f);
+    EXPECT_FLOAT_EQ(voiceFrequencyRatio(1.0f, 0.0f), 1.0f);
+}
