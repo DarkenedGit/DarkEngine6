@@ -763,7 +763,7 @@ NetworkSystem m_network; // after audio: destroyed first (reverse order); socket
 | 10 | `Beacon` | unreliable, host 1 Hz | H→LAN | Discovery: host port, `sceneMode`, peer count, name. **No token.** Sent to `255.255.255.255:26161` |
 | 11 | `ConnectChallenge` | unreliable, one per cookieless request | H→C | `cookie u64` (8 B). Protocol 3 |
 
-Reserve 12–31. Bump `kNetProtocolVersion` on layout change. Current version: **3**. History: 2 added `contentHash` to `ConnectRequest`, `archetypeIndex` to `Spawn`, and the `Content` reject reason; 3 added the `ConnectChallenge` cookie (`ConnectRequest` grew by 8 B). A host drops datagrams whose header version differs, and answers a `ConnectRequest` of another version with `ConnectReject` `Version`. Beacons are **not** reliable and are **not** answered (listen-only, no query opcode — avoids amplification).
+Opcode 12 is `PhysicsState`; reserve 13–31. Bump `kNetProtocolVersion` on layout change. Current version: **3**. History: 2 added `contentHash` to `ConnectRequest`, `archetypeIndex` to `Spawn`, and the `Content` reject reason; 3 added the `ConnectChallenge` cookie (`ConnectRequest` grew by 8 B). A host drops datagrams whose header version differs, and answers a `ConnectRequest` of another version with `ConnectReject` `Version`. Beacons are **not** reliable and are **not** answered (listen-only, no query opcode — avoids amplification).
 
 **ConnectRequest payload:**
 

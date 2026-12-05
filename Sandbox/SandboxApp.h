@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 #include "Core/Application.h"
 #include "Network/Replication.h"
@@ -198,6 +199,7 @@ private:
     static bool onNetPhysicsRead(Dark::World& world, Dark::Entity e, Dark::NetPhysicsSample& out, void* user);
     static bool onNetPhysicsApply(Dark::World& world, Dark::Entity e, Dark::NetId id, const Dark::NetPhysicsState& state, void* user);
     void        bindReplicaPropBody(Dark::Entity e, const Dark::Archetype& archetype);
+    void        registerSceneReplica(Dark::Entity entity, std::string_view archetypeId, const float color[4]);
 
     SandboxDemo  m_demo;
     Dark::ReplicatedPropDriver m_propDriver;
