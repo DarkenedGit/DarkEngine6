@@ -240,6 +240,10 @@ function Test-LayerEdge([string]$fromRel, [string]$spec, [bool]$angle) {
     if ((Test-Under $fromRel @('EditorCore', 'EditorUi'))) {
         $badRoot = $pathForPrefix -and (Test-Under $pathForPrefix $script:badEditorRoots)
         $badTag = $incTag -and ($script:badEditorTags -contains $incTag)
+        # EditorUi may include its own EA headers. Other EA tags and bad roots stay R2.
+        if ($badTag -and $incTag -eq 'EA' -and (Test-Under $fromRel @('EditorUi')) -and $resolved -and (Test-Under $resolved @('EditorUi'))) {
+            $badTag = $false
+        }
         if ($badRoot -or $badTag) {
             Add-LayerViolation 'R2' $fromRel $shown
         }

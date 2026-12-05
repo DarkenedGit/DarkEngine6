@@ -1,7 +1,6 @@
 pattern,tag,note
 Editor/Translate*,EC,Leaf gizmo. Header is imgui-free and used by unit tests.
 Editor/EditorImGui.*,EC,Leaf ImGui helpers. Includes Ui/ImGuiHost.h.
-Editor/EditorFileDialog.*,EC,Leaf Win32 file dialog. Needs comdlg32.
 Editor/EditorTypeIcon.h,EC,Leaf icon helper. Includes imgui and Ui/Icons.h.
 Editor/LocalLightAuthoring.h,EC,Leaf header-only light authoring. Used by unit tests and EditorSpawn.
 Editor/AudioPreview*,EC,Leaf audio preview listing and panel.
