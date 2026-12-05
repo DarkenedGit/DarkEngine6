@@ -61,6 +61,7 @@ namespace Dark::Audio
         std::deque<SpeechResult> m_done;
         std::atomic<bool>       m_running{ false };
         std::atomic<bool>       m_quit{ false };
+        std::atomic<bool>       m_exited{ false }; // worker returned early (no SAPI voice)
         std::atomic<int>        m_voiceCount{ 0 };
         uint64_t                m_nextId = 1;
     };
