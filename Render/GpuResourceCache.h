@@ -43,6 +43,7 @@ namespace Dark
     public:
         explicit GpuResourceCache(Renderer& renderer);
         explicit GpuResourceCache(Renderer* renderer);
+        ~GpuResourceCache();
 
         GpuResourceCache(const GpuResourceCache&)            = delete;
         GpuResourceCache& operator=(const GpuResourceCache&) = delete;
@@ -54,6 +55,9 @@ namespace Dark
         bool retainMaterial(AssetManager& assets, const Material& material);
         bool retainModel(AssetManager& assets, const Model& model);
         bool ensureIbl(const AssetRef<Image>& hdrEquirect);
+        // Holds the image whose cube descriptors are published to the lighting pass. collectUnused
+        // would otherwise destroy that descriptor heap while the pass still copies from it.
+        void retainBoundIbl(const AssetRef<Image>& image);
 
         std::shared_ptr<Texture2D> texture(AssetID imageId) const;
         GpuMaterial*               material(AssetID materialId) const;
@@ -156,6 +160,7 @@ namespace Dark
         std::unordered_map<AssetID, MatEntry> m_materials;
         std::unordered_map<AssetID, ModEntry> m_models;
         std::unordered_map<AssetID, IblEntry> m_ibl;
+        AssetRef<Image>                       m_boundIbl;
         std::vector<PackedSrvHeap*>           m_packedHeaps;
         std::vector<Retired>                  m_retired;
         uint32_t                              m_shadowPatches = 0;

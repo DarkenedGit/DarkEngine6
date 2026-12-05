@@ -393,7 +393,9 @@ bool ImGuiHost::init(Dark::Window& window, Dark::Renderer& renderer, const char*
     initInfo.CommandQueue                 = renderer.queue();
     initInfo.NumFramesInFlight            = static_cast<int>(Dark::Renderer::kFrameCount);
     initInfo.RTVFormat                    = DXGI_FORMAT_R8G8B8A8_UNORM;
-    initInfo.DSVFormat                    = DXGI_FORMAT_D32_FLOAT;
+    // Depth test is off in the ImGui PSO. D32 here makes the debug layer reject the pipeline
+    // (warning 1477: DSVFormat must be UNKNOWN when depth and stencil are unused).
+    initInfo.DSVFormat                    = DXGI_FORMAT_UNKNOWN;
     initInfo.SrvDescriptorHeap            = m_impl->srvHeap.Get();
     initInfo.LegacySingleSrvCpuDescriptor = m_impl->srvHeap->GetCPUDescriptorHandleForHeapStart();
     initInfo.LegacySingleSrvGpuDescriptor = m_impl->srvHeap->GetGPUDescriptorHandleForHeapStart();

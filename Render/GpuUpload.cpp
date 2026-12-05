@@ -72,6 +72,7 @@ namespace Dark
         void bindDummyIbl(Renderer& renderer)
         {
             renderer.setIblSrvs(renderer.iblDummyCubeCpu(), renderer.iblDummyCubeCpu(), renderer.iblDummyLutCpu());
+            renderer.gpuResources().retainBoundIbl({});
         }
     } // namespace
 
@@ -133,6 +134,7 @@ namespace Dark
 
         renderer.ensureIblBrdfLut();
         renderer.setIblSrvs(gpuIbl->irradianceCpu(), gpuIbl->prefilterCpu(), renderer.iblBrdfLutCpu());
+        renderer.gpuResources().retainBoundIbl(img);
         imageId     = img->id;
         ibl.enabled = true;
         return true;

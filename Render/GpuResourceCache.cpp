@@ -48,6 +48,13 @@ namespace Dark
     {
     }
 
+    GpuResourceCache::~GpuResourceCache() = default;
+
+    void GpuResourceCache::retainBoundIbl(const AssetRef<Image>& image)
+    {
+        m_boundIbl = image;
+    }
+
     void GpuResourceCache::registerPackedHeap(PackedSrvHeap* heap)
     {
         if (!heap)
@@ -640,6 +647,9 @@ namespace Dark
         {
             if (it->second.cpu.expired())
             {
+                // The lighting table still names this cube. Point it at the dummy before the heap goes.
+                if (m_renderer && it->second.gpu && m_renderer->iblIrradianceIs(it->second.gpu->irradianceCpu()))
+                    m_renderer->setIblSrvs(m_renderer->iblDummyCubeCpu(), m_renderer->iblDummyCubeCpu(), m_renderer->iblDummyLutCpu());
                 Retired retired;
                 retired.ibl = std::move(it->second.gpu);
                 hold(std::move(retired));
@@ -652,6 +662,7 @@ namespace Dark
 
     void GpuResourceCache::clear()
     {
+        m_boundIbl.reset();
         m_packedHeaps.clear();
         m_retired.clear();
         m_models.clear();

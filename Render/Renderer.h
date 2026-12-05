@@ -354,6 +354,10 @@ namespace Dark
         void setLocalShadowSrvs(D3D12_CPU_DESCRIPTOR_HANDLE arrayCpu, D3D12_CPU_DESCRIPTOR_HANDLE recordsCpu);
         void setHeightSrv(D3D12_CPU_DESCRIPTOR_HANDLE heightCpu);
         void setIblSrvs(D3D12_CPU_DESCRIPTOR_HANDLE irradianceCpu, D3D12_CPU_DESCRIPTOR_HANDLE prefilterCpu, D3D12_CPU_DESCRIPTOR_HANDLE brdfLutCpu);
+        bool iblIrradianceIs(D3D12_CPU_DESCRIPTOR_HANDLE irradianceCpu) const
+        {
+            return irradianceCpu.ptr != 0 && m_iblIrrCpu.ptr == irradianceCpu.ptr;
+        }
         void setLightingAlbedoRaw(bool raw);
 
         bool ensureIblBrdfLut();
