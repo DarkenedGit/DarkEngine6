@@ -1,5 +1,6 @@
 #include "Physics/PhysicsWorld.h"
 #include "Physics/CollisionShape.h"
+#include "Physics/PhysicsLimits.h"
 #include "Physics/PhysicsMath.h"
 #include "Core/FixedStep.h"
 #include "Core/Log.h"
@@ -470,8 +471,16 @@ namespace Dark::Physics
         return id;
     }
 
-    bool PhysicsWorld::createBody(World& world, Entity e, const PhysicsBodyDesc& desc)
+    bool PhysicsWorld::createBody(World& world, Entity e, const PhysicsBodyDesc& requested)
     {
+        PhysicsBodyDesc desc   = requested;
+        desc.density           = clampLimit(desc.density, kMinDensity, kMaxDensity);
+        desc.friction          = clampLimit(desc.friction, 0.0f, kMaxFriction);
+        desc.restitution       = clampLimit(desc.restitution, 0.0f, 1.0f);
+        desc.linearDamping     = clampLimit(desc.linearDamping, 0.0f, kMaxDamping);
+        desc.angularDamping    = clampLimit(desc.angularDamping, 0.0f, kMaxDamping);
+        desc.gravityScale      = clampLimit(desc.gravityScale, kMinGravityScale, kMaxGravityScale);
+
         if (!valid())
         {
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBody on invalid world");

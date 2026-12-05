@@ -12,6 +12,7 @@
 #include "Physics/PhysicsBind.h"
 #include "Physics/PhysicsComponent.h"
 #include "Physics/PhysicsFile.h"
+#include "Physics/PhysicsLimits.h"
 #include "Scene/EntityMaster.h"
 #include "Scene/SceneTypes.h"
 #include "Core/ContentRoots.h"
@@ -438,18 +439,18 @@ void EditorApp::drawPhysicsInspector(Entity e)
     if (phys->shape == PhysicsShapeKind::Capsule)
         ImGui::TextDisabled("Capsule stands on the object origin and extends upward.");
 
-    changed |= Dark::PropFloat("Density", &phys->density, 0.01f, 0.0f, 10000.0f, "%.3f");
+    changed |= Dark::PropFloat("Density", &phys->density, 0.01f, Physics::kMinDensity, Physics::kMaxDensity, "%.3f");
     if (const TransformComponent* xf = world().get<TransformComponent>(e))
     {
         const float mass = estimatedMass(*phys, xf->scale);
         if (mass > 0.0f)
             ImGui::Text("Mass  %.2f", static_cast<double>(mass));
     }
-    changed |= Dark::PropFloat("Friction", &phys->friction, 0.01f, 0.0f, 5.0f, "%.3f");
+    changed |= Dark::PropFloat("Friction", &phys->friction, 0.01f, 0.0f, Physics::kMaxFriction, "%.3f");
     changed |= Dark::PropFloat("Restitution", &phys->restitution, 0.01f, 0.0f, 1.0f, "%.3f");
-    changed |= Dark::PropFloat("Linear damping", &phys->linearDamping, 0.01f, 0.0f, 10.0f, "%.3f");
-    changed |= Dark::PropFloat("Angular damping", &phys->angularDamping, 0.01f, 0.0f, 10.0f, "%.3f");
-    changed |= Dark::PropFloat("Gravity scale", &phys->gravityScale, 0.01f, -2.0f, 5.0f, "%.2f");
+    changed |= Dark::PropFloat("Linear damping", &phys->linearDamping, 0.01f, 0.0f, Physics::kMaxDamping, "%.3f");
+    changed |= Dark::PropFloat("Angular damping", &phys->angularDamping, 0.01f, 0.0f, Physics::kMaxDamping, "%.3f");
+    changed |= Dark::PropFloat("Gravity scale", &phys->gravityScale, 0.01f, Physics::kMinGravityScale, Physics::kMaxGravityScale, "%.2f");
     changed |= Dark::PropCheckbox("Sensor", &phys->sensor);
     changed |= Dark::PropCheckbox("Fixed rotation", &phys->fixedRotation);
 
