@@ -1148,3 +1148,77 @@ TEST(RenderGraphDump, JsonListsErrorsOfAFailedFrame)
     EXPECT_NE(json.find("\"code\":\"ReadBeforeWrite\""), std::string::npos);
     EXPECT_EQ(json.find("\"syncs\""), std::string::npos);
 }
+
+// ---------------------------------------------------------------- node buffers
+
+namespace
+{
+    // A -> B -> C: one transient written twice, read by two passes, then the back buffer.
+    void recordChain(RenderGraph& g, uint32_t w, uint32_t h, bool withExtraReader)
+    {
+        const TextureHandle bb = frame(g, w, h);
+        TextureHandle       t0, t1, t2;
+        pass(g, "A",
+             [&](PassBuilder& b)
+             {
+                 t0 = b.create("T", tex());
+                 t1 = b.write(t0, Use::RenderTarget);
+             });
+        pass(g, "B",
+             [&](PassBuilder& b)
+             {
+                 b.read(t1, Use::PixelSrv);
+                 t2 = b.write(b.create("U", tex()), Use::RenderTarget);
+             });
+        TextureHandle x;
+        if (withExtraReader)
+            pass(g, "Extra",
+                 [&](PassBuilder& b)
+                 {
+                     b.read(t2, Use::PixelSrv);
+                     x = b.write(b.create("X", tex()), Use::RenderTarget);
+                 });
+        pass(g, "C",
+             [&](PassBuilder& b)
+             {
+                 b.read(t2, Use::PixelSrv);
+                 if (x.valid())
+                     b.read(x, Use::PixelSrv);
+                 b.write(bb, Use::RenderTarget);
+             });
+    }
+} // namespace
+
+TEST(RenderGraph, NodeVectorsAreReusedAcrossFramesInsteadOfReallocated)
+{
+    RenderGraph g;
+    recordChain(g, 640, 360, true);
+    ASSERT_TRUE(compiles(g));
+    EXPECT_EQ(g.nodeBufferReuses(), 0u); // nothing to recycle on the first frame
+
+    recordChain(g, 640, 360, true);
+    ASSERT_TRUE(compiles(g));
+    // 4 passes' accesses, 4 resources' versions and the versions that had readers come back.
+    EXPECT_GE(g.nodeBufferReuses(), 9u);
+}
+
+TEST(RenderGraph, RecycledNodeVectorsCarryNothingFromTheLastFrame)
+{
+    RenderGraph g;
+    recordChain(g, 640, 360, true);
+    ASSERT_TRUE(compiles(g));
+    const std::vector<std::string> first = orderNames(g);
+    ASSERT_EQ(first.size(), 4u);
+
+    // Fewer passes and readers than before: a stale reader or access would add a pass or an error.
+    recordChain(g, 640, 360, false);
+    ASSERT_TRUE(compiles(g));
+    const std::vector<std::string> second = orderNames(g);
+    EXPECT_EQ(second, (std::vector<std::string>{ "A", "B", "C" }));
+    EXPECT_TRUE(g.errors().empty());
+
+    recordChain(g, 640, 360, true);
+    ASSERT_TRUE(compiles(g));
+    EXPECT_EQ(orderNames(g), first);
+    EXPECT_TRUE(g.errors().empty());
+}
