@@ -13,12 +13,10 @@
 #include "Input/InputCodes.h"
 #include "Collision/StaticCollision.h"
 #include "Math/AABox3f.h"
-#include "Math/AABox2f.h"
 #include "Math/MathHelper.h"
 #include "Math/Matrix4f.h"
 #include "Math/Quaternion.h"
 #include "Math/Sphere3f.h"
-#include "Math/Vector2f.h"
 #include "Math/Vector3f.h"
 #include "Math/Ray3f.h"
 #include "Render/LineMesh.h"
@@ -42,29 +40,6 @@
 using namespace Dark;
 using namespace Dark::EditorDetail;
 using namespace Math;
-
-Entity EditorApp::pickObject2D(const Vector2f& worldPos)
-{
-    Entity best{};
-    float  bestArea = 1.0e30f;
-    world().each<EditorObjectComponent>([&](Entity e, EditorObjectComponent& so) {
-        if (!editorShownInMode(so.source, "2d"))
-            return;
-        const auto* xf = world().get<TransformComponent>(e);
-        if (!xf)
-            return;
-        const AABox2f box = objectBounds2D(so.source, xf->position, xf->scale);
-        if (!box.Contains(worldPos))
-            return;
-        const float area = box.Area();
-        if (area < bestArea)
-        {
-            bestArea = area;
-            best     = e;
-        }
-    });
-    return best;
-}
 
 EditorObjectComponent* EditorApp::findObject(Entity e)
 {

@@ -62,40 +62,6 @@ void EditorApp::flushQueuedAssetPlace()
         id = archetypeForModelPath(m_queueAssetModel);
     }
 
-    if (m_sceneMode == SceneMode::Scene2D)
-    {
-        SceneObjectData probe{};
-        probe.archetype = id;
-        if (!editorShownInMode(probe, "2d"))
-        {
-            DE_LOG_WARN("Editor: cannot place '{}' in a 2D scene", id);
-            return;
-        }
-        Vector2f p{};
-        if (m_queueAssetUseMouse)
-        {
-            p = m_camera2D.ScreenToWorld(
-                Vector2f(static_cast<float>(m_queueAssetMouseX), static_cast<float>(m_queueAssetMouseY)),
-                static_cast<float>(renderer().width()),
-                static_cast<float>(renderer().height()));
-        }
-        else
-            worldFromMouse2D(p);
-        if (m_gridSnap > 0.0f)
-        {
-            p.x = snap(p.x, m_gridSnap);
-            p.y = snap(p.y, m_gridSnap);
-        }
-        float col[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
-        editorDefaultColor(id, col);
-        Vector3f scale{ 1.0f, 1.0f, 1.0f };
-        editorDefaultScale(id, scale);
-        const Entity e = spawnObject(id, Vector3f(p.x, p.y, 0.0f), scale, Quaternion::IDENTITY, col, nullptr);
-        if (e.valid())
-            audio().play3D(m_sfxPlace, Vector3f(p.x, p.y, 0.0f), 0.65f);
-        return;
-    }
-
     Vector3f hit{};
     bool     ok = false;
     if (m_queueAssetUseMouse)
@@ -147,8 +113,7 @@ void EditorApp::drawAssetDropTarget()
 
 void EditorApp::drawAssetBrowser()
 {
-    const char* modeName = (m_sceneMode == SceneMode::Scene2D) ? "2d" : "3d";
-    Dark::drawAssetBrowser(m_assetListing, &m_showAssetBrowser, !netClientLocked() && !m_playMode, modeName, m_folderIconId,
+    Dark::drawAssetBrowser(m_assetListing, &m_showAssetBrowser, !netClientLocked() && !m_playMode, "3d", m_folderIconId,
                            m_fileIconId, archetypeIconId("core:model"), &EditorApp::queueAssetPlace, this,
                            &EditorApp::collectAssetPlaceable);
 }

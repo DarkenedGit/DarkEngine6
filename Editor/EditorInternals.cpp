@@ -5,11 +5,8 @@
 #include "Math/AABox3f.h"
 #include "Math/MathHelper.h"
 #include "Math/Sphere3f.h"
-#include "Render/Texture2D.h"
-#include "Render/Renderer.h"
 
 #include <cmath>
-#include <vector>
 
 using namespace Dark;
 using namespace Math;
@@ -35,26 +32,6 @@ namespace Dark::EditorDetail
         dst[1] = src[1];
         dst[2] = src[2];
         dst[3] = src[3];
-    }
-
-    bool createChecker(
-        Renderer& renderer, Texture2D& out, uint8_t r0, uint8_t g0, uint8_t b0,
-        uint8_t r1, uint8_t g1, uint8_t b1, uint32_t size, uint32_t cell)
-    {
-        std::vector<uint8_t> px(static_cast<size_t>(size) * size * 4u);
-        for (uint32_t y = 0; y < size; ++y)
-        {
-            for (uint32_t x = 0; x < size; ++x)
-            {
-                const bool   alt = ((x / cell) + (y / cell)) & 1u;
-                const size_t i   = (static_cast<size_t>(y) * size + x) * 4u;
-                px[i + 0]        = alt ? r1 : r0;
-                px[i + 1]        = alt ? g1 : g0;
-                px[i + 2]        = alt ? b1 : b0;
-                px[i + 3]        = 255;
-            }
-        }
-        return out.createFromRGBA(renderer, px.data(), size, size, size * 4u, Dark::Color::TextureUsage::Hud);
     }
 
     uint32_t packRgba8(const float c[4])

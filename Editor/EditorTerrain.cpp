@@ -735,7 +735,7 @@ void EditorApp::syncTerrainLod()
 void EditorApp::fillTerrainSceneDesc(SceneFileData& data) const
 {
     data.hasTerrain = false;
-    if (!m_haveTerrain || !m_sceneWorld.terrain.valid() || data.mode == SceneMode::Scene2D)
+    if (!m_haveTerrain || !m_sceneWorld.terrain.valid())
         return;
 
     TerrainSceneDesc desc{};
@@ -1032,7 +1032,7 @@ bool EditorApp::saveTerrainSidecars(const std::filesystem::path& scenePath) cons
 bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::filesystem::path& scenePath)
 {
     removeEditorTerrain();
-    if (data.mode == SceneMode::Scene2D || !data.hasTerrain)
+    if (!data.hasTerrain)
     {
         resetFoliageAuthoring();
         return true;
@@ -1666,13 +1666,6 @@ void EditorApp::drawWaterTools()
         return;
     }
 
-    if (m_sceneMode != SceneMode::Scene3D)
-    {
-        ImGui::TextDisabled("Water is part of the 3D scene.");
-        ImGui::End();
-        return;
-    }
-
     WaterParams& wp = m_sceneWorld.water.params();
     bool edited = false;
 
@@ -1900,7 +1893,7 @@ bool EditorApp::loadWorldEngineTerrain(const std::filesystem::path& directory, f
 
 void EditorApp::drawTerrainPanel()
 {
-    if (m_sceneMode != SceneMode::Scene3D || !m_showTerrainPanel)
+    if (!m_showTerrainPanel)
         return;
     if (!ImGui::Begin("Terrain", &m_showTerrainPanel))
     {
@@ -2028,13 +2021,6 @@ void EditorApp::drawWindPanel()
     ImGui::SetNextWindowSize(ImVec2(uiPx(450.0f), uiPx(700.0f)), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Wind", &m_showWindPanel))
     {
-        ImGui::End();
-        return;
-    }
-
-    if (m_sceneMode != SceneMode::Scene3D)
-    {
-        ImGui::TextDisabled("Wind is part of the 3D scene.");
         ImGui::End();
         return;
     }

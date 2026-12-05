@@ -70,7 +70,7 @@ bool EditorApp::saveSceneWithDialog()
         }
         return false;
     }
-    const std::filesystem::path suggested = m_scenePath.empty() ? defaultScenePath(m_sceneMode == SceneMode::Scene2D ? "level2d.json" : "untitled.json") : m_scenePath;
+    const std::filesystem::path suggested = m_scenePath.empty() ? defaultScenePath("untitled.json") : m_scenePath;
     std::filesystem::path       chosen;
     if (!pickEditorFile(window().nativeHandle(), true, L"Save Scene", L"Scene (*.json)\0*.json\0All files (*.*)\0*.*\0", L"json", suggested, chosen))
         return false;
@@ -99,9 +99,7 @@ bool EditorApp::saveScene()
     SceneFileData data{};
     data.version         = kSceneVersion;
     data.name            = m_sceneName;
-    data.mode            = m_sceneMode;
-    data.worldMin        = m_worldMin;
-    data.worldMax        = m_worldMax;
+    data.mode            = SceneMode::Scene3D;
     data.environment     = m_sceneWorld.ibl.virtualPath;
     data.iblIntensity    = m_sceneWorld.ibl.intensity;
     data.iblRotationRadY = m_sceneWorld.ibl.rotationRadY;
@@ -214,37 +212,34 @@ bool EditorApp::saveScene()
         saved.push_back(e);
     });
     fillTerrainSceneDesc(data);
-    if (data.mode != SceneMode::Scene2D)
+    captureSceneAtmosphere(m_sceneWorld.env, data);
+    if (m_authoredWater.present)
     {
-        captureSceneAtmosphere(m_sceneWorld.env, data);
-        if (m_authoredWater.present)
+        data.water = m_authoredWater;
+        const WaterParams& wp = m_sceneWorld.water.params();
+        data.water.amplitudeScale = wp.amplitudeScale;
+        data.water.speedScale     = wp.speedScale;
+        data.water.flowSpeed      = wp.flowSpeed;
+        data.water.foam           = wp.foam;
+        data.water.foamWidthScale = wp.foamWidthScale;
+        data.water.detail         = wp.detailAmount;
+        data.water.flowDir[0]     = wp.flowDir.x;
+        data.water.flowDir[1]     = wp.flowDir.y;
+        data.water.flowStrength   = wp.flowStrength;
+        data.water.steepness      = wp.steepness;
+        data.water.waveCount      = kWaterWaveCount;
+        for (int i = 0; i < kWaterWaveCount; ++i)
         {
-            data.water = m_authoredWater;
-            const WaterParams& wp = m_sceneWorld.water.params();
-            data.water.amplitudeScale = wp.amplitudeScale;
-            data.water.speedScale     = wp.speedScale;
-            data.water.flowSpeed      = wp.flowSpeed;
-            data.water.foam           = wp.foam;
-            data.water.foamWidthScale = wp.foamWidthScale;
-            data.water.detail         = wp.detailAmount;
-            data.water.flowDir[0]     = wp.flowDir.x;
-            data.water.flowDir[1]     = wp.flowDir.y;
-            data.water.flowStrength   = wp.flowStrength;
-            data.water.steepness      = wp.steepness;
-            data.water.waveCount      = kWaterWaveCount;
-            for (int i = 0; i < kWaterWaveCount; ++i)
-            {
-                data.water.waves[i].angleFromFlow = wp.waves[i].angleFromFlow;
-                data.water.waves[i].frequency     = wp.waves[i].frequency;
-                data.water.waves[i].amplitude     = wp.waves[i].amplitude;
-                data.water.waves[i].speed         = wp.waves[i].speed;
-            }
+            data.water.waves[i].angleFromFlow = wp.waves[i].angleFromFlow;
+            data.water.waves[i].frequency     = wp.waves[i].frequency;
+            data.water.waves[i].amplitude     = wp.waves[i].amplitude;
+            data.water.waves[i].speed         = wp.waves[i].speed;
         }
-        if (m_authoredExposure.present)
-            data.exposure = m_authoredExposure;
-        if (m_sceneWorld.stealth.present)
-            data.stealth = m_sceneWorld.stealth;
     }
+    if (m_authoredExposure.present)
+        data.exposure = m_authoredExposure;
+    if (m_sceneWorld.stealth.present)
+        data.stealth = m_sceneWorld.stealth;
     if (data.hasTerrain)
     {
         if (!saveTerrainSidecars(m_scenePath))
@@ -375,6 +370,13 @@ void EditorApp::pollSceneOpen()
 
 bool EditorApp::applyLoadedScene(SceneFileData& data)
 {
+    if (data.mode == SceneMode::Scene2D)
+    {
+        const std::filesystem::path refused = m_pendingScenePath.empty() ? m_scenePath : m_pendingScenePath;
+        DE_LOG_WARN("Editor: refusing 2D scene '{}'", refused.string());
+        m_pendingScenePath.clear();
+        return false;
+    }
     if (!m_pendingScenePath.empty())
     {
         m_scenePath = std::move(m_pendingScenePath);
@@ -386,8 +388,7 @@ bool EditorApp::applyLoadedScene(SceneFileData& data)
     m_sceneBuildings  = data.buildings;
     m_play.buildingLabels().clear();
     const size_t authoredCount = data.objects.size();
-    if (data.mode != SceneMode::Scene2D)
-        expandSceneBuildings(data, m_play.buildingContainers(), m_play.buildingHides(), &m_play.buildingDoors(), &m_play.buildingCameras());
+    expandSceneBuildings(data, m_play.buildingContainers(), m_play.buildingHides(), &m_play.buildingDoors(), &m_play.buildingCameras());
     removeEditorTerrain();
     releaseUnreferencedAssets();
     m_authoredWater = {};
@@ -396,29 +397,19 @@ bool EditorApp::applyLoadedScene(SceneFileData& data)
     m_authoredGrass = {};
     m_sceneWorld.wind          = Terrain::defaultWindSettings();
     applyAuthoredGrass();
-    if (data.mode != SceneMode::Scene2D)
-    {
-        applySceneAtmosphere(m_sceneWorld.env, data);
-        if (data.water.present)
-            m_authoredWater = data.water;
-        if (data.exposure.present)
-            m_authoredExposure = data.exposure;
-        if (data.stealth.present)
-            m_sceneWorld.stealth = data.stealth;
-    }
+    applySceneAtmosphere(m_sceneWorld.env, data);
+    if (data.water.present)
+        m_authoredWater = data.water;
+    if (data.exposure.present)
+        m_authoredExposure = data.exposure;
+    if (data.stealth.present)
+        m_sceneWorld.stealth = data.stealth;
     applyAuthoredStealth();
-    m_worldMin  = data.worldMin;
-    m_worldMax  = data.worldMax;
-    if (data.mode == SceneMode::Scene3D)
-    {
-        m_sceneWorld.ibl.virtualPath  = data.environment;
-        m_sceneWorld.ibl.intensity    = data.iblIntensity;
-        m_sceneWorld.ibl.rotationRadY = data.iblRotationRadY;
-    }
-    applySceneMode(data.mode);
-    m_sceneName = data.name.empty() ? (data.mode == SceneMode::Scene2D ? "level2d" : "level") : data.name;
-    if (data.mode == SceneMode::Scene2D)
-        rebuildGrid2D();
+    m_sceneWorld.ibl.virtualPath  = data.environment;
+    m_sceneWorld.ibl.intensity    = data.iblIntensity;
+    m_sceneWorld.ibl.rotationRadY = data.iblRotationRadY;
+    applySceneMode(SceneMode::Scene3D);
+    m_sceneName = data.name.empty() ? "level" : data.name;
 
     std::vector<Entity> spawned;
     spawned.reserve(data.objects.size());
@@ -617,7 +608,7 @@ void EditorApp::handleEditorCommands(float dt)
 
     if (!uiKey)
     {
-        if (input().actionPressed("play") && m_sceneMode == SceneMode::Scene3D)
+        if (input().actionPressed("play"))
             togglePlayMode();
         if (m_playMode && input().actionPressed("quick_save"))
         {
@@ -673,16 +664,6 @@ void EditorApp::handleEditorCommands(float dt)
             selectNext(+1);
         if (input().actionPressed("select_prev"))
             selectNext(-1);
-        if (input().actionPressed("toggle_scene_mode"))
-        {
-            if (m_sceneMode == SceneMode::Scene2D)
-                applySceneMode(SceneMode::Scene3D);
-            else
-                applySceneMode(SceneMode::Scene2D);
-            if (m_sceneMode == SceneMode::Scene3D)
-                ensureGlobalLights();
-            DE_LOG_INFO("Editor: mode {}", toString(m_sceneMode));
-        }
         if (!m_playMode)
         {
             if (!typing && (input().keyDown(Key::LeftControl) || input().keyDown(Key::RightControl)))
@@ -707,7 +688,7 @@ void EditorApp::handleEditorCommands(float dt)
             }
             if (!typing && !netClientLocked())
             {
-                const char* modeName = (m_sceneMode == SceneMode::Scene2D) ? "2d" : "3d";
+                const char* modeName = "3d";
                 for (const Archetype& archetype : archetypes())
                 {
                     if (!archetypeVisibleInMode(archetype, modeName) || archetype.editor.hotkey.size() != 1)
@@ -743,7 +724,7 @@ void EditorApp::handleEditorCommands(float dt)
         }
     }
 
-    if (m_sceneMode == SceneMode::Scene3D && !m_dragging)
+    if (!m_dragging)
     {
         if (uiMouse)
         {
@@ -760,9 +741,9 @@ void EditorApp::handleEditorCommands(float dt)
         }
     }
 
-    if (!m_playMode && m_trailDraw && m_sceneMode == SceneMode::Scene3D)
+    if (!m_playMode && m_trailDraw)
         handleTrailPointer(uiMouse);
-    const bool trailBlocksPick = !m_playMode && m_trailDraw && m_sceneMode == SceneMode::Scene3D;
+    const bool trailBlocksPick = !m_playMode && m_trailDraw;
 
     if (!m_playMode && !uiMouse && !trailBlocksPick && input().mousePressed(MouseButton::Left))
     {
@@ -770,35 +751,22 @@ void EditorApp::handleEditorCommands(float dt)
         m_lmbDownY = input().mouseY();
         Entity hit{};
         TranslateGizmoAxis gizmoAxis = TranslateGizmoAxis::None;
-        if (m_sceneMode == SceneMode::Scene2D)
+        const Vector2f mouse(static_cast<float>(input().mouseX()), static_cast<float>(input().mouseY()));
+        hit = pickSelectedGizmo(mouse, gizmoAxis);
+        if (!hit.valid())
         {
-            Vector2f p{};
-            worldFromMouse2D(p);
-            hit = pickObject2D(p);
-        }
-        else
-        {
-            const Vector2f mouse(static_cast<float>(input().mouseX()), static_cast<float>(input().mouseY()));
-            hit = pickSelectedGizmo(mouse, gizmoAxis);
-            if (!hit.valid())
-            {
-                const Ray3f ray = m_camera.ScreenPointToRay(
-                    static_cast<float>(input().mouseX()),
-                    static_cast<float>(input().mouseY()),
-                    static_cast<float>(renderer().width()),
-                    static_cast<float>(renderer().height()));
-                hit = pickObject(ray);
-            }
+            const Ray3f ray = m_camera.ScreenPointToRay(
+                static_cast<float>(input().mouseX()),
+                static_cast<float>(input().mouseY()),
+                static_cast<float>(renderer().width()),
+                static_cast<float>(renderer().height()));
+            hit = pickObject(ray);
         }
         if (hit.valid())
         {
             m_selected = hit;
             m_gizmoDragAxis = TranslateGizmoAxis::None;
-            if (m_sceneMode == SceneMode::Scene2D)
-            {
-                m_dragging = true;
-            }
-            else if (gizmoAxis != TranslateGizmoAxis::None && !netClientLocked())
+            if (gizmoAxis != TranslateGizmoAxis::None && !netClientLocked())
             {
                 if (const auto* xf = world().get<TransformComponent>(hit))
                 {
@@ -851,22 +819,7 @@ void EditorApp::handleEditorCommands(float dt)
     if (!uiMouse && !trailBlocksPick && m_dragging && m_selected.valid() && input().mouseDown(MouseButton::Left)
         && !netClientLocked())
     {
-        if (m_sceneMode == SceneMode::Scene2D)
-        {
-            Vector2f p{};
-            worldFromMouse2D(p);
-            if (m_gridSnap > 0.0f)
-            {
-                p.x = snap(p.x, m_gridSnap);
-                p.y = snap(p.y, m_gridSnap);
-            }
-            if (auto* xf = world().get<TransformComponent>(m_selected))
-            {
-                xf->position.x = p.x;
-                xf->position.y = p.y;
-            }
-        }
-        else if (m_gizmoDragAxis != TranslateGizmoAxis::None)
+        if (m_gizmoDragAxis != TranslateGizmoAxis::None)
         {
             const Ray3f ray = m_camera.ScreenPointToRay(
                 static_cast<float>(input().mouseX()),
@@ -916,7 +869,7 @@ void EditorApp::drawStatusBar()
     {
         const std::string sceneName = m_scenePath.empty() ? std::string("(unsaved)") : m_scenePath.filename().string();
         char info[384];
-        std::snprintf(info, sizeof(info), "%s  |  %d objects  |  place: %s  |  %s%s", m_sceneMode == SceneMode::Scene2D ? "2D" : "3D",
+        std::snprintf(info, sizeof(info), "3D  |  %d objects  |  place: %s  |  %s%s",
                       static_cast<int>(editorObjectCount()), m_placeArchetype.c_str(), netRoleLabel(network().role()), m_playMode ? "  |  PLAY" : "");
         char fps[32];
         std::snprintf(fps, sizeof(fps), "%.0f fps", static_cast<double>(ImGui::GetIO().Framerate));

@@ -87,7 +87,7 @@ void EditorApp::hostNetworkSession()
         return;
     }
     network().setWantsPawn(false);
-    network().setSceneMode(m_sceneMode == SceneMode::Scene2D ? 1u : 0u);
+    network().setSceneMode(0);
     network().setPlayerName("Editor");
     registerReplicatedProps();
     if (!network().host(kNetDefaultPort))
@@ -120,8 +120,7 @@ void EditorApp::joinNetworkSession()
 {
     if (!canJoinSession())
     {
-        DE_LOG_WARN(LogCategory::Networking, "Editor: join requires an empty {} scene",
-                    m_sceneMode == SceneMode::Scene2D ? "2D" : "3D");
+        DE_LOG_WARN(LogCategory::Networking, "Editor: join requires an empty 3D scene");
         return;
     }
     Address addr{};
@@ -134,7 +133,7 @@ void EditorApp::joinNetworkSession()
     if (addr.port == 0)
         addr.port = kNetDefaultPort;
     network().setWantsPawn(false);
-    network().setSceneMode(m_sceneMode == SceneMode::Scene2D ? 1u : 0u);
+    network().setSceneMode(0);
     if (!network().join(addr))
         DE_LOG_ERROR(LogCategory::Networking, "Editor: join failed");
 }
@@ -186,7 +185,7 @@ void EditorApp::drawNetworkMenu()
                       s.name[0] ? s.name : "(unnamed)",
                       (ip >> 24) & 255u, (ip >> 16) & 255u, (ip >> 8) & 255u, ip & 255u,
                       s.address.port, s.peerCount, s.sceneMode ? "2D" : "3D");
-        const uint8_t wantMode = m_sceneMode == SceneMode::Scene2D ? 1u : 0u;
+        const uint8_t wantMode = 0;
         const bool    canClick = joinOk && s.sceneMode == wantMode;
         ImGui::PushID(static_cast<int>(i));
         if (ImGui::MenuItem(line, nullptr, false, canClick))
@@ -198,7 +197,7 @@ void EditorApp::drawNetworkMenu()
         if (!canClick && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
         {
             if (s.sceneMode != wantMode)
-                ImGui::SetTooltip("Host scene mode does not match (switch to an empty %s scene)", s.sceneMode ? "2D" : "3D");
+                ImGui::SetTooltip("Host scene mode does not match");
             else
                 ImGui::SetTooltip("Join requires an empty scene of the current mode");
         }

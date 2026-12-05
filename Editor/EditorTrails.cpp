@@ -302,7 +302,7 @@ void EditorApp::deleteTrailPoint()
 
 bool EditorApp::handleTrailKeys()
 {
-    if (m_playMode || m_sceneMode != SceneMode::Scene3D || !m_trailDraw)
+    if (m_playMode || !m_trailDraw)
         return false;
     // The job already copied the trails. Swallow the keys so object delete does not run either.
     if (m_foliageRunning.load())
@@ -326,7 +326,7 @@ bool EditorApp::handleTrailKeys()
 
 void EditorApp::handleTrailPointer(bool uiMouse)
 {
-    if (!m_trailDraw || m_playMode || m_sceneMode != SceneMode::Scene3D)
+    if (!m_trailDraw || m_playMode)
         return;
     if (m_foliageRunning.load())
     {

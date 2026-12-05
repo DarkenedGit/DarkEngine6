@@ -21,10 +21,8 @@
 #include "Render/ShadowFeature.h"
 #include "Sky/SkyFeatures.h"
 #include "Render/Camera3D.h"
-#include "Sprite/Camera2D.h"
 #include "Assets/Material.h"
 #include "Render/MeshConstants.h"
-#include "Sprite/SpritePipeline.h"
 #include "Render/Texture2D.h"
 #include "ContentDb/ContentDb.h"
 #include "Scene/SceneTypes.h"
@@ -35,7 +33,6 @@
 #include "SandboxPlay/SandboxFrameFeatures.h"
 #include "SandboxPlay/SandboxPlay.h"
 #include "Editor/EditorObject.h"
-#include "Math/AABox2f.h"
 #include "EditorUi/EditorImGui.h"
 #include "Ui/RmlUiHost.h"
 #include "Editor/TranslateGizmo.h"
@@ -120,7 +117,6 @@ public:
 private:
     void registerActions();
     void updateCamera(float dt);
-    void updateCamera2D(float dt);
     void frameCameraOnTerrain();
     void handleEditorCommands(float dt);
     void drawEditorUi();
@@ -132,30 +128,11 @@ private:
     void drawStatusBar();
     void applySceneMode(SceneMode mode);
     void newScene3D();
-    void newScene2D();
     void ensureGlobalLights();
     void applySkyToLights();
     void gatherEditorLighting(Math::Vector3f& lightDir, Math::Vector3f& lightColor, Math::Vector3f& ambientColor);
     void drawSkyPanel();
-    bool ensure2DResources();
-    void rebuildGrid2D();
-    void clampCamera2D();
-    bool worldFromMouse2D(Math::Vector2f& out);
-    Math::AABox2f objectBounds2D(const SceneObjectData& object, const Math::Vector3f& pos, const Math::Vector3f& scale) const;
-    Entity pickObject2D(const Math::Vector2f& world);
-    void drawSprite2D(
-        ID3D12GraphicsCommandList* cmd,
-        const Texture2D& texture,
-        const Math::Vector2f& pos,
-        const Math::Vector2f& size,
-        float z,
-        float cr,
-        float cg,
-        float cb,
-        float uvSx,
-        float uvSy);
     void renderScene3D();
-    void renderScene2D(ID3D12GraphicsCommandList* cmd);
     bool camouflageHides(Entity e) const;
     static bool skipShadowModel(void* user, Entity e);
 
@@ -430,27 +407,11 @@ private:
     AssetRef<Material> m_groundMaterial;
 
     Camera3D m_camera;
-    Camera2D m_camera2D;
     SceneMode m_sceneMode = SceneMode::Scene3D;
     SceneWorld        m_sceneWorld;
     WaterSceneDesc    m_authoredWater{};
     ExposureSceneDesc m_authoredExposure{};
     GrassSceneDesc    m_authoredGrass{};
-
-    SpritePipeline     m_spritePipe;
-    Mesh     m_quadMesh;
-    LineMesh m_grid2D;
-    LineMesh m_boxOutline2D;
-    Texture2D          m_texPlatform;
-    Texture2D          m_texCoin;
-    Texture2D          m_texSpawn;
-    bool                     m_2dReady = false;
-
-    Math::Vector2f m_worldMin{ 0.0f, 0.0f };
-    Math::Vector2f m_worldMax{ 96.0f, 22.0f };
-    bool                 m_panning = false;
-    int                  m_panMouseX = 0;
-    int                  m_panMouseY = 0;
 
     ParticleRenderer                           m_particleRenderer;
     GpuParticleSystem                          m_gpuParticles;

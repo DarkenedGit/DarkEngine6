@@ -170,8 +170,6 @@ void EditorApp::drawEditorUi()
             const bool sceneOk = !netSceneLocked();
             if (ImGui::MenuItem(ICON_FA_CUBE "  New 3D Scene", nullptr, false, sceneOk))
                 newScene3D();
-            if (ImGui::MenuItem(ICON_FA_LAYER_GROUP "  New 2D Scene", nullptr, false, sceneOk))
-                newScene2D();
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_FA_FLOPPY_DISK "  Save Scene...", "Ctrl+S", false, !m_playMode))
                 saveSceneWithDialog();
@@ -186,8 +184,6 @@ void EditorApp::drawEditorUi()
                 saveGltfModelAs();
             if (ImGui::MenuItem(ICON_FA_FILE "  Open 3D Level...", nullptr, false, sceneOk))
                 loadSceneWithDialog(defaultScenePath("level.json"));
-            if (ImGui::MenuItem(ICON_FA_FILE "  Open 2D Level...", nullptr, false, sceneOk))
-                loadSceneWithDialog(defaultScenePath("level2d.json"));
             if (!sceneOk && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
                 ImGui::SetTooltip("Disconnect before changing the scene");
             ImGui::Separator();
@@ -213,13 +209,6 @@ void EditorApp::drawEditorUi()
         }
         if (ImGui::BeginMenu("Viewport"))
         {
-            bool mode2d = m_sceneMode == SceneMode::Scene2D;
-            if (ImGui::MenuItem(ICON_FA_LAYER_GROUP "  2D Scene", "F3", mode2d))
-            {
-                applySceneMode(mode2d ? SceneMode::Scene3D : SceneMode::Scene2D);
-                if (m_sceneMode == SceneMode::Scene3D)
-                    ensureGlobalLights();
-            }
             ImGui::MenuItem(ICON_FA_EYE "  Grid", nullptr, &m_showGrid);
             ImGui::MenuItem(ICON_FA_CUBE "  Solid Ground", nullptr, &m_showSolid);
             ImGui::SliderFloat(ICON_FA_GAUGE_HIGH "  Fly speed (m/s)", &m_moveSpeed, 1.0f, 400.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
@@ -303,7 +292,7 @@ void EditorApp::drawEditorUi()
         if (ImGui::BeginMenu("Create"))
         {
             const bool createOk = !netClientLocked();
-            const char* modeName = (m_sceneMode == SceneMode::Scene2D) ? "2d" : "3d";
+            const char* modeName = "3d";
             std::vector<const Archetype*> placeable;
             for (const Archetype& archetype : archetypes())
             {
@@ -332,7 +321,7 @@ void EditorApp::drawEditorUi()
                 if (!archetype->editor.tooltip.empty())
                     ImGui::SetItemTooltip("%s", archetype->editor.tooltip.c_str());
             }
-            if (m_sceneMode != SceneMode::Scene2D && ImGui::MenuItem(ICON_FA_BOLT "  Glow Prop", nullptr, false, createOk))
+            if (ImGui::MenuItem(ICON_FA_BOLT "  Glow Prop", nullptr, false, createOk))
                 m_queueGlowProp = true;
             if (!createOk && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
                 ImGui::SetTooltip("Spectators cannot place or delete objects");
@@ -340,7 +329,7 @@ void EditorApp::drawEditorUi()
         }
         if (ImGui::BeginMenu("Play"))
         {
-            const bool playOk = m_sceneMode == SceneMode::Scene3D && !netClientLocked();
+            const bool playOk = !netClientLocked();
             if (ImGui::MenuItem(m_playMode ? ICON_FA_PAUSE "  Stop Play" : ICON_FA_PLAY "  Play Scene", "F12", m_playMode, playOk))
                 togglePlayMode();
             ImGui::SetItemTooltip("Possess the Player. WASD move, mouse look, Space jump, LMB attack.");
@@ -366,7 +355,7 @@ void EditorApp::drawEditorUi()
             | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBringToFrontOnFocus;
         if (ImGui::Begin("##editorToolbar", nullptr, barFlags))
         {
-            const bool playOk = m_sceneMode == SceneMode::Scene3D && !netClientLocked();
+            const bool playOk = !netClientLocked();
             ImGui::BeginDisabled(!playOk);
             if (ImGui::Button(m_playMode ? ICON_FA_PAUSE "  Stop" : ICON_FA_PLAY "  Play"))
                 togglePlayMode();
@@ -376,13 +365,6 @@ void EditorApp::drawEditorUi()
             if (ImGui::Button(ICON_FA_FLOPPY_DISK "  Save"))
                 saveSceneWithDialog();
             ImGui::EndDisabled();
-            ImGui::SameLine();
-            if (ImGui::Button(m_sceneMode == SceneMode::Scene2D ? "3D" : "2D"))
-            {
-                applySceneMode(m_sceneMode == SceneMode::Scene2D ? SceneMode::Scene3D : SceneMode::Scene2D);
-                if (m_sceneMode == SceneMode::Scene3D)
-                    ensureGlobalLights();
-            }
             ImGui::SameLine();
             if (ImGui::Button(m_showGrid ? ICON_FA_EYE "  Grid" : "Grid"))
                 m_showGrid = !m_showGrid;
@@ -514,7 +496,7 @@ void EditorApp::drawEditorUi()
 
     if (ImGui::Begin("Scene"))
     {
-        ImGui::TextUnformatted(m_sceneMode == SceneMode::Scene2D ? "Mode: 2D" : "Mode: 3D");
+        ImGui::TextUnformatted("Mode: 3D");
         ImGui::TextWrapped("%s", m_scenePath.string().c_str());
         ImGui::Separator();
         world().each<EditorObjectComponent>([&](Entity e, EditorObjectComponent& so) {
@@ -577,56 +559,6 @@ void EditorApp::drawEditorUi()
     drawTerrainPanel();
     drawWaterTools();
     drawWindPanel();
-
-    if (m_sceneMode == SceneMode::Scene2D)
-    {
-        const bool levelOpen = ImGui::Begin("2D Level");
-        if (levelOpen)
-        {
-        ImGui::Text("MMB/RMB drag to pan, wheel to zoom, P to place.");
-        float wmin[2] = { m_worldMin.x, m_worldMin.y };
-        float wmax[2] = { m_worldMax.x, m_worldMax.y };
-        if (Dark::PropFloat2("World min", wmin, 0.25f))
-        {
-            m_worldMin = Vector2f(wmin[0], wmin[1]);
-            rebuildGrid2D();
-        }
-        if (Dark::PropFloat2("World max", wmax, 0.25f))
-        {
-            m_worldMax = Vector2f(wmax[0], wmax[1]);
-            rebuildGrid2D();
-        }
-        Dark::PropSlider("Snap", &m_gridSnap, 0.0f, 4.0f, "%.2f");
-        ImGui::Separator();
-        if (EditorObjectComponent* so = findObject(m_selected))
-        {
-            if (auto* xf = world().get<TransformComponent>(m_selected))
-            {
-                ImGui::Text("Selected: %s", editorArchetypeLabel(so->source.archetype).c_str());
-                float pos[2] = { xf->position.x, xf->position.y };
-                float size[2] = { xf->scale.x, xf->scale.y };
-                if (Dark::PropFloat2("Position", pos, 0.05f) && !netClientLocked())
-                {
-                    xf->position.x = pos[0];
-                    xf->position.y = pos[1];
-                }
-                if (Dark::PropFloat2("Size", size, 0.05f, 0.05f, 200.0f) && !netClientLocked())
-                {
-                    xf->scale.x = Max(0.05f, size[0]);
-                    xf->scale.y = Max(0.05f, size[1]);
-                }
-                Dark::PropColor3("Tint", so->color);
-                if (ImGui::Button(ICON_FA_TRASH "  Delete") && !netClientLocked())
-                    deleteSelected();
-            }
-        }
-        else
-        {
-            ImGui::TextUnformatted("No selection. Click an object or press P to place.");
-        }
-        }
-        ImGui::End();
-    }
 
     if (m_sceneMode == SceneMode::Scene3D)
     {
@@ -1267,11 +1199,8 @@ void EditorApp::onUpdate(float dt)
     if (!pauseHeld)
     {
         m_sceneWorld.cloudTime += clockDt;
-        if (m_sceneMode == SceneMode::Scene3D)
-        {
-            m_sceneWorld.env.tick(clockDt);
-            applySkyToLights();
-        }
+        m_sceneWorld.env.tick(clockDt);
+        applySkyToLights();
     }
     if (m_playMode)
     {
@@ -1320,21 +1249,18 @@ void EditorApp::onUpdate(float dt)
     const bool movieHolds = m_playMode && m_movie.blocksWorld();
     const bool worldHeld = pauseHeld && m_playMode;
     window().setCursorCaptured(m_playMode && window().isFocused() && !m_lootTarget.valid() && !m_showUpgrades && !movieHolds && !worldHeld);
-    if (m_sceneMode != SceneMode::Scene2D)
-    {
-        if (!movieHolds && !worldHeld)
-            m_sceneWorld.water.tick(clockDt);
-        const bool terrainChanged = m_terrainHeightDirty;
-        syncTerrainLod();
-        syncPlacedWater(terrainChanged);
-        refreshWalkOverlay(wallDt);
-        if (!movieHolds && !worldHeld)
-            updateEditorGrass(clockDt);
-        else if (worldHeld)
-            m_sceneWorld.leafRustle.stopAll(audio());
-    }
+    if (!movieHolds && !worldHeld)
+        m_sceneWorld.water.tick(clockDt);
+    const bool terrainChanged = m_terrainHeightDirty;
+    syncTerrainLod();
+    syncPlacedWater(terrainChanged);
+    refreshWalkOverlay(wallDt);
+    if (!movieHolds && !worldHeld)
+        updateEditorGrass(clockDt);
+    else if (worldHeld)
+        m_sceneWorld.leafRustle.stopAll(audio());
 
-    if (m_sceneMode != SceneMode::Scene2D && !movieHolds && !worldHeld)
+    if (!movieHolds && !worldHeld)
     {
         const Entity selected = m_selected;
         world().each<AnimGraphComponent>([&](Entity e, AnimGraphComponent& ag) {
@@ -1359,27 +1285,14 @@ void EditorApp::onUpdate(float dt)
             m_play.tickHeldItems();
     }
 
-    // Scene2D never calls simulateAndDraw. Leave the GPU clock and burst queue alone.
-    if (!movieHolds && !worldHeld && m_sceneMode != SceneMode::Scene2D)
+    if (!movieHolds && !worldHeld)
     {
         m_gpuParticles.applyIntegratorFallback(world(), renderer().debugState().gpuParticles);
         tickParticleEmitters(world(), clockDt);
         m_gpuParticles.prepare(world(), clockDt);
     }
-    else if (!movieHolds && !worldHeld)
-        tickParticleEmitters(world(), clockDt);
 
-    if (m_sceneMode == SceneMode::Scene2D)
-    {
-        Audio::AudioListener lis{};
-        lis.distanceScale = 1.0f;
-        lis.position      = Vector3f(m_camera2D.GetPosition().x, m_camera2D.GetPosition().y, 0.0f);
-        lis.forward       = Vector3f(0.0f, 0.0f, 1.0f);
-        lis.up            = Vector3f(0.0f, 1.0f, 0.0f);
-        audio().setListener(lis);
-    }
-    else
-        setViewAudioListener(audio(), m_camera, &world(), m_playPlayer, m_playMode && skillCatalog().enabled());
+    setViewAudioListener(audio(), m_camera, &world(), m_playPlayer, m_playMode && skillCatalog().enabled());
     if (!worldHeld)
         m_scene.tickDecals(world(), clockDt, &healthDecalLife());
     audio().setWorldHeld(m_playMode && m_play.simPaused());

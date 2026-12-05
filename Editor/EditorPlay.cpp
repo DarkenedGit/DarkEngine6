@@ -382,7 +382,7 @@ void EditorApp::refreshWalkOverlay(float dt)
 {
     constexpr float kPollSeconds   = 0.1f;
     constexpr float kSettleSeconds = 0.3f; // a gizmo drag or a slider rebakes once it stops
-    if (!renderer().debugState().showWalkability || m_playMode || m_sceneMode != SceneMode::Scene3D)
+    if (!renderer().debugState().showWalkability || m_playMode)
     {
         m_walkPendingKey = 0;
         m_walkPollLeft   = 0.0f;
@@ -608,8 +608,6 @@ void EditorApp::onPlayWeaponHit(const WeaponHit& hit)
 
 void EditorApp::setPlayMode(bool play)
 {
-    if (m_sceneMode != SceneMode::Scene3D)
-        play = false;
     if (play == m_playMode)
         return;
     if (play)

@@ -29,9 +29,6 @@ namespace Dark::EditorDetail
         return worldMatrix(xf);
     }
     void copyColor(float dst[4], const float src[4]);
-    bool createChecker(Renderer& renderer, Texture2D& out,
-        uint8_t r0, uint8_t g0, uint8_t b0, uint8_t r1, uint8_t g1, uint8_t b1,
-        uint32_t size = 32, uint32_t cell = 8);
     uint32_t packRgba8(const float c[4]);
     void unpackRgba8(uint32_t rgba, float out[4]);
     void defaultLightColor(float out[4]);

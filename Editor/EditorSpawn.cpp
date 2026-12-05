@@ -173,7 +173,7 @@ Entity EditorApp::pickObject(const Ray3f& ray)
 Entity EditorApp::pickSelectedGizmo(const Vector2f& mouse, TranslateGizmoAxis& outAxis)
 {
     outAxis = TranslateGizmoAxis::None;
-    if (m_sceneMode != SceneMode::Scene3D || !m_selected.valid())
+    if (!m_selected.valid())
         return {};
 
     const auto* xf = world().get<TransformComponent>(m_selected);
@@ -193,7 +193,7 @@ Entity EditorApp::pickSelectedGizmo(const Vector2f& mouse, TranslateGizmoAxis& o
 
 void EditorApp::drawTranslateGizmos()
 {
-    if (m_sceneMode != SceneMode::Scene3D || !m_imgui.isReady() || !m_selected.valid())
+    if (!m_imgui.isReady() || !m_selected.valid())
         return;
     const auto* xf = world().get<TransformComponent>(m_selected);
     if (!xf)
@@ -258,7 +258,7 @@ Entity EditorApp::spawnObject(
     const bool streamType  = sceneHasComponent(built, "Stream");
     const bool spawnerType = sceneHasComponent(built, "Spawner");
     const bool movieType   = sceneHasComponent(built, "Movie");
-    if (m_sceneMode == SceneMode::Scene3D && editorShownInMode(built, "3d") && !emitterType && !lightType && !globalLight && !pawnType
+    if (editorShownInMode(built, "3d") && !emitterType && !lightType && !globalLight && !pawnType
         && !modelType && !waterType && !cloudType && !streamType && !spawnerType && !movieType && built.position.y < 0.5f * scale.y)
         built.position.y = 0.5f * scale.y;
     if (particleDesc)
@@ -314,26 +314,6 @@ Entity EditorApp::spawnObject(
 Entity EditorApp::placeAtCursor()
 {
     std::string id = m_placeArchetype.empty() ? std::string("core:cube") : m_placeArchetype;
-    if (m_sceneMode == SceneMode::Scene2D)
-    {
-        if (const Archetype* archetype = findArchetype(id); !archetype || !archetypeVisibleInMode(*archetype, "2d"))
-            id = "core:platform";
-        Vector2f p{};
-        worldFromMouse2D(p);
-        if (m_gridSnap > 0.0f)
-        {
-            p.x = snap(p.x, m_gridSnap);
-            p.y = snap(p.y, m_gridSnap);
-        }
-        float col[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
-        editorDefaultColor(id, col);
-        Vector3f scale{ 1.0f, 1.0f, 1.0f };
-        editorDefaultScale(id, scale);
-        const Entity e = spawnObject(id, Vector3f(p.x, p.y, 0.0f), scale, Quaternion::IDENTITY, col, nullptr);
-        if (e.valid())
-            audio().play3D(m_sfxPlace, Vector3f(p.x, p.y, 0.0f), 0.65f);
-        return e;
-    }
 
     Vector3f hit{};
     const bool uiMouse = m_imgui.isReady() && m_imgui.wantCaptureMouse();
@@ -603,9 +583,6 @@ Entity EditorApp::placeArchetypeAtCursor()
 
 Entity EditorApp::placeGlowProp()
 {
-    if (m_sceneMode == SceneMode::Scene2D)
-        return {};
-
     Vector3f hit{};
     bool ok = groundHitFromMouse(hit);
     if (!ok)
@@ -642,9 +619,6 @@ Entity EditorApp::placeGlowProp()
 
 void EditorApp::ensureGlobalLights()
 {
-    if (m_sceneMode != SceneMode::Scene3D)
-        return;
-
     bool haveAmbient     = false;
     bool haveDirectional = false;
     world().each<EditorObjectComponent>([&](Entity, EditorObjectComponent& so) {
@@ -670,9 +644,6 @@ void EditorApp::ensureGlobalLights()
 
 void EditorApp::applySkyToLights()
 {
-    if (m_sceneMode != SceneMode::Scene3D)
-        return;
-
     Vector3f dir = m_sceneWorld.env.lightDir();
     if (dir.MagnitudeSqrd() <= 1.0e-8f)
         dir = Vector3f(0.35f, 0.85f, -0.35f);
@@ -797,7 +768,7 @@ void EditorApp::selectNext(int delta)
 
 void EditorApp::cyclePlaceType(int delta)
 {
-    const char* modeName = (m_sceneMode == SceneMode::Scene2D) ? "2d" : "3d";
+    const char* modeName = "3d";
     std::vector<std::string> ids;
     for (const Archetype& archetype : archetypes())
     {

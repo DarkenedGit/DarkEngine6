@@ -66,8 +66,8 @@ void EditorApp::registerActions()
         DE_LOG_ERROR(LogCategory::Input, "Editor: player input file was not applied");
 
     DE_LOG_INFO(
-        "Editor: F3 toggle 2D/3D | F2 particle UI | F4 animation UI | F8 HSM UI | F1 fill F6 lighting F7 shadows | F11 G-buffer | "
-        "1-7 place type | P place | 6 Player 7 Hunter | F12 play | MMB/RMB pan (2D) | wheel zoom | Ctrl+S/O save/load | C color | Del delete");
+        "Editor: F2 particle UI | F4 animation UI | F8 HSM UI | F1 fill F6 lighting F7 shadows | F11 G-buffer | "
+        "1-7 place type | P place | 6 Player 7 Hunter | F12 play | wheel zoom | Ctrl+S/O save/load | C color | Del delete");
 }
 
 void EditorApp::ensurePlayReticle()
@@ -286,9 +286,6 @@ void EditorApp::onInit()
         : 1.0f;
     m_camera.SetLens(1.04719755f, aspect, 0.05f, 1.0e4f);
     m_camera.LookAt(Vector3f(8.0f, 6.0f, -10.0f), Vector3f(0.0f, 0.0f, 0.0f), Vector3f(0.0f, 1.0f, 0.0f));
-    m_camera2D.SetViewportSize(static_cast<float>(renderer().width()), static_cast<float>(renderer().height()));
-    m_camera2D.SetOrthoHeight(16.0f);
-    m_camera2D.SetClipPlanes(0.0f, 80.0f);
 
     newScene3D();
     if (!config().cliScene.empty() && !m_cliJoin)
@@ -310,7 +307,7 @@ void EditorApp::onInit()
 
     // Callbacks must exist before Application::applyNetConfig runs -host/-join.
     network().setWantsPawn(false);
-    network().setSceneMode(m_sceneMode == SceneMode::Scene2D ? 1u : 0u);
+    network().setSceneMode(0);
     network().setPlayerName("Editor");
     network().setSpawnCallback(&EditorApp::onNetSpawn, this);
     network().setDespawnCallback(&EditorApp::onNetDespawn, this);
@@ -321,12 +318,6 @@ void EditorApp::onInit()
 
 void EditorApp::applyIbl()
 {
-    if (m_sceneMode != SceneMode::Scene3D)
-    {
-        m_sceneWorld.ibl.enabled = false;
-        m_sceneWorld.iblImageId  = NULL_ASSET;
-        return;
-    }
     if (!loadAndBakeIbl(renderer(), assets(), m_sceneWorld.ibl, m_sceneWorld.iblImageId))
         DE_LOG_INFO(LogCategory::Render, "Editor: IBL off — using ambient");
 }
@@ -340,12 +331,6 @@ void EditorApp::updateCamera(float dt)
         const float aspect = static_cast<float>(rw) / static_cast<float>(rh);
         if (std::fabs(m_camera.GetAspect() - aspect) > 1e-4f)
             m_camera.SetLens(m_camera.GetFovY(), aspect, m_camera.GetNearZ(), m_camera.GetFarZ());
-    }
-
-    if (m_sceneMode == SceneMode::Scene2D)
-    {
-        updateCamera2D(dt);
-        return;
     }
 
     const bool uiMouse = m_imgui.wantCaptureMouse() || m_rml.capturesInput();
@@ -475,12 +460,6 @@ void EditorApp::onShutdown()
         assets().unload(m_groundMaterial->id);
     m_propMaterial.reset();
     m_groundMaterial.reset();
-    m_texPlatform = Texture2D{};
-    m_texCoin     = Texture2D{};
-    m_texSpawn    = Texture2D{};
-    m_quadMesh    = Mesh{};
-    m_grid2D      = LineMesh{};
-    m_boxOutline2D = LineMesh{};
     audio().stopAll();
     m_sfxPlace.reset();
     m_sfxDelete.reset();
@@ -492,7 +471,7 @@ void EditorApp::onShutdown()
 // fly camera after updateCamera, and onRender skips the tool panels while it runs.
 bool EditorApp::captureSceneReady() const
 {
-    return !m_sceneLoadPending && m_sceneMode == SceneMode::Scene3D && !m_playMode;
+    return !m_sceneLoadPending && !m_playMode;
 }
 
 uint32_t EditorApp::capturePassSequenceFailures() const
