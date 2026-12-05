@@ -6,7 +6,6 @@ Editor/AudioPreview*,EC,Leaf audio preview listing and panel.
 Editor/Hsm*,EC,Leaf HSM chart and panel. Calls engine hunter and player graph builders.
 Editor/Dialogue*,EC,Leaf dialogue chart and panel.
 Editor/AnimEditorPanel*,EC,Leaf animation panel including the inl.
-Editor/ParticleEditorPanel*,EC,Leaf particle panel.
 EditorCore/*,EC,No-ImGui editor core library.
 EditorUi/*,EA,ImGui panel library. EditorUi/EditorImGui.cpp includes imgui.h. EditorUi/EditorUi.cpp does not.
 Editor/*,EA,EditorApp member translation units and main. Stay in Editor until a later split.

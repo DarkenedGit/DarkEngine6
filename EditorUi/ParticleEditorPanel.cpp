@@ -1,4 +1,4 @@
-#include "Editor/ParticleEditorPanel.h"
+#include "EditorUi/ParticleEditorPanel.h"
 #include "Ui/Icons.h"
 
 #include <imgui.h>
