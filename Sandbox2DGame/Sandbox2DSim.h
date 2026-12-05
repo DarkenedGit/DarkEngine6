@@ -35,7 +35,7 @@ namespace Dark
         bool           wasGrounded = false;
     };
 
-    // Body id sits beside the gameplay platform. The component itself stays in Gameplay/Platform.h.
+    // The gameplay platform component must not carry a Box2D id.
     struct Sandbox2DPlatform : Platform
     {
         b2BodyId body = b2_nullBodyId;
