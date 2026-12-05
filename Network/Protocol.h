@@ -25,7 +25,9 @@ namespace Dark
         ConnectChallenge = 11,
         PhysicsState     = 12, // host to client: pose and velocity of awake physics props; a reliable copy carries the rest pose
         ActorState       = 13, // host to client: health, motion and animation inputs of host-simulated actors; a reliable copy carries a death
-        PawnDamage       = 14  // host to the owning client: a hit the host landed on that client's pawn, resolved by the owner
+        PawnDamage       = 14, // host to the owning client: a hit the host landed on that client's pawn, resolved by the owner
+        AttackRequest    = 15, // client to host: a melee, ranged, takedown or parry the client wants applied to a host actor
+        HitEvent         = 16  // host to every client: the outcome of a hit on a host actor, for feedback
     };
 
     constexpr uint32_t kConnectRequestBytes   = 60;
@@ -334,6 +336,65 @@ namespace Dark
                r.readU8(p.skipHitReaction) && r.readU8(pad) && r.readU8(pad) && r.readU8(pad) && r.readF32(p.amount) && r.readF32(p.poiseDamage) && r.readF32(p.armorPen) && r.readF32(p.hx) &&
                r.readF32(p.hy) && r.readF32(p.hz) && r.readF32(p.dx) && r.readF32(p.dy) && r.readF32(p.dz) && r.readF32(p.statusMagnitude) && r.readF32(p.statusDuration) &&
                r.readF32(p.knockbackMetres) && r.readF32(p.knockbackSeconds);
+    }
+
+    constexpr uint32_t kAttackRequestBytes = 52;
+
+    // NetAttackRequest in wire form. `tick` is the host tick the client was looking at.
+    struct AttackRequestPayload
+    {
+        uint8_t  kind        = 0;
+        uint8_t  part        = 0;
+        uint8_t  flags       = 0;
+        uint32_t targetNetId = 0;
+        uint32_t tick        = 0;
+        float    ox = 0.f, oy = 0.f, oz = 0.f; // aim origin
+        float    ax = 0.f, ay = 0.f, az = 0.f; // aim direction
+        float    hx = 0.f, hy = 0.f, hz = 0.f; // hit point
+        float    amount = 0.f;
+    };
+
+    inline bool writeAttackRequest(PacketWriter& w, const AttackRequestPayload& p)
+    {
+        return w.writeU8(p.kind) && w.writeU8(p.part) && w.writeU8(p.flags) && w.writeU8(0) && w.writeU32(p.targetNetId) && w.writeU32(p.tick) && w.writeF32(p.ox) &&
+               w.writeF32(p.oy) && w.writeF32(p.oz) && w.writeF32(p.ax) && w.writeF32(p.ay) && w.writeF32(p.az) && w.writeF32(p.hx) && w.writeF32(p.hy) && w.writeF32(p.hz) &&
+               w.writeF32(p.amount);
+    }
+
+    inline bool readAttackRequest(PacketReader& r, AttackRequestPayload& p)
+    {
+        uint8_t pad = 0;
+        return r.readU8(p.kind) && r.readU8(p.part) && r.readU8(p.flags) && r.readU8(pad) && r.readU32(p.targetNetId) && r.readU32(p.tick) && r.readF32(p.ox) && r.readF32(p.oy) &&
+               r.readF32(p.oz) && r.readF32(p.ax) && r.readF32(p.ay) && r.readF32(p.az) && r.readF32(p.hx) && r.readF32(p.hy) && r.readF32(p.hz) && r.readF32(p.amount);
+    }
+
+    constexpr uint32_t kHitEventBytes = 44;
+
+    // NetHitEvent in wire form.
+    struct HitEventPayload
+    {
+        uint32_t targetNetId = 0;
+        uint32_t sourceNetId = 0;
+        uint8_t  kind        = 0;
+        uint8_t  part        = 0;
+        uint8_t  result      = 0;
+        float    amount      = 0.f;
+        float    health      = 0.f;
+        float    hx = 0.f, hy = 0.f, hz = 0.f; // hit point
+        float    dx = 0.f, dy = 0.f, dz = 0.f; // attacker to victim
+    };
+
+    inline bool writeHitEvent(PacketWriter& w, const HitEventPayload& p)
+    {
+        return w.writeU32(p.targetNetId) && w.writeU32(p.sourceNetId) && w.writeU8(p.kind) && w.writeU8(p.part) && w.writeU8(p.result) && w.writeU8(0) && w.writeF32(p.amount) &&
+               w.writeF32(p.health) && w.writeF32(p.hx) && w.writeF32(p.hy) && w.writeF32(p.hz) && w.writeF32(p.dx) && w.writeF32(p.dy) && w.writeF32(p.dz);
+    }
+
+    inline bool readHitEvent(PacketReader& r, HitEventPayload& p)
+    {
+        uint8_t pad = 0;
+        return r.readU32(p.targetNetId) && r.readU32(p.sourceNetId) && r.readU8(p.kind) && r.readU8(p.part) && r.readU8(p.result) && r.readU8(pad) && r.readF32(p.amount) &&
+               r.readF32(p.health) && r.readF32(p.hx) && r.readF32(p.hy) && r.readF32(p.hz) && r.readF32(p.dx) && r.readF32(p.dy) && r.readF32(p.dz);
     }
 
     inline bool writeSnapshotHeader(PacketWriter& w, uint32_t serverTick, uint8_t count)

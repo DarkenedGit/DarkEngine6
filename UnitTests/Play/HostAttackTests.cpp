@@ -1,0 +1,205 @@
+#include <gtest/gtest.h>
+
+#include "AI/AiComponents.h"
+#include "Character/HealthComponent.h"
+#include "ECS/Components.h"
+#include "ECS/World.h"
+#include "Math/AABox3f.h"
+#include "Play/HostAttack.h"
+#include "Play/Interaction.h"
+#include "Play/ReplicatedActors.h"
+
+#include <limits>
+
+using namespace Dark;
+using Math::Vector3f;
+
+namespace
+{
+    constexpr EntityID kPawn  = 11;
+    constexpr EntityID kGuard = 22;
+
+    AttackCheck meleeAt(float distance, uint32_t tick)
+    {
+        AttackCheck c;
+        c.attacker         = kPawn;
+        c.target           = kGuard;
+        c.attackerPos      = Vector3f{ 0.0f, 0.0f, 0.0f };
+        c.targetPos        = Vector3f{ 0.0f, 0.0f, distance };
+        c.targetAlive      = true;
+        c.request.kind     = NetAttackKind::Melee;
+        c.request.aimDir   = Vector3f{ 0.0f, 0.0f, 1.0f };
+        c.request.hitPoint = Vector3f{ 0.0f, 1.4f, distance - 0.3f };
+        c.request.amount   = 16.0f;
+        c.request.tick     = tick;
+        c.hostTick         = tick + 2;
+        return c;
+    }
+
+    AttackCheck rangedAt(float distance, uint32_t tick)
+    {
+        AttackCheck c       = meleeAt(distance, tick);
+        c.request.kind      = NetAttackKind::Ranged;
+        c.request.aimOrigin = Vector3f{ 0.0f, 1.4f, 0.0f };
+        c.request.hitPoint  = Vector3f{ 0.0f, 1.4f, distance };
+        return c;
+    }
+
+    AttackCheck parryAt(float distance, uint32_t hostTick)
+    {
+        AttackCheck c  = meleeAt(distance, hostTick);
+        c.request.kind = NetAttackKind::Parry;
+        c.hostTick     = hostTick;
+        return c;
+    }
+
+    Entity makeBody(World& world, const Vector3f& pos, const Math::Quaternion& rot = Math::Quaternion::IDENTITY)
+    {
+        const Entity e = world.createEntity();
+        world.emplace<TransformComponent>(e, pos, rot, Vector3f{ 1.0f, 1.0f, 1.0f });
+        return e;
+    }
+
+    Entity makeGuard(World& world, const Vector3f& pos, AI::Alertness alert, const Vector3f& forward)
+    {
+        const Entity e = makeBody(world, pos);
+        world.emplace<HealthComponent>(e);
+        AiAgentComponent& ai = world.emplace<AiAgentComponent>(e);
+        ai.forward           = forward;
+        ai.aware.alertness   = alert;
+        setInteractable(world, e, InteractKind::Guard, kInteractBodyRange);
+        return e;
+    }
+} // namespace
+
+TEST(HostAttackGate, AcceptsAMeleeSwingInReach)
+{
+    HostAttackGate gate;
+    EXPECT_EQ(gate.check(meleeAt(2.0f, 100)), AttackVerdict::Accepted);
+}
+
+TEST(HostAttackGate, RejectsOutOfReachDeadTargetsAndBadKinds)
+{
+    HostAttackGate gate;
+    EXPECT_EQ(gate.check(meleeAt(gate.rules().meleeReach + 0.5f, 100)), AttackVerdict::TooFar);
+    AttackCheck dead = meleeAt(2.0f, 100);
+    dead.targetAlive = false;
+    EXPECT_EQ(gate.check(dead), AttackVerdict::TargetDead);
+    AttackCheck none  = meleeAt(2.0f, 100);
+    none.request.kind = NetAttackKind::None;
+    EXPECT_EQ(gate.check(none), AttackVerdict::BadKind);
+}
+
+TEST(HostAttackGate, RejectsAMeleeHitPointAwayFromTheTarget)
+{
+    HostAttackGate gate;
+    AttackCheck    c = meleeAt(2.0f, 100);
+    c.request.hitPoint = Vector3f{ 0.0f, 1.4f, 30.0f };
+    EXPECT_EQ(gate.check(c), AttackVerdict::HitTooFar);
+}
+
+TEST(HostAttackGate, RejectsAttacksThroughAWall)
+{
+    HostAttackGate      gate;
+    const Math::AABox3f wall = Math::AABox3f::FromCenterExtents(Vector3f{ 0.0f, 1.5f, 1.0f }, Vector3f{ 3.0f, 2.0f, 0.2f });
+    AttackCheck         c    = meleeAt(2.0f, 100);
+    c.solids                 = &wall;
+    c.solidCount             = 1;
+    EXPECT_EQ(gate.check(c), AttackVerdict::Blocked);
+    AttackCheck shot = rangedAt(20.0f, 100);
+    shot.solids      = &wall;
+    shot.solidCount  = 1;
+    EXPECT_EQ(gate.check(shot), AttackVerdict::Blocked);
+}
+
+TEST(HostAttackGate, CooldownRunsOnTheClientTickPerAttackerAndKind)
+{
+    HostAttackGate gate;
+    const uint32_t cd = gate.rules().meleeCooldownTicks;
+    EXPECT_EQ(gate.check(meleeAt(2.0f, 100)), AttackVerdict::Accepted);
+    EXPECT_EQ(gate.check(meleeAt(2.0f, 101)), AttackVerdict::Cooldown);
+    EXPECT_EQ(gate.check(meleeAt(2.0f, 100 + cd - 1)), AttackVerdict::Cooldown);
+    // Another kind and another attacker have their own clocks.
+    EXPECT_EQ(gate.check(rangedAt(20.0f, 101)), AttackVerdict::Accepted);
+    AttackCheck other = meleeAt(2.0f, 101);
+    other.attacker    = kPawn + 1;
+    EXPECT_EQ(gate.check(other), AttackVerdict::Accepted);
+    EXPECT_EQ(gate.check(meleeAt(2.0f, 100 + cd)), AttackVerdict::Accepted);
+    // An older stamp than the last accepted one is not a fresh swing.
+    EXPECT_EQ(gate.check(meleeAt(2.0f, 90)), AttackVerdict::Cooldown);
+    gate.forget(kPawn);
+    EXPECT_EQ(gate.check(meleeAt(2.0f, 90)), AttackVerdict::Accepted);
+}
+
+TEST(HostAttackGate, RangedChecksReachAimOriginAndHitPoint)
+{
+    HostAttackGate gate;
+    EXPECT_EQ(gate.check(rangedAt(60.0f, 100)), AttackVerdict::Accepted);
+    EXPECT_EQ(gate.check(rangedAt(gate.rules().rangedReach + 10.0f, 200)), AttackVerdict::TooFar);
+    AttackCheck farAim       = rangedAt(20.0f, 300);
+    farAim.request.aimOrigin = Vector3f{ 0.0f, 1.4f, 15.0f };
+    EXPECT_EQ(gate.check(farAim), AttackVerdict::AimTooFar);
+    AttackCheck farHit      = rangedAt(20.0f, 400);
+    farHit.request.hitPoint = Vector3f{ 10.0f, 1.4f, 20.0f };
+    EXPECT_EQ(gate.check(farHit), AttackVerdict::HitTooFar);
+}
+
+TEST(HostAttackGate, ParryNeedsARecentHostHitFromThatAttackerAndUsesItUp)
+{
+    HostAttackGate gate;
+    EXPECT_EQ(gate.check(parryAt(2.0f, 100)), AttackVerdict::NoParryableHit);
+    gate.noteHitOnPawn(kPawn, kGuard, 100);
+    AttackCheck wrongSource = parryAt(2.0f, 101);
+    wrongSource.target      = kGuard + 1;
+    EXPECT_EQ(gate.check(wrongSource), AttackVerdict::NoParryableHit);
+    EXPECT_EQ(gate.check(parryAt(2.0f, 101)), AttackVerdict::Accepted);
+    EXPECT_EQ(gate.check(parryAt(2.0f, 102)), AttackVerdict::NoParryableHit);
+
+    gate.noteHitOnPawn(kPawn, kGuard, 200);
+    EXPECT_EQ(gate.check(parryAt(2.0f, 200 + gate.rules().parryWindowTicks + 1)), AttackVerdict::NoParryableHit);
+    gate.noteHitOnPawn(kPawn, kGuard, 300);
+    EXPECT_EQ(gate.check(parryAt(gate.rules().parryReach + 1.0f, 301)), AttackVerdict::TooFar);
+}
+
+TEST(HostAttackGate, CapsDamagePerKind)
+{
+    HostAttackGate gate;
+    EXPECT_FLOAT_EQ(gate.capDamage(NetAttackKind::Melee, 16.0f), 16.0f);
+    EXPECT_FLOAT_EQ(gate.capDamage(NetAttackKind::Melee, 900.0f), gate.rules().maxMeleeDamage);
+    EXPECT_FLOAT_EQ(gate.capDamage(NetAttackKind::Ranged, 900.0f), gate.rules().maxRangedDamage);
+    EXPECT_FLOAT_EQ(gate.capDamage(NetAttackKind::Ranged, std::numeric_limits<float>::quiet_NaN()), 0.0f);
+    EXPECT_FLOAT_EQ(gate.capDamage(NetAttackKind::Takedown, 50.0f), 0.0f);
+    EXPECT_STREQ(attackVerdictName(AttackVerdict::Cooldown), "cooldown");
+}
+
+TEST(HostTakedown, AllowedOnlyFromBehindAnUnalertedGuard)
+{
+    World        world;
+    const Entity pawn  = makeBody(world, Vector3f{ 0.0f, 0.0f, 0.0f });
+    const Entity calm  = makeGuard(world, Vector3f{ 0.0f, 0.0f, 1.5f }, AI::Alertness::Calm, Vector3f{ 0.0f, 0.0f, 1.0f });
+    EXPECT_TRUE(takedownAllowed(world, pawn, calm, 2.5f, 1.2f, -0.2f));
+    world.get<AiAgentComponent>(calm)->forward = Vector3f{ 0.0f, 0.0f, -1.0f };
+    EXPECT_FALSE(takedownAllowed(world, pawn, calm, 2.5f, 1.2f, -0.2f));
+    world.get<AiAgentComponent>(calm)->forward         = Vector3f{ 0.0f, 0.0f, 1.0f };
+    world.get<AiAgentComponent>(calm)->aware.alertness = AI::Alertness::Alert;
+    EXPECT_FALSE(takedownAllowed(world, pawn, calm, 2.5f, 1.2f, -0.2f));
+    const Entity farGuard = makeGuard(world, Vector3f{ 0.0f, 0.0f, 6.0f }, AI::Alertness::Calm, Vector3f{ 0.0f, 0.0f, 1.0f });
+    EXPECT_FALSE(takedownAllowed(world, pawn, farGuard, 2.5f, 1.2f, -0.2f));
+}
+
+TEST(HostTakedown, ClientPicksTheHunterReplicaItStandsBehind)
+{
+    World        world;
+    const Entity pawn   = makeBody(world, Vector3f{ 0.0f, 0.0f, 0.0f });
+    const Entity facing = makeBody(world, Vector3f{ 0.0f, 0.0f, 1.5f }, Math::Quaternion::FromLookRotation(Vector3f{ 0.0f, 0.0f, -1.0f }, Vector3f::Y_AXIS));
+    markReplicaActor(world, facing, false);
+    EXPECT_FALSE(findReplicaTakedownTarget(world, pawn, true).valid());
+    const Entity away = makeBody(world, Vector3f{ 0.5f, 0.0f, 1.5f }, Math::Quaternion::IDENTITY);
+    markReplicaActor(world, away, false);
+    EXPECT_EQ(findReplicaTakedownTarget(world, pawn, true), away);
+    world.get<ReplicaActorComponent>(away)->dead = true;
+    EXPECT_FALSE(findReplicaTakedownTarget(world, pawn, true).valid());
+    const Entity wolf = makeBody(world, Vector3f{ -0.5f, 0.0f, 1.5f }, Math::Quaternion::IDENTITY);
+    markReplicaActor(world, wolf, true);
+    EXPECT_FALSE(findReplicaTakedownTarget(world, pawn, true).valid());
+}

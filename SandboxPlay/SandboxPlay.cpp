@@ -197,6 +197,8 @@ namespace Dark
         host.stepPhysics   = services.stepPhysics;
         host.onQuestNote   = services.onQuestNote;
         host.onDefenseText = services.onDefenseText;
+        host.onRemoteAttack = services.onRemoteAttack;
+        host.onActorHit     = services.onActorHit;
         host.onLoot        = services.onLoot;
         host.spawnUnit     = services.spawnUnit;
         host.heightAt      = services.heightAt;

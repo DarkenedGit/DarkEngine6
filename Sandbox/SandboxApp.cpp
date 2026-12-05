@@ -418,6 +418,8 @@ void SandboxApp::fillPlayHost(void* user, PlayHost& host)
     services.stepPhysics   = &SandboxApp::stepPlayPhysics;
     services.onQuestNote   = &SandboxApp::onPlayQuestNote;
     services.onDefenseText = &SandboxApp::onPlayDefenseText;
+    services.onRemoteAttack = &SandboxApp::onPlayRemoteAttack;
+    services.onActorHit     = &SandboxApp::onPlayActorHit;
     services.onLoot        = &SandboxApp::onPlayLoot;
     services.spawnUnit     = &SandboxApp::onPlaySpawnUnit;
     services.heightAt      = &SandboxApp::onPlayHeight;
@@ -1679,7 +1681,42 @@ void SandboxApp::onForwardPawnDamage(World& world, const Combat::DamageEvent& ev
         return;
     const NetId source = ev.source.valid() ? app->network().netIdFor(ev.source) : NULL_NET_ID;
     if (!app->network().sendPawnDamage(world, ev.target, toNetPawnDamage(ev, source)))
+    {
         DE_LOG_WARN(LogCategory::Networking, "Sandbox: hit on remote pawn #{} not sent", ev.target.id());
+        return;
+    }
+    if (ev.source.valid())
+        app->m_play.noteHitOnRemotePawn(ev.target, ev.source, app->network().serverTick());
+}
+
+bool SandboxApp::onPlayRemoteAttack(void* user, Entity target, const NetAttackRequest& request)
+{
+    auto* app = static_cast<SandboxApp*>(user);
+    return app && app->network().sendAttackRequest(app->world(), target, request);
+}
+
+void SandboxApp::onPlayActorHit(void* user, Entity target, Entity source, const NetHitEvent& hit)
+{
+    auto* app = static_cast<SandboxApp*>(user);
+    if (app && app->network().role() == NetRole::Host)
+        app->network().broadcastHitEvent(app->world(), target, source, hit);
+}
+
+void SandboxApp::onNetAttackRequest(World&, ClientId from, Entity attacker, Entity target, const NetAttackRequest& request, uint32_t hostTick, void* user)
+{
+    auto* app = static_cast<SandboxApp*>(user);
+    if (!app)
+        return;
+    const AttackVerdict verdict = app->m_play.applyRemoteAttack(attacker, target, request, hostTick);
+    if (verdict != AttackVerdict::Accepted)
+        DE_LOG_INFO(LogCategory::Networking, "Sandbox: client {} attack on #{} refused: {}", static_cast<unsigned>(from), target.id(), attackVerdictName(verdict));
+}
+
+void SandboxApp::onNetHitEvent(World&, Entity target, Entity source, const NetHitEvent& hit, void* user)
+{
+    auto* app = static_cast<SandboxApp*>(user);
+    if (app)
+        app->m_play.playActorHitFeedback(target, source, hit);
 }
 
 void SandboxApp::onNetPeer(const NetPeerInfo& info, NetPeerEvent event, void* user)
@@ -1694,7 +1731,10 @@ void SandboxApp::onNetPeer(const NetPeerInfo& info, NetPeerEvent event, void* us
     {
         const Entity pawn = app->findPawn(info.id);
         if (pawn.valid())
+        {
+            app->m_play.forgetRemoteAttacker(pawn);
             app->network().unregisterEntity(app->world(), pawn);
+        }
     }
 }
 

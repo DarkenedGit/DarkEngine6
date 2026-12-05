@@ -32,6 +32,7 @@
 #include "Math/MathHelper.h"
 #include "Play/HunterCue.h"
 #include "Play/ImpactFx.h"
+#include "Play/ReplicatedActors.h"
 #include "Play/ThrowableHost.h"
 #include "Play/WeaponFire.h"
 #include "Render/Camera3D.h"
@@ -39,6 +40,7 @@
 #include "Terrain/TerrainGrid.h"
 #include "Weapons/WeaponLoadoutComponent.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -96,28 +98,26 @@ namespace Dark
             runtime.faceLeft = entityCombatProfile(*world, host.player).faceSeconds;
         }
 
-        void onDefended(PlayHost& host, PlayRuntime& runtime, Entity attacker, bool parried)
+        // Matches HostAttackRules::eyeHeight: the host checks line of sight from the same height.
+        constexpr float kRemoteAimHeight = 1.4f;
+
+        NetAttackRequest remoteAttackRequest(const PlayHost& host, const WeaponHit& hit, bool charged)
         {
-            World* world = host.world;
-            if (!world || !host.audio || !host.assets)
-                return;
-            const EntityCombat& combat = host.player.valid() ? entityCombatProfile(*world, host.player) : combatProfileForId("core:player");
-            faceTarget(host, runtime, attacker);
-            runtime.shieldBump = 0.2f;
-            runtime.hitStop    = parried ? combat.hitStopParry : combat.hitStopBlock;
-            runtime.shake      = parried ? combat.shakeParry : combat.shakeBlock;
-            if (host.onDefenseText)
-                host.onDefenseText(host.user, parried);
-            playSoundCue(*world, *host.audio, *host.assets, host.player, "impact");
-            if (!parried || !attacker.valid() || !host.ai || !world->has<AiAgentComponent>(attacker))
-                return;
-            const TransformComponent* axf = world->get<TransformComponent>(attacker);
-            const TransformComponent* pxf = host.player.valid() ? world->get<TransformComponent>(host.player) : nullptr;
-            host.ai->interruptAttack(*world, attacker, combat.parryInterrupt);
-            if (axf && pxf)
-                host.ai->applyHunterHitReaction(*world, attacker, Math::Vector3f{ axf->position.x - pxf->position.x, 0.0f, axf->position.z - pxf->position.z });
-            if (AnimGraphComponent* aag = world->get<AnimGraphComponent>(attacker))
-                aag->graph.setTrigger("hit");
+            NetAttackRequest req;
+            req.kind  = hit.weapon == WeaponKind::Melee ? NetAttackKind::Melee : NetAttackKind::Ranged;
+            req.part  = static_cast<uint8_t>(hit.part);
+            req.flags = charged ? NetAttackFlags::Charged : 0;
+            const TransformComponent* pxf = host.player.valid() && host.world ? host.world->get<TransformComponent>(host.player) : nullptr;
+            req.aimOrigin = pxf ? pxf->position + Math::Vector3f{ 0.0f, kRemoteAimHeight, 0.0f } : hit.point - hit.direction;
+            Math::Vector3f dir = hit.direction;
+            if (dir.MagnitudeSqrd() > 1.0e-6f)
+                dir.Normalize();
+            else
+                dir = Math::Vector3f{ 0.0f, 0.0f, 1.0f };
+            req.aimDir   = dir;
+            req.hitPoint = hit.point;
+            req.amount   = hit.damage;
+            return req;
         }
 
         WeaponLoadout* loadoutOf(World& world, Entity body)
@@ -323,34 +323,157 @@ namespace Dark
         }
     }
 
-    void onPlayerWeaponHit(PlayHost& host, PlayRuntime& runtime, Combat::CombatSystem& combat, const WeaponHit& hit)
+    void reportActorHit(PlayHost& host, Entity target, Entity source, NetAttackKind kind, const WeaponHit& hit, const WeaponHitOutcome& out)
+    {
+        if (!host.simAuthority || !host.onActorHit || !(out.damaged || out.blocked || out.killed))
+            return;
+        NetHitEvent ev;
+        ev.kind   = kind;
+        ev.part   = static_cast<uint8_t>(hit.part);
+        ev.result = static_cast<uint8_t>((out.damaged ? NetHitResult::Damaged : 0) | (out.killed ? NetHitResult::Killed : 0) | (out.blocked ? NetHitResult::Blocked : 0) |
+                                         (out.staggered ? NetHitResult::Staggered : 0));
+        ev.amount   = out.amount;
+        ev.health   = out.health;
+        ev.hitPoint = hit.point;
+        Math::Vector3f dir = hit.direction;
+        if (dir.MagnitudeSqrd() > 1.0e-6f)
+            dir.Normalize();
+        ev.hitDir = dir;
+        host.onActorHit(host.user, target, source, ev);
+    }
+
+    void onDefended(PlayHost& host, PlayRuntime& runtime, Entity attacker, bool parried)
     {
         World* world = host.world;
         if (!world || !host.audio || !host.assets)
             return;
-        spawnWeaponImpact(impactOf(host, runtime), hit);
-        if (!hit.hitTarget)
+        const EntityCombat& combat = host.player.valid() ? entityCombatProfile(*world, host.player) : combatProfileForId("core:player");
+        faceTarget(host, runtime, attacker);
+        runtime.shieldBump = 0.2f;
+        runtime.hitStop    = parried ? combat.hitStopParry : combat.hitStopBlock;
+        runtime.shake      = parried ? combat.shakeParry : combat.shakeBlock;
+        if (host.onDefenseText)
+            host.onDefenseText(host.user, parried);
+        playSoundCue(*world, *host.audio, *host.assets, host.player, "impact");
+        if (!parried || !attacker.valid())
             return;
-        Entity victim = hit.targetEntity;
-        if (!victim.valid())
-            victim = runtime.targets.entityAt(hit.targetIndex);
-        if (!victim.valid() || !world->alive(victim))
+        // The host's copy of this actor is the one that must stagger; it answers with a HitEvent.
+        if (!host.simAuthority && isReplicaActor(*world, attacker))
+        {
+            if (host.onRemoteAttack)
+            {
+                NetAttackRequest req;
+                req.kind = NetAttackKind::Parry;
+                const TransformComponent* pxf = host.player.valid() ? world->get<TransformComponent>(host.player) : nullptr;
+                const TransformComponent* axf = world->get<TransformComponent>(attacker);
+                req.aimOrigin = pxf ? pxf->position + Math::Vector3f{ 0.0f, kRemoteAimHeight, 0.0f } : Math::Vector3f{};
+                req.hitPoint  = axf ? axf->position + Math::Vector3f{ 0.0f, kRemoteAimHeight, 0.0f } : req.aimOrigin;
+                Math::Vector3f dir = req.hitPoint - req.aimOrigin;
+                if (dir.MagnitudeSqrd() > 1.0e-6f)
+                    dir.Normalize();
+                else
+                    dir = Math::Vector3f{ 0.0f, 0.0f, 1.0f };
+                req.aimDir = dir;
+                host.onRemoteAttack(host.user, attacker, req);
+            }
             return;
+        }
+        punishParriedAttacker(host, attacker, host.player, combat.parryInterrupt);
+    }
+
+    void playRemoteHitFeedback(PlayHost& host, PlayRuntime& runtime, Entity target, Entity source, const NetHitEvent& hit)
+    {
+        World* world = host.world;
+        if (!world || !host.audio || !host.assets || !target.valid() || !world->alive(target))
+            return;
+        const bool          mine    = source.valid() && source == host.player;
+        const bool          melee   = hit.kind == NetAttackKind::Melee;
+        const EntityCombat& profile = host.player.valid() ? entityCombatProfile(*world, host.player) : combatProfileForId("core:player");
+        const float         pitch   = AI::appliedCuePitch(world->get<AI::MotiveComponent>(target));
+        if (hit.result & NetHitResult::Blocked)
+        {
+            playSoundCueAt(*world, *host.audio, *host.assets, target, "impact", hit.hitPoint);
+            if (AnimGraphComponent* vag = world->get<AnimGraphComponent>(target))
+                vag->graph.setTrigger("block");
+            if (mine)
+            {
+                faceTarget(host, runtime, target);
+                runtime.hitStop     = profile.hitStopBlock;
+                runtime.shake       = profile.shakeBlock;
+                runtime.blockRecoil = profile.blockRecoil;
+                if (AnimGraphComponent* pag = world->get<AnimGraphComponent>(host.player))
+                    pag->graph.setTrigger("hit");
+            }
+            return;
+        }
+        if (hit.kind == NetAttackKind::Takedown)
+        {
+            playSoundCueAt(*world, *host.audio, *host.assets, target, "grunt", hit.hitPoint, pitch);
+            return;
+        }
+        if (!(hit.result & (NetHitResult::Damaged | NetHitResult::Killed)))
+            return;
+        if (melee)
+        {
+            playSoundCueAt(*world, *host.audio, *host.assets, target, "impact", hit.hitPoint);
+            if (mine)
+            {
+                faceTarget(host, runtime, target);
+                runtime.hitStop = (hit.result & NetHitResult::Killed) ? profile.hitStopHeavy : profile.hitStopLight;
+            }
+        }
+        playSoundCueAt(*world, *host.audio, *host.assets, target, "pain", hit.hitPoint, pitch);
+        playSoundCueAt(*world, *host.audio, *host.assets, target, "grunt", hit.hitPoint, pitch);
+        if (host.onBloodBurst)
+            host.onBloodBurst(playHookUser(host), hit.hitPoint);
+        const Math::Vector3f normal = hit.hitDir * -1.0f;
+        if (hit.result & NetHitResult::Killed)
+        {
+            spawnDeathBloodDecal(impactOf(host, runtime), hit.hitPoint, normal);
+            if (!impactDecalsReady(impactOf(host, runtime)) && host.onBloodSplat)
+                host.onBloodSplat(playHookUser(host), hit.hitPoint.x, hit.hitPoint.z);
+        }
+        else
+            spawnLivingBloodDecal(impactOf(host, runtime), target, hit.hitPoint, normal);
+    }
+
+    void punishParriedAttacker(PlayHost& host, Entity attacker, Entity parrier, float recover)
+    {
+        World* world = host.world;
+        if (!world || !attacker.valid() || !world->alive(attacker) || !host.ai || !world->has<AiAgentComponent>(attacker))
+            return;
+        const TransformComponent* axf = world->get<TransformComponent>(attacker);
+        const TransformComponent* pxf = parrier.valid() ? world->get<TransformComponent>(parrier) : nullptr;
+        host.ai->interruptAttack(*world, attacker, recover);
+        if (axf && pxf)
+            host.ai->applyHunterHitReaction(*world, attacker, Math::Vector3f{ axf->position.x - pxf->position.x, 0.0f, axf->position.z - pxf->position.z });
+        if (AnimGraphComponent* aag = world->get<AnimGraphComponent>(attacker))
+            aag->graph.setTrigger("hit");
+    }
+
+    WeaponHitOutcome applyWeaponHitFrom(PlayHost& host, PlayRuntime& runtime, Combat::CombatSystem& combat, Entity attacker, Entity victim, const WeaponHit& hit, bool charged)
+    {
+        WeaponHitOutcome out;
+        World*           world = host.world;
+        if (!world || !host.audio || !host.assets || !victim.valid() || !world->alive(victim))
+            return out;
+        // Attacker-side feedback (facing, hit stop, shake, recoil) belongs to the local player only.
+        const bool local = attacker.valid() && attacker == host.player;
         HealthComponent*          hp       = world->get<HealthComponent>(victim);
         const bool                wasAlive = hp && hp->health.alive();
         const float               beforeHp = hp ? hp->health.hp() : 0.0f;
-        const TransformComponent* attackerXf = host.player.valid() ? world->get<TransformComponent>(host.player) : nullptr;
+        const TransformComponent* attackerXf = attacker.valid() ? world->get<TransformComponent>(attacker) : nullptr;
         const Math::Vector3f      knock    = Combat::partKnockbackDirection(hit.part, attackerXf, hit.point, hit.direction);
-        const EntityCombat&       playerCombat = host.player.valid() ? entityCombatProfile(*world, host.player) : combatProfileForId("core:player");
+        const EntityCombat&       playerCombat = attacker.valid() ? entityCombatProfile(*world, attacker) : combatProfileForId("core:player");
         const bool                melee    = hit.weapon == WeaponKind::Melee;
 
         auto fillEvent = [&]() {
-            Combat::DamageEvent ev = Combat::damageEventFromWeaponHit(hit, host.player);
+            Combat::DamageEvent ev = Combat::damageEventFromWeaponHit(hit, attacker);
             ev.skipHitReaction     = true;
             ev.target              = victim;
             ev.amount              = hit.damage;
             ev.type                = melee ? Combat::DamageType::Laceration : Combat::DamageType::Pierce;
-            if (const Combat::DefenseComponent* defense = host.player.valid() ? world->get<Combat::DefenseComponent>(host.player) : nullptr)
+            if (const Combat::DefenseComponent* defense = attacker.valid() ? world->get<Combat::DefenseComponent>(attacker) : nullptr)
                 ev.teamSource = defense->team;
             else
                 ev.teamSource = static_cast<uint8_t>(playerCombat.team);
@@ -364,25 +487,30 @@ namespace Dark
         if (world->has<AiAgentComponent>(victim))
         {
             if (!host.ai)
-                return;
-            const TransformComponent* playerXf  = host.player.valid() ? world->get<TransformComponent>(host.player) : nullptr;
+                return out;
+            const TransformComponent* playerXf  = attacker.valid() ? world->get<TransformComponent>(attacker) : nullptr;
             const Math::Vector3f      playerPos = playerXf ? playerXf->position : Math::Vector3f{};
             host.ai->forceAlert(*world, victim, playerPos);
             using MeleeResponse          = AiSystem::MeleeResponse;
             const MeleeResponse response = melee ? host.ai->respondToMelee(*world, victim, playerPos) : MeleeResponse::Stagger;
             if (response == MeleeResponse::Blocked)
             {
-                faceTarget(host, runtime, victim);
-                runtime.hitStop     = playerCombat.hitStopBlock;
-                runtime.shake       = playerCombat.shakeBlock;
-                runtime.blockRecoil = playerCombat.blockRecoil;
+                if (local)
+                {
+                    faceTarget(host, runtime, victim);
+                    runtime.hitStop     = playerCombat.hitStopBlock;
+                    runtime.shake       = playerCombat.shakeBlock;
+                    runtime.blockRecoil = playerCombat.blockRecoil;
+                }
                 playSoundCueAt(*world, *host.audio, *host.assets, victim, "impact", hit.point);
                 if (AnimGraphComponent* vag = world->get<AnimGraphComponent>(victim))
                     vag->graph.setTrigger("block");
-                if (AnimGraphComponent* pag = host.player.valid() ? world->get<AnimGraphComponent>(host.player) : nullptr)
+                if (AnimGraphComponent* pag = attacker.valid() ? world->get<AnimGraphComponent>(attacker) : nullptr)
                     pag->graph.setTrigger("hit");
                 host.ai->onHunterAttacked(*world, victim, playerPos);
-                return;
+                out.blocked = true;
+                out.health  = hp ? hp->health.hp() : 0.0f;
+                return out;
             }
             Combat::ArmorBreak broke{};
             const Combat::ResolveResult resolved = combat.resolve(*world, fillEvent(), &broke);
@@ -391,27 +519,36 @@ namespace Dark
                 host.ai->noteHunterDown(*world, victim);
             hp = world->get<HealthComponent>(victim);
             const bool damaged = hp && hp->health.hp() < beforeHp;
+            out.damaged = damaged;
+            out.killed  = resolved.killed || (wasAlive && hp && !hp->health.alive());
+            out.amount  = hp ? std::max(0.0f, beforeHp - hp->health.hp()) : resolved.finalDamage;
+            out.health  = hp ? hp->health.hp() : 0.0f;
             if (!damaged && !resolved.killed)
-                return;
+                return out;
             if (AI::MotiveComponent* motive = world->get<AI::MotiveComponent>(victim))
             {
                 const float maxHp = hp ? hp->health.maxHp() : 0.0f;
                 if (maxHp > 0.0f)
                 {
-                    const EntityID source = host.player.valid() ? host.player.id() : 0u;
+                    const EntityID source = attacker.valid() ? attacker.id() : 0u;
                     AI::noteAppraisal(motive->ring, motive->traits, motive->needs, AI::AppraisalKind::Damage, Math::Clamp(resolved.finalDamage / maxHp, 0.15f, 1.0f), source, false, AI::motiveTables().tuning);
                 }
             }
             if (response == MeleeResponse::Stagger)
+            {
                 host.ai->applyHunterHitReaction(*world, victim, knock);
+                out.staggered = true;
+            }
             if (melee)
             {
-                faceTarget(host, runtime, victim);
+                if (local)
+                    faceTarget(host, runtime, victim);
                 const HealthComponent* after = world->get<HealthComponent>(victim);
                 if (AnimGraphComponent* vag = world->get<AnimGraphComponent>(victim); vag && after && after->health.alive() && response == MeleeResponse::Stagger)
                     vag->graph.setTrigger("hit");
-                const bool heavy = runtime.swingCharged || (wasAlive && hp && !hp->health.alive());
-                runtime.hitStop  = heavy ? playerCombat.hitStopHeavy : playerCombat.hitStopLight;
+                const bool heavy = charged || (wasAlive && hp && !hp->health.alive());
+                if (local)
+                    runtime.hitStop = heavy ? playerCombat.hitStopHeavy : playerCombat.hitStopLight;
                 playSoundCueAt(*world, *host.audio, *host.assets, victim, "impact", hit.point);
             }
             noteGuardHitBark(*world, victim, hit.part);
@@ -429,18 +566,50 @@ namespace Dark
                     host.onBloodSplat(playHookUser(host), hit.point.x, hit.point.z);
                 host.ai->onHunterKilled(*world, victim);
             }
-            return;
+            return out;
         }
         if (!hp)
-            return;
+            return out;
         Combat::ArmorBreak broke{};
         combat.resolve(*world, fillEvent(), &broke);
         knockArmor(broke);
+        out.health = hp->health.hp();
         if (!(hp->health.hp() < beforeHp))
-            return;
+            return out;
+        out.damaged = true;
+        out.killed  = wasAlive && !hp->health.alive();
+        out.amount  = beforeHp - hp->health.hp();
         if (HitReactionComponent* hr = world->get<HitReactionComponent>(victim))
+        {
             hr->hit.apply(knock);
+            out.staggered = true;
+        }
         playSoundCueAt(*world, *host.audio, *host.assets, victim, "pain", hit.point, AI::appliedCuePitch(world->get<AI::MotiveComponent>(victim)));
+        return out;
+    }
+
+    void onPlayerWeaponHit(PlayHost& host, PlayRuntime& runtime, Combat::CombatSystem& combat, const WeaponHit& hit)
+    {
+        World* world = host.world;
+        if (!world || !host.audio || !host.assets)
+            return;
+        spawnWeaponImpact(impactOf(host, runtime), hit);
+        if (!hit.hitTarget)
+            return;
+        Entity victim = hit.targetEntity;
+        if (!victim.valid())
+            victim = runtime.targets.entityAt(hit.targetIndex);
+        if (!victim.valid() || !world->alive(victim))
+            return;
+        // A host-simulated actor: the host checks and applies the hit and reports it back (HitEvent).
+        if (!host.simAuthority && isReplicaActor(*world, victim))
+        {
+            if (host.onRemoteAttack)
+                host.onRemoteAttack(host.user, victim, remoteAttackRequest(host, hit, runtime.swingCharged));
+            return;
+        }
+        const WeaponHitOutcome out = applyWeaponHitFrom(host, runtime, combat, host.player, victim, hit, runtime.swingCharged);
+        reportActorHit(host, victim, host.player, hit.weapon == WeaponKind::Melee ? NetAttackKind::Melee : NetAttackKind::Ranged, hit, out);
     }
 
     void resolvePlayerJumpHits(PlayHost& host, PlayRuntime& runtime, Combat::CombatSystem& combat, const Combat::DamageEvent* events, int count)

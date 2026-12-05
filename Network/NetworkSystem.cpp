@@ -68,6 +68,18 @@ namespace Dark
         m_pawnDamageUser = user;
     }
 
+    void NetworkSystem::setAttackRequestCallback(NetAttackRequestFn fn, void* user)
+    {
+        m_attackFn   = fn;
+        m_attackUser = user;
+    }
+
+    void NetworkSystem::setHitEventCallback(NetHitEventFn fn, void* user)
+    {
+        m_hitFn   = fn;
+        m_hitUser = user;
+    }
+
     void NetworkSystem::setPeerCallback(NetPeerFn fn, void* user)
     {
         m_peerFn   = fn;

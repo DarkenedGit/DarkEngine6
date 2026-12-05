@@ -19,7 +19,6 @@ namespace Dark
 
     void NetworkSystem::applyReliable(World& world, Peer& peer, uint8_t op, const std::vector<uint8_t>& payload)
     {
-        (void)peer;
         if (op == static_cast<uint8_t>(NetOpcode::PhysicsState))
         {
             if (m_role != NetRole::Client)
@@ -41,6 +40,26 @@ namespace Dark
                 applyActorState(world, payload.data(), static_cast<uint32_t>(payload.size()));
             else
                 applyPawnDamage(world, payload.data(), static_cast<uint32_t>(payload.size()));
+            return;
+        }
+        if (op == static_cast<uint8_t>(NetOpcode::AttackRequest))
+        {
+            if (m_role != NetRole::Host)
+            {
+                warnDrop("client-only opcode");
+                return;
+            }
+            applyAttackRequest(world, peer, payload.data(), static_cast<uint32_t>(payload.size()));
+            return;
+        }
+        if (op == static_cast<uint8_t>(NetOpcode::HitEvent))
+        {
+            if (m_role != NetRole::Client)
+            {
+                warnDrop("host-only opcode");
+                return;
+            }
+            applyHitEvent(world, payload.data(), static_cast<uint32_t>(payload.size()));
             return;
         }
         if (op == static_cast<uint8_t>(NetOpcode::Spawn) || op == static_cast<uint8_t>(NetOpcode::Despawn))
@@ -107,10 +126,12 @@ namespace Dark
             applyActorState(world, payload, size);
             return;
         }
-        if (op == static_cast<uint8_t>(NetOpcode::PawnDamage))
+        if (op == static_cast<uint8_t>(NetOpcode::PawnDamage) || op == static_cast<uint8_t>(NetOpcode::AttackRequest) || op == static_cast<uint8_t>(NetOpcode::HitEvent))
         {
             // Reliable only: a dropped hit must not vanish, and a duplicate must not land twice.
-            warnDrop("unreliable pawn damage");
+            if (op == static_cast<uint8_t>(NetOpcode::AttackRequest))
+                ++m_attacksDropped;
+            warnDrop("unreliable hit message");
             return;
         }
         if (op == static_cast<uint8_t>(NetOpcode::PawnState))
