@@ -88,7 +88,7 @@ unset(_de_version_deps)
 
 include(cmake/DarkEngineTargets.cmake)
 
-# --- Box2D (third_party, used by Sandbox2D) ----------------------------------------
+# --- Box2D (third_party, used by Sandbox2DGame) ------------------------------------
 # Box2D 3.x is a C library. When it is not the top-level project its samples,
 # tests, and docs are already skipped (PROJECT_IS_TOP_LEVEL). Force the options
 # off anyway so a cache from a standalone Box2D configure cannot leak in.
@@ -116,6 +116,8 @@ unset(_de_save_verbose)
 if (TARGET box2d)
     set_target_properties(box2d PROPERTIES FOLDER "ThirdParty")
 endif()
+
+target_link_libraries(Sandbox2DGame PRIVATE box2d)
 
 # --- Box3D (third_party, used by DarkEngine Physics/) --------------------------------
 # Box3D 0.1.0 is a C library (C17). Samples/tests/docs are skipped unless it is the
@@ -211,7 +213,7 @@ add_executable(Sandbox2D WIN32 ${DE_SANDBOX2D_SOURCES})
 
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_SANDBOX2D_SOURCES})
 
-target_link_libraries(Sandbox2D PRIVATE DarkEngine box2d)
+target_link_libraries(Sandbox2D PRIVATE DarkEngine Sandbox2DGame)
 
 if (COMMAND de_set_compiler_options)
     de_set_compiler_options(Sandbox2D)

@@ -1,15 +1,15 @@
 #include "Sandbox2DApp.h"
 
+#include "Sandbox2DGame/Sandbox2DSim.h"
+
 #include "Audio/MasterVolumePref.h"
-#include "Collision/Collision.h"
 #include "ContentDb/ArchetypeParams.h"
-#include "ContentDb/ContentDb.h"
-#include "ContentDb/SceneObjectSpawn.h"
 #include "Network/ArchetypeNet.h"
-#include "Play/SpawnHost.h"
 #include "Core/EntityPins.h"
 #include "Core/Log.h"
 #include "ECS/Components.h"
+#include "Gameplay/Coin.h"
+#include "Math/AABox2f.h"
 #include "Math/MathHelper.h"
 #include "Math/Matrix4f.h"
 #include "Math/Quaternion.h"
@@ -88,6 +88,14 @@ Quaternion rotationFromFacing(float facing)
 
 } // namespace
 
+Sandbox2DApp::Sandbox2DApp(const AppConfig& config)
+    : Application(config)
+    , m_sim(std::make_unique<Sandbox2DSim>())
+{
+}
+
+Sandbox2DApp::~Sandbox2DApp() = default;
+
 void Sandbox2DApp::registerActions()
 {
     ActionMap& a = input().actions();
@@ -105,159 +113,11 @@ void Sandbox2DApp::registerActions()
     DE_LOG_INFO(LogCategory::Networking, "Sandbox2D net: F5 host :26160  F6 join 127.0.0.1:26160  F4 disconnect  F10 visual debugger");
 }
 
-Entity Sandbox2DApp::spawnCoin(const Vector2f& pos)
-{
-    Entity e = world().createEntity();
-    TransformComponent xf{};
-    xf.position = Vector3f(pos.x, pos.y, 0.0f);
-    xf.scale    = Vector3f(0.45f, 0.45f, 1.0f);
-    world().emplace<TagComponent>(e, "Coin");
-    world().emplace<TransformComponent>(e, xf);
-    CoinComponent c{};
-    c.pos = pos;
-    world().emplace<CoinComponent>(e, c);
-    return e;
-}
-
-void Sandbox2DApp::clearCoins()
-{
-    std::vector<Entity> coins;
-    world().each<CoinComponent>([&](Entity e, CoinComponent&) { coins.push_back(e); });
-    for (Entity e : coins)
-    {
-        if (!world().alive(e))
-            continue;
-        if (world().has<NetworkedComponent>(e))
-            network().unregisterEntity(world(), e);
-        else
-        {
-            onEntityRemoved(world(), e, &pins());
-            world().destroyEntity(e);
-        }
-    }
-}
-
 uint32_t Sandbox2DApp::coinCount()
 {
     uint32_t n = 0;
     world().each<CoinComponent>([&](Entity, CoinComponent&) { ++n; });
     return n;
-}
-
-void Sandbox2DApp::buildLevel()
-{
-    m_platforms.clear();
-    clearCoins();
-
-    auto addPlat = [&](float x0, float y0, float x1, float y1) {
-        Platform p;
-        p.box = AABox2f(Vector2f(x0, y0), Vector2f(x1, y1));
-        m_platforms.push_back(p);
-    };
-    auto addCoin = [&](float x, float y) { spawnCoin(Vector2f(x, y)); };
-
-    // Ground with a pit in the middle.
-    addPlat(0.0f, 0.0f, 28.0f, 1.4f);
-    addPlat(36.0f, 0.0f, 96.0f, 1.4f);
-
-    // Starter ledges
-    addPlat(7.0f, 3.6f, 12.0f, 4.1f);
-    addPlat(14.5f, 5.8f, 19.0f, 6.3f);
-    addPlat(21.0f, 4.4f, 26.5f, 4.9f);
-
-    // Across the pit
-    addPlat(30.0f, 3.2f, 34.5f, 3.7f);
-
-    // Right-side climb
-    addPlat(42.0f, 3.4f, 47.0f, 3.9f);
-    addPlat(50.0f, 5.6f, 57.0f, 6.1f);
-    addPlat(60.0f, 7.6f, 66.0f, 8.1f);
-    addPlat(70.0f, 5.2f, 76.0f, 5.7f);
-    addPlat(80.0f, 3.6f, 88.0f, 4.1f);
-    addPlat(88.0f, 7.2f, 94.0f, 7.7f);
-
-    addCoin(9.5f, 4.7f);
-    addCoin(16.8f, 6.9f);
-    addCoin(23.8f, 5.5f);
-    addCoin(32.2f, 4.3f);
-    addCoin(53.5f, 6.7f);
-    addCoin(63.0f, 8.7f);
-    addCoin(73.0f, 6.3f);
-    addCoin(91.0f, 8.3f);
-}
-
-bool Sandbox2DApp::applyLevelData(const SceneFileData& data)
-{
-    if (data.mode != SceneMode::Scene2D)
-        return false;
-
-    m_platforms.clear();
-    clearCoins();
-    m_worldMin = data.worldMin;
-    m_worldMax = data.worldMax;
-
-    bool haveSpawn = false;
-    for (const SceneObjectData& o : data.objects)
-    {
-        bool spawned = false;
-        if (sceneIsDataDriven(o))
-        {
-            SpawnServices services;
-            services.world = &world();
-            const ArchetypeSpawnHost host = makeSpawnHost(services);
-            ContentError err;
-            const Entity e = instantiateSceneObject(host, o, &err);
-            if (!e.valid())
-            {
-                DE_LOG_WARN("Sandbox2D: instantiate failed for '{}'", sceneArchetypeId(o));
-                continue;
-            }
-            spawned = true;
-            if (world().has<PlatformMarkerComponent>(e))
-                {
-                    const TransformComponent* xf = world().get<TransformComponent>(e);
-                    const Vector3f pos   = xf ? xf->position : o.position;
-                    const Vector3f scale = xf ? xf->scale : o.scale;
-                    Platform p;
-                    p.box = AABox2f::FromCenterExtents(
-                        Vector2f(pos.x, pos.y),
-                        Vector2f(0.5f * std::fabs(scale.x), 0.5f * std::fabs(scale.y)));
-                    m_platforms.push_back(p);
-                    onEntityRemoved(world(), e, &pins());
-                    world().destroyEntity(e);
-                }
-                else if (world().has<CoinComponent>(e))
-                {
-                    if (TransformComponent* xf = world().get<TransformComponent>(e))
-                        xf->scale = Vector3f(0.45f, 0.45f, 1.0f);
-                    if (CoinComponent* coin = world().get<CoinComponent>(e))
-                        coin->pos = Vector2f(o.position.x, o.position.y);
-                }
-                else if (world().has<SpawnPointComponent>(e))
-                {
-                    if (!haveSpawn)
-                    {
-                        m_spawn   = Vector2f(o.position.x, o.position.y);
-                        haveSpawn = true;
-                    }
-                    onEntityRemoved(world(), e, &pins());
-                    world().destroyEntity(e);
-                }
-        }
-        if (spawned)
-            continue;
-        if (!sceneIsPlaceholder(o))
-            DE_LOG_WARN("Sandbox2D: skipped '{}'", o.archetype);
-    }
-
-    if (m_platforms.empty())
-        return false;
-
-    DE_LOG_INFO(
-        "Sandbox2D: loaded {} platforms, {} coins",
-        m_platforms.size(),
-        coinCount());
-    return true;
 }
 
 bool Sandbox2DApp::tryLoadLevel(const std::filesystem::path& path)
@@ -274,29 +134,17 @@ bool Sandbox2DApp::tryLoadLevel(const std::filesystem::path& path)
             DE_LOG_WARN("Sandbox2D: scene load skipped — {}", err);
         return false;
     }
-    return applyLevelData(data);
+    if (data.mode == SceneMode::Scene2D)
+    {
+        m_worldMin = data.worldMin;
+        m_worldMax = data.worldMax;
+    }
+    return sandbox2dApplyLevel(*m_sim, world(), network(), pins(), data);
 }
 
 void Sandbox2DApp::clearLevel()
 {
-    for (Platform& p : m_platforms)
-    {
-        if (p.entity.valid() && world().alive(p.entity))
-        {
-            if (world().has<NetworkedComponent>(p.entity))
-                network().unregisterEntity(world(), p.entity);
-            else
-            {
-                onEntityRemoved(world(), p.entity, &pins());
-                world().destroyEntity(p.entity);
-            }
-        }
-        p.entity = {};
-        p.body   = b2_nullBodyId;
-    }
-    m_platforms.clear();
-    clearCoins();
-    destroyPhysics();
+    sandbox2dClearLevel(*m_sim, world(), network(), pins());
     m_levelReady = false;
     releaseUnreferencedAssets();
 }
@@ -304,15 +152,15 @@ void Sandbox2DApp::clearLevel()
 void Sandbox2DApp::finishEnteredLevel(const MainMenuEntry& entry, bool loaded)
 {
     m_loadedScenePath = loaded ? entry.path : std::filesystem::path{};
-    if (!createPhysicsWorld())
+    if (!sandbox2dCreatePhysics(*m_sim))
     {
         DE_LOG_ERROR("Sandbox2D: physics init failed");
         requestQuit();
         return;
     }
     resetPlayer();
-    m_camera.SetPosition(m_player.pos.x, m_player.pos.y + 1.0f);
-    m_score = 0;
+    m_camera.SetPosition(m_sim->player.pos.x, m_sim->player.pos.y + 1.0f);
+    m_sim->score = 0;
     registerLevelEntities();
     createLocalPlayerEntity();
     m_levelReady = true;
@@ -336,9 +184,18 @@ void Sandbox2DApp::pollPendingLevel()
         DE_LOG_WARN("Sandbox2D: scene load skipped — {}", result.error);
 
     clearLevel();
-    bool loaded = ok && applyLevelData(result.scene);
+    bool loaded = false;
+    if (ok)
+    {
+        if (result.scene.mode == SceneMode::Scene2D)
+        {
+            m_worldMin = result.scene.worldMin;
+            m_worldMax = result.scene.worldMax;
+        }
+        loaded = sandbox2dApplyLevel(*m_sim, world(), network(), pins(), result.scene);
+    }
     if (!loaded)
-        buildLevel();
+        sandbox2dBuildLevel(*m_sim, world(), network(), pins());
     finishEnteredLevel(m_pendingEntry, loaded);
 }
 
@@ -388,7 +245,7 @@ void Sandbox2DApp::enterScene(const MainMenuEntry& entry)
     if (entry.kind == MainMenuKind::Scene && !entry.path.empty())
         loaded = tryLoadLevel(entry.path);
     if (!loaded)
-        buildLevel();
+        sandbox2dBuildLevel(*m_sim, world(), network(), pins());
     finishEnteredLevel(entry, loaded);
 }
 
@@ -446,247 +303,10 @@ void Sandbox2DApp::populateMainMenu()
     m_menu.selectById("level2d.json");
 }
 
-void Sandbox2DApp::destroyPhysics()
-{
-    if (B2_IS_NON_NULL(m_physWorld))
-        b2DestroyWorld(m_physWorld);
-    m_physWorld   = b2_nullWorldId;
-    m_playerBody  = b2_nullBodyId;
-    m_playerShape = b2_nullShapeId;
-    m_physAccum   = 0.0f;
-    for (Platform& p : m_platforms)
-        p.body = b2_nullBodyId;
-}
-
-bool Sandbox2DApp::createPhysicsWorld()
-{
-    destroyPhysics();
-
-    b2WorldDef worldDef = b2DefaultWorldDef();
-    worldDef.gravity    = { 0.0f, -38.0f };
-    m_physWorld         = b2CreateWorld(&worldDef);
-    if (!b2World_IsValid(m_physWorld))
-    {
-        DE_LOG_ERROR("Sandbox2D: Box2D world create failed");
-        m_physWorld = b2_nullWorldId;
-        return false;
-    }
-
-    createPlatformBodies();
-    if (!createPlayerBody())
-    {
-        destroyPhysics();
-        return false;
-    }
-
-    DE_LOG_INFO("Sandbox2D: Box2D world ready ({} platforms)", m_platforms.size());
-    return true;
-}
-
-void Sandbox2DApp::addPlatformBody(Platform& p)
-{
-    if (!b2World_IsValid(m_physWorld) || b2Body_IsValid(p.body))
-        return;
-
-    const Vector2f c = p.box.Center();
-    const Vector2f h = p.box.Extents();
-    if (h.x <= 0.0f || h.y <= 0.0f)
-        return;
-
-    b2ShapeDef shapeDef           = b2DefaultShapeDef();
-    shapeDef.material.friction    = 0.6f;
-    shapeDef.material.restitution = 0.0f;
-
-    b2BodyDef bodyDef = b2DefaultBodyDef();
-    bodyDef.type      = b2_staticBody;
-    bodyDef.position  = { c.x, c.y };
-    const b2BodyId body = b2CreateBody(m_physWorld, &bodyDef);
-    if (!b2Body_IsValid(body))
-        return;
-
-    const b2Polygon box = b2MakeBox(h.x, h.y);
-    b2CreatePolygonShape(body, &shapeDef, &box);
-    p.body = body;
-}
-
-void Sandbox2DApp::createPlatformBodies()
-{
-    if (!b2World_IsValid(m_physWorld))
-        return;
-    for (Platform& p : m_platforms)
-        addPlatformBody(p);
-}
-
-bool Sandbox2DApp::createPlayerBody()
-{
-    if (!b2World_IsValid(m_physWorld))
-        return false;
-
-    b2BodyDef bodyDef          = b2DefaultBodyDef();
-    bodyDef.type               = b2_dynamicBody;
-    bodyDef.position           = { m_spawn.x, m_spawn.y };
-    bodyDef.motionLocks.angularZ = true;
-    bodyDef.enableSleep        = false;
-    bodyDef.isAwake            = true;
-    m_playerBody               = b2CreateBody(m_physWorld, &bodyDef);
-    if (!b2Body_IsValid(m_playerBody))
-    {
-        DE_LOG_ERROR("Sandbox2D: player body create failed");
-        m_playerBody = b2_nullBodyId;
-        return false;
-    }
-
-    // Slightly rounded box so the player slides off platform corners instead of catching.
-    constexpr float kRadius = 0.06f;
-    const float hw = Max(m_player.half.x - kRadius, 0.08f);
-    const float hh = Max(m_player.half.y - kRadius, 0.08f);
-
-    b2ShapeDef shapeDef           = b2DefaultShapeDef();
-    shapeDef.density              = 1.0f;
-    shapeDef.material.friction    = 0.0f;
-    shapeDef.material.restitution = 0.0f;
-    shapeDef.enableContactEvents  = true;
-
-    const b2Polygon hull = b2MakeRoundedBox(hw, hh, kRadius);
-    m_playerShape        = b2CreatePolygonShape(m_playerBody, &shapeDef, &hull);
-    if (!b2Shape_IsValid(m_playerShape))
-    {
-        DE_LOG_ERROR("Sandbox2D: player shape create failed");
-        m_playerShape = b2_nullShapeId;
-        return false;
-    }
-    return true;
-}
-
-void Sandbox2DApp::syncPlayerFromBody()
-{
-    if (!b2Body_IsValid(m_playerBody))
-        return;
-    const b2Vec2 p = b2Body_GetPosition(m_playerBody);
-    const b2Vec2 v = b2Body_GetLinearVelocity(m_playerBody);
-    m_player.pos   = Vector2f(p.x, p.y);
-    m_player.vel   = Vector2f(v.x, v.y);
-}
-
-bool Sandbox2DApp::playerGrounded() const
-{
-    if (!b2Body_IsValid(m_playerBody))
-        return false;
-
-    const int capacity = b2Body_GetContactCapacity(m_playerBody);
-    if (capacity <= 0)
-        return false;
-
-    b2ContactData contacts[8];
-    const int n = b2Body_GetContactData(m_playerBody, contacts, 8);
-    for (int i = 0; i < n; ++i)
-    {
-        if (contacts[i].manifold.pointCount <= 0)
-            continue;
-
-        b2Vec2 nrm = contacts[i].manifold.normal;
-        if (B2_ID_EQUALS(contacts[i].shapeIdA, m_playerShape))
-        {
-            nrm.x = -nrm.x;
-            nrm.y = -nrm.y;
-        }
-        // Normal from platform to player. Up-facing contact is ground.
-        if (nrm.y > 0.55f)
-            return true;
-    }
-    return false;
-}
-
-void Sandbox2DApp::applyPlayerControl(float dt)
-{
-    if (!b2Body_IsValid(m_playerBody))
-        return;
-
-    const float move = input().actionAxis("move");
-    if (std::fabs(move) > 0.15f)
-        m_player.facing = (move > 0.0f) ? 1.0f : -1.0f;
-
-    constexpr float kMaxRun   = 8.5f;
-    constexpr float kAccel    = 48.0f;
-    constexpr float kFriction = 36.0f;
-    constexpr float kJumpVel  = 14.0f;
-    constexpr float kCoyote   = 0.10f;
-    constexpr float kBuffer   = 0.10f;
-    constexpr float kMaxFall  = -22.0f;
-
-    b2Vec2 vel = b2Body_GetLinearVelocity(m_playerBody);
-
-    if (std::fabs(move) > 0.05f)
-        vel.x += move * kAccel * dt;
-    else if (m_player.grounded)
-    {
-        if (vel.x > 0.0f)
-            vel.x = Max(0.0f, vel.x - kFriction * dt);
-        else
-            vel.x = Min(0.0f, vel.x + kFriction * dt);
-    }
-    vel.x = Clamp(vel.x, -kMaxRun, kMaxRun);
-
-    if (vel.y < kMaxFall)
-        vel.y = kMaxFall;
-
-    if (input().actionPressed("jump"))
-        m_player.jumpBuffer = kBuffer;
-
-    if (m_player.grounded)
-        m_player.coyote = kCoyote;
-
-    if (m_player.jumpBuffer > 0.0f && m_player.coyote > 0.0f)
-    {
-        vel.y               = kJumpVel;
-        m_player.grounded   = false;
-        m_player.coyote     = 0.0f;
-        m_player.jumpBuffer = 0.0f;
-        audio().play2D(m_sfxJump, 0.7f);
-    }
-
-    m_player.jumpBuffer = Max(0.0f, m_player.jumpBuffer - dt);
-    m_player.coyote     = Max(0.0f, m_player.coyote - dt);
-
-    // Client PawnState is rejected above kNetPawnMaxSpeed; hypot(run, fall -22) exceeds it.
-    // 0.9 leaves slack for 20 Hz wall-clock jitter on the host (early packet → dist/dt > 20).
-    if (network().role() == NetRole::Client)
-    {
-        constexpr float kSendSpeed = kNetPawnMaxSpeed * 0.9f;
-        const float     spd        = std::sqrt(vel.x * vel.x + vel.y * vel.y);
-        if (spd > kSendSpeed && spd > 0.0f)
-        {
-            const float s = kSendSpeed / spd;
-            vel.x *= s;
-            vel.y *= s;
-        }
-    }
-
-    b2Body_SetLinearVelocity(m_playerBody, vel);
-}
-
 void Sandbox2DApp::resetPlayer()
 {
-    m_player.pos         = m_spawn;
-    m_player.vel         = Vector2f(0.0f, 0.0f);
-    m_player.grounded    = false;
-    m_player.facing      = 1.0f;
-    m_player.coyote      = 0.0f;
-    m_player.jumpBuffer  = 0.0f;
-    m_player.wasGrounded = false;
-    m_physAccum          = 0.0f;
+    sandbox2dResetPlayer(*m_sim, world(), &network(), m_playerEntity);
     m_playerAnim.play("idle", true);
-
-    if (b2Body_IsValid(m_playerBody))
-    {
-        b2Body_SetTransform(m_playerBody, b2Vec2{ m_spawn.x, m_spawn.y }, b2Rot_identity);
-        b2Body_SetLinearVelocity(m_playerBody, b2Vec2_zero);
-        b2Body_SetAngularVelocity(m_playerBody, 0.0f);
-        b2Body_SetAwake(m_playerBody, true);
-    }
-    // Client Transform is speed-clamped in updatePlayer so R/fall teleports are not rejected.
-    if (network().role() != NetRole::Client)
-        syncLocalPawnTransform(0.0f);
 }
 
 void Sandbox2DApp::registerLevelEntities()
@@ -699,7 +319,7 @@ void Sandbox2DApp::registerLevelEntities()
         platformIndex  = 0;
     }
 
-    for (Platform& p : m_platforms)
+    for (Sandbox2DPlatform& p : m_sim->platforms)
     {
         if (p.entity.valid() && world().alive(p.entity) && world().has<NetworkedComponent>(p.entity))
             continue;
@@ -762,8 +382,8 @@ void Sandbox2DApp::createLocalPlayerEntity()
 
     Entity e = world().createEntity();
     TransformComponent xf{};
-    xf.position = Vector3f(m_player.pos.x, m_player.pos.y, 0.0f);
-    xf.rotation = rotationFromFacing(m_player.facing);
+    xf.position = Vector3f(m_sim->player.pos.x, m_sim->player.pos.y, 0.0f);
+    xf.rotation = rotationFromFacing(m_sim->player.facing);
     world().emplace<TagComponent>(e, "Player2D");
     world().emplace<TransformComponent>(e, xf);
     if (!network().registerEntity(world(), e, NetPrefab::Player2D, ClientId::Host, pawnPaletteColor(ClientId::Host)))
@@ -823,7 +443,7 @@ void Sandbox2DApp::spawnOwnedPawn(ClientId owner, float offsetX)
     if (findPawn(owner).valid())
         return;
 
-    const Vector2f pos(m_spawn.x + offsetX, m_spawn.y);
+    const Vector2f pos(m_sim->spawn.x + offsetX, m_sim->spawn.y);
     Entity e = world().createEntity();
     TransformComponent xf{};
     xf.position = Vector3f(pos.x, pos.y, 0.0f);
@@ -841,7 +461,7 @@ void Sandbox2DApp::spawnOwnedPawn(ClientId owner, float offsetX)
     if (owner == ClientId::Host)
     {
         m_playerEntity = e;
-        m_player.pos   = pos;
+        m_sim->player.pos   = pos;
         return;
     }
 
@@ -851,85 +471,22 @@ void Sandbox2DApp::spawnOwnedPawn(ClientId owner, float offsetX)
     m_remotePawns.push_back(rp);
 }
 
-void Sandbox2DApp::syncLocalPawnTransform(float dt)
-{
-    Entity pawn = m_playerEntity.valid() ? m_playerEntity : network().localPawn();
-    if (!pawn.valid())
-        return;
-    TransformComponent* xf = world().get<TransformComponent>(pawn);
-    if (!xf)
-        return;
-
-    const Vector3f target(m_player.pos.x, m_player.pos.y, 0.0f);
-    if (network().role() == NetRole::Client && dt > 0.0f)
-    {
-        const Vector3f delta   = target - xf->position;
-        const float    dist    = delta.Magnitude();
-        const float    maxStep = kNetPawnMaxSpeed * 0.9f * dt;
-        if (dist > maxStep && maxStep > 0.0f)
-            xf->position += delta * (maxStep / dist);
-        else
-            xf->position = target;
-    }
-    else
-        xf->position = target;
-    xf->rotation = rotationFromFacing(m_player.facing);
-}
-
 bool Sandbox2DApp::ensureClientPhysics()
 {
     if (network().role() != NetRole::Client)
-        return b2World_IsValid(m_physWorld);
+        return b2World_IsValid(m_sim->physWorld);
     if (!network().localPawn().valid())
         return false;
-    if (b2Body_IsValid(m_playerBody))
+    if (b2Body_IsValid(m_sim->playerBody))
         return true;
 
     if (const TransformComponent* xf = world().get<TransformComponent>(network().localPawn()))
     {
-        m_spawn       = Vector2f(xf->position.x, xf->position.y);
-        m_player.pos  = m_spawn;
-        m_player.facing = facingFromRotation(xf->rotation);
+        m_sim->spawn       = Vector2f(xf->position.x, xf->position.y);
+        m_sim->player.pos  = m_sim->spawn;
+        m_sim->player.facing = facingFromRotation(xf->rotation);
     }
-    return createPhysicsWorld();
-}
-
-void Sandbox2DApp::collectCoinsHostAuthority()
-{
-    const NetRole role = network().role();
-    if (role == NetRole::Client)
-        return;
-
-    auto overlaps = [&](const Vector2f& pos) {
-        const AABox2f hit = playerBounds(pos, m_player.half);
-        std::vector<Entity> eaten;
-        world().each<CoinComponent>([&](Entity e, CoinComponent& c) {
-            if (c.collected)
-                return;
-            const AABox2f coinBox = AABox2f::FromCenterExtents(c.pos, Vector2f(0.28f, 0.28f));
-            if (!Intersects(hit, coinBox))
-                return;
-            ++m_score;
-            audio().play3D(m_sfxCoin, Vector3f(c.pos.x, c.pos.y, 0.0f), 0.8f);
-            DE_LOG_INFO("Sandbox2D: coin +1  score {}", m_score);
-            if (role == NetRole::Host && e.valid())
-                eaten.push_back(e);
-            else
-                c.collected = true;
-        });
-        for (Entity e : eaten)
-            network().unregisterEntity(world(), e);
-    };
-
-    overlaps(m_player.pos);
-    if (role != NetRole::Host)
-        return;
-    for (const RemotePawn& rp : m_remotePawns)
-    {
-        const TransformComponent* xf = world().get<TransformComponent>(rp.entity);
-        if (xf)
-            overlaps(Vector2f(xf->position.x, xf->position.y));
-    }
+    return sandbox2dCreatePhysics(*m_sim);
 }
 
 void Sandbox2DApp::handleNetHotkeys()
@@ -981,7 +538,7 @@ void Sandbox2DApp::applyNetRole()
             network().packetsOut());
 
         if (role == NetRole::Client)
-            destroyPhysics();
+            sandbox2dDestroyPhysics(*m_sim);
         else if (role == NetRole::Idle && m_netRole == NetRole::Client)
             restoreLocalLevel();
 
@@ -1010,13 +567,13 @@ bool Sandbox2DApp::onNetSpawn(World& world, Entity e, NetPrefab wirePrefab, uint
 
     if (prefab == NetPrefab::Platform)
     {
-        Platform p;
+        Sandbox2DPlatform p;
         p.box = AABox2f::FromCenterExtents(
             Vector2f(xf.position.x, xf.position.y),
             Vector2f(0.5f * std::fabs(xf.scale.x), 0.5f * std::fabs(xf.scale.y)));
         p.entity = e;
-        app->m_platforms.push_back(p);
-        app->addPlatformBody(app->m_platforms.back());
+        app->m_sim->platforms.push_back(p);
+        sandbox2dAddPlatformBody(*app->m_sim, app->m_sim->platforms.back());
         return true;
     }
     if (prefab == NetPrefab::Coin)
@@ -1036,8 +593,8 @@ bool Sandbox2DApp::onNetSpawn(World& world, Entity e, NetPrefab wirePrefab, uint
         if (owner == app->network().localClientId())
         {
             app->m_playerEntity = e;
-            app->m_player.pos     = Vector2f(xf.position.x, xf.position.y);
-            app->m_player.facing  = facingFromRotation(xf.rotation);
+            app->m_sim->player.pos     = Vector2f(xf.position.x, xf.position.y);
+            app->m_sim->player.facing  = facingFromRotation(xf.rotation);
             app->ensureClientPhysics();
             return true;
         }
@@ -1065,12 +622,10 @@ void Sandbox2DApp::onNetDespawn(World& world, Entity e, NetId, void* user)
     if (app->m_playerEntity == e)
         app->m_playerEntity = {};
 
-    std::erase_if(app->m_platforms, [&](Platform& p) {
+    std::erase_if(app->m_sim->platforms, [&](Sandbox2DPlatform& p) {
         if (p.entity != e)
             return false;
-        if (b2Body_IsValid(p.body) && b2World_IsValid(app->m_physWorld))
-            b2DestroyBody(p.body);
-        p.body = b2_nullBodyId;
+        sandbox2dDestroyPlatformBody(*app->m_sim, p);
         return true;
     });
     std::erase_if(app->m_remotePawns, [&](const RemotePawn& rp) { return rp.entity == e; });
@@ -1214,7 +769,7 @@ void Sandbox2DApp::onInit()
     else
         DE_LOG_INFO(
             "Sandbox2D: {} platforms, {} coins, camera ortho height {:.1f}",
-            m_platforms.size(),
+            m_sim->platforms.size(),
             coinCount(),
             m_camera.GetOrthoHeight());
     DE_LOG_INFO(LogCategory::Networking, "Sandbox2D net: Sandbox2D.exe -host   and   Sandbox2D.exe -join 127.0.0.1");
@@ -1222,51 +777,39 @@ void Sandbox2DApp::onInit()
 
 void Sandbox2DApp::updatePlayer(float dt)
 {
-    if (!b2World_IsValid(m_physWorld) || !b2Body_IsValid(m_playerBody))
+    if (!b2World_IsValid(m_sim->physWorld) || !b2Body_IsValid(m_sim->playerBody))
         return;
 
-    constexpr float kStep    = 1.0f / 60.0f;
-    constexpr int   kSubStep = 4;
-    constexpr int   kMaxSteps = 5;
+    Sandbox2DTickIn in;
+    in.move      = input().actionAxis("move");
+    in.jump      = input().actionPressed("jump");
+    in.audio     = &audio();
+    in.jumpClip  = m_sfxJump;
+    in.coinClip  = m_sfxCoin;
+    in.resetClip = m_sfxReset;
+    in.network   = &network();
+    in.localPawn = m_playerEntity;
+    in.remotePawns.reserve(m_remotePawns.size());
+    for (const RemotePawn& rp : m_remotePawns)
+        in.remotePawns.push_back(rp.entity);
 
-    applyPlayerControl(dt);
-
-    m_physAccum += dt;
-    int steps = 0;
-    while (m_physAccum >= kStep && steps < kMaxSteps)
-    {
-        b2World_Step(m_physWorld, kStep, kSubStep);
-        m_physAccum -= kStep;
-        ++steps;
-    }
-    if (steps == kMaxSteps)
-        m_physAccum = 0.0f;
-
-    syncPlayerFromBody();
-    m_player.grounded = playerGrounded();
-    syncLocalPawnTransform(dt);
-    collectCoinsHostAuthority();
-
-    if (m_player.pos.y < -6.0f)
-    {
-        DE_LOG_INFO("Sandbox2D: fell — respawn");
-        audio().play2D(m_sfxReset, 0.55f);
-        resetPlayer();
-    }
+    // Fall respawn plays idle first so the following jump clip restarts.
+    if (sandbox2dTick(*m_sim, world(), dt, in))
+        m_playerAnim.play("idle", true);
 }
 
 void Sandbox2DApp::updatePlayerAnim(float dt)
 {
     const char* clip = "idle";
-    if (!m_player.grounded)
+    if (!m_sim->player.grounded)
         clip = "jump";
-    else if (std::fabs(m_player.vel.x) > 0.45f)
+    else if (std::fabs(m_sim->player.vel.x) > 0.45f)
         clip = "run";
 
-    const bool restartJump = (!m_player.grounded && m_player.wasGrounded);
+    const bool restartJump = (!m_sim->player.grounded && m_sim->player.wasGrounded);
     m_playerAnim.play(clip, restartJump);
     m_playerAnim.update(dt);
-    m_player.wasGrounded = m_player.grounded;
+    m_sim->player.wasGrounded = m_sim->player.grounded;
 }
 
 void Sandbox2DApp::updateCamera(float dt)
@@ -1277,12 +820,12 @@ void Sandbox2DApp::updateCamera(float dt)
     if (wheel != 0.0f)
         m_camera.ZoomBy(wheel > 0.0f ? 1.12f : 1.0f / 1.12f);
 
-    Vector2f follow = m_player.pos;
-    float    facing = m_player.facing;
+    Vector2f follow = m_sim->player.pos;
+    float    facing = m_sim->player.facing;
     const bool spectator = network().role() == NetRole::Client && !network().localPawn().valid();
     if (spectator)
     {
-        follow = m_spawn;
+        follow = m_sim->spawn;
         facing = 1.0f;
         if (!m_remotePawns.empty())
         {
@@ -1347,7 +890,7 @@ void Sandbox2DApp::onUpdate(float dt)
         if (network().role() == NetRole::Idle)
         {
             world().each<CoinComponent>([&](Entity, CoinComponent& c) { c.collected = false; });
-            m_score = 0;
+            m_sim->score = 0;
         }
         resetPlayer();
         audio().play2D(m_sfxReset, 0.5f);
@@ -1430,7 +973,7 @@ void Sandbox2DApp::drawPawnSprite(
     const float fh = (sheet && sheet->frameHeight() > 0) ? static_cast<float>(sheet->frameHeight()) : 32.0f;
     constexpr float kSpriteHeight = 1.50f;
     const Vector2f playerSize(kSpriteHeight * (fw / fh), kSpriteHeight);
-    const Vector2f spritePos(pos.x, pos.y - m_player.half.y + kSpriteHeight * 0.5f);
+    const Vector2f spritePos(pos.x, pos.y - m_sim->player.half.y + kSpriteHeight * 0.5f);
     drawSprite(cmd, *playerTex, spritePos, playerSize, 1.0f, tintR, tintG, tintB, 1, uv.du, uv.dv, facing, uv.u, uv.v);
 }
 
@@ -1460,7 +1003,7 @@ void Sandbox2DApp::onRender()
         const GpuScope sprites(cmd, "Sprites", ProfileColor::Sprites);
         if (m_levelReady)
     {
-        for (const Platform& p : m_platforms)
+        for (const Sandbox2DPlatform& p : m_sim->platforms)
         {
             const Vector2f c = p.box.Center();
             const Vector2f s = p.box.Size();
@@ -1475,7 +1018,7 @@ void Sandbox2DApp::onRender()
 
         const bool drawLocal = network().role() != NetRole::Client || network().localPawn().valid();
         if (drawLocal)
-            drawPawnSprite(cmd, m_player.pos, m_player.facing, 1.0f, 1.0f, 1.0f);
+            drawPawnSprite(cmd, m_sim->player.pos, m_sim->player.facing, 1.0f, 1.0f, 1.0f);
     }
 
     for (const RemotePawn& rp : m_remotePawns)
@@ -1517,8 +1060,8 @@ void Sandbox2DApp::onRender()
             m_boxOutline.draw(cmd);
         };
 
-        drawBox(playerBounds(m_player.pos, m_player.half), 0.2f, 1.0f, 0.4f);
-        for (const Platform& p : m_platforms)
+        drawBox(playerBounds(m_sim->player.pos, m_sim->player.half), 0.2f, 1.0f, 0.4f);
+        for (const Sandbox2DPlatform& p : m_sim->platforms)
             drawBox(p.box, 1.0f, 0.85f, 0.2f);
         world().each<CoinComponent>([&](Entity, CoinComponent& c) {
             if (c.collected)
@@ -1527,7 +1070,7 @@ void Sandbox2DApp::onRender()
         });
     }
 
-    renderer().stats().drawCalls = static_cast<uint32_t>(m_platforms.size() + coinCount() + m_remotePawns.size() + 6);
+    renderer().stats().drawCalls = static_cast<uint32_t>(m_sim->platforms.size() + coinCount() + m_remotePawns.size() + 6);
     m_menu.setDpiScale(window().dpiScale());
     m_menu.draw(renderer());
     renderer().endFrame();
@@ -1538,7 +1081,7 @@ void Sandbox2DApp::onShutdown()
     network().shutdown();
     renderer().waitForGpu();
     m_menu.shutdown(renderer());
-    destroyPhysics();
+    sandbox2dDestroyPhysics(*m_sim);
     m_playerAnim.setSheet(nullptr);
     m_playerAnim.clearClips();
     m_playerSheets.clear();
@@ -1554,5 +1097,5 @@ void Sandbox2DApp::onShutdown()
     m_sfxJump.reset();
     m_sfxCoin.reset();
     m_sfxReset.reset();
-    DE_LOG_INFO("Sandbox2D: shutdown (score {})", m_score);
+    DE_LOG_INFO("Sandbox2D: shutdown (score {})", m_sim->score);
 }

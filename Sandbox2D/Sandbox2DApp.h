@@ -10,27 +10,27 @@
 #include "Render/Texture2D.h"
 #include "Sprite/SpriteAnimator.h"
 #include "Sprite/SpriteSheet.h"
-#include "Math/AABox2f.h"
 #include "Math/Vector2f.h"
 #include "Audio/SoundClip.h"
-#include "Gameplay/Coin.h"
-#include "Gameplay/Platform.h"
-#include "Scene/SceneFile.h"
 #include "Ui/MainMenu.h"
-
-#include <box2d/box2d.h>
 
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <vector>
 
+namespace Dark
+{
+    struct Sandbox2DSim;
+}
+
 using namespace Dark;
 
 class Sandbox2DApp : public Application
 {
 public:
-    using Application::Application;
+    explicit Sandbox2DApp(const AppConfig& config);
+    ~Sandbox2DApp() override;
 
     void onInit() override;
     void onUpdate(float dt) override;
@@ -38,23 +38,6 @@ public:
     void onShutdown() override;
 
 private:
-    struct Platform : Dark::Platform
-    {
-        b2BodyId body = b2_nullBodyId;
-    };
-
-    struct Player
-    {
-        Math::Vector2f pos;
-        Math::Vector2f vel;
-        Math::Vector2f half{ 0.38f, 0.68f };
-        bool                 grounded    = false;
-        float                facing      = 1.0f;
-        float                coyote      = 0.0f;
-        float                jumpBuffer  = 0.0f;
-        bool                 wasGrounded = false;
-    };
-
     struct RemotePawn
     {
         Entity entity{};
@@ -63,9 +46,7 @@ private:
 
     void registerActions();
     void populateMainMenu();
-    void buildLevel();
     bool tryLoadLevel(const std::filesystem::path& path);
-    bool applyLevelData(const SceneFileData& data);
     void clearLevel();
     void enterScene(const Dark::MainMenuEntry& entry);
     void finishEnteredLevel(const Dark::MainMenuEntry& entry, bool loaded);
@@ -75,15 +56,6 @@ private:
     void updatePlayer(float dt);
     void updateCamera(float dt);
 
-    void destroyPhysics();
-    bool createPhysicsWorld();
-    bool createPlayerBody();
-    void createPlatformBodies();
-    void addPlatformBody(Platform& p);
-    void applyPlayerControl(float dt);
-    void syncPlayerFromBody();
-    bool playerGrounded() const;
-
     void handleNetHotkeys();
     void applyNetRole();
     void registerLevelEntities();
@@ -92,12 +64,8 @@ private:
     void restoreLocalLevel();
     void spawnOwnedPawn(ClientId owner, float offsetX);
     Entity findPawn(ClientId owner);
-    void syncLocalPawnTransform(float dt);
-    void collectCoinsHostAuthority();
     bool ensureClientPhysics();
-    Dark::Entity spawnCoin(const Dark::Math::Vector2f& pos);
-    void         clearCoins();
-    uint32_t     coinCount();
+    uint32_t coinCount();
 
     void drawSprite(
         ID3D12GraphicsCommandList* cmd,
@@ -145,11 +113,9 @@ private:
     Texture2D m_texHillMid;
     Texture2D m_texWhite;
 
-    Player                m_player;
+    std::unique_ptr<Sandbox2DSim> m_sim;
     Entity          m_playerEntity{};
-    std::vector<Platform> m_platforms;
     std::vector<RemotePawn> m_remotePawns;
-    uint32_t              m_score         = 0;
     bool                  m_showCollision = false;
     bool                  m_levelReady    = false;
     bool                  m_levelLoadPending = false;
@@ -160,16 +126,10 @@ private:
     Dark::MainMenu        m_menu;
     std::filesystem::path m_loadedScenePath;
 
-    Math::Vector2f m_spawn{ 3.0f, 3.5f };
     Math::Vector2f m_worldMin{ 0.0f, 0.0f };
     Math::Vector2f m_worldMax{ 96.0f, 22.0f };
 
     std::shared_ptr<Audio::SoundClip> m_sfxJump;
     std::shared_ptr<Audio::SoundClip> m_sfxCoin;
     std::shared_ptr<Audio::SoundClip> m_sfxReset;
-
-    b2WorldId m_physWorld      = b2_nullWorldId;
-    b2BodyId  m_playerBody     = b2_nullBodyId;
-    b2ShapeId m_playerShape    = b2_nullShapeId;
-    float     m_physAccum      = 0.0f;
 };

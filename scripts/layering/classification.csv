@@ -88,4 +88,5 @@ Physics/*,E,Engine physics.
 Sky/*,E,Engine sky.
 Sprite/*,E,Engine sprite.
 Water/*,E,Engine water.
+Sandbox2DGame/*,E,2D level sim. Box2D platforms coins and the player body. Not Crisper.
 Sandbox2D/*,E,2D host. Not Crisper and not an editor library.

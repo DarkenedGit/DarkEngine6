@@ -194,6 +194,7 @@ list(APPEND DE_SANDBOXGAME_SOURCES
 
 de_glob_folder(DE_SANDBOX_SOURCES Sandbox)
 de_glob_folder(DE_SANDBOX2D_SOURCES Sandbox2D)
+de_glob_folder(DE_SANDBOX2DGAME_SOURCES Sandbox2DGame)
 de_glob_folder(DE_EDITOR_SOURCES Editor)
 de_glob_folder(DE_EDITORCORE_SOURCES EditorCore)
 de_glob_folder(DE_EDITORUI_SOURCES EditorUi)
@@ -229,6 +230,7 @@ de_mark_ide_only(
     ${DE_GAMEPLAY_SOURCES}
     ${DE_ENGINE_REST_SOURCES}
     ${DE_SANDBOXGAME_SOURCES}
+    ${DE_SANDBOX2DGAME_SOURCES}
     ${DE_SANDBOX_SOURCES}
     ${DE_SANDBOX2D_SOURCES}
     ${DE_EDITOR_SOURCES}
@@ -268,6 +270,9 @@ include(cmake/HostExe.cmake)
 #   SandboxGame compiles Game/* plus SandboxPlay/SandboxPlay.cpp and lists
 #   content/game/shaders. It PRIVATE-links DarkEngine. DarkEngine does not
 #   link SandboxGame.
+#   Sandbox2DGame compiles Sandbox2DGame/*. It PRIVATE-links DarkEngine. The root
+#   CMakeLists PRIVATE-links box2d after that target exists. DarkEngine does not
+#   link Sandbox2DGame. Sandbox2D links Sandbox2DGame instead of box2d.
 #
 #   Assets headers include Animation types; Animation/*.cpp stay in DarkEngine.
 #   Gameplay/HealthPack includes Character/Health; ProjectileWeapon includes
@@ -389,6 +394,16 @@ source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_SANDBOXGAME_SOURCES})
 de_engine_target_common(SandboxGame)
 target_link_libraries(SandboxGame PRIVATE DarkEngine)
 set_target_properties(SandboxGame PROPERTIES FOLDER "Engine")
+
+add_library(Sandbox2DGame STATIC ${DE_SANDBOX2DGAME_SOURCES})
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_SANDBOX2DGAME_SOURCES})
+de_engine_target_common(Sandbox2DGame)
+# box2d/box2d.h is included by Sandbox2DSim.h. PRIVATE box2d (root CMakeLists) does not
+# publish that include directory to Sandbox2D.
+target_include_directories(Sandbox2DGame PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/box2d/include")
+target_link_libraries(Sandbox2DGame PRIVATE DarkEngine)
+set_target_properties(Sandbox2DGame PROPERTIES FOLDER "Engine")
 
 add_library(DarkEditorCore STATIC ${DE_EDITORCORE_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_EDITORCORE_SOURCES})
