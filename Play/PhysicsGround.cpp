@@ -3,7 +3,11 @@
 #include "Character/PlayerMotor.h"
 #include "Core/Log.h"
 #include "Physics/PhysicsWorld.h"
+#include "Physics/TerrainCollision.h"
 #include "Terrain/HeightMap.h"
+#include "Terrain/TerrainGrid.h"
+
+#include <vector>
 
 namespace Dark
 {
@@ -26,6 +30,31 @@ namespace Dark
         if (body != Physics::kNullPhysicsBody)
             DE_LOG_INFO(LogCategory::Collision, "{}: physics ground = terrain height field {}x{} (cell {:.2f} m)", tag, hf.countX, hf.countZ, hf.cellSize);
         return body;
+    }
+
+    Physics::PhysicsBodyId bindTerrainGround(Physics::PhysicsWorld& physics, Physics::TerrainCollision& collision, const Terrain::HeightMap& coarse, const char* logTag)
+    {
+        const char*                  tag  = (logTag && logTag[0]) ? logTag : "Play";
+        const Physics::PhysicsBodyId body = collision.bind(physics, coarse);
+        if (body != Physics::kNullPhysicsBody)
+            DE_LOG_INFO(LogCategory::Collision, "{}: physics ground = terrain height field {}x{} (cell {:.2f} m) plus resident fine tiles", tag, coarse.width(), coarse.height(), coarse.cellSize());
+        return body;
+    }
+
+    void syncTerrainGround(Physics::PhysicsWorld& physics, Physics::TerrainCollision& collision, const Terrain::TerrainGrid& grid)
+    {
+        if (collision.coarseBody() == Physics::kNullPhysicsBody || !grid.valid())
+            return;
+        std::vector<Physics::TerrainCollisionTile> resident;
+        for (uint32_t tz = 0; tz < grid.tilesZ(); ++tz)
+        {
+            for (uint32_t tx = 0; tx < grid.tilesX(); ++tx)
+            {
+                if (const Terrain::HeightMap* hm = grid.residentHeight(static_cast<int>(tx), static_cast<int>(tz)))
+                    resident.push_back({ tz * grid.tilesX() + tx, hm });
+            }
+        }
+        collision.sync(physics, grid.coarse(), resident);
     }
 
     float raisedGroundY(const Physics::PhysicsWorld& physics, Physics::PhysicsBodyId ignore, Physics::PhysicsBodyId groundBody, float terrainY, float x, float z, float probeY)

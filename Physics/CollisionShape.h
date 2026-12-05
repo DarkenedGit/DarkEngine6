@@ -40,6 +40,8 @@ namespace Dark::Physics
         Trigger    = 1ull << 4,
         Debris     = 1ull << 5,
         Pickup     = 1ull << 6,
+        // Set with World on terrain height fields so queries can skip every terrain piece at once.
+        Terrain    = 1ull << 7,
     };
 
     struct CollisionPart

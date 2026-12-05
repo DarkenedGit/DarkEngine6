@@ -12,6 +12,7 @@
 #include "Terrain/TerrainMaterial.h"
 
 #include <chrono>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -1251,6 +1252,19 @@ Collision::RayHit3D TerrainGrid::raycast(const Ray3f& ray, float maxDistance) co
             best = coarseHit;
     }
 
+    // A finite ray only tests tiles its XZ footprint overlaps. The reach covers maxDistance
+    // as either a distance or a parameter on a non-unit direction; the margin covers a tile
+    // map's shared border cell.
+    const bool  bounded = std::isfinite(maxDistance);
+    const float dirLen  = ray.Direction.Magnitude();
+    const float reach   = bounded ? maxDistance * std::max(1.0f, dirLen > 1.0e-6f ? 1.0f / dirLen : 1.0f) : 0.0f;
+    const float margin  = m_cellSize;
+    const float endX    = ray.Origin.x + ray.Direction.x * reach;
+    const float endZ    = ray.Origin.z + ray.Direction.z * reach;
+    const float minX    = std::min(ray.Origin.x, endX) - margin;
+    const float maxX    = std::max(ray.Origin.x, endX) + margin;
+    const float minZ    = std::min(ray.Origin.z, endZ) - margin;
+    const float maxZ    = std::max(ray.Origin.z, endZ) + margin;
     for (int tz = 0; tz < static_cast<int>(m_tilesZ); ++tz)
     {
         for (int tx = 0; tx < static_cast<int>(m_tilesX); ++tx)
@@ -1258,6 +1272,13 @@ Collision::RayHit3D TerrainGrid::raycast(const Ray3f& ray, float maxDistance) co
             const TileSlot& slot = m_slots[tz][tx];
             if (!slot.resident || !slot.world.heightMap().valid())
                 continue;
+            if (bounded)
+            {
+                const float tileX0 = m_origin.x + static_cast<float>(tx) * m_tileWorld;
+                const float tileZ0 = m_origin.z + static_cast<float>(tz) * m_tileWorld;
+                if (maxX < tileX0 || minX > tileX0 + m_tileWorld || maxZ < tileZ0 || minZ > tileZ0 + m_tileWorld)
+                    continue;
+            }
             const Collision::RayHit3D hit = slot.world.heightMap().raycast(ray, maxDistance);
             if (hit.hit && (!best.hit || hit.t < best.t))
                 best = hit;
