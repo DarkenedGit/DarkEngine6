@@ -1,4 +1,4 @@
-#include "Editor/AnimEditorPanel.h"
+#include "EditorUi/AnimEditorPanel.h"
 #include "EditorUi/EditorFileDialog.h"
 #include "EditorUi/EditorImGui.h"
 #include "Animation/AnimGraphJson.h"
@@ -332,4 +332,4 @@ void AnimEditorPanel::drawParameters(AnimGraphInstance& graph)
         ImGui::PopID();
     }
 }
-#include "Editor/AnimEditorPanel_More.inl"
+#include "EditorUi/AnimEditorPanel_More.inl"

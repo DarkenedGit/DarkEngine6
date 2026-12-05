@@ -37,7 +37,7 @@
 #include "Ui/RmlUiHost.h"
 #include "Editor/TranslateGizmo.h"
 #include "EditorUi/ParticleEditorPanel.h"
-#include "Editor/AnimEditorPanel.h"
+#include "EditorUi/AnimEditorPanel.h"
 #include "Editor/HsmEditorPanel.h"
 #include "Editor/DialogueEditorPanel.h"
 #include "EditorUi/AudioPreviewPanel.h"
