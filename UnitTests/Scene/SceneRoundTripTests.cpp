@@ -7,11 +7,8 @@
 #include "Scene/SceneTypes.h"
 
 #include <algorithm>
-#include <cmath>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <iterator>
 #include <string>
 #include <system_error>
@@ -24,180 +21,6 @@ using json   = nlohmann::json;
 
 namespace
 {
-
-    struct JsonCompare
-    {
-        std::vector<std::string> mismatches;
-        std::vector<std::string> tolerated;
-        bool                     truncated = false;
-    };
-
-    std::string numberText(double value)
-    {
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), "%.9g", value);
-        return buf;
-    }
-
-    std::string fieldPath(const std::string& parent, const std::string& child)
-    {
-        if (parent.empty())
-            return child;
-        return parent + "/" + child;
-    }
-
-    bool jsonNumber(const json& value, double& out)
-    {
-        if (const auto* asFloat = value.get_ptr<const json::number_float_t*>())
-        {
-            out = *asFloat;
-            return true;
-        }
-        if (const auto* asInt = value.get_ptr<const json::number_integer_t*>())
-        {
-            out = static_cast<double>(*asInt);
-            return true;
-        }
-        if (const auto* asUint = value.get_ptr<const json::number_unsigned_t*>())
-        {
-            out = static_cast<double>(*asUint);
-            return true;
-        }
-        return false;
-    }
-
-    // Scene DTOs store float. JSON numbers that collapse to the same float32 are one field.
-    bool sameFloatField(double left, double right)
-    {
-        if (!std::isfinite(left) || !std::isfinite(right))
-            return false;
-        return static_cast<float>(left) == static_cast<float>(right);
-    }
-
-    std::string jsonSnippet(const json& value)
-    {
-        if (const auto* text = value.get_ptr<const json::string_t*>())
-        {
-            if (text->size() <= 80)
-                return *text;
-            return text->substr(0, 80) + "...";
-        }
-        double number = 0.0;
-        if (jsonNumber(value, number))
-            return numberText(number);
-        if (const auto* flag = value.get_ptr<const json::boolean_t*>())
-            return *flag ? "true" : "false";
-        return value.type_name();
-    }
-
-    void addMismatch(JsonCompare& diff, const std::string& text)
-    {
-        if (diff.mismatches.size() >= 8)
-        {
-            diff.truncated = true;
-            return;
-        }
-        diff.mismatches.push_back(text);
-    }
-
-    void walkJson(const json& left, const json& right, const std::string& path, const char* leftName, const char* rightName, JsonCompare& diff)
-    {
-        double     leftNumber    = 0.0;
-        double     rightNumber   = 0.0;
-        const bool leftIsNumber  = jsonNumber(left, leftNumber);
-        const bool rightIsNumber = jsonNumber(right, rightNumber);
-        if (leftIsNumber || rightIsNumber)
-        {
-            const std::string field = path.empty() ? std::string("<root>") : path;
-            if (!leftIsNumber || !rightIsNumber)
-            {
-                addMismatch(diff, field + " type " + left.type_name() + std::string(" vs ") + right.type_name());
-                return;
-            }
-            if (leftNumber == rightNumber)
-                return;
-            if (sameFloatField(leftNumber, rightNumber))
-            {
-                diff.tolerated.push_back(field + " " + numberText(leftNumber) + " vs " + numberText(rightNumber));
-                return;
-            }
-            addMismatch(diff, field + " " + numberText(leftNumber) + " vs " + numberText(rightNumber));
-            return;
-        }
-
-        if (left.is_null() || right.is_null() || left.is_string() || right.is_string() || left.is_boolean() || right.is_boolean())
-        {
-            if (left != right)
-            {
-                const std::string field = path.empty() ? std::string("<root>") : path;
-                addMismatch(diff, field + " " + jsonSnippet(left) + " vs " + jsonSnippet(right));
-            }
-            return;
-        }
-
-        if (left.is_array() && right.is_array())
-        {
-            if (left.size() != right.size())
-            {
-                const std::string field = path.empty() ? std::string("<root>") : path;
-                addMismatch(diff, field + " array size " + std::to_string(left.size()) + " vs " + std::to_string(right.size()));
-            }
-            const size_t count = left.size() < right.size() ? left.size() : right.size();
-            for (size_t i = 0; i < count; ++i)
-                walkJson(left[i], right[i], fieldPath(path, std::to_string(i)), leftName, rightName, diff);
-            return;
-        }
-
-        if (!left.is_object() || !right.is_object())
-        {
-            const std::string field = path.empty() ? std::string("<root>") : path;
-            addMismatch(diff, field + " type " + left.type_name() + std::string(" vs ") + right.type_name());
-            return;
-        }
-
-        for (auto it = left.begin(); it != left.end(); ++it)
-        {
-            const std::string child = fieldPath(path, it.key());
-            const auto        found = right.find(it.key());
-            if (found == right.end())
-                addMismatch(diff, child + " missing in " + rightName);
-            else
-                walkJson(it.value(), found.value(), child, leftName, rightName, diff);
-        }
-        for (auto it = right.begin(); it != right.end(); ++it)
-        {
-            if (left.find(it.key()) == left.end())
-                addMismatch(diff, fieldPath(path, it.key()) + " missing in " + leftName);
-        }
-    }
-
-    JsonCompare compareJson(const json& left, const json& right, const char* leftName, const char* rightName)
-    {
-        JsonCompare diff;
-        if (left == right)
-            return diff;
-        walkJson(left, right, {}, leftName, rightName, diff);
-        if (diff.truncated)
-            diff.mismatches.push_back("more differences omitted");
-        return diff;
-    }
-
-    void reportTolerated(const std::string& scene, const JsonCompare& diff)
-    {
-        for (const std::string& field : diff.tolerated)
-            std::cout << "SceneRoundTrip float tolerance: " << scene << " " << field << "\n";
-    }
-
-    std::string mismatchText(const JsonCompare& diff)
-    {
-        std::string text;
-        for (const std::string& line : diff.mismatches)
-        {
-            text += "\n  ";
-            text += line;
-        }
-        return text;
-    }
 
     bool readText(const fs::path& path, std::string& text)
     {
@@ -294,9 +117,7 @@ namespace
             ADD_FAILURE() << key << " missing after the first save";
             return;
         }
-        const JsonCompare diff = compareJson(original[key], saved[key], "file", "save");
-        reportTolerated(std::string("stealth_test.json ") + key, diff);
-        EXPECT_TRUE(diff.mismatches.empty()) << key << " changed" << mismatchText(diff);
+        EXPECT_TRUE(original[key] == saved[key]) << key << " changed";
     }
 
 } // namespace
@@ -371,9 +192,7 @@ TEST_F(SceneRoundTrip, ContentScenesReachAFixedPoint)
             continue;
         }
 
-        const JsonCompare diff = compareJson(first, second, "s1", "s2");
-        reportTolerated(file.filename().string(), diff);
-        EXPECT_TRUE(diff.mismatches.empty()) << file.filename().string() << " did not reach a fixed point" << mismatchText(diff);
+        EXPECT_TRUE(first == second) << file.filename().string() << " did not reach a fixed point";
     }
 }
 
