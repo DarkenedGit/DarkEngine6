@@ -210,15 +210,24 @@ namespace Dark::Physics
             void*         data = nullptr;
         };
 
+        // Triangle meshes borrowed by Box3D until the body is destroyed.
+        struct MeshSlot
+        {
+            PhysicsBodyId body = kNullPhysicsBody;
+            void*         data = nullptr;
+        };
+
         void resetState();
         void unbindDead(World& world);
         void unbindIndex(size_t index);
         int  findBound(Entity e) const;
+        void releaseOwnedData(PhysicsBodyId id);
 
         PhysicsWorldId   m_id      = kNullPhysicsWorld;
         PhysicsWorldDesc m_desc{};
         float            m_accum = 0.0f;
         std::vector<BoundBody> m_bound;
         std::vector<HeightFieldSlot> m_heightFields;
+        std::vector<MeshSlot>        m_meshes;
     };
 } // namespace Dark::Physics

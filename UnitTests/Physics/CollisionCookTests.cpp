@@ -249,6 +249,35 @@ TEST(CollisionCook, ColconvHullSpansWholeMesh)
     EXPECT_LE(shape.parts()[0].hullPoints.size(), static_cast<size_t>(Dark::Physics::kDefaultMaxHullVerts));
 }
 
+TEST(CollisionCook, ColmeshIsOrientedOutwardForBox3d)
+{
+    // The loader stores authored-normal meshes clockwise (cross product against the normal); Box3D needs
+    // the cross product to point along the normal, so the cook reorders them.
+    auto crossZ = [](const CollisionShape& shape) {
+        const auto& part = shape.parts()[0];
+        const Vector3f e1 = part.meshPositions[part.meshIndices[1]] - part.meshPositions[part.meshIndices[0]];
+        const Vector3f e2 = part.meshPositions[part.meshIndices[2]] - part.meshPositions[part.meshIndices[0]];
+        return e1.Cross(e2).z;
+    };
+    for (const bool storedClockwise : {true, false})
+    {
+        MeshData tri = makeTri(); // normals +Z
+        if (storedClockwise)
+            tri.indices = {0, 2, 1};
+        Model model;
+        ASSERT_TRUE(model.createFromParts({namedPart("floor_colmesh", tri)}));
+        CollisionCookDesc desc;
+        desc.kind            = CollisionCookKind::Model;
+        desc.model           = &model;
+        desc.loadSidecarFile = false;
+        CollisionShape shape;
+        ASSERT_TRUE(cookCollisionShape(desc, shape));
+        ASSERT_EQ(shape.parts().size(), 1u);
+        ASSERT_EQ(shape.parts()[0].geom, CollisionGeom::Mesh);
+        EXPECT_GT(crossZ(shape), 0.0f);
+    }
+}
+
 TEST(CollisionCook, HullFallbackToAabbBox)
 {
     Model model;
