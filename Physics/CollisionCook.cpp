@@ -8,8 +8,12 @@
 
 #include "third_party/nlohmann/json.hpp"
 
+#include <box3d/box3d.h>
+
+#include <algorithm>
 #include <cctype>
 #include <climits>
+#include <cstdint>
 #include <cmath>
 #include <fstream>
 #include <sstream>
@@ -112,26 +116,66 @@ namespace Dark::Physics
             return std::fabs(a.x - b.x) <= kPointEps && std::fabs(a.y - b.y) <= kPointEps && std::fabs(a.z - b.z) <= kPointEps;
         }
 
+        // Sorted on a kPointEps grid, so dedupe is O(n log n).
         std::vector<Math::Vector3f> uniquePoints(const std::vector<Math::Vector3f>& pts)
         {
-            std::vector<Math::Vector3f> out;
-            out.reserve(pts.size());
+            struct Keyed
+            {
+                int64_t        x, y, z;
+                Math::Vector3f p;
+            };
+            std::vector<Keyed> keyed;
+            keyed.reserve(pts.size());
             for (const Math::Vector3f& p : pts)
             {
-                bool dup = false;
-                for (const Math::Vector3f& e : out)
-                {
-                    if (nearPoint(e, p))
-                    {
-                        dup = true;
-                        break;
-                    }
-                }
-                if (!dup)
-                    out.push_back(p);
-                if (out.size() >= kMaxHullPoints)
-                    break;
+                if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+                    continue;
+                keyed.push_back({std::llround(p.x / kPointEps), std::llround(p.y / kPointEps), std::llround(p.z / kPointEps), p});
             }
+            std::sort(keyed.begin(), keyed.end(), [](const Keyed& a, const Keyed& b) {
+                if (a.x != b.x)
+                    return a.x < b.x;
+                if (a.y != b.y)
+                    return a.y < b.y;
+                return a.z < b.z;
+            });
+            std::vector<Math::Vector3f> out;
+            out.reserve(keyed.size());
+            for (size_t i = 0; i < keyed.size(); ++i)
+            {
+                if (i > 0 && keyed[i].x == keyed[i - 1].x && keyed[i].y == keyed[i - 1].y && keyed[i].z == keyed[i - 1].z)
+                    continue;
+                if (!out.empty() && nearPoint(out.back(), keyed[i].p))
+                    continue;
+                out.push_back(keyed[i].p);
+            }
+            return out;
+        }
+
+        // Above kMaxHullPoints: the six axis extremes plus an even stride over the rest, so the
+        // sample spans the whole cloud rather than its first points.
+        std::vector<Math::Vector3f> capHullPoints(std::vector<Math::Vector3f> pts)
+        {
+            if (pts.size() <= kMaxHullPoints)
+                return pts;
+            size_t ext[6] = {0, 0, 0, 0, 0, 0};
+            for (size_t i = 1; i < pts.size(); ++i)
+            {
+                const Math::Vector3f& p = pts[i];
+                if (p.x < pts[ext[0]].x) ext[0] = i;
+                if (p.x > pts[ext[1]].x) ext[1] = i;
+                if (p.y < pts[ext[2]].y) ext[2] = i;
+                if (p.y > pts[ext[3]].y) ext[3] = i;
+                if (p.z < pts[ext[4]].z) ext[4] = i;
+                if (p.z > pts[ext[5]].z) ext[5] = i;
+            }
+            std::vector<Math::Vector3f> out;
+            out.reserve(kMaxHullPoints);
+            for (size_t i : ext)
+                out.push_back(pts[i]);
+            const size_t room = kMaxHullPoints - 6;
+            for (size_t k = 0; k < room; ++k)
+                out.push_back(pts[k * pts.size() / room]);
             return out;
         }
 
@@ -305,9 +349,7 @@ namespace Dark::Physics
                 maxVerts = 4;
             if (maxVerts > kMaxHullVerts)
                 maxVerts = kMaxHullVerts;
-            std::vector<Math::Vector3f> unique = uniquePoints(pts);
-            if (unique.size() > static_cast<size_t>(maxVerts))
-                unique.resize(static_cast<size_t>(maxVerts));
+            std::vector<Math::Vector3f> unique = cookHullPoints(pts, maxVerts);
             if (unique.size() < 4)
             {
                 DE_LOG_WARN(LogCategory::Collision, "CollisionCook: hull degenerate on '{}'; falling back to AABB box", name);
@@ -432,7 +474,7 @@ namespace Dark::Physics
             if (verIt != root.end())
             {
                 float ver = 0.0f;
-                if (!jsonToFloat(*verIt, ver) || static_cast<int>(ver) != 1)
+                if (!jsonToFloat(*verIt, ver) || ver != 1.0f)
                 {
                     DE_LOG_ERROR(LogCategory::Collision, "CollisionCook: unsupported sidecar version");
                     return false;
@@ -580,6 +622,44 @@ namespace Dark::Physics
             return false;
         out = std::move(parsed);
         return true;
+    }
+
+    std::vector<Math::Vector3f> cookHullPoints(const std::vector<Math::Vector3f>& points, int maxVerts)
+    {
+        if (maxVerts < 4)
+            maxVerts = 4;
+        if (maxVerts > kMaxHullVerts)
+            maxVerts = kMaxHullVerts;
+        const std::vector<Math::Vector3f> sample = capHullPoints(uniquePoints(points));
+        if (sample.size() < 4)
+            return {};
+        std::vector<b3Vec3> b3pts;
+        b3pts.reserve(sample.size());
+        for (const Math::Vector3f& p : sample)
+            b3pts.push_back(b3Vec3{p.x, p.y, p.z});
+        // Box3D caps a hull at 255 half-edges, about 44 vertices on a round shape, and returns
+        // null above that. Retry with fewer vertices instead of dropping the hull.
+        b3HullData* hull = b3CreateHull(b3pts.data(), static_cast<int>(b3pts.size()), maxVerts);
+        for (int retry : {40, 32, 24})
+        {
+            if (hull || retry >= maxVerts)
+                continue;
+            hull = b3CreateHull(b3pts.data(), static_cast<int>(b3pts.size()), retry);
+        }
+        if (!hull)
+            return {};
+        std::vector<Math::Vector3f> out;
+        const b3Vec3*               hp = b3GetHullPoints(hull);
+        if (hp)
+        {
+            out.reserve(static_cast<size_t>(hull->vertexCount));
+            for (int i = 0; i < hull->vertexCount; ++i)
+                out.emplace_back(hp[i].x, hp[i].y, hp[i].z);
+        }
+        b3DestroyHull(hull);
+        if (out.size() < 4)
+            out.clear();
+        return out;
     }
 
     bool cookCollisionShape(const CollisionCookDesc& desc, CollisionShape& out)

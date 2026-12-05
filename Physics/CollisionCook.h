@@ -65,5 +65,11 @@ namespace Dark::Physics
 
     bool cookCollisionShape(const CollisionCookDesc& desc, CollisionShape& out);
 
+    // Hull vertices for a point cloud, simplified by Box3D to at most `maxVerts` (clamped to
+    // 4..64; fewer when Box3D's 255 half-edge limit rejects the hull). Every unique point is
+    // considered, up to 4,096 sampled evenly with the axis extremes kept. Empty when the points
+    // are degenerate (fewer than 4, flat or collinear).
+    std::vector<Math::Vector3f> cookHullPoints(const std::vector<Math::Vector3f>& points, int maxVerts);
+
     AssetRef<CollisionShape> internCollisionShape(AssetManager& assets, AssetRef<CollisionShape> shape, const std::string& cacheKey = {});
 } // namespace Dark::Physics

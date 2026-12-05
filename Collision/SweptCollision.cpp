@@ -368,84 +368,107 @@ namespace Dark::Collision
 		return hit;
 	}
 
+	// Sphere center path p0 + d t against [bmin, bmax] grown by r with rounded edges and
+	// corners: the union of three one-axis slab boxes, twelve edge cylinders and eight
+	// corner spheres. A square-expanded box reports contact up to r(sqrt(3)-1) early near
+	// corners. Normal is from the box surface to the center (B to A).
+	static SweptHit3D SweepSphereLocalBox(const Vector3f& p0, const Vector3f& d, const Vector3f& bmin, const Vector3f& bmax, float r)
+	{
+		SweptHit3D hit;
+		auto closestOnBox = [&](const Vector3f& p) {
+			return Vector3f(std::clamp(p.x, bmin.x, bmax.x), std::clamp(p.y, bmin.y, bmax.y), std::clamp(p.z, bmin.z, bmax.z));
+		};
+		auto finish = [&](float t) {
+			hit.hit    = true;
+			hit.t      = t;
+			hit.point  = p0 + d * t;
+			hit.normal = hit.point - closestOnBox(hit.point);
+			if (hit.normal.MagnitudeSqrd() > Epsilon * Epsilon)
+				hit.normal.Normalize();
+			else
+				hit.normal = Vector3f::ZERO;
+			return hit;
+		};
+
+		if ((p0 - closestOnBox(p0)).MagnitudeSqrd() <= r * r)
+			return finish(0.0f);
+		if (d.MagnitudeSqrd() < Epsilon * Epsilon)
+			return hit;
+
+		// Broad: the square-expanded box contains the rounded one.
+		const Vector3f rr(r, r, r);
+		if (!SweptIntersects(p0, d, AABox3f(bmin - rr, bmax + rr)).hit)
+			return hit;
+
+		float best = 2.0f;
+		for (int i = 0; i < 3; ++i)
+		{
+			Vector3f lo = bmin;
+			Vector3f hi = bmax;
+			lo[i] -= r;
+			hi[i] += r;
+			const SweptHit3D face = SweptIntersects(p0, d, AABox3f(lo, hi));
+			if (face.hit)
+				best = std::min(best, face.t);
+		}
+
+		for (int k = 0; k < 3; ++k)
+		{
+			const int u = (k + 1) % 3;
+			const int v = (k + 2) % 3;
+			const float a = d[u] * d[u] + d[v] * d[v];
+			if (a < Epsilon * Epsilon)
+				continue;
+			for (int corner = 0; corner < 4; ++corner)
+			{
+				const float cu = (corner & 1) ? bmax[u] : bmin[u];
+				const float cv = (corner & 2) ? bmax[v] : bmin[v];
+				const float ou = p0[u] - cu;
+				const float ov = p0[v] - cv;
+				const float b = 2.0f * (ou * d[u] + ov * d[v]);
+				const float c = ou * ou + ov * ov - r * r;
+				const float disc = b * b - 4.0f * a * c;
+				if (disc < 0.0f)
+					continue;
+				const float t = (-b - std::sqrt(disc)) / (2.0f * a);
+				if (t < 0.0f || t >= best)
+					continue;
+				const float along = p0[k] + d[k] * t;
+				if (along >= bmin[k] && along <= bmax[k])
+					best = t;
+			}
+		}
+
+		for (int corner = 0; corner < 8; ++corner)
+		{
+			const Vector3f c((corner & 1) ? bmax.x : bmin.x, (corner & 2) ? bmax.y : bmin.y, (corner & 4) ? bmax.z : bmin.z);
+			float t = 0.0f;
+			if (SolveSweptSpheres(p0 - c, d, r, t) && t < best)
+				best = t;
+		}
+
+		if (best > 1.0f)
+			return hit;
+		return finish(best);
+	}
+
 	SweptHit3D SweptIntersects(const Sphere3f& sphere, const Vector3f& delta, const AABox3f& box)
 	{
-		// Expand AABB by radius, then raycast center
-        AABox3f expanded(
-			box.Min - Vector3f(sphere.Radius, sphere.Radius, sphere.Radius),
-			box.Max + Vector3f(sphere.Radius, sphere.Radius, sphere.Radius));
-
-		return SweptIntersects(sphere.Center, delta, expanded);
+		return SweepSphereLocalBox(sphere.Center, delta, box.Min, box.Max, sphere.Radius);
 	}
 
 	SweptHit3D SweptIntersects(const Sphere3f& sphere, const Vector3f& delta, const Box3f& box)
 	{
-		// Conservative: sweep bounding sphere of OBB, then refine with
-		// binary search using static sphere-OBB tests.
-		SweptHit3D hit;
-		Vector3f extents(
-			box.Extent[0], box.Extent[1], box.Extent[2]);
-		float cornerR = extents.Magnitude();
-		Sphere3f outer(box.Center, cornerR);
-
-		SweptHit3D broad = SweptIntersects(sphere, delta, outer, Vector3f::ZERO);
-		if (!broad.hit)
+		// Box space: axes are orthonormal, so the sweep is the AABB case at the origin.
+		const Vector3f rel = sphere.Center - box.Center;
+		const Vector3f p0(rel.Dot(box.Axis[0]), rel.Dot(box.Axis[1]), rel.Dot(box.Axis[2]));
+		const Vector3f d(delta.Dot(box.Axis[0]), delta.Dot(box.Axis[1]), delta.Dot(box.Axis[2]));
+		const Vector3f e(box.Extent[0], box.Extent[1], box.Extent[2]);
+		SweptHit3D hit = SweepSphereLocalBox(p0, d, -e, e, sphere.Radius);
+		if (!hit.hit)
 			return hit;
-
-		// Binary search first TOI with exact static test
-		float lo = 0.0f, hi = 1.0f;
-		if (Intersects(sphere, box))
-		{
-			hit.hit = true;
-			hit.t = 0.0f;
-			hit.point = sphere.Center;
-			return hit;
-		}
-
-		// If no hit at end either, may still clip mid-path
-		bool endHit = false;
-		{
-			Sphere3f endS(sphere.Center + delta, sphere.Radius);
-			endHit = Intersects(endS, box);
-		}
-
-		if (!broad.hit && !endHit)
-		{
-			// sample
-			bool any = false;
-			for (int i = 1; i <= 8; ++i)
-			{
-				float t = static_cast<float>(i) / 8.0f;
-				Sphere3f s(sphere.Center + delta * t, sphere.Radius);
-				if (Intersects(s, box))
-				{
-					any = true;
-					hi = t;
-					break;
-				}
-			}
-			if (!any)
-				return hit;
-		}
-		else
-		{
-			lo = broad.hit ? broad.t : 0.0f;
-			hi = 1.0f;
-		}
-
-		for (int i = 0; i < 24; ++i)
-		{
-			float mid = 0.5f * (lo + hi);
-			Sphere3f s(sphere.Center + delta * mid, sphere.Radius);
-			if (Intersects(s, box))
-				hi = mid;
-			else
-				lo = mid;
-		}
-
-		hit.hit = true;
-		hit.t = hi;
-		hit.point = sphere.Center + delta * hi;
+		hit.point  = sphere.Center + delta * hit.t;
+		hit.normal = box.Axis[0] * hit.normal.x + box.Axis[1] * hit.normal.y + box.Axis[2] * hit.normal.z;
 		return hit;
 	}
 
