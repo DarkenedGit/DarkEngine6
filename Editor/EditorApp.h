@@ -41,6 +41,7 @@
 #include "EditorUi/HsmEditorPanel.h"
 #include "EditorUi/DialogueEditorPanel.h"
 #include "EditorUi/AudioPreviewPanel.h"
+#include "EditorUi/EditorAssetBrowser.h"
 
 #include <string>
 #include <vector>
@@ -177,10 +178,11 @@ private:
     Entity placeGlowProp();
     void   loadTypeIcons();
     uint64_t archetypeIconId(std::string_view archetypeId) const;
+    static uint64_t iconForArchetype(void* user, const char* archetypeId);
     void   drawAssetBrowser();
     void   drawAssetDropTarget();
     void   refreshAssetListing();
-    void   queueAssetPlace(std::string_view archetypeId, const char* modelPath, bool useMouse);
+    static void queueAssetPlace(void* user, const char* archetypeId, const char* modelPath, bool useMouse);
     void   flushQueuedAssetPlace();
     static std::string archetypeForModelPath(std::string_view virt);
     bool   attachEditorModel(Dark::Entity e, const char* gltfPath);
@@ -467,18 +469,7 @@ private:
     int                   m_queueAssetMouseX   = 0;
     int                   m_queueAssetMouseY   = 0;
 
-    std::filesystem::path m_assetRoot;
-    std::string           m_assetRelPath;
-    char                  m_assetFilter[64]{};
-    struct AssetEntry
-    {
-        bool        folder    = false;
-        bool        placeable = false;
-        std::string name;
-        std::string virt;
-    };
-    std::vector<AssetEntry> m_assetEntries;
-    bool                    m_assetListDirty = true;
+    AssetBrowserListing   m_assetListing{};
     int                   m_colorIndex = 0;
 
     std::filesystem::path m_scenePath;
