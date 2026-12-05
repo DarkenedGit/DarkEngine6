@@ -1,11 +1,12 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Nightly code-quality gate: exception scan, Debug build, unit tests, clang-tidy, clang analyzer.
+  Nightly code-quality gate: exception scan, layering scan, Debug build, unit tests, clang-tidy, clang analyzer.
 
 .DESCRIPTION
   Hard failures (exit 1):
     exception keywords in engine / Sandbox / Editor sources
+    a new include-layering violation (scripts/layering/layering-baseline.txt)
     Debug build of UnitTests, Sandbox, Sandbox2D, Editor, VisualDebugger
     UnitTests.exe
     a clang-tidy or analyzer finding that is not in a gated baseline
@@ -264,6 +265,11 @@ if (-not $SkipExceptions) {
         & (Join-Path $PSScriptRoot "check-no-exceptions.ps1")
         if ($LASTEXITCODE -ne 0) { throw "check-no-exceptions.ps1 exited $LASTEXITCODE" }
     }
+}
+
+Invoke-Step "Layering scan" {
+    & (Join-Path $PSScriptRoot "check-layering.ps1")
+    if ($LASTEXITCODE -ne 0) { throw "check-layering.ps1 exited $LASTEXITCODE" }
 }
 
 $wantTidy = -not ($SkipTidy -and $SkipAnalyzer)
