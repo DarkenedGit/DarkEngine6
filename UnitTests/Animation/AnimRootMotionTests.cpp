@@ -207,3 +207,38 @@ TEST(AnimPlayerNonFinite, SpeedTimeAndDtIgnoreNaN)
 	for (uint32_t i = 0; i < p.pose().boneCount; ++i)
 		EXPECT_TRUE(std::isfinite(p.pose().palette[i].GetTranslation().x));
 }
+
+TEST(AnimPlayerNonFinite, OverflowingStepKeepsTimeFinite)
+{
+	Skeleton sk = travelingBone();
+	AnimationSet set;
+	set.setClips({ travelClip("Walk", 1.0f) });
+	AnimPlayer p;
+	p.bind(&sk, &set);
+	ASSERT_TRUE(p.play("Walk", 0.0f));
+	AnimNotifyQueue q;
+	p.update(0.25f, q);
+	p.setSpeed(1.0e30f);
+	p.update(1.0e30f, q);
+	EXPECT_TRUE(std::isfinite(p.time()));
+	EXPECT_NEAR(p.time(), 0.25f, 1.0e-5f);
+	p.setSpeed(1.0f);
+	p.update(0.25f, q);
+	EXPECT_NEAR(p.time(), 0.5f, 1.0e-5f);
+}
+
+TEST(AnimPlayerNonFinite, SeekIsNotRootMotion)
+{
+	Skeleton sk = travelingBone();
+	AnimationSet set;
+	set.setClips({ travelClip("Walk", 1.0f) });
+	AnimPlayer p;
+	p.bind(&sk, &set);
+	p.setApplyRootMotion(true);
+	ASSERT_TRUE(p.play("Walk", 0.0f));
+	AnimNotifyQueue q;
+	p.update(0.5f, q);
+	p.setTime(std::nanf(""));
+	p.update(0.01f, q);
+	EXPECT_NEAR(p.rootMotionDelta().x, 0.01f, 1.0e-3f);
+}

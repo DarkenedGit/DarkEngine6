@@ -211,6 +211,15 @@ namespace Dark
 		m_time = t;
 		m_prevTime = t;
 		m_finished = false;
+		// A seek is not travel: the next update measures root motion from the sought pose.
+		if (m_skel && m_set && m_incoming != kInvalidClip && !m_skel->joints.empty())
+		{
+			Vector3f   T[AnimPose::kMaxBones];
+			Quaternion R[AnimPose::kMaxBones];
+			Vector3f   S[AnimPose::kMaxBones];
+			sampleClipOrRest(m_set->clipAt(m_incoming), t, T, R, S);
+			m_prevRootPos = rootTranslation(T, R, S);
+		}
 	}
 
 	void AnimPlayer::setLoopOverride(int loop)
@@ -293,8 +302,8 @@ namespace Dark
 			n.intPayload = m.intPayload;
 			n.floatPayload = m.floatPayload;
 			n.clipIndex = clipIndex;
-			if (!q.push(n))
-				DE_LOG_WARN("AnimPlayer: notify queue overflow, dropping '{}'", m.name);
+			if (!q.pushNewest(n))
+				DE_LOG_WARN("AnimPlayer: notify queue overflow, dropped the oldest event");
 		};
 
 		auto pass = [&](auto inWindow) {
@@ -371,7 +380,9 @@ namespace Dark
 		if (!std::isfinite(dt) || dt < 0.0f)
 			dt = 0.0f;
 		const float speed = m_speed;
-		const float step = dt * speed;
+		float step = dt * speed;
+		if (!std::isfinite(step) || !std::isfinite(m_time + step))
+			step = 0.0f;
 		const bool looping = clipLoops(*inClip);
 		const float dur = inClip->duration;
 		m_prevTime = m_time;
@@ -406,7 +417,8 @@ namespace Dark
 		uint32_t outLaps = 0;
 		if (blending())
 		{
-			m_outTime += step;
+			if (std::isfinite(m_outTime + step))
+				m_outTime += step;
 			const AnimationClip* outClip = m_set->clipAt(m_outgoing);
 			if (outClip && clipLoops(*outClip) && outClip->duration > Epsilon)
 			{

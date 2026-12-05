@@ -227,3 +227,36 @@ TEST(AnimNotify, EveryLapInOneStepFires)
 	p.update(3.5f, q);
 	EXPECT_EQ(fires.size(), 4u);
 }
+
+TEST(AnimNotify, MultiLapStepKeepsEveryFireWithTwoMarkers)
+{
+	Skeleton sk = oneBone();
+	AnimationSet set = makeSet({ makeClip("Walk", 1.0f, { { "left", 0.25f }, { "right", 0.75f } }) });
+	AnimPlayer p;
+	p.bind(&sk, &set);
+	std::vector<Fire> fires;
+	p.addListener(recordNotify, &fires);
+	ASSERT_TRUE(p.play("Walk", 0.0f));
+	AnimNotifyQueue q;
+	p.update(0.1f, q);
+	fires.clear();
+	// 0.1 -> 8.9 passes each marker 9 times.
+	p.update(8.8f, q);
+	EXPECT_EQ(fires.size(), 18u);
+	ASSERT_FALSE(fires.empty());
+	EXPECT_EQ(fires.back().name, "right");
+}
+
+TEST(AnimNotify, OverflowKeepsTheNewestEvents)
+{
+	AnimNotifyQueue q;
+	for (uint32_t i = 0; i < AnimNotifyQueue::kCapacity + 3; ++i)
+	{
+		AnimNotify n;
+		n.intPayload = static_cast<int32_t>(i);
+		q.pushNewest(n);
+	}
+	ASSERT_EQ(q.count, AnimNotifyQueue::kCapacity);
+	EXPECT_EQ(q.items[0].intPayload, 3);
+	EXPECT_EQ(q.items[q.count - 1].intPayload, static_cast<int32_t>(AnimNotifyQueue::kCapacity + 2));
+}
