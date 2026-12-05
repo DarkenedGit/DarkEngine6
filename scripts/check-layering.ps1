@@ -19,6 +19,10 @@
     longer occurs warns. -UpdateBaseline rewrites that file, sorted,
     one rule|includer|included per line.
 
+    CMake: DarkEngine and UnitTests must not link imgui_editor. Only the
+    imgui_editor target may compile imgui sources. DarkEditorCore and
+    DarkEditor must not compile Ui/*.cpp, DE_UI_SOURCES, or imgui*.cpp.
+
 .EXAMPLE
     .\scripts\check-layering.ps1
 .EXAMPLE
@@ -171,7 +175,6 @@ function Resolve-RepoInclude([string]$fromRel, [string]$spec) {
     return $null
 }
 
-$violations = New-Object System.Collections.Generic.List[object]
 $violationKeys = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
 $unresolvedQuoted = 0
 $unresolvedAngle = 0
@@ -179,9 +182,17 @@ $inBlock = $false
 
 function Add-LayerViolation([string]$rule, [string]$includer, [string]$included) {
     $key = '{0}|{1}|{2}' -f $rule, $includer, $included
-    if (-not $script:violationKeys.Add($key)) { return }
-    $line = '{0} {1} -> {2}' -f $rule, $includer, $included
-    $script:violations.Add([pscustomobject]@{ Key = $key; Line = $line })
+    [void]$script:violationKeys.Add($key)
+}
+
+function Format-LayerKey([string]$key) {
+    $p1 = $key.IndexOf('|')
+    $p2 = if ($p1 -ge 0) { $key.IndexOf('|', $p1 + 1) } else { -1 }
+    if ($p1 -lt 1 -or $p2 -lt 0) { return $key }
+    $rule = $key.Substring(0, $p1)
+    $includer = $key.Substring($p1 + 1, $p2 - $p1 - 1)
+    $included = $key.Substring($p2 + 1)
+    return ('{0} {1} -> {2}' -f $rule, $includer, $included)
 }
 
 $imguiAllowFiles = @{
@@ -247,9 +258,8 @@ function Test-LayerEdge([string]$fromRel, [string]$spec, [bool]$angle) {
     }
 
     if ($isImgui) {
+        # EditorCore/ is on the R5 allowlist. R2b is the imgui.h carve-out.
         $allowed = (Test-Under $fromRel $script:imguiAllowRoots) -or $script:imguiAllowFiles.ContainsKey($fromRel)
-        # EditorCore may not include imgui.h. R2b reports that. Other imgui headers stay on R5.
-        if ($leaf -eq 'imgui.h' -and (Test-Under $fromRel @('EditorCore'))) { $allowed = $true }
         if (-not $allowed) {
             Add-LayerViolation 'R5' $fromRel $leaf
         }
@@ -441,90 +451,129 @@ function Get-ParenBodies([string]$text, [string]$command) {
     return $found
 }
 
-function Test-ImGuiCompiled([string]$body) {
-    if ($body -match '(^|[^A-Za-z0-9_])IMGUI_SOURCES([^A-Za-z0-9_]|$)') { return $true }
-    if ($body -match 'imgui[A-Za-z0-9_]*\.cpp') { return $true }
-    return $false
+function Add-VarBody([hashtable]$map, [string]$name, [string]$body) {
+    if (-not $name) { return }
+    if (-not $map.ContainsKey($name)) {
+        $map[$name] = New-Object System.Collections.Generic.List[string]
+    }
+    $map[$name].Add($body)
 }
 
-function Get-UiListToken([string]$body) {
-    if ($body -match '(^|[^A-Za-z0-9_])DE_UI_SOURCES([^A-Za-z0-9_]|$)') { return 'DE_UI_SOURCES' }
-    $cpp = [regex]::Match($body, 'imgui[A-Za-z0-9_]*\.cpp')
-    if ($cpp.Success) { return $cpp.Value }
-    return $null
+# Follow ${var} through set / list(APPEND|PREPEND) until nothing new is added.
+function Get-ExpandedBodies([string]$body, [hashtable]$vars) {
+    $out = New-Object System.Collections.Generic.List[string]
+    $queue = New-Object System.Collections.Generic.Queue[string]
+    $seenVars = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    $queue.Enqueue($body)
+    while ($queue.Count -gt 0) {
+        $cur = $queue.Dequeue()
+        $out.Add($cur)
+        foreach ($match in [regex]::Matches($cur, '\$\{([A-Za-z_][A-Za-z0-9_]*)\}')) {
+            $name = $match.Groups[1].Value
+            if (-not $seenVars.Add($name)) { continue }
+            if (-not $vars.ContainsKey($name)) { continue }
+            foreach ($vb in $vars[$name]) { $queue.Enqueue($vb) }
+        }
+    }
+    return $out
+}
+
+function Add-ImGuiSourceTokens([System.Collections.Generic.HashSet[string]]$hits, [string]$body) {
+    if ($body -match '(^|[^A-Za-z0-9_])IMGUI_SOURCES([^A-Za-z0-9_]|$)') {
+        [void]$hits.Add('IMGUI_SOURCES')
+    }
+    foreach ($match in [regex]::Matches($body, 'imgui[A-Za-z0-9_]*\.cpp')) {
+        [void]$hits.Add($match.Value)
+    }
+}
+
+function Add-EditorUiTokens([System.Collections.Generic.HashSet[string]]$hits, [string]$body) {
+    if ($body -match '(^|[^A-Za-z0-9_])DE_UI_SOURCES([^A-Za-z0-9_]|$)') {
+        [void]$hits.Add('DE_UI_SOURCES')
+    }
+    foreach ($match in [regex]::Matches($body, 'imgui[A-Za-z0-9_]*\.cpp')) {
+        [void]$hits.Add($match.Value)
+    }
+    foreach ($match in [regex]::Matches($body, 'Ui[/\\][A-Za-z0-9_.\/\\-]+\.cpp')) {
+        [void]$hits.Add(($match.Value -replace '\\', '/'))
+    }
 }
 
 $cmakeFiles = New-Object System.Collections.Generic.List[string]
-$rootCmake = Join-Path $RepoRoot 'CMakeLists.txt'
-if (Test-Path -LiteralPath $rootCmake) { $cmakeFiles.Add($rootCmake) }
+$cmakeSeen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+function Add-CMakeFile([string]$full) {
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { return }
+    $key = [System.IO.Path]::GetFullPath($full)
+    if (-not $script:cmakeSeen.Add($key)) { return }
+    $script:cmakeFiles.Add($key)
+}
+
+Add-CMakeFile (Join-Path $RepoRoot 'CMakeLists.txt')
+# UnitTests stays out of the source scan. Its link line is still R5.
+Add-CMakeFile (Join-Path $RepoRoot 'UnitTests\CMakeLists.txt')
 $cmakeDir = Join-Path $RepoRoot 'cmake'
 if (Test-Path -LiteralPath $cmakeDir) {
     Get-ChildItem -Path $cmakeDir -Recurse -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Extension -eq '.cmake' -or $_.Name -eq 'CMakeLists.txt' } |
-        ForEach-Object { $cmakeFiles.Add($_.FullName) }
+        ForEach-Object { Add-CMakeFile $_.FullName }
 }
 foreach ($root in $roots) {
     $full = if ([System.IO.Path]::IsPathRooted($root)) { $root } else { Join-Path $RepoRoot $root }
     if (-not (Test-Path -LiteralPath $full -PathType Container)) { continue }
     Get-ChildItem -Path $full -Recurse -File -Filter 'CMakeLists.txt' -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -notmatch '\\build\\|\\_deps\\' } |
-        ForEach-Object { $cmakeFiles.Add($_.FullName) }
+        Where-Object { $_.FullName -notmatch '\\build\\|\\_deps\\|\\third_party\\' } |
+        ForEach-Object { Add-CMakeFile $_.FullName }
 }
 
 $varBodies = @{}
-$cmakeTexts = @{}
+$cmakeCalls = New-Object System.Collections.Generic.List[object]
 foreach ($cmake in $cmakeFiles) {
-    if ($cmakeTexts.ContainsKey($cmake)) { continue }
     $stripped = Remove-HashComments ([System.IO.File]::ReadAllText($cmake))
-    $cmakeTexts[$cmake] = $stripped
     foreach ($call in (Get-ParenBodies $stripped 'set')) {
-        if (-not $call.Name) { continue }
-        if (-not $varBodies.ContainsKey($call.Name)) {
-            $varBodies[$call.Name] = New-Object System.Collections.Generic.List[string]
-        }
-        $varBodies[$call.Name].Add($call.Body)
+        Add-VarBody $varBodies $call.Name $call.Body
     }
     foreach ($call in (Get-ParenBodies $stripped 'list')) {
         $listMatch = [regex]::Match($call.Body, '^\s*(APPEND|PREPEND)\s+([A-Za-z_][A-Za-z0-9_]*)')
         if (-not $listMatch.Success) { continue }
-        $varName = $listMatch.Groups[2].Value
-        if (-not $varBodies.ContainsKey($varName)) {
-            $varBodies[$varName] = New-Object System.Collections.Generic.List[string]
+        Add-VarBody $varBodies $listMatch.Groups[2].Value $call.Body
+    }
+    foreach ($command in @('add_library', 'add_executable', 'target_sources', 'target_link_libraries')) {
+        foreach ($call in (Get-ParenBodies $stripped $command)) {
+            if (-not $call.Name) { continue }
+            $cmakeCalls.Add([pscustomobject]@{
+                    Command = $command
+                    Name    = $call.Name
+                    Body    = $call.Body
+                })
         }
-        $varBodies[$varName].Add($call.Body)
     }
 }
 
-$editorTargetNames = @{ 'DarkEditorCore' = $true; 'DarkEditor' = $true }
-foreach ($cmake in $cmakeTexts.Keys) {
-    $relCmake = Get-RepoRelative $cmake
-    if (-not $relCmake) { $relCmake = 'CMakeLists.txt' }
-    $text = $cmakeTexts[$cmake]
-    foreach ($call in (Get-ParenBodies $text 'add_library')) {
-        if (-not $call.Name -or $call.Name -eq 'imgui_editor') { continue }
-        if (Test-ImGuiCompiled $call.Body) {
-            Add-LayerViolation 'R5' $relCmake ('add_library(' + $call.Name + ')')
+$r5LinkTargets = @{ 'DarkEngine' = $true; 'UnitTests' = $true }
+$r7Targets = @{ 'DarkEditorCore' = $true; 'DarkEditor' = $true }
+$sourceCommands = @{ 'add_library' = $true; 'add_executable' = $true; 'target_sources' = $true }
+foreach ($call in $cmakeCalls) {
+    $expanded = Get-ExpandedBodies $call.Body $varBodies
+    if ($sourceCommands.ContainsKey($call.Command) -and $call.Name -ne 'imgui_editor') {
+        $sourceHits = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+        foreach ($body in $expanded) { Add-ImGuiSourceTokens $sourceHits $body }
+        foreach ($token in $sourceHits) {
+            Add-LayerViolation 'R5' $call.Name $token
         }
     }
-    foreach ($command in @('add_library', 'target_sources')) {
-        foreach ($call in (Get-ParenBodies $text $command)) {
-            if (-not $call.Name -or -not $editorTargetNames.ContainsKey($call.Name)) { continue }
-            $bodies = New-Object System.Collections.Generic.List[string]
-            $bodies.Add($call.Body)
-            foreach ($varMatch in [regex]::Matches($call.Body, '\$\{([A-Za-z_][A-Za-z0-9_]*)\}')) {
-                $varName = $varMatch.Groups[1].Value
-                if ($varBodies.ContainsKey($varName)) {
-                    foreach ($vb in $varBodies[$varName]) { $bodies.Add($vb) }
-                }
-            }
-            $hits = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
-            foreach ($body in $bodies) {
-                $token = Get-UiListToken $body
-                if ($token) { [void]$hits.Add($token) }
-            }
-            foreach ($token in $hits) {
-                Add-LayerViolation 'R7' $call.Name $token
-            }
+    if ($call.Command -eq 'target_link_libraries' -and $r5LinkTargets.ContainsKey($call.Name)) {
+        $links = $false
+        foreach ($body in $expanded) {
+            if ($body -match '(^|[^A-Za-z0-9_])imgui_editor([^A-Za-z0-9_]|$)') { $links = $true; break }
+        }
+        if ($links) { Add-LayerViolation 'R5' $call.Name 'imgui_editor' }
+    }
+    # Host exes keep compiling DE_UI_SOURCES. Only the two editor libraries are R7.
+    if ($r7Targets.ContainsKey($call.Name) -and ($call.Command -eq 'add_library' -or $call.Command -eq 'target_sources')) {
+        $uiHits = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+        foreach ($body in $expanded) { Add-EditorUiTokens $uiHits $body }
+        foreach ($token in $uiHits) {
+            Add-LayerViolation 'R7' $call.Name $token
         }
     }
 }
@@ -542,7 +591,7 @@ function Read-LayerBaseline([string]$path) {
 
 $baseline = Read-LayerBaseline $baselinePath
 $currentKeys = New-Object System.Collections.Generic.List[string]
-foreach ($hit in $violations) { $currentKeys.Add($hit.Key) }
+foreach ($key in $violationKeys) { $currentKeys.Add($key) }
 $currentKeys.Sort([StringComparer]::Ordinal)
 
 if ($UpdateBaseline) {
@@ -561,8 +610,8 @@ if ($UpdateBaseline) {
 }
 
 $newHits = New-Object System.Collections.Generic.List[string]
-foreach ($hit in $violations) {
-    if (-not $baseline.Contains($hit.Key)) { $newHits.Add($hit.Line) }
+foreach ($key in $violationKeys) {
+    if (-not $baseline.Contains($key)) { $newHits.Add((Format-LayerKey $key)) }
 }
 $newHits.Sort([StringComparer]::Ordinal)
 
@@ -588,8 +637,6 @@ if ($Report) {
     $unclassified.Sort([StringComparer]::Ordinal)
     Write-Host ('Unclassified ({0}):' -f $unclassified.Count)
     foreach ($rel in $unclassified) { Write-Host ('  {0}' -f $rel) }
-    Write-Host ('Core/FrameCapture.cpp {0}' -f (Get-LayerTag 'Core/FrameCapture.cpp'))
-    Write-Host ('Core/FrameCapture.h {0}' -f (Get-LayerTag 'Core/FrameCapture.h'))
     Write-Host ('Scanned sources: {0}' -f $scanned)
 }
 
