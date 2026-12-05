@@ -6,6 +6,7 @@
 #include "Physics/PhysicsBind.h"
 #include "Physics/PhysicsComponent.h"
 #include "Physics/PhysicsFile.h"
+#include "Physics/PhysicsBodyComponent.h"
 #include "Physics/PhysicsWorld.h"
 
 #include <filesystem>
@@ -13,6 +14,7 @@
 
 using Dark::Entity;
 using Dark::PhysicsBodyMode;
+using Dark::PhysicsBodyComponent;
 using Dark::PhysicsComponent;
 using Dark::PhysicsShapeKind;
 using Dark::TransformComponent;
@@ -22,6 +24,7 @@ using Dark::Math::Vector3f;
 using Dark::Physics::PhysicsWorld;
 using Dark::Physics::PhysicsWorldDesc;
 using Dark::Physics::bindPhysicsEntity;
+using Dark::Physics::kNullPhysicsBody;
 using Dark::Physics::loadPhysicsSettingsFile;
 using Dark::Physics::parsePhysicsSettings;
 using Dark::Physics::physicsSidecarRelative;
@@ -526,3 +529,85 @@ TEST(PhysicsSettings, DisabledBindRemovesBody)
     ASSERT_TRUE(bindPhysicsEntity(phys, ecs, e));
     EXPECT_FALSE(phys.isBound(e));
 }
+
+TEST(PhysicsSettings, WriteDynamicPosesInterpolatesByAccumulator)
+{
+    // Zero gravity, constant vx so each fixed step moves the body by exactly 1 m.
+    PhysicsWorld     phys;
+    PhysicsWorldDesc desc;
+    desc.enabled  = true;
+    desc.gravity  = 0.0f;
+    desc.timeStep = 1.0f / 60.0f;
+    ASSERT_TRUE(phys.create(desc));
+
+    World  ecs;
+    Entity e = ecs.createEntity();
+    TransformComponent xf;
+    xf.position = Vector3f(0.0f, 1.0f, 0.0f);
+    ecs.emplace<TransformComponent>(e, xf);
+    PhysicsComponent settings;
+    settings.enabled     = true;
+    settings.mode        = PhysicsBodyMode::Dynamic;
+    settings.shape       = PhysicsShapeKind::Box;
+    settings.density     = 1.0f;
+    settings.gravityScale = 0.0f;
+    ecs.emplace<PhysicsComponent>(e, settings);
+    ASSERT_TRUE(bindPhysicsEntity(phys, ecs, e));
+    ASSERT_TRUE(phys.setBodyVelocity(phys.bodyOf(e), Vector3f(60.0f, 0.0f, 0.0f), Vector3f(0.0f, 0.0f, 0.0f)));
+
+    const float dt = desc.timeStep;
+    ASSERT_TRUE(phys.step(dt, ecs));
+    ASSERT_TRUE(phys.step(dt, ecs));
+    // After two exact steps the leftover is 0, so the written pose is the previous fixed pose (x = 1).
+    phys.writeDynamicPoses(ecs);
+    const TransformComponent* posed = ecs.get<TransformComponent>(e);
+    ASSERT_NE(posed, nullptr);
+    EXPECT_NEAR(posed->position.x, 1.0f, 0.05f);
+
+    ASSERT_TRUE(phys.step(0.5f * dt, ecs));
+    phys.writeDynamicPoses(ecs);
+    posed = ecs.get<TransformComponent>(e);
+    ASSERT_NE(posed, nullptr);
+    EXPECT_NEAR(posed->position.x, 1.5f, 0.05f);
+}
+
+TEST(PhysicsSettings, DestroyBodyByIdClearsComponent)
+{
+    PhysicsWorld     phys;
+    PhysicsWorldDesc desc;
+    desc.enabled = true;
+    ASSERT_TRUE(phys.create(desc));
+
+    World  ecs;
+    Entity e = ecs.createEntity();
+    TransformComponent xf;
+    xf.position = Vector3f(0.0f, 1.0f, 0.0f);
+    ecs.emplace<TransformComponent>(e, xf);
+    PhysicsComponent settings;
+    settings.enabled = true;
+    settings.mode    = PhysicsBodyMode::Dynamic;
+    settings.shape   = PhysicsShapeKind::Box;
+    ecs.emplace<PhysicsComponent>(e, settings);
+    ASSERT_TRUE(bindPhysicsEntity(phys, ecs, e));
+    const auto body = phys.bodyOf(e);
+    ASSERT_NE(body, kNullPhysicsBody);
+
+    Entity other = ecs.createEntity();
+    TransformComponent xf2;
+    xf2.position = Vector3f(3.0f, 1.0f, 0.0f);
+    ecs.emplace<TransformComponent>(other, xf2);
+    ecs.emplace<PhysicsComponent>(other, settings);
+    ASSERT_TRUE(bindPhysicsEntity(phys, ecs, other));
+    const auto otherBody = phys.bodyOf(other);
+
+    phys.destroyBody(ecs, body);
+    EXPECT_FALSE(phys.isBound(e));
+    EXPECT_FALSE(phys.bodyValid(body));
+    ASSERT_NE(ecs.get<PhysicsBodyComponent>(e), nullptr);
+    EXPECT_FALSE(ecs.get<PhysicsBodyComponent>(e)->valid);
+    EXPECT_EQ(ecs.get<PhysicsBodyComponent>(e)->body, kNullPhysicsBody);
+    // The other binding survives the swap-remove.
+    EXPECT_TRUE(phys.isBound(other));
+    EXPECT_EQ(phys.bodyOf(other), otherBody);
+}
+

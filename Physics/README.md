@@ -15,7 +15,7 @@ visual or collision; GPU upload still uses `opaque()` / `translucent()` only.
 `PhysicsWorld::createBody` binds a `CollisionShape` to an ECS entity
 (`PhysicsBodyComponent`) and `step(dt, World&)` destroys bodies whose
 `!World::alive`. `pushPoses` copies transforms into bound bodies; `writeDynamicPoses`
-copies dynamic solver poses back. `debugDraw(LineMeshData&)` tessellates Box3D shapes into a line list (64k
+copies dynamic solver poses back, blended between the previous and current fixed step by the leftover accumulator. `debugDraw(LineMeshData&)` tessellates Box3D shapes into a line list (64k
 cap) via `b3DebugDraw` / `createDebugShape`. Hosts call it when their overlay
 is on (`debugOverlay()` / `setDebugOverlay`). `PhysicsWorldDesc.enabled`
 defaults to false so hosts do not step until they opt in.

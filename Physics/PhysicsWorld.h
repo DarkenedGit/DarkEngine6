@@ -8,6 +8,7 @@
 #include "Math/Quaternion.h"
 #include "Math/Vector3f.h"
 
+#include <unordered_map>
 #include <vector>
 
 namespace Dark
@@ -98,6 +99,8 @@ namespace Dark::Physics
         void          destroyBody(PhysicsBodyId id);
         void          destroyBody(Entity e);
         void          destroyBody(World& world, Entity e);
+        // Same as destroyBody(id), and clears PhysicsBodyComponent when the body is bound.
+        void          destroyBody(World& world, PhysicsBodyId id);
 
         bool          bodyValid(PhysicsBodyId id) const;
         // Swaps the height field on a body from createHeightField, keeping the body id so
@@ -189,6 +192,8 @@ namespace Dark::Physics
         // A positive `frameDt` drives kinematic bodies with driveKinematic so they push
         // dynamics; zero teleports them.
         void pushPoses(World& world, bool includeDynamic, Entity skip = {}, float frameDt = 0.0f);
+        // Copies bound dynamic poses into Transform, blended from the previous and current
+        // fixed-step poses by the leftover accumulator (alpha = m_accum / timeStep).
         void writeDynamicPoses(World& world) const;
 
         Math::Vector3f gravity() const;
@@ -199,10 +204,19 @@ namespace Dark::Physics
         void debugDraw(LineMeshData& out) const;
 
     private:
+        struct BoundPose
+        {
+            Math::Vector3f   position{};
+            Math::Quaternion rotation{};
+        };
+
         struct BoundBody
         {
             Entity        entity{};
             PhysicsBodyId body = kNullPhysicsBody;
+            BoundPose     prev{};
+            BoundPose     curr{};
+            bool          hasPose = false;
         };
 
         struct HeightFieldSlot
@@ -222,12 +236,21 @@ namespace Dark::Physics
         void unbindDead(World& world);
         void unbindIndex(size_t index);
         int  findBound(Entity e) const;
+        int  findBoundBody(PhysicsBodyId id) const;
+        void registerBound(size_t index);
+        void removeBoundAt(size_t index);
+        void captureBoundPose(BoundBody& bound, bool teleport);
+        void captureBoundPoses(bool teleport);
+        void snapTeleportedPose(PhysicsBodyId id);
         void releaseOwnedData(PhysicsBodyId id);
 
         PhysicsWorldId   m_id      = kNullPhysicsWorld;
         PhysicsWorldDesc m_desc{};
         float            m_accum = 0.0f;
+        bool             m_droppedStepWarned = false;
         std::vector<BoundBody> m_bound;
+        std::unordered_map<EntityID, size_t>      m_boundByEntity;
+        std::unordered_map<PhysicsBodyId, size_t> m_boundByBody;
         std::vector<HeightFieldSlot> m_heightFields;
         std::vector<MeshSlot>        m_meshes;
     };
