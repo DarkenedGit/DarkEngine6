@@ -31,13 +31,14 @@ namespace Dark
         std::string name;
         std::string label;
         std::string icon;
+        uint64_t    iconId = 0;
     };
 
     void refreshAssetListing(AssetBrowserListing& listing);
 
     void drawAssetBrowser(AssetBrowserListing& listing, bool* open, bool createOk, const char* modeName, uint64_t folderIconId,
-                          uint64_t fileIconId, void (*onPlace)(void* user, const char* archetypeId, const char* modelPath, bool useMouse),
-                          void* user, uint64_t (*iconForArchetype)(void* user, const char* archetypeId),
+                          uint64_t fileIconId, uint64_t modelIconId,
+                          void (*onPlace)(void* user, const char* archetypeId, const char* modelPath, bool useMouse), void* user,
                           void (*collectPlaceable)(void* user, const char* modeName, std::vector<AssetPlaceRow>& out));
 
     void drawAssetDropTarget(void (*onPlace)(void* user, const char* archetypeId, const char* modelPath, bool useMouse), void* user);

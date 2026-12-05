@@ -171,8 +171,8 @@ namespace Dark
     }
 
     void drawAssetBrowser(AssetBrowserListing& listing, bool* open, bool createOk, const char* modeName, uint64_t folderIconId,
-                          uint64_t fileIconId, void (*onPlace)(void* user, const char* archetypeId, const char* modelPath, bool useMouse),
-                          void* user, uint64_t (*iconForArchetype)(void* user, const char* archetypeId),
+                          uint64_t fileIconId, uint64_t modelIconId,
+                          void (*onPlace)(void* user, const char* archetypeId, const char* modelPath, bool useMouse), void* user,
                           void (*collectPlaceable)(void* user, const char* modeName, std::vector<AssetPlaceRow>& out))
     {
         if (!open || !*open)
@@ -220,7 +220,7 @@ namespace Dark
             });
             for (const AssetPlaceRow& archetype : placeable)
             {
-                const uint64_t icon = iconForArchetype(user, archetype.name.c_str());
+                const uint64_t icon = archetype.iconId;
                 char row[192];
                 ImGui::BeginDisabled(!createOk);
                 ImGui::PushID(archetype.name.c_str());
@@ -269,8 +269,7 @@ namespace Dark
                 else
                 {
                     char row[160];
-                    const uint64_t modelIcon = iconForArchetype(user, "core:model");
-                    const uint64_t shown = modelIcon != 0 ? modelIcon : fileIconId;
+                    const uint64_t shown = modelIconId != 0 ? modelIconId : fileIconId;
                     if (drawTypeIconImage(shown))
                         std::snprintf(row, sizeof(row), "%s", entry.name.c_str());
                     else
@@ -278,7 +277,7 @@ namespace Dark
                     ImGui::BeginDisabled(!createOk);
                     ImGui::Selectable(row);
                     if (createOk)
-                        beginAssetDrag("core:model", entry.virt.c_str(), entry.name.c_str(), modelIcon);
+                        beginAssetDrag("core:model", entry.virt.c_str(), entry.name.c_str(), modelIconId);
                     if (createOk && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
                         onPlace(user, "core:model", entry.virt.c_str(), false);
                     ImGui::EndDisabled();

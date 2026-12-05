@@ -178,11 +178,10 @@ private:
     Entity placeGlowProp();
     void   loadTypeIcons();
     uint64_t archetypeIconId(std::string_view archetypeId) const;
-    static uint64_t iconForArchetype(void* user, const char* archetypeId);
     void   drawAssetBrowser();
     void   drawAssetDropTarget();
-    void   refreshAssetListing();
     static void queueAssetPlace(void* user, const char* archetypeId, const char* modelPath, bool useMouse);
+    static void collectAssetPlaceable(void* user, const char* modeName, std::vector<AssetPlaceRow>& out);
     void   flushQueuedAssetPlace();
     static std::string archetypeForModelPath(std::string_view virt);
     bool   attachEditorModel(Dark::Entity e, const char* gltfPath);

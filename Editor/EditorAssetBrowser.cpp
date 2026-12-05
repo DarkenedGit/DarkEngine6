@@ -12,26 +12,6 @@
 using namespace Dark;
 using namespace Math;
 
-namespace
-{
-    void collectAssetPlaceable(void*, const char* modeName, std::vector<AssetPlaceRow>& out)
-    {
-        out.clear();
-        const std::string_view mode = modeName ? std::string_view(modeName) : std::string_view{};
-        for (const Archetype& archetype : archetypes())
-        {
-            if (!archetypeVisibleInMode(archetype, mode))
-                continue;
-            AssetPlaceRow row;
-            row.hotkey = archetype.editor.hotkey;
-            row.name   = archetype.name;
-            row.label  = archetype.editor.label.empty() ? archetype.name : archetype.editor.label;
-            row.icon   = archetype.editor.icon;
-            out.push_back(std::move(row));
-        }
-    }
-} // namespace
-
 std::string EditorApp::archetypeForModelPath(std::string_view virt)
 {
     const size_t slash = virt.find_last_of("/\\");
@@ -141,14 +121,23 @@ void EditorApp::flushQueuedAssetPlace()
     placeAtWorld(id, hit, authoredPtr);
 }
 
-uint64_t EditorApp::iconForArchetype(void* user, const char* archetypeId)
+void EditorApp::collectAssetPlaceable(void* user, const char* modeName, std::vector<AssetPlaceRow>& out)
 {
-    return static_cast<const EditorApp*>(user)->archetypeIconId(archetypeId ? archetypeId : "");
-}
-
-void EditorApp::refreshAssetListing()
-{
-    Dark::refreshAssetListing(m_assetListing);
+    out.clear();
+    const EditorApp* app = static_cast<const EditorApp*>(user);
+    const std::string_view mode = modeName ? std::string_view(modeName) : std::string_view{};
+    for (const Archetype& archetype : archetypes())
+    {
+        if (!archetypeVisibleInMode(archetype, mode))
+            continue;
+        AssetPlaceRow row;
+        row.hotkey = archetype.editor.hotkey;
+        row.name   = archetype.name;
+        row.label  = archetype.editor.label.empty() ? archetype.name : archetype.editor.label;
+        row.icon   = archetype.editor.icon;
+        row.iconId = app->archetypeIconId(archetype.name);
+        out.push_back(std::move(row));
+    }
 }
 
 void EditorApp::drawAssetDropTarget()
@@ -160,5 +149,6 @@ void EditorApp::drawAssetBrowser()
 {
     const char* modeName = (m_sceneMode == SceneMode::Scene2D) ? "2d" : "3d";
     Dark::drawAssetBrowser(m_assetListing, &m_showAssetBrowser, !netClientLocked() && !m_playMode, modeName, m_folderIconId,
-                           m_fileIconId, &EditorApp::queueAssetPlace, this, &EditorApp::iconForArchetype, &collectAssetPlaceable);
+                           m_fileIconId, archetypeIconId("core:model"), &EditorApp::queueAssetPlace, this,
+                           &EditorApp::collectAssetPlaceable);
 }
