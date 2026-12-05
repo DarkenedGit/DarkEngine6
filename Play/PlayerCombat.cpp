@@ -206,13 +206,31 @@ namespace Dark
         return true;
     }
 
+    namespace
+    {
+        // Same position and aim as makeCameraFireRequest, read when a delayed strike lands.
+        bool playerOwnerAim(void* user, Math::Vector3f& outPos, Math::Vector3f& outDirection)
+        {
+            const PlayHost* host = static_cast<const PlayHost*>(user);
+            if (!host || !host->world || !host->camera)
+                return false;
+            const TransformComponent* xf = host->player.valid() ? host->world->get<TransformComponent>(host->player) : nullptr;
+            const WeaponFireRequest   req = makeCameraFireRequest(host->camera->GetPosition(), host->camera->GetLook(), xf ? &xf->position : nullptr, 1.0f, 0.0f);
+            outPos       = req.ownerPos;
+            outDirection = req.direction;
+            return true;
+        }
+    } // namespace
+
     void tickPlayerLoadout(PlayHost& host, PlayRuntime& runtime, float dt, const PlayerCombatHooks& hooks)
     {
         World* world = host.world;
         if (!world)
             return;
-        WeaponLoadout*         weapons = loadoutOf(*world, host.player);
-        const WeaponWorldQuery query   = makePlayerWeaponQuery(host, runtime, hooks);
+        WeaponLoadout*   weapons = loadoutOf(*world, host.player);
+        WeaponWorldQuery query   = makePlayerWeaponQuery(host, runtime, hooks);
+        query.ownerAim  = playerOwnerAim;
+        query.ownerUser = &host;
         if (weapons)
             weapons->tick(dt, query);
     }

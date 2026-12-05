@@ -71,6 +71,10 @@ namespace Dark
         // Null callback, a null return, or no active segment keeps the center or box test and reports no part.
         const Combat::HitSegment* (*targetCapsules)(void* user, int index, int* outCount) = nullptr;
         Math::Vector3f targetHalfExtents{ 1.0f, 1.0f, 1.0f };
+        // Owner's current position and aim, for melee strikes that land after the swing starts.
+        // Null, or a false return, keeps the position and aim from fire().
+        bool (*ownerAim)(void* user, Math::Vector3f& outPos, Math::Vector3f& outDirection) = nullptr;
+        void* ownerUser = nullptr;
         void*          targetUser = nullptr;
 
         float maxRange = 80.0f;
@@ -128,7 +132,7 @@ namespace Dark
         virtual void tick(float dt, const WeaponWorldQuery& world)                     = 0;
         virtual void clear()                                                           = 0;
 
-        float cooldownLeft() const { return m_cooldown; }
+        float cooldownLeft() const { return m_cooldown > 0.0f ? m_cooldown : 0.0f; }
         void  setCooldownLeft(float seconds) { m_cooldown = seconds < 0.0f ? 0.0f : seconds; }
 
         void setHitListener(WeaponHitFn fn, void* user)
@@ -138,6 +142,29 @@ namespace Dark
         }
 
     protected:
+        // m_cooldown may sit below zero for one tick: the overshoot past the end of the last
+        // cooldown, which the next startCooldown keeps so the fire rate does not depend on dt.
+        // A tick that starts with no cooldown clears the overshoot, so idle time is not banked.
+        void tickCooldown(float dt)
+        {
+            if (m_cooldown > 0.0f)
+                m_cooldown -= dt;
+            else
+                m_cooldown = 0.0f;
+        }
+        void startCooldown(float seconds)
+        {
+            if (!(seconds > 0.0f))
+            {
+                m_cooldown = 0.0f;
+                return;
+            }
+            float carry = m_cooldown < 0.0f ? m_cooldown : 0.0f;
+            if (carry < -seconds)
+                carry = -seconds;
+            m_cooldown = seconds + carry;
+        }
+
         void emitHit(const WeaponHit& hit)
         {
             if (m_hitFn)
