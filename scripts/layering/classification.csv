@@ -21,7 +21,7 @@ AI/PowerCheck.h,CR,Seeded path. No file exists at AI/PowerCheck.h. Gameplay/Powe
 Save/PersistFacility.*,CR,Crisper persist for FacilityProgressComponent.
 Play/Hunter*,GG,Generic hunter. ai.hunter stays engine and is configured per game.
 AI/Brain.*,GG,Generic brain. Stays engine and is configured per game.
-AI/HunterJump.*,GG,Generic hunter jump. Stays engine.
+AI/HunterJump.*,GG,Stays GG. applySpeciesCombat returns unless the tag is Wolf then loads ai/wolf.attacks.json and selects core:wolf. Seam is hook.
 Gameplay/Quest*,GG,Engine quests. QuestRuntime includes PowerComponents for the power_off target and stays GG.
 Gameplay/Inventory*,GG,Engine inventory configured per game.
 Gameplay/Item*,GG,Engine items configured per game.
@@ -42,6 +42,7 @@ ContentDb/ContentBuiltin.cpp,E+CR,Includes Play/Crow.h. Registers ai.wolf and ai
 ContentDb/ContentDb.h,E+CR,ArchetypeSpawnHost crow fields. CrowModels is forward-declared.
 Scene/SceneFile.*,E,Scene IO. Top-level stealth quest and buildings stay engine schema.
 Scene/SceneTypes.h,E,SceneFileData keeps stealth quest and buildings.
+Scene/ControlGuide.cpp,E+CR,Label table hardcodes camouflage night_sight infrared ultraviolet echolocation and upgrades. ControlGuide.h stays E. Seam is data.
 Particles/LeafRenderer.*,E,Tree crown drawing. No Play/Crow include. The crow grep hits are crown identifiers.
 Terrain/LeafField.*,E,Tree crown gather. No Play/Crow include.
 Terrain/LeafRustle.*,E,Tree crown rustle. No Play/Crow include.
@@ -67,13 +68,15 @@ ContentDb/*,E,Other content database files.
 Particles/*,E,Other particle systems.
 Terrain/*,E,Other terrain systems.
 Media/*,E,Movies and media playback. MovieHud is an exe-only HUD header.
-Character/*,E,Body skills health and motor. No Crisper include. player.controller drives this from Play and ContentBuiltin.
+Character/SkillCatalog.*,E+CR,Fixed profile slot wolf is a load error if missing. Player and hunter slots stay. Rest of Character stays E. Seam is data.
+Character/*,E,Rest of Character. Body skills health and motor. No Crisper include. player.controller drives PlayerMotor from Play and ContentBuiltin.
 Sandbox/*,E,Other sandbox host files. main PathChase and the demo do not include Crisper headers.
 VisualDebugger/*,E,Debugger host. Stays off the game library.
 Math/*,E,Engine math.
 Collision/*,E,Engine collision.
 ECS/*,E,Engine ECS.
-Core/*,E,Engine core.
+Core/FrameCapture.*,E+CR,CaptureVision echoAgeSeconds and camouflage on CapturePreset. Seam is data.
+Core/*,E,Other engine core. FrameCapture is the row above.
 Assets/*,E,Engine assets.
 Render/*,E,Engine render.
 Network/*,E,Engine network.

@@ -49,6 +49,9 @@ These are the couplings a later Crisper move has to cut. The tag stays **E+CR** 
 | `Sandbox/SandboxFrame.*` | includes `Game/CamouflageFeature.h`, `Game/EchoFeature.h`, `Game/VisionModesFeature.h`, and the power headers. Reads `FacilityState` | move |
 | `Sandbox/SandboxHud.cpp` | includes `Game/EchoChirpFile.h` and `Gameplay/PowerComponents.h`. Draws facility state and power boxes. `SandboxHud.h` has no Crisper include and stays **E** | hook |
 | `Sandbox/SandboxSave.cpp` | includes `Gameplay/PowerSystem.h`. Calls facility save capture/apply and passes crow services | hook |
+| `Core/FrameCapture.*` | `CaptureVision` (NightSight, Infrared, Ultraviolet, Echo) plus `CapturePreset::echoAgeSeconds` and `CapturePreset::camouflage` | data |
+| `Scene/ControlGuide.cpp` | Label table entries `camouflage`, `night_sight`, `infrared`, `ultraviolet`, `echolocation`, and `upgrades`. `ControlGuide.h` has none of those strings and stays **E** | data |
+| `Character/SkillCatalog.*` | Fixed profile slot `"wolf"` (`kProfileNames` index 2). A missing `"wolf"` profile is a load error. Player and hunter slots stay | data |
 
 ### Couplings that keep the decided tag
 
@@ -57,6 +60,7 @@ Not retagged. Not open questions.
 | File | Tag | What was found | Later seam |
 |---|---|---|---|
 | `Gameplay/QuestRuntime.cpp` | **GG** | Only **E**/**GG** file that directly includes a **CR** header (`Gameplay/PowerComponents.h`). Objective target `"power_off"` scans `PowerBoxComponent`. Quests stay engine | hook |
+| `AI/HunterJump.*` | **GG** | `applySpeciesCombat` returns unless the tag is `"Wolf"`, then loads `ai/wolf.attacks.json` and selects `core:wolf`. Hunter jump stays generic | hook |
 | `Play/CharacterAudio.*` | **GG** | `attachHunterSounds(..., bool wolf)` loads clips under `audio/wolf/`. No Crisper header | data |
 | `Editor/EditorPlay.cpp` | **EA** | includes `Gameplay/PowerComponents.h` and `Gameplay/PowerSystem.h` (also **GG** `Play/HunterCue.h` and `Play/HunterTick.h`) | hook, inside the app glue |
 | `Editor/EditorSave.cpp` | **EA** | includes `Gameplay/PowerSystem.h` | hook |
@@ -122,7 +126,7 @@ ImGui outside `Editor/`, `Ui/`, `Sandbox/`, and `VisualDebugger/` is still only 
 |---|---|---|
 | `AI/WolfApproach.*` | CR | `WolfApproach.cpp`, `WolfApproach.h` |
 | `AI/Brain.*` | GG | `Brain.cpp`, `Brain.h` |
-| `AI/HunterJump.*` | GG | `HunterJump.cpp`, `HunterJump.h` |
+| `AI/HunterJump.*` | GG | `HunterJump.cpp`, `HunterJump.h`. Wolf branch is the couplings row above. Tag stays GG |
 | `AI/AiSystem.*` | E+CR | `AiSystem.cpp`, `AiSystem.h` |
 | `AI/AiComponents.h` | E+CR | `AiComponents.h` |
 | `AI/Hsm*` | E | `Hsm.h`, `HsmTypes.h`, `HsmState.*`, `HsmMachine.*`, `HsmGraph.*`, `HsmGraphComponent.*`, `HsmGraphJson.*`, `HsmStatechartLayout.*` |
@@ -152,7 +156,8 @@ ImGui outside `Editor/`, `Ui/`, `Sandbox/`, and `VisualDebugger/` is still only 
 
 | Pattern | Tag | Files |
 |---|---|---|
-| `Character/*` | E | All 36 sources. Body, skills, health, hit reaction, views, and `PlayerMotor`. No Crisper include. `player.controller` is the behavior in `ContentBuiltin` plus the **GG** play loop; it drives `PlayerMotor` rather than this folder being Crisper |
+| `Character/SkillCatalog.*` | E+CR | `SkillCatalog.cpp`, `SkillCatalog.h`. Wolf profile slot only |
+| `Character/*` | E | The other 34 sources. Body, health, hit reaction, views, and `PlayerMotor`. `player.controller` drives `PlayerMotor` from Play and `ContentBuiltin` |
 
 ## Scene/
 
@@ -162,7 +167,8 @@ ImGui outside `Editor/`, `Ui/`, `Sandbox/`, and `VisualDebugger/` is still only 
 | `Scene/SceneSpawn.*` | E+CR | `SceneSpawn.cpp`, `SceneSpawn.h` |
 | `Scene/SceneFile.*` | E | `SceneFile.cpp`, `SceneFile.h` |
 | `Scene/SceneTypes.h` | E | `SceneTypes.h` |
-| `Scene/*` | E | `ControlGuide`, `EntityCombat`, `EntityInput`, `EntityMaster`, `EntityMovement`, `SceneCatalog`, `SceneId`, `SceneWorld.h`, `WalkObstacles` |
+| `Scene/ControlGuide.cpp` | E+CR | `ControlGuide.cpp` only |
+| `Scene/*` | E | `ControlGuide.h`, `EntityCombat`, `EntityInput`, `EntityMaster`, `EntityMovement`, `SceneCatalog`, `SceneId`, `SceneWorld.h`, `WalkObstacles` |
 
 ## Save/
 
@@ -212,13 +218,14 @@ ImGui outside `Editor/`, `Ui/`, `Sandbox/`, and `VisualDebugger/` is still only 
 
 ## Other engine folders
 
-One **E** row each. Every source file in the folder matched that row.
+One **E** row each, except `Core/FrameCapture.*`, which is **E+CR** and is listed before `Core/*`. Every source file in these folders matched one of these rows.
 
 | Pattern | Tag |
 |---|---|
 | `Math/*` | E |
 | `Collision/*` | E |
 | `ECS/*` | E |
+| `Core/FrameCapture.*` | E+CR |
 | `Core/*` | E |
 | `Assets/*` | E |
 | `Render/*` | E |
