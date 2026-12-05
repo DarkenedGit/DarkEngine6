@@ -10,13 +10,18 @@ namespace Dark::Collision
 {
 	using namespace Math;
 
-	// Conservative advancement: gapAt(t) is the surface separation at time t (0 if overlapping).
-	// maxTravel is an upper bound on how much that gap can close over t in [0,1].
+	// Conservative advancement: gapAt(t, closeOut) is the surface separation at time t
+	// (0 if overlapping) and writes an upper bound on current closing speed along the
+	// SAT axis of separation. Under translation-only motion that rate cannot increase,
+	// so the step stays safe. maxTravel (relative path length) still clamps the rate.
+	// Stop when the gap is within 1e-5, or when the next safe step would pass t = 1
+	// (a miss). A fixed iteration count is not used to decide a miss or a hit at t = 1.
 	template <typename GapFn>
 	static bool ConservativeAdvanceToi(GapFn&& gapAt, float maxTravel, float& tOut)
 	{
 		const float hitGap = 1.0e-5f;
-		const float g0     = gapAt(0.0f);
+		float close = 0.0f;
+		const float g0 = gapAt(0.0f, close);
 		if (g0 <= hitGap)
 		{
 			tOut = 0.0f;
@@ -26,19 +31,27 @@ namespace Dark::Collision
 			return false;
 
 		float t = 0.0f;
-		for (int i = 0; i < 64; ++i)
+		float g = g0;
+		for (;;)
 		{
-			const float g = i == 0 ? g0 : gapAt(t);
 			if (g <= hitGap)
 			{
 				tOut = t;
 				return true;
 			}
-			t += g / maxTravel;
-			if (t > 1.0f)
+			float rate = close;
+			if (rate > maxTravel)
+				rate = maxTravel;
+			if (!(rate > hitGap))
+				rate = maxTravel;
+			if (!(rate > hitGap))
 				return false;
+			const float dt = g / rate;
+			if (!(dt > 0.0f) || t + dt == t || t + dt > 1.0f)
+				return false;
+			t += dt;
+			g = gapAt(t, close);
 		}
-		return gapAt(1.0f) <= hitGap ? (tOut = 1.0f, true) : false;
 	}
 
 	// Projected gap along a unit axis: >0 if separated, <=0 if the projections overlap.
@@ -52,13 +65,15 @@ namespace Dark::Collision
 	}
 
 	// SAT separation in metres. 0 if the boxes overlap; otherwise the best-axis gap
-	// (a lower bound on the Euclidean distance).
-	static float ObbSeparation(const Box3f& a, const Box3f& b)
+	// (a lower bound on the Euclidean distance). closeOut is the closing speed of that
+	// axis under translation-only relative motion vrel over t in [0,1].
+	static float ObbSeparation(const Box3f& a, const Box3f& b, const Vector3f& vrel, float& closeOut)
 	{
 		Vector3f ca[8], cb[8];
 		a.GetCorners(ca);
 		b.GetCorners(cb);
 		float best = 0.0f;
+		closeOut = 0.0f;
 		auto consider = [&](Vector3f axis) {
 			const float lenSq = axis.MagnitudeSqrd();
 			if (lenSq < 1.0e-12f)
@@ -73,7 +88,17 @@ namespace Dark::Collision
 				minA = std::min(minA, pa); maxA = std::max(maxA, pa);
 				minB = std::min(minB, pb); maxB = std::max(maxB, pb);
 			}
-			best = std::max(best, axisGap(minA, maxA, minB, maxB));
+			const float g = axisGap(minA, maxA, minB, maxB);
+			if (g <= best)
+				return;
+			best = g;
+			const float vn = axis.Dot(vrel);
+			if (maxA < minB)
+				closeOut = vn > 0.0f ? vn : 0.0f;
+			else if (maxB < minA)
+				closeOut = vn < 0.0f ? -vn : 0.0f;
+			else
+				closeOut = 0.0f;
 		};
 		for (int i = 0; i < 3; ++i)
 		{
@@ -86,12 +111,13 @@ namespace Dark::Collision
 		return best;
 	}
 
-	static float ObbSeparation(const Box2f& a, const Box2f& b)
+	static float ObbSeparation(const Box2f& a, const Box2f& b, const Vector2f& vrel, float& closeOut)
 	{
 		Vector2f ca[4], cb[4];
 		a.GetCorners(ca);
 		b.GetCorners(cb);
 		float best = 0.0f;
+		closeOut = 0.0f;
 		auto consider = [&](Vector2f axis) {
 			const float lenSq = axis.MagnitudeSqrd();
 			if (lenSq < 1.0e-12f)
@@ -106,7 +132,17 @@ namespace Dark::Collision
 				minA = std::min(minA, pa); maxA = std::max(maxA, pa);
 				minB = std::min(minB, pb); maxB = std::max(maxB, pb);
 			}
-			best = std::max(best, axisGap(minA, maxA, minB, maxB));
+			const float g = axisGap(minA, maxA, minB, maxB);
+			if (g <= best)
+				return;
+			best = g;
+			const float vn = axis.Dot(vrel);
+			if (maxA < minB)
+				closeOut = vn > 0.0f ? vn : 0.0f;
+			else if (maxB < minA)
+				closeOut = vn < 0.0f ? -vn : 0.0f;
+			else
+				closeOut = 0.0f;
 		};
 		for (int i = 0; i < 2; ++i)
 		{
@@ -637,13 +673,13 @@ namespace Dark::Collision
 			return hit;
 		}
 
-		auto gap = [&](float t) -> float
+		auto gap = [&](float t, float& close) -> float
 		{
 			Box3f at = a;
 			Box3f bt = b;
 			at.Center = a.Center + deltaA * t;
 			bt.Center = b.Center + deltaB * t;
-			return ObbSeparation(at, bt);
+			return ObbSeparation(at, bt, deltaA - deltaB, close);
 		};
 
 		float toi = 0.0f;
@@ -853,13 +889,13 @@ namespace Dark::Collision
 		                        const Box2f& b, const Vector2f& deltaB)
 	{
 		SweptHit2D hit;
-		auto gap = [&](float t) -> float
+		auto gap = [&](float t, float& close) -> float
 		{
 			Box2f at = a;
 			Box2f bt = b;
 			at.Center = a.Center + deltaA * t;
 			bt.Center = b.Center + deltaB * t;
-			return ObbSeparation(at, bt);
+			return ObbSeparation(at, bt, deltaA - deltaB, close);
 		};
 
 		float toi = 0.0f;

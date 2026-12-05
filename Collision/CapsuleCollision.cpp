@@ -51,7 +51,8 @@ namespace Dark::Collision
 
 	// Distance from a point on a segment to a convex set is a convex function of t,
 	// so ternary search finds the global minimum.
-	static float DistanceSqSegmentAabb(const Vector3f& a0, const Vector3f& a1, const AABox3f& box)
+	static void ClosestPointsSegmentAabb(const Vector3f& a0, const Vector3f& a1, const AABox3f& box,
+		Vector3f& onSeg, Vector3f& onBox)
 	{
 		Vector3f ab = a1 - a0;
 		float lo = 0.0f;
@@ -67,11 +68,19 @@ namespace Dark::Collision
 			else
 				lo = m1;
 		}
-		float t = 0.5f * (lo + hi);
-		return DistanceSqPointAabb(a0 + ab * t, box);
+		onSeg = a0 + ab * (0.5f * (lo + hi));
+		onBox = ClosestPointOnAabb(onSeg, box);
 	}
 
-	static float DistanceSqSegmentObb(const Vector3f& a0, const Vector3f& a1, const Box3f& box)
+	static float DistanceSqSegmentAabb(const Vector3f& a0, const Vector3f& a1, const AABox3f& box)
+	{
+		Vector3f onSeg, onBox;
+		ClosestPointsSegmentAabb(a0, a1, box, onSeg, onBox);
+		return (onSeg - onBox).MagnitudeSqrd();
+	}
+
+	static void ClosestPointsSegmentObb(const Vector3f& a0, const Vector3f& a1, const Box3f& box,
+		Vector3f& onSeg, Vector3f& onBox)
 	{
 		Vector3f ab = a1 - a0;
 		float lo = 0.0f;
@@ -87,8 +96,15 @@ namespace Dark::Collision
 			else
 				lo = m1;
 		}
-		float t = 0.5f * (lo + hi);
-		return DistanceSqPointObb(a0 + ab * t, box);
+		onSeg = a0 + ab * (0.5f * (lo + hi));
+		onBox = ClosestPointOnObb(onSeg, box);
+	}
+
+	static float DistanceSqSegmentObb(const Vector3f& a0, const Vector3f& a1, const Box3f& box)
+	{
+		Vector3f onSeg, onBox;
+		ClosestPointsSegmentObb(a0, a1, box, onSeg, onBox);
+		return (onSeg - onBox).MagnitudeSqrd();
 	}
 
 	static Capsule3f CapsuleTranslated(const Capsule3f& c, const Vector3f& delta, float t)
@@ -106,14 +122,43 @@ namespace Dark::Collision
 		}
 	}
 
-	// Conservative advancement: gapAt(t) is the surface separation at time t (0 if overlapping).
-	// maxTravel is an upper bound on how much that gap can close over t in [0,1] (the relative
-	// path length). A 1/16 sample would miss anything thinner than that fraction of the path.
+	// Closing speed of the gap along the unit normal from feature B toward A, for
+	// translation-only relative motion relDelta over t in [0,1]. Zero if they coincide
+	// or the features are not approaching.
+	static float ClosingRate(const Vector3f& fromB, const Vector3f& toA, const Vector3f& relDelta)
+	{
+		Vector3f n = toA - fromB;
+		const float lenSq = n.MagnitudeSqrd();
+		if (lenSq <= Epsilon)
+			return 0.0f;
+		n *= 1.0f / std::sqrt(lenSq);
+		const float s = -n.Dot(relDelta);
+		return s > 0.0f ? s : 0.0f;
+	}
+
+	static float ClosingRate(const Vector2f& fromB, const Vector2f& toA, const Vector2f& relDelta)
+	{
+		Vector2f n = toA - fromB;
+		const float lenSq = n.MagnitudeSqrd();
+		if (lenSq <= Epsilon)
+			return 0.0f;
+		n *= 1.0f / std::sqrt(lenSq);
+		const float s = -n.Dot(relDelta);
+		return s > 0.0f ? s : 0.0f;
+	}
+
+	// Conservative advancement: gapAt(t, closeOut) is the surface separation at time t
+	// (0 if overlapping) and writes an upper bound on current closing speed along the
+	// closest-feature normal. Under translation-only motion that rate cannot increase,
+	// so the step stays safe. maxTravel (relative path length) still clamps the rate.
+	// Stop when the gap is within 1e-5, or when the next safe step would pass t = 1
+	// (a miss). A fixed iteration count is not used to decide a miss or a hit at t = 1.
 	template <typename GapFn>
 	static bool ConservativeAdvanceToi(GapFn&& gapAt, float maxTravel, float& tOut)
 	{
 		const float hitGap = 1.0e-5f;
-		const float g0     = gapAt(0.0f);
+		float close = 0.0f;
+		const float g0 = gapAt(0.0f, close);
 		if (g0 <= hitGap)
 		{
 			tOut = 0.0f;
@@ -123,19 +168,27 @@ namespace Dark::Collision
 			return false;
 
 		float t = 0.0f;
-		for (int i = 0; i < 64; ++i)
+		float g = g0;
+		for (;;)
 		{
-			const float g = i == 0 ? g0 : gapAt(t);
 			if (g <= hitGap)
 			{
 				tOut = t;
 				return true;
 			}
-			t += g / maxTravel;
-			if (t > 1.0f)
+			float rate = close;
+			if (rate > maxTravel)
+				rate = maxTravel;
+			if (!(rate > hitGap))
+				rate = maxTravel;
+			if (!(rate > hitGap))
 				return false;
+			const float dt = g / rate;
+			if (!(dt > 0.0f) || t + dt == t || t + dt > 1.0f)
+				return false;
+			t += dt;
+			g = gapAt(t, close);
 		}
-		return gapAt(1.0f) <= hitGap ? (tOut = 1.0f, true) : false;
 	}
 
 
@@ -341,9 +394,15 @@ namespace Dark::Collision
 		if (!broad.hit)
 			return hit;
 
-		auto gap = [&](float t) -> float
+		auto gap = [&](float t, float& close) -> float
 		{
-			return CapsuleTranslated(a, deltaA, t).Distance(CapsuleTranslated(b, deltaB, t));
+			const Capsule3f at = CapsuleTranslated(a, deltaA, t);
+			const Capsule3f bt = CapsuleTranslated(b, deltaB, t);
+			Vector3f pa, pb;
+			ClosestPointsOnSegments(at.PointA, at.PointB, bt.PointA, bt.PointB, pa, pb);
+			const float d = (pa - pb).Magnitude() - at.Radius - bt.Radius;
+			close = ClosingRate(pb, pa, deltaA - deltaB);
+			return d > 0.0f ? d : 0.0f;
 		};
 
 		float toi = 0.0f;
@@ -371,11 +430,14 @@ namespace Dark::Collision
 		if (!broad.hit)
 			return hit;
 
-		auto gap = [&](float t) -> float
+		auto gap = [&](float t, float& close) -> float
 		{
 			const Capsule3f at = CapsuleTranslated(capsule, delta, t);
-			const float     d2 = DistanceSqSegmentAabb(at.PointA, at.PointB, box);
-			return (d2 > 0.0f ? sqrtf(d2) : 0.0f) - at.Radius;
+			Vector3f onSeg, onBox;
+			ClosestPointsSegmentAabb(at.PointA, at.PointB, box, onSeg, onBox);
+			const float d = (onSeg - onBox).Magnitude() - at.Radius;
+			close = ClosingRate(onBox, onSeg, delta);
+			return d > 0.0f ? d : 0.0f;
 		};
 
 		float toi = 0.0f;
@@ -425,11 +487,14 @@ namespace Dark::Collision
 		if (!broad.hit)
 			return hit;
 
-		auto gap = [&](float t) -> float
+		auto gap = [&](float t, float& close) -> float
 		{
 			const Capsule3f at = CapsuleTranslated(capsule, delta, t);
-			const float     d2 = DistanceSqSegmentObb(at.PointA, at.PointB, box);
-			return (d2 > 0.0f ? sqrtf(d2) : 0.0f) - at.Radius;
+			Vector3f onSeg, onBox;
+			ClosestPointsSegmentObb(at.PointA, at.PointB, box, onSeg, onBox);
+			const float d = (onSeg - onBox).Magnitude() - at.Radius;
+			close = ClosingRate(onBox, onSeg, delta);
+			return d > 0.0f ? d : 0.0f;
 		};
 
 		float toi = 0.0f;
@@ -496,7 +561,8 @@ namespace Dark::Collision
 		return (p - c).MagnitudeSqrd();
 	}
 
-	static float DistanceSqSegmentAabb2(const Vector2f& a0, const Vector2f& a1, const AABox2f& box)
+	static void ClosestPointsSegmentAabb2(const Vector2f& a0, const Vector2f& a1, const AABox2f& box,
+		Vector2f& onSeg, Vector2f& onBox)
 	{
 		Vector2f ab = a1 - a0;
 		float lo = 0.0f;
@@ -512,11 +578,19 @@ namespace Dark::Collision
 			else
 				lo = m1;
 		}
-		float t = 0.5f * (lo + hi);
-		return DistanceSqPointAabb2(a0 + ab * t, box);
+		onSeg = a0 + ab * (0.5f * (lo + hi));
+		onBox = ClosestPointOnAabb2(onSeg, box);
 	}
 
-	static float DistanceSqSegmentObb2(const Vector2f& a0, const Vector2f& a1, const Box2f& box)
+	static float DistanceSqSegmentAabb2(const Vector2f& a0, const Vector2f& a1, const AABox2f& box)
+	{
+		Vector2f onSeg, onBox;
+		ClosestPointsSegmentAabb2(a0, a1, box, onSeg, onBox);
+		return (onSeg - onBox).MagnitudeSqrd();
+	}
+
+	static void ClosestPointsSegmentObb2(const Vector2f& a0, const Vector2f& a1, const Box2f& box,
+		Vector2f& onSeg, Vector2f& onBox)
 	{
 		Vector2f ab = a1 - a0;
 		float lo = 0.0f;
@@ -532,8 +606,15 @@ namespace Dark::Collision
 			else
 				lo = m1;
 		}
-		float t = 0.5f * (lo + hi);
-		return DistanceSqPointObb2(a0 + ab * t, box);
+		onSeg = a0 + ab * (0.5f * (lo + hi));
+		onBox = ClosestPointOnObb2(onSeg, box);
+	}
+
+	static float DistanceSqSegmentObb2(const Vector2f& a0, const Vector2f& a1, const Box2f& box)
+	{
+		Vector2f onSeg, onBox;
+		ClosestPointsSegmentObb2(a0, a1, box, onSeg, onBox);
+		return (onSeg - onBox).MagnitudeSqrd();
 	}
 
 	static Capsule2f CapsuleTranslated2(const Capsule2f& c, const Vector2f& delta, float t)
@@ -744,9 +825,15 @@ namespace Dark::Collision
 		if (!broad.hit)
 			return hit;
 
-		auto gap = [&](float t) -> float
+		auto gap = [&](float t, float& close) -> float
 		{
-			return CapsuleTranslated2(a, deltaA, t).Distance(CapsuleTranslated2(b, deltaB, t));
+			const Capsule2f at = CapsuleTranslated2(a, deltaA, t);
+			const Capsule2f bt = CapsuleTranslated2(b, deltaB, t);
+			Vector2f pa, pb;
+			ClosestPointsOnSegments(at.PointA, at.PointB, bt.PointA, bt.PointB, pa, pb);
+			const float d = (pa - pb).Magnitude() - at.Radius - bt.Radius;
+			close = ClosingRate(pb, pa, deltaA - deltaB);
+			return d > 0.0f ? d : 0.0f;
 		};
 
 		float toi = 0.0f;
@@ -774,11 +861,14 @@ namespace Dark::Collision
 		if (!broad.hit)
 			return hit;
 
-		auto gap = [&](float t) -> float
+		auto gap = [&](float t, float& close) -> float
 		{
 			const Capsule2f at = CapsuleTranslated2(capsule, delta, t);
-			const float     d2 = DistanceSqSegmentAabb2(at.PointA, at.PointB, box);
-			return (d2 > 0.0f ? sqrtf(d2) : 0.0f) - at.Radius;
+			Vector2f onSeg, onBox;
+			ClosestPointsSegmentAabb2(at.PointA, at.PointB, box, onSeg, onBox);
+			const float d = (onSeg - onBox).Magnitude() - at.Radius;
+			close = ClosingRate(onBox, onSeg, delta);
+			return d > 0.0f ? d : 0.0f;
 		};
 
 		float toi = 0.0f;
@@ -820,11 +910,14 @@ namespace Dark::Collision
 		if (!broad.hit)
 			return hit;
 
-		auto gap = [&](float t) -> float
+		auto gap = [&](float t, float& close) -> float
 		{
 			const Capsule2f at = CapsuleTranslated2(capsule, delta, t);
-			const float     d2 = DistanceSqSegmentObb2(at.PointA, at.PointB, box);
-			return (d2 > 0.0f ? sqrtf(d2) : 0.0f) - at.Radius;
+			Vector2f onSeg, onBox;
+			ClosestPointsSegmentObb2(at.PointA, at.PointB, box, onSeg, onBox);
+			const float d = (onSeg - onBox).Magnitude() - at.Radius;
+			close = ClosingRate(onBox, onSeg, delta);
+			return d > 0.0f ? d : 0.0f;
 		};
 
 		float toi = 0.0f;
