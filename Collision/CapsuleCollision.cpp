@@ -1,5 +1,6 @@
 #include "StaticCollision.h"
 #include "SweptCollision.h"
+#include "SweptFinite.h"
 #include "Math/MathDefines.h"
 #include "Math/MathHelper.h"
 #include "Math/Ray2f.h"
@@ -325,6 +326,8 @@ namespace Dark::Collision
 
 	SweptHit3D SweptIntersects(const Vector3f& p0, const Vector3f& delta, const Capsule3f& capsule)
 	{
+		if (!AllFinite(p0, delta, capsule))
+			return {};
 		SweptHit3D hit;
 		float len = delta.Magnitude();
 		if (len < Epsilon)
@@ -356,6 +359,8 @@ namespace Dark::Collision
 
 	SweptHit3D SweptIntersects(const Sphere3f& sphere, const Vector3f& delta, const Capsule3f& capsule)
 	{
+		if (!AllFinite(sphere, delta, capsule))
+			return {};
 		// Inflate capsule by sphere radius; sweep sphere center as a point.
 		Capsule3f inflated(capsule.PointA, capsule.PointB, capsule.Radius + sphere.Radius);
 		SweptHit3D hit = SweptIntersects(sphere.Center, delta, inflated);
@@ -372,6 +377,8 @@ namespace Dark::Collision
 
 	SweptHit3D SweptIntersects(const Capsule3f& capsule, const Vector3f& delta, const Sphere3f& sphere)
 	{
+		if (!AllFinite(capsule, delta, sphere))
+			return {};
 		// Relative: move capsule, keep sphere fixed = move sphere opposite.
 		SweptHit3D hit = SweptIntersects(sphere, -delta, capsule);
 		if (!hit.hit)
@@ -386,6 +393,8 @@ namespace Dark::Collision
 	SweptHit3D SweptIntersects(const Capsule3f& a, const Vector3f& deltaA,
 		                        const Capsule3f& b, const Vector3f& deltaB)
 	{
+		if (!AllFinite(a, deltaA, b, deltaB))
+			return {};
 		SweptHit3D hit;
 
 		Sphere3f sa = a.ToBoundingSphere();
@@ -422,6 +431,8 @@ namespace Dark::Collision
 
 	SweptHit3D SweptIntersects(const Capsule3f& capsule, const Vector3f& delta, const AABox3f& box)
 	{
+		if (!AllFinite(capsule, delta, box))
+			return {};
 		SweptHit3D hit;
 
 		Sphere3f sa = capsule.ToBoundingSphere();
@@ -478,6 +489,8 @@ namespace Dark::Collision
 
 	SweptHit3D SweptIntersects(const Capsule3f& capsule, const Vector3f& delta, const Box3f& box)
 	{
+		if (!AllFinite(capsule, delta, box))
+			return {};
 		SweptHit3D hit;
 
 		Sphere3f sa = capsule.ToBoundingSphere();
@@ -760,6 +773,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const Vector2f& p0, const Vector2f& delta, const Capsule2f& capsule)
 	{
+		if (!AllFinite(p0, delta, capsule))
+			return {};
 		SweptHit2D hit;
 		float len = delta.Magnitude();
 		if (len < Epsilon)
@@ -791,6 +806,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const Sphere2f& circle, const Vector2f& delta, const Capsule2f& capsule)
 	{
+		if (!AllFinite(circle, delta, capsule))
+			return {};
 		Capsule2f inflated(capsule.PointA, capsule.PointB, capsule.Radius + circle.Radius);
 		SweptHit2D hit = SweptIntersects(circle.Center, delta, inflated);
 		if (!hit.hit)
@@ -805,6 +822,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const Capsule2f& capsule, const Vector2f& delta, const Sphere2f& circle)
 	{
+		if (!AllFinite(capsule, delta, circle))
+			return {};
 		SweptHit2D hit = SweptIntersects(circle, -delta, capsule);
 		if (!hit.hit)
 			return hit;
@@ -817,6 +836,8 @@ namespace Dark::Collision
 	SweptHit2D SweptIntersects(const Capsule2f& a, const Vector2f& deltaA,
 		                        const Capsule2f& b, const Vector2f& deltaB)
 	{
+		if (!AllFinite(a, deltaA, b, deltaB))
+			return {};
 		SweptHit2D hit;
 
 		Sphere2f sa = a.ToBoundingCircle();
@@ -853,6 +874,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const Capsule2f& capsule, const Vector2f& delta, const AABox2f& box)
 	{
+		if (!AllFinite(capsule, delta, box))
+			return {};
 		SweptHit2D hit;
 
 		Sphere2f sa = capsule.ToBoundingCircle();
@@ -901,6 +924,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const Capsule2f& capsule, const Vector2f& delta, const Box2f& box)
 	{
+		if (!AllFinite(capsule, delta, box))
+			return {};
 		SweptHit2D hit;
 
 		Sphere2f sa = capsule.ToBoundingCircle();

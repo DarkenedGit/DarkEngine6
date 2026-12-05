@@ -1,4 +1,5 @@
 #include "SweptCollision.h"
+#include "SweptFinite.h"
 #include "StaticCollision.h"
 #include "Math/MathDefines.h"
 #include "Math/Ray3f.h"
@@ -361,6 +362,8 @@ namespace Dark::Collision
 
 	SweptHit3D SweptIntersects(const Vector3f& p0, const Vector3f& delta, const Sphere3f& sphere)
 	{
+		if (!AllFinite(p0, delta, sphere))
+			return {};
 		SweptHit3D hit;
 		Ray3f ray(p0, delta);
 		// Direction not unit: scale t from ray param
@@ -395,6 +398,8 @@ namespace Dark::Collision
 
 	SweptHit3D SweptIntersects(const Vector3f& p0, const Vector3f& delta, const AABox3f& box)
 	{
+		if (!AllFinite(p0, delta, box))
+			return {};
 		SweptHit3D hit;
 		float len = delta.Magnitude();
 		if (len < Epsilon)
@@ -426,6 +431,8 @@ namespace Dark::Collision
 
 	SweptHit3D SweptIntersects(const Vector3f& p0, const Vector3f& delta, const Box3f& box)
 	{
+		if (!AllFinite(p0, delta, box))
+			return {};
 		SweptHit3D hit;
 		float len = delta.Magnitude();
 		if (len < Epsilon)
@@ -492,6 +499,8 @@ namespace Dark::Collision
 	SweptHit3D SweptIntersects(const Sphere3f& a, const Vector3f& deltaA,
 		                        const Sphere3f& b, const Vector3f& deltaB)
 	{
+		if (!AllFinite(a, deltaA, b, deltaB))
+			return {};
 		SweptHit3D hit;
 		Vector3f c0 = a.Center - b.Center;
 		Vector3f v  = deltaA - deltaB;
@@ -596,11 +605,15 @@ namespace Dark::Collision
 
 	SweptHit3D SweptIntersects(const Sphere3f& sphere, const Vector3f& delta, const AABox3f& box)
 	{
+		if (!AllFinite(sphere, delta, box))
+			return {};
 		return SweepSphereLocalBox(sphere.Center, delta, box.Min, box.Max, sphere.Radius);
 	}
 
 	SweptHit3D SweptIntersects(const Sphere3f& sphere, const Vector3f& delta, const Box3f& box)
 	{
+		if (!AllFinite(sphere, delta, box))
+			return {};
 		// Box space: axes are orthonormal, so the sweep is the AABB case at the origin.
 		const Vector3f rel = sphere.Center - box.Center;
 		const Vector3f p0(rel.Dot(box.Axis[0]), rel.Dot(box.Axis[1]), rel.Dot(box.Axis[2]));
@@ -633,6 +646,8 @@ namespace Dark::Collision
 
 	SweptHit3D SweptIntersects(const AABox3f& a, const Vector3f& deltaA, const AABox3f& b, const Vector3f& deltaB)
 	{
+		if (!AllFinite(a, deltaA, b, deltaB))
+			return {};
 		SweptHit3D hit;
 		Vector3f v = deltaA - deltaB;
 		float t = 0.0f;
@@ -657,6 +672,8 @@ namespace Dark::Collision
 	SweptHit3D SweptIntersects(const Box3f& a, const Vector3f& deltaA,
 		                        const Box3f& b, const Vector3f& deltaB)
 	{
+		if (!AllFinite(a, deltaA, b, deltaB))
+			return {};
 		// Relative motion of centers; orientations fixed.
 		// Broadphase: bounding spheres, then binary search with static OBB test.
 		SweptHit3D hit;
@@ -717,6 +734,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const Vector2f& p0, const Vector2f& delta, const Sphere2f& circle)
 	{
+		if (!AllFinite(p0, delta, circle))
+			return {};
 		SweptHit2D hit;
 		float len = delta.Magnitude();
 		if (len < Epsilon)
@@ -750,6 +769,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const Vector2f& p0, const Vector2f& delta, const AABox2f& box)
 	{
+		if (!AllFinite(p0, delta, box))
+			return {};
 		SweptHit2D hit;
 		float len = delta.Magnitude();
 		if (len < Epsilon)
@@ -777,6 +798,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const Vector2f& p0, const Vector2f& delta, const Box2f& box)
 	{
+		if (!AllFinite(p0, delta, box))
+			return {};
 		SweptHit2D hit;
 		float len = delta.Magnitude();
 		if (len < Epsilon)
@@ -805,6 +828,8 @@ namespace Dark::Collision
 	SweptHit2D SweptIntersects(const Sphere2f& a, const Vector2f& deltaA,
 		                        const Sphere2f& b, const Vector2f& deltaB)
 	{
+		if (!AllFinite(a, deltaA, b, deltaB))
+			return {};
 		SweptHit2D hit;
 		Vector2f c0 = a.Center - b.Center;
 		Vector2f v  = deltaA - deltaB;
@@ -824,6 +849,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const Sphere2f& circle, const Vector2f& delta, const AABox2f& box)
 	{
+		if (!AllFinite(circle, delta, box))
+			return {};
         AABox2f expanded(
 			box.Min - Vector2f(circle.Radius, circle.Radius),
 			box.Max + Vector2f(circle.Radius, circle.Radius));
@@ -832,6 +859,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const Sphere2f& circle, const Vector2f& delta, const Box2f& box)
 	{
+		if (!AllFinite(circle, delta, box))
+			return {};
 		SweptHit2D hit;
 		if (Intersects(circle, box))
 		{
@@ -875,6 +904,8 @@ namespace Dark::Collision
 
 	SweptHit2D SweptIntersects(const AABox2f& a, const Vector2f& deltaA, const AABox2f& b, const Vector2f& deltaB)
 	{
+		if (!AllFinite(a, deltaA, b, deltaB))
+			return {};
 		SweptHit2D hit;
 		float t = 0.0f;
 		if (!SweptAabbAabb2(a, b, deltaA - deltaB, t))
@@ -888,6 +919,8 @@ namespace Dark::Collision
 	SweptHit2D SweptIntersects(const Box2f& a, const Vector2f& deltaA,
 		                        const Box2f& b, const Vector2f& deltaB)
 	{
+		if (!AllFinite(a, deltaA, b, deltaB))
+			return {};
 		SweptHit2D hit;
 		auto gap = [&](float t, float& close) -> float
 		{
