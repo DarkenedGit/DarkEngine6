@@ -5,9 +5,11 @@
 #include "Math/Quaternion.h"
 #include "Math/Vector3f.h"
 #include "Physics/CollisionShape.h"
+#include "Physics/MeshWinding.h"
 #include "Physics/PhysicsWorld.h"
 
 #include <limits>
+#include <vector>
 
 using Dark::Entity;
 using Dark::PhysicsBodyMode;
@@ -24,6 +26,7 @@ using Dark::Physics::PhysicsBoxDesc;
 using Dark::Physics::PhysicsWorld;
 using Dark::Physics::PhysicsWorldDesc;
 using Dark::Physics::kNullPhysicsBody;
+using Dark::Physics::orientMeshOutward;
 
 namespace
 {
@@ -75,6 +78,49 @@ namespace
         Vector3f   p;
         Quaternion q;
         return phys.getBodyPose(id, p, q) ? p.y : kNan;
+    }
+    // The mesh the model loader stores for a floor authored with +Y normals: windEngineFront has swapped each
+    // triangle, so the cross product opposes the normal (-Y) and Box3D sees the floor's underside as solid.
+    struct LoadedFloor
+    {
+        std::vector<Vector3f> positions;
+        std::vector<Vector3f> normals;
+        std::vector<uint32_t> indices;
+    };
+
+    LoadedFloor loaderFloor(bool withNormals)
+    {
+        LoadedFloor f;
+        f.positions = {
+            Vector3f(-2.0f, 0.0f, -2.0f),
+            Vector3f(2.0f, 0.0f, -2.0f),
+            Vector3f(2.0f, 0.0f, 2.0f),
+            Vector3f(-2.0f, 0.0f, 2.0f),
+        };
+        if (withNormals)
+            f.normals.assign(4, Vector3f(0.0f, 1.0f, 0.0f));
+        f.indices = { 0, 1, 2, 0, 2, 3 };
+        return f;
+    }
+
+    float boxRestHeightOn(const LoadedFloor& f)
+    {
+        PhysicsWorld  phys = makeWorld();
+        World         ecs;
+        CollisionPart part;
+        part.geom          = CollisionGeom::Mesh;
+        part.meshPositions = f.positions;
+        part.meshIndices   = f.indices;
+        if (!bindMesh(phys, ecs, part, PhysicsBodyMode::Static, Vector3f(0.0f, 0.0f, 0.0f)).valid())
+            return kNan;
+        PhysicsBoxDesc box;
+        box.position    = Vector3f(0.0f, 3.0f, 0.0f);
+        box.halfExtents = Vector3f(0.5f, 0.5f, 0.5f);
+        box.dynamic     = true;
+        const PhysicsBodyId id = phys.createBox(box);
+        for (int i = 0; i < 180; ++i)
+            phys.step(kDt);
+        return bodyY(phys, id);
     }
 } // namespace
 
@@ -173,4 +219,45 @@ TEST(PhysicsMesh, DestroyReleasesTheMesh)
     ray.maxDistance = 20.0f;
     PhysicsWorld::RayHit hit;
     EXPECT_FALSE(phys.castRay(ray, hit));
+}
+
+TEST(PhysicsMesh, LoaderWoundFloorFallsThroughUntilOrientedOutward)
+{
+    LoadedFloor floor = loaderFloor(true);
+    EXPECT_LT(boxRestHeightOn(floor), -1.0f); // as stored, the box is on the back side and falls through
+    orientMeshOutward(floor.positions, floor.normals, floor.indices, false);
+    EXPECT_NEAR(boxRestHeightOn(floor), 0.5f, 0.1f);
+}
+
+TEST(PhysicsMesh, OrientMeshOutwardLeavesCorrectOrderAlone)
+{
+    LoadedFloor floor = loaderFloor(true);
+    floor.indices     = { 0, 2, 1, 0, 3, 2 }; // already faces the +Y normals
+    const std::vector<uint32_t> before = floor.indices;
+    orientMeshOutward(floor.positions, floor.normals, floor.indices, false);
+    EXPECT_EQ(floor.indices, before);
+    EXPECT_NEAR(boxRestHeightOn(floor), 0.5f, 0.1f);
+}
+
+TEST(PhysicsMesh, OrientMeshOutwardWithoutNormalsKeepsFileOrder)
+{
+    LoadedFloor floor = loaderFloor(false);
+    floor.indices     = { 0, 2, 1, 0, 3, 2 }; // glTF counter-clockwise order, no authored normals
+    const std::vector<uint32_t> before = floor.indices;
+    orientMeshOutward(floor.positions, floor.normals, floor.indices, false);
+    EXPECT_EQ(floor.indices, before);
+}
+
+TEST(PhysicsMesh, OrientMeshOutwardFlipsWhenTheBakeMirrors)
+{
+    LoadedFloor floor = loaderFloor(false);
+    floor.indices     = { 0, 2, 1, 0, 3, 2 };
+    orientMeshOutward(floor.positions, floor.normals, floor.indices, true);
+    const std::vector<uint32_t> flipped = { 2, 0, 1, 3, 0, 2 };
+    EXPECT_EQ(floor.indices, flipped);
+    // With normals the mirror and the loader order cancel, leaving the stored order outward again.
+    LoadedFloor withNormals = loaderFloor(true);
+    const std::vector<uint32_t> stored = withNormals.indices;
+    orientMeshOutward(withNormals.positions, withNormals.normals, withNormals.indices, true);
+    EXPECT_EQ(withNormals.indices, stored);
 }
