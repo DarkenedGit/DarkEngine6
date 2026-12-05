@@ -53,9 +53,9 @@ TEST(WaterTime, WrapHandlesNegativeAndNonFinite)
 TEST(WaterTime, FloatCastStaysInsideHalfOpenPeriod)
 {
     WaterWorld water;
-    water.setTime(4096.0f - 1.0f / 2048.0f);
+    water.setTime(4096.0f - 1.0f / 4096.0f);
     // The double clock is below the period, but its float cast rounds up to the period.
-    water.tick(0.0003f);
+    water.tick(0.00015f);
     EXPECT_GE(water.time(), 0.0f);
     EXPECT_LT(water.time(), WaterWorld::kWaterTimePeriodSec);
 }
