@@ -48,6 +48,7 @@ namespace Dark
         float airAccel            = 12.0f; // units/s^2 of air steering
         float acceleration        = 0.0f;  // m/s^2 toward walk, crouch, and sprint on the ground. 0 snaps. Dodge and swim ignore it.
         float gravity             = 24.0f;
+        float maxFallSpeed        = 55.0f; // terminal speed; falling never exceeds this
         float jumpSpeed           = 12.0f;
         float doubleJumpSpeed     = 16.0f; // higher than jumpSpeed
         float doubleJumpWindow    = 0.28f; // second keystroke must arrive within this of first jump
@@ -175,6 +176,8 @@ namespace Dark
         void reset();
         void clearJumpBuffer();
         void setHorizontalVelocity(float x, float z);
+        // A solid stopped the body's rise. Upward speed is lost and a jump becomes a fall.
+        void stopRising();
         void restoreProgress(PlayerMoveState state, const Math::Vector3f& velocity, float airTime, float coyote, bool didFirstJump, bool didDoubleJump, float dodgeLeft, const Math::Vector3f& dodgeWish)
         {
             m_state         = state;
@@ -219,6 +222,7 @@ namespace Dark
         void  enterSwim(Math::Vector3f& position, float waterY);
         void  beginJump(float jumpScale, PlayerMotorResult& result);
         void  beginFalling();
+        void  applyGravity(float dt);
         void  noteDodgeTap(const PlayerMotorInput& in, PlayerMotorResult& result);
         bool  tryDoubleJump(bool jumpPressed, bool allowDoubleJump, float jumpScale, PlayerMotorResult& result);
         bool  findWall(const PlayerGroundQuery& ground, const Math::Vector3f& position, const Math::Vector3f& dir, float reach, float& dist) const;

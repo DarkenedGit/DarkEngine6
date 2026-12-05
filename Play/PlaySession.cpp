@@ -1009,17 +1009,73 @@ namespace Dark
         if (m_host.physics && m_host.foliageCollision && m_host.terrain)
             Physics::syncFoliageCollision(*m_host.physics, *m_host.foliageCollision, *m_host.terrain, m_host.foliage, xf->position.x, xf->position.z);
 
+        auto liveDynamic = [&](Entity solid) {
+            if (!m_host.physics || !solid.valid())
+                return false;
+            const PhysicsBodyComponent* pb = world->get<PhysicsBodyComponent>(solid);
+            return pb && pb->valid && pb->mode != PhysicsBodyMode::Static && m_host.physics->bodyValid(pb->body);
+        };
+        const bool airborne = motor && (motor->state() == PlayerMoveState::Jumping || motor->state() == PlayerMoveState::Falling);
+        if (motor && !motorOut.climbed && !motorOut.splashed && motor->state() != PlayerMoveState::Hang && motor->state() != PlayerMoveState::WallRun)
+        {
+            // A spawn, hit slide, snap or teleport can leave the body inside a solid, and the sweep ignores
+            // solids it already overlaps. Push it out sideways first, a capped step per frame.
+            Math::Sphere3f ball{ Math::Vector3f(xf->position.x, xf->position.y + motor->crouchOffset(), xf->position.z), kPlayBodyRadius };
+            for (int i = 0; i < m_host.cubeCount; ++i)
+            {
+                if (m_host.cubeEntities && i < m_host.cubeEntityCount && liveDynamic(m_host.cubeEntities[i]))
+                    continue;
+                const Math::Vector3f push = depenetrateBallFromBox(ball, m_host.cubes[i]);
+                xf->position += push;
+                ball.Center += push;
+            }
+            for (int i = 0; i < m_host.sphereCount; ++i)
+            {
+                if (m_host.sphereEntities && i < m_host.sphereEntityCount && liveDynamic(m_host.sphereEntities[i]))
+                    continue;
+                const Math::Vector3f push = depenetrateBallFromSphere(ball, m_host.spheres[i]);
+                xf->position += push;
+                ball.Center += push;
+            }
+        }
+        if (airborne && !motorOut.climbed && xf->position.y > before.y + 1.0e-5f)
+        {
+            // Jumping or knocked upward under an overhang: stop at the ceiling instead of passing through it.
+            const float          rise = xf->position.y - before.y;
+            const Math::Vector3f from(xf->position.x, before.y + motor->crouchOffset(), xf->position.z);
+            const Math::Sphere3f ball{ from, kPlayBodyRadius };
+            float                t = 1.0f;
+            for (int i = 0; i < m_host.cubeCount; ++i)
+            {
+                if (m_host.cubeEntities && i < m_host.cubeEntityCount && liveDynamic(m_host.cubeEntities[i]))
+                    continue;
+                t = Math::Min(t, ceilingFraction(ball, rise, m_host.cubes[i]));
+            }
+            if (m_host.physics)
+            {
+                Physics::PhysicsWorld::MoverCast cast;
+                cast.origin      = from;
+                cast.radius      = kPlayBodyRadius;
+                cast.bottom      = -kPlayBodyRadius;
+                cast.top         = 1.35f;
+                cast.translation = Math::Vector3f(0.0f, rise, 0.0f);
+                cast.ignore      = ignore;
+                cast.ignore2     = m_host.groundBody;
+                cast.staticOnly  = true;
+                t                = Math::Min(t, m_host.physics->clipMover(cast));
+            }
+            if (t < 1.0f)
+            {
+                xf->position.y = before.y + rise * t;
+                motor->stopRising();
+            }
+        }
+
         Math::Vector3f delta{ xf->position.x - before.x, 0.0f, xf->position.z - before.z };
         if (delta.MagnitudeSqrd() > 1.0e-10f && !motorOut.climbed)
         {
             // Leaves stay out of host.cubes so a route can cross the doorway. The shut box is current open, not last frame.
             publishDoorBlocks(m_facility, facilityHostOf(m_host, m_rt));
-            auto liveDynamic = [&](Entity solid) {
-                if (!m_host.physics || !solid.valid())
-                    return false;
-                const PhysicsBodyComponent* pb = world->get<PhysicsBodyComponent>(solid);
-                return pb && pb->valid && pb->mode != PhysicsBodyMode::Static && m_host.physics->bodyValid(pb->body);
-            };
             // The crouch clip folds the legs and the motor lowers the root. The capsule stays standing size, planted at the standing height.
             const float bodyY = xf->position.y + (motor ? motor->crouchOffset() : 0.0f);
             auto        sweep = [&](const Math::Vector3f& origin, const Math::Vector3f& step) -> PlanarContact {

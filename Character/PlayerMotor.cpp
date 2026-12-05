@@ -53,6 +53,22 @@ namespace Dark
             m_crouchBlend = Math::Max(target, m_crouchBlend - step);
     }
 
+    void PlayerMotor::applyGravity(float dt)
+    {
+        m_velocity.y -= m_settings.gravity * dt;
+        if (m_velocity.y < -m_settings.maxFallSpeed)
+            m_velocity.y = -m_settings.maxFallSpeed;
+    }
+
+    void PlayerMotor::stopRising()
+    {
+        if (m_velocity.y <= 0.0f)
+            return;
+        m_velocity.y = 0.0f;
+        if (m_state == PlayerMoveState::Jumping)
+            m_state = PlayerMoveState::Falling;
+    }
+
     void PlayerMotor::setHorizontalVelocity(float x, float z)
     {
         m_velocity.x = x;
@@ -876,7 +892,7 @@ namespace Dark
             if (m_posture != SwimPosture::Standing && position.y - feetY > m_settings.stepDown)
             {
                 beginFalling();
-                m_velocity.y -= m_settings.gravity * dt;
+                applyGravity(dt);
                 position.y += m_velocity.y * dt;
                 m_airTime += dt;
                 return result;
@@ -890,7 +906,7 @@ namespace Dark
                 {
                     m_jumpBuffer = 0.0f;
                     beginJump(jumpScale, result);
-                    m_velocity.y -= m_settings.gravity * dt;
+                    applyGravity(dt);
                     position.y += m_velocity.y * dt;
                     m_airTime += dt;
                 }
@@ -901,7 +917,7 @@ namespace Dark
         applyAirControl(in.wish, dt, in.airControlScale * speedScale);
         position.x += m_velocity.x * dt;
         position.z += m_velocity.z * dt;
-        m_velocity.y -= m_settings.gravity * dt;
+        applyGravity(dt);
         position.y += m_velocity.y * dt;
         m_airTime += dt;
         if (m_coyote > 0.0f)
@@ -949,7 +965,7 @@ namespace Dark
             {
                 m_jumpBuffer = 0.0f;
                 beginJump(jumpScale, result);
-                m_velocity.y -= m_settings.gravity * dt;
+                applyGravity(dt);
                 position.y += m_velocity.y * dt;
                 m_airTime += dt;
             }
