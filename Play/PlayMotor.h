@@ -1,12 +1,14 @@
 #pragma once
 
 #include "Character/PlayerMotor.h"
+#include "Collision/StaticCollision.h"
 #include "Collision/SweptCollision.h"
 #include "Combat/JumpAttack.h"
 #include "Math/MathHelper.h"
 #include "Math/Vector3f.h"
 #include "Physics/PhysicsWorld.h"
 
+#include <cmath>
 #include <cstdint>
 
 namespace Dark
@@ -130,6 +132,106 @@ namespace Dark
         out.normal    = n;
         out.hasNormal = true;
         return out;
+    }
+
+    inline constexpr float kMaxDepenetrationMetres = 0.5f;
+
+    // Horizontal push that moves a ball out of a solid it overlaps from the side. Zero when the
+    // ball center is above or below the solid (standing on it, or under it) or does not overlap.
+    // The push is capped, so a deep overlap clears over several frames instead of launching.
+    inline Math::Vector3f depenetrateBallFromBox(const Math::Sphere3f& ball, const Math::AABox3f& box)
+    {
+        const Math::Vector3f c = ball.Center;
+        if (!(c.y > box.Min.y && c.y < box.Max.y))
+            return Math::Vector3f::ZERO;
+        const float nx = Math::Clamp(c.x, box.Min.x, box.Max.x);
+        const float nz = Math::Clamp(c.z, box.Min.z, box.Max.z);
+        float       dx = c.x - nx;
+        float       dz = c.z - nz;
+        const float d2 = dx * dx + dz * dz;
+        if (d2 >= ball.Radius * ball.Radius)
+            return Math::Vector3f::ZERO;
+        float push = 0.0f;
+        if (d2 > 1.0e-10f)
+        {
+            const float d = std::sqrt(d2);
+            push          = ball.Radius - d;
+            dx /= d;
+            dz /= d;
+        }
+        else
+        {
+            // Center inside the footprint: leave by the nearest face.
+            const float toMinX = c.x - box.Min.x;
+            const float toMaxX = box.Max.x - c.x;
+            const float toMinZ = c.z - box.Min.z;
+            const float toMaxZ = box.Max.z - c.z;
+            float       best   = toMinX;
+            dx = -1.0f;
+            dz = 0.0f;
+            if (toMaxX < best) { best = toMaxX; dx = 1.0f; dz = 0.0f; }
+            if (toMinZ < best) { best = toMinZ; dx = 0.0f; dz = -1.0f; }
+            if (toMaxZ < best) { best = toMaxZ; dx = 0.0f; dz = 1.0f; }
+            push = best + ball.Radius;
+        }
+        if (push > kMaxDepenetrationMetres)
+            push = kMaxDepenetrationMetres;
+        return Math::Vector3f(dx * push, 0.0f, dz * push);
+    }
+
+    inline Math::Vector3f depenetrateBallFromSphere(const Math::Sphere3f& ball, const Math::Sphere3f& solid)
+    {
+        Math::Vector3f d = ball.Center - solid.Center;
+        const float    dist = d.Magnitude();
+        const float    sum  = ball.Radius + solid.Radius;
+        if (dist >= sum)
+            return Math::Vector3f::ZERO;
+        // Only walls. A contact whose normal is mostly vertical is standing on, or under, the sphere.
+        if (dist > 1.0e-5f && (d.y * d.y) >= 0.5f * (dist * dist))
+            return Math::Vector3f::ZERO;
+        d.y             = 0.0f;
+        const float len = d.Magnitude();
+        Math::Vector3f dir = len > 1.0e-5f ? d * (1.0f / len) : Math::Vector3f(1.0f, 0.0f, 0.0f);
+        float          push = sum - len;
+        if (push > kMaxDepenetrationMetres)
+            push = kMaxDepenetrationMetres;
+        return dir * push;
+    }
+
+    // Spends `push` against a per-frame budget so several overlapping solids cannot launch the body.
+    inline Math::Vector3f takeDepenetration(const Math::Vector3f& push, float& remaining)
+    {
+        if (!(remaining > 0.0f))
+            return Math::Vector3f::ZERO;
+        const float len = push.Magnitude();
+        if (!(len > 0.0f))
+            return Math::Vector3f::ZERO;
+        if (len <= remaining)
+        {
+            remaining -= len;
+            return push;
+        }
+        const Math::Vector3f used = push * (remaining / len);
+        remaining = 0.0f;
+        return used;
+    }
+
+    // Fraction of an upward move `rise` that a ball can travel before a static solid. 1 is clear.
+    // Already overlapping (a head against an overhang) is t = 0, so the rise is cancelled.
+    inline float ceilingFraction(const Math::Sphere3f& ball, float rise, const Math::AABox3f& box)
+    {
+        if (!(rise > 0.0f))
+            return 1.0f;
+        const PlanarContact hit = contactSphereSolid(ball, Math::Vector3f(0.0f, rise, 0.0f), box);
+        return hit.hit ? hit.t : 1.0f;
+    }
+
+    inline float ceilingFraction(const Math::Sphere3f& ball, float rise, const Math::Sphere3f& solid)
+    {
+        if (!(rise > 0.0f))
+            return 1.0f;
+        const PlanarContact hit = contactSphereSolid(ball, Math::Vector3f(0.0f, rise, 0.0f), solid);
+        return hit.hit ? hit.t : 1.0f;
     }
 
     inline PlanarContact preferPlanarContact(const PlanarContact& host, const Physics::PhysicsWorld::MoverHit& phys, float stepLength)

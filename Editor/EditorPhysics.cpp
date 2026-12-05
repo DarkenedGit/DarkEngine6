@@ -65,7 +65,8 @@ void EditorApp::ensurePhysicsWorld()
     rebuildPhysicsGround();
 }
 
-// Physics ground = the terrain's coarse height map as a Box3D height field.
+// Physics ground = the terrain's coarse height map as a Box3D height field, plus one per
+// resident fine tile (synced in simulatePhysics).
 // No terrain (or height field failed) → flat stand-in box with its top at Y = 0.
 // Called when the world is created and again on Play, so a loaded heightfield is picked up.
 void EditorApp::rebuildPhysicsGround()
@@ -73,16 +74,15 @@ void EditorApp::rebuildPhysicsGround()
     if (!m_sceneWorld.physics.valid())
         return;
 
-    if (m_sceneWorld.physicsGround != Physics::kNullPhysicsBody)
-    {
+    if (m_sceneWorld.physicsGround != Physics::kNullPhysicsBody && m_sceneWorld.physicsGround != m_sceneWorld.terrainCollision.coarseBody())
         m_sceneWorld.physics.destroyBody(m_sceneWorld.physicsGround);
-        m_sceneWorld.physicsGround = Physics::kNullPhysicsBody;
-    }
+    m_sceneWorld.terrainCollision.clear(m_sceneWorld.physics);
+    m_sceneWorld.physicsGround = Physics::kNullPhysicsBody;
 
     const Terrain::HeightMap& coarse = m_sceneWorld.terrain.coarse();
     if (m_haveTerrain && coarse.valid())
     {
-        m_sceneWorld.physicsGround = Dark::bindHeightFieldGround(m_sceneWorld.physics, coarse, "Editor");
+        m_sceneWorld.physicsGround = Dark::bindTerrainGround(m_sceneWorld.physics, m_sceneWorld.terrainCollision, coarse, "Editor");
         if (m_sceneWorld.physicsGround != Physics::kNullPhysicsBody)
             return;
         DE_LOG_WARN(LogCategory::Collision, "Editor: terrain height field failed; using flat ground");
@@ -359,6 +359,7 @@ void EditorApp::simulatePhysics(float dt)
 {
     if (!m_sceneWorld.physics.valid())
         return;
+    Dark::syncTerrainGround(m_sceneWorld.physics, m_sceneWorld.terrainCollision, m_sceneWorld.terrain);
 
     // Play drives the possessed body to the motor pose. Edit mode has no player to hold.
     const bool holdPlayer = m_playMode && m_playPlayer.valid() && world().get<TransformComponent>(m_playPlayer) != nullptr;

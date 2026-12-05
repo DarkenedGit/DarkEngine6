@@ -421,6 +421,7 @@ void SandboxApp::stepPlayPhysics(void* user, float dt)
     auto* app = static_cast<SandboxApp*>(user);
     if (!app)
         return;
+    syncTerrainGround(app->m_sceneWorld.physics, app->m_sceneWorld.terrainCollision, app->m_sceneWorld.terrain);
     app->m_propDriver.drive(app->world(), dt);
     stepPossessedBody(app->m_sceneWorld.physics, app->world(), app->possessedBody(), dt);
 }
@@ -1770,7 +1771,7 @@ void SandboxApp::createPhysicsWorld()
         return;
     }
 
-    m_sceneWorld.physicsGround = bindHeightFieldGround(m_sceneWorld.physics, coarse, "SandboxApp");
+    m_sceneWorld.physicsGround = bindTerrainGround(m_sceneWorld.physics, m_sceneWorld.terrainCollision, coarse, "SandboxApp");
     if (m_sceneWorld.physicsGround == Physics::kNullPhysicsBody)
         DE_LOG_WARN(LogCategory::Collision, "SandboxApp: terrain height field failed");
 }
@@ -2321,6 +2322,7 @@ void SandboxApp::onShutdown()
     Physics::destroyFoliageCollision(m_sceneWorld.physics, m_sceneWorld.foliageCollision);
     m_sceneWorld.physics.destroy();
     m_sceneWorld.physicsGround = Physics::kNullPhysicsBody;
+    m_sceneWorld.terrainCollision.forget();
     m_sceneWorld.terrain.clear();
     audio().stopAll();
     if (WeaponLoadout* w = localWeapons())

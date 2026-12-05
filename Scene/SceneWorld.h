@@ -3,6 +3,7 @@
 #include "Assets/AssetHandle.h"
 #include "Physics/FoliageCollision.h"
 #include "Physics/PhysicsWorld.h"
+#include "Physics/TerrainCollision.h"
 #include "Render/Camera3D.h"
 #include "Render/DeferredLightingPipeline.h"
 #include "Render/GtaoPipeline.h"
@@ -57,6 +58,8 @@ namespace Dark
 
         Physics::PhysicsWorld        physics;
         Physics::PhysicsBodyId       physicsGround = Physics::kNullPhysicsBody;
+        // Owns physicsGround when the ground is terrain.
+        Physics::TerrainCollision    terrainCollision;
         Physics::FoliageCollisionSet foliageCollision;
         Physics::PhysicsBodyId       groundIgnore = Physics::kNullPhysicsBody;
 

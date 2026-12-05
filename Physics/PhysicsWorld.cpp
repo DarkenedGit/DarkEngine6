@@ -31,6 +31,65 @@ namespace Dark::Physics
         static_assert(sizeof(b3BodyId) == sizeof(uint64_t));
         static_assert(sizeof(b3ShapeId) == sizeof(uint64_t));
 
+        bool finite3(const Math::Vector3f& v)
+        {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        }
+
+        bool finiteQuat(const Math::Quaternion& q)
+        {
+            return std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z) && std::isfinite(q.w);
+        }
+
+        bool finiteScalars(float a, float b, float c)
+        {
+            return std::isfinite(a) && std::isfinite(b) && std::isfinite(c);
+        }
+
+        // Density, friction and the damping terms reach the mass data, the contact solver and the
+        // integrator, and a NaN there ends up in the body transform and the broadphase.
+        bool finiteBodyScalars(const PhysicsBodyDesc& desc)
+        {
+            return finiteScalars(desc.density, desc.friction, desc.restitution) && finiteScalars(desc.linearDamping, desc.angularDamping, desc.gravityScale);
+        }
+
+        // The size tests below use `<= 0`, which is false for NaN, so a part is checked as a whole first.
+        bool finitePart(const CollisionPart& part)
+        {
+            if (!finite3(part.localPos) || !finiteQuat(part.localRot))
+                return false;
+            switch (part.geom)
+            {
+            case CollisionGeom::Box:
+                return finite3(part.halfExtents);
+            case CollisionGeom::Sphere:
+                return std::isfinite(part.radius);
+            case CollisionGeom::Capsule:
+                return std::isfinite(part.radius) && finite3(part.capsuleA) && finite3(part.capsuleB);
+            case CollisionGeom::Hull:
+                for (const Math::Vector3f& p : part.hullPoints)
+                {
+                    if (!finite3(p))
+                        return false;
+                }
+                return true;
+            default:
+                return true;
+            }
+        }
+
+        // One NaN in Box3D poisons the broadphase for every body, so non-finite input is
+        // rejected at this boundary. Logs once per call site.
+        bool rejectNonFinite(bool& warned, const char* what)
+        {
+            if (!warned)
+            {
+                warned = true;
+                DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: non-finite {} rejected (logs once)", what);
+            }
+            return false;
+        }
+
         Math::Vector3f fromB3(const b3Vec3& v)
         {
             return Math::Vector3f(v.x, v.y, v.z);
@@ -117,7 +176,7 @@ namespace Dark::Physics
         bool createBoxOnBody(b3BodyId bodyId, const CollisionPart& part, const b3ShapeDef& shapeDef)
         {
             const Math::Vector3f hx = part.halfExtents;
-            if (hx.x <= 0.0f || hx.y <= 0.0f || hx.z <= 0.0f)
+            if (!(hx.x > 0.0f) || !(hx.y > 0.0f) || !(hx.z > 0.0f))
                 return false;
             b3Transform xf;
             xf.p                  = toB3(part.localPos);
@@ -129,7 +188,7 @@ namespace Dark::Physics
 
         bool createSphereOnBody(b3BodyId bodyId, const CollisionPart& part, const b3ShapeDef& shapeDef)
         {
-            if (part.radius <= 0.0f)
+            if (!(part.radius > 0.0f))
                 return false;
             b3Sphere sphere;
             sphere.center       = toB3(part.localPos);
@@ -140,7 +199,7 @@ namespace Dark::Physics
 
         bool createCapsuleOnBody(b3BodyId bodyId, const CollisionPart& part, const b3ShapeDef& shapeDef)
         {
-            if (part.radius <= 0.0f)
+            if (!(part.radius > 0.0f))
                 return false;
             Math::Quaternion rot = part.localRot;
             rot.Normalize();
@@ -195,6 +254,11 @@ namespace Dark::Physics
 
         bool attachPart(b3BodyId bodyId, const CollisionPart& part, const PhysicsBodyDesc& desc, bool dynamic)
         {
+            if (!finitePart(part))
+            {
+                DE_LOG_WARN(LogCategory::Collision, "PhysicsWorld: skipping collision part with non-finite geometry");
+                return false;
+            }
             b3ShapeDef shapeDef;
             fillShapeDef(shapeDef, part, desc, dynamic);
             switch (part.geom)
@@ -264,9 +328,14 @@ namespace Dark::Physics
         installAssertHook();
         destroy();
 
-        if (desc.timeStep <= 0.0f || desc.subSteps < 1 || desc.maxSteps < 1)
+        if (!(desc.timeStep > 0.0f) || !std::isfinite(desc.timeStep) || desc.subSteps < 1 || desc.maxSteps < 1)
         {
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: invalid step settings (dt={}, sub={}, max={})", desc.timeStep, desc.subSteps, desc.maxSteps);
+            return false;
+        }
+        if (!std::isfinite(desc.gravity))
+        {
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: gravity must be finite");
             return false;
         }
 
@@ -358,8 +427,18 @@ namespace Dark::Physics
             return kNullPhysicsBody;
         }
 
+        if (!finite3(desc.position) || !finiteQuat(desc.rotation))
+        {
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBox pose must be finite");
+            return kNullPhysicsBody;
+        }
+        if (!finiteScalars(desc.density, desc.friction, 0.0f))
+        {
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBox density and friction must be finite");
+            return kNullPhysicsBody;
+        }
         const Math::Vector3f hx = bakeBoxHalfExtents(desc.halfExtents, desc.scale);
-        if (hx.x <= 0.0f || hx.y <= 0.0f || hx.z <= 0.0f)
+        if (!(hx.x > 0.0f) || !(hx.y > 0.0f) || !(hx.z > 0.0f) || !finite3(hx))
         {
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBox half-extents must be positive ({}, {}, {})", hx.x, hx.y, hx.z);
             return kNullPhysicsBody;
@@ -396,6 +475,100 @@ namespace Dark::Physics
         return b3StoreBodyId(bodyId);
     }
 
+    namespace
+    {
+        b3HeightFieldData* buildHeightFieldData(const PhysicsHeightFieldDesc& desc)
+        {
+            if (!desc.heights || desc.countX < 2 || desc.countZ < 2)
+            {
+                DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField needs at least 2x2 heights");
+                return nullptr;
+            }
+            if (!(desc.cellSize > 0.0f) || !(desc.heightScale > 0.0f) || !std::isfinite(desc.cellSize) || !std::isfinite(desc.heightScale))
+            {
+                DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField cellSize/heightScale must be positive and finite");
+                return nullptr;
+            }
+            if (!finite3(desc.origin) || !std::isfinite(desc.friction))
+            {
+                DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField origin and friction must be finite");
+                return nullptr;
+            }
+
+            // The min and max set Box3D's 16-bit quantization range, so one NaN breaks the whole
+            // field. Non-finite samples take the lowest finite height.
+            const size_t       count = static_cast<size_t>(desc.countX) * desc.countZ;
+            std::vector<float> heights(desc.heights, desc.heights + count);
+            float              minH       = 0.0f;
+            float              maxH       = 0.0f;
+            size_t             finiteSeen = 0;
+            for (float h : heights)
+            {
+                if (!std::isfinite(h))
+                    continue;
+                minH = finiteSeen == 0 ? h : std::min(minH, h);
+                maxH = finiteSeen == 0 ? h : std::max(maxH, h);
+                ++finiteSeen;
+            }
+            if (finiteSeen == 0)
+            {
+                DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField has no finite heights");
+                return nullptr;
+            }
+            if (finiteSeen < count)
+            {
+                for (float& h : heights)
+                {
+                    if (!std::isfinite(h))
+                        h = minH;
+                }
+                DE_LOG_WARN(LogCategory::Collision, "PhysicsWorld: createHeightField replaced {} non-finite heights with {}", count - finiteSeen, minH);
+            }
+
+            std::vector<uint8_t> materials;
+            if (desc.holes)
+            {
+                const size_t cells = static_cast<size_t>(desc.countX - 1) * (desc.countZ - 1);
+                materials.resize(cells, 0);
+                for (size_t i = 0; i < cells; ++i)
+                {
+                    if (desc.holes[i] != 0)
+                        materials[i] = B3_HEIGHT_FIELD_HOLE;
+                }
+            }
+
+            b3HeightFieldDef hfDef{};
+            hfDef.heights             = heights.data();
+            hfDef.materialIndices     = materials.empty() ? nullptr : materials.data();
+            hfDef.scale               = { desc.cellSize, desc.heightScale, desc.cellSize };
+            hfDef.countX              = static_cast<int>(desc.countX);
+            hfDef.countZ              = static_cast<int>(desc.countZ);
+            hfDef.globalMinimumHeight = minH;
+            hfDef.globalMaximumHeight = maxH;
+            hfDef.clockwiseWinding    = false;
+
+            b3HeightFieldData* hfData = b3CreateHeightField(&hfDef);
+            if (!hfData)
+                DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: b3CreateHeightField failed");
+            return hfData;
+        }
+
+        bool attachHeightFieldShape(b3BodyId bodyId, const b3HeightFieldData* hfData, float friction)
+        {
+            b3ShapeDef shapeDef            = b3DefaultShapeDef();
+            shapeDef.density               = 0.0f; // static: no mass
+            shapeDef.baseMaterial.friction = friction;
+            shapeDef.filter.categoryBits   = static_cast<uint64_t>(PhysicsLayer::World) | static_cast<uint64_t>(PhysicsLayer::Terrain);
+            const b3ShapeId shapeId        = b3CreateHeightFieldShape(bodyId, &shapeDef, hfData);
+            if (!b3Shape_IsValid(shapeId))
+            {
+                DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: b3CreateHeightFieldShape failed");
+                return false;
+            }
+            return true;
+        }
+    } // namespace
+
     PhysicsBodyId PhysicsWorld::createHeightField(const PhysicsHeightFieldDesc& desc)
     {
         if (!valid())
@@ -403,43 +576,9 @@ namespace Dark::Physics
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField on invalid world");
             return kNullPhysicsBody;
         }
-        if (!desc.heights || desc.countX < 2 || desc.countZ < 2)
-        {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField needs at least 2x2 heights");
-            return kNullPhysicsBody;
-        }
-        if (desc.cellSize <= 0.0f || desc.heightScale <= 0.0f)
-        {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField cellSize/heightScale must be positive");
-            return kNullPhysicsBody;
-        }
-
-        const size_t       count = static_cast<size_t>(desc.countX) * desc.countZ;
-        std::vector<float> heights(desc.heights, desc.heights + count);
-        float              minH = heights[0];
-        float              maxH = heights[0];
-        for (float h : heights)
-        {
-            minH = std::min(minH, h);
-            maxH = std::max(maxH, h);
-        }
-
-        b3HeightFieldDef hfDef{};
-        hfDef.heights             = heights.data();
-        hfDef.materialIndices     = nullptr; // one surface for the whole terrain (v1)
-        hfDef.scale               = { desc.cellSize, desc.heightScale, desc.cellSize };
-        hfDef.countX              = static_cast<int>(desc.countX);
-        hfDef.countZ              = static_cast<int>(desc.countZ);
-        hfDef.globalMinimumHeight = minH;
-        hfDef.globalMaximumHeight = maxH;
-        hfDef.clockwiseWinding    = false;
-
-        b3HeightFieldData* hfData = b3CreateHeightField(&hfDef);
+        b3HeightFieldData* hfData = buildHeightFieldData(desc);
         if (!hfData)
-        {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: b3CreateHeightField failed");
             return kNullPhysicsBody;
-        }
 
         b3BodyDef bodyDef = b3DefaultBodyDef();
         bodyDef.type      = b3_staticBody;
@@ -452,15 +591,8 @@ namespace Dark::Physics
             b3DestroyHeightField(hfData);
             return kNullPhysicsBody;
         }
-
-        b3ShapeDef shapeDef            = b3DefaultShapeDef();
-        shapeDef.density               = 0.0f; // static: no mass
-        shapeDef.baseMaterial.friction = desc.friction;
-
-        const b3ShapeId shapeId = b3CreateHeightFieldShape(bodyId, &shapeDef, hfData);
-        if (!b3Shape_IsValid(shapeId))
+        if (!attachHeightFieldShape(bodyId, hfData, desc.friction))
         {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: b3CreateHeightFieldShape failed");
             b3DestroyBody(bodyId);
             b3DestroyHeightField(hfData);
             return kNullPhysicsBody;
@@ -469,6 +601,48 @@ namespace Dark::Physics
         const PhysicsBodyId id = b3StoreBodyId(bodyId);
         m_heightFields.push_back({ id, hfData });
         return id;
+    }
+
+    bool PhysicsWorld::replaceHeightField(PhysicsBodyId id, const PhysicsHeightFieldDesc& desc)
+    {
+        if (!bodyValid(id))
+            return false;
+        HeightFieldSlot* slot = nullptr;
+        for (HeightFieldSlot& s : m_heightFields)
+        {
+            if (s.body == id)
+                slot = &s;
+        }
+        if (!slot)
+            return false;
+        b3HeightFieldData* hfData = buildHeightFieldData(desc);
+        if (!hfData)
+            return false;
+
+        // The old shape borrows the old data, so it goes first.
+        const b3BodyId bodyId = loadBody(id);
+        std::vector<b3ShapeId> shapes(static_cast<size_t>(b3Body_GetShapeCount(bodyId)));
+        if (!shapes.empty())
+            b3Body_GetShapes(bodyId, shapes.data(), static_cast<int>(shapes.size()));
+        for (b3ShapeId shape : shapes)
+            b3DestroyShape(shape, false);
+        b3DestroyHeightField(static_cast<b3HeightFieldData*>(slot->data));
+        slot->data = hfData;
+
+        b3Body_SetTransform(bodyId, toB3Pos(desc.origin), b3Quat_identity);
+        return attachHeightFieldShape(bodyId, hfData, desc.friction);
+    }
+
+    bool PhysicsWorld::isTerrainBody(PhysicsBodyId id) const
+    {
+        if (id == kNullPhysicsBody)
+            return false;
+        for (const HeightFieldSlot& slot : m_heightFields)
+        {
+            if (slot.body == id)
+                return true;
+        }
+        return false;
     }
 
     bool PhysicsWorld::createBody(World& world, Entity e, const PhysicsBodyDesc& requested)
@@ -497,9 +671,20 @@ namespace Dark::Physics
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBody requires TransformComponent");
             return false;
         }
+        if (!finite3(xf->position) || !finiteQuat(xf->rotation) || !finite3(xf->scale))
+        {
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBody transform must be finite");
+            return false;
+        }
         if (!desc.shape || !desc.shape->valid())
         {
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBody missing CollisionShape");
+            return false;
+        }
+
+        if (!finiteBodyScalars(desc))
+        {
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBody density, friction, restitution, damping and gravity scale must be finite");
             return false;
         }
 
@@ -646,6 +831,9 @@ namespace Dark::Physics
     {
         if (!bodyValid(id))
             return false;
+        static bool s_warned = false;
+        if (!finite3(position) || !finiteQuat(rotation))
+            return rejectNonFinite(s_warned, "setBodyPose pose");
         Math::Quaternion rot = rotation;
         const float      mag = rot.x * rot.x + rot.y * rot.y + rot.z * rot.z + rot.w * rot.w;
         if (mag < 1.0e-8f)
@@ -684,6 +872,9 @@ namespace Dark::Physics
     {
         if (!bodyValid(id))
             return false;
+        static bool s_warned = false;
+        if (!finite3(linear) || !finite3(angular))
+            return rejectNonFinite(s_warned, "setBodyVelocity velocity");
         const b3BodyId body = loadBody(id);
         if (b3Body_GetType(body) != b3_dynamicBody)
             return false;
@@ -694,8 +885,11 @@ namespace Dark::Physics
 
     bool PhysicsWorld::moveKinematicTo(PhysicsBodyId id, const Math::Vector3f& position, const Math::Quaternion& rotation, float dt)
     {
-        if (!bodyValid(id) || dt <= 1.0e-6f)
+        if (!bodyValid(id) || !(dt > 1.0e-6f) || !std::isfinite(dt))
             return false;
+        static bool s_warned = false;
+        if (!finite3(position) || !finiteQuat(rotation))
+            return rejectNonFinite(s_warned, "moveKinematicTo target");
         const b3BodyId body = loadBody(id);
         if (b3Body_GetType(body) != b3_kinematicBody)
             return false;
@@ -752,7 +946,13 @@ namespace Dark::Physics
             PhysicsBodyId id         = kNullPhysicsBody;
             PhysicsBodyId id2        = kNullPhysicsBody;
             bool          staticOnly = false;
+            bool          terrain    = false; // id or id2 is a terrain height field
         };
+
+        bool isTerrainShape(b3ShapeId shape)
+        {
+            return (b3Shape_GetFilter(shape).categoryBits & static_cast<uint64_t>(PhysicsLayer::Terrain)) != 0;
+        }
 
         bool acceptMoverShape(b3ShapeId shape, void* context)
         {
@@ -768,6 +968,8 @@ namespace Dark::Physics
                 return true;
             if (ignore->staticOnly && type != b3_staticBody)
                 return false;
+            if (ignore->terrain && isTerrainShape(shape))
+                return false;
             const PhysicsBodyId bodyId = b3StoreBodyId(b3Shape_GetBody(shape));
             return bodyId != ignore->id && bodyId != ignore->id2;
         }
@@ -776,6 +978,7 @@ namespace Dark::Physics
         {
             PhysicsBodyId  ignore  = kNullPhysicsBody;
             PhysicsBodyId  ignore2 = kNullPhysicsBody;
+            bool           terrain = false; // ignore or ignore2 is a terrain height field
             bool           hit     = false;
             float          fraction = 1.0f;
             Math::Vector3f point{ 0.0f, 0.0f, 0.0f };
@@ -793,6 +996,8 @@ namespace Dark::Physics
                 return -1.0f;
             const PhysicsBodyId bodyId = b3StoreBodyId(b3Shape_GetBody(shapeId));
             if ((clip->ignore != kNullPhysicsBody && bodyId == clip->ignore) || (clip->ignore2 != kNullPhysicsBody && bodyId == clip->ignore2))
+                return -1.0f;
+            if (clip->terrain && isTerrainShape(shapeId))
                 return -1.0f;
             clip->hit      = true;
             clip->fraction = fraction;
@@ -868,6 +1073,7 @@ namespace Dark::Physics
         ignore.id         = cast.ignore;
         ignore.id2        = cast.ignore2;
         ignore.staticOnly = cast.staticOnly;
+        ignore.terrain    = isTerrainBody(cast.ignore) || isTerrainBody(cast.ignore2);
         const float fraction = b3World_CastMover(loadWorld(m_id), toB3Pos(cast.origin), &capsule, toB3(cast.translation), b3DefaultQueryFilter(),
                                                  &acceptMoverShape, &ignore);
         if (fraction < 0.0f)
@@ -912,6 +1118,7 @@ namespace Dark::Physics
         clip.ignore.id         = cast.ignore;
         clip.ignore.id2        = cast.ignore2;
         clip.ignore.staticOnly = cast.staticOnly;
+        clip.ignore.terrain    = isTerrainBody(cast.ignore) || isTerrainBody(cast.ignore2);
         clip.length            = length;
         clip.maxTravel         = hit.fraction * length + kMoverNormalPadMetres;
 
@@ -948,6 +1155,7 @@ namespace Dark::Physics
         ignore.id         = probe.ignore;
         ignore.id2        = probe.ignore2;
         ignore.staticOnly = probe.staticOnly;
+        ignore.terrain    = isTerrainBody(probe.ignore) || isTerrainBody(probe.ignore2);
 
         const Math::Vector3f down{0.0f, -probe.maxDrop, 0.0f};
         const float fraction = b3World_CastMover(loadWorld(m_id), toB3Pos(probe.from), &ball, toB3(down), b3DefaultQueryFilter(),
@@ -962,7 +1170,7 @@ namespace Dark::Physics
     bool PhysicsWorld::castRay(const RayQuery& query, RayHit& out) const
     {
         out = {};
-        if (!valid() || query.maxDistance <= 1.0e-4f)
+        if (!valid() || !(query.maxDistance > 1.0e-4f) || !std::isfinite(query.maxDistance) || !finite3(query.origin) || !finite3(query.direction))
             return false;
         const float lenSq = query.direction.x * query.direction.x + query.direction.y * query.direction.y + query.direction.z * query.direction.z;
         if (lenSq < 1.0e-10f)
@@ -973,6 +1181,7 @@ namespace Dark::Physics
         RayClip clip;
         clip.ignore  = query.ignore;
         clip.ignore2 = query.ignore2;
+        clip.terrain = isTerrainBody(query.ignore) || isTerrainBody(query.ignore2);
         b3World_CastRay(loadWorld(m_id), toB3Pos(query.origin), toB3(dir * query.maxDistance), b3DefaultQueryFilter(), &acceptCameraRay, &clip);
         if (!clip.hit)
             return false;

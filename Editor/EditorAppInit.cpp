@@ -429,6 +429,7 @@ void EditorApp::onShutdown()
     Physics::destroyFoliageCollision(m_sceneWorld.physics, m_sceneWorld.foliageCollision);
     m_sceneWorld.physics.destroy();
     m_sceneWorld.physicsGround = Physics::kNullPhysicsBody;
+    m_sceneWorld.terrainCollision.forget();
     network().shutdown();
     m_rml.shutdown(renderer());
     m_imgui.shutdown(renderer());
