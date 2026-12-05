@@ -38,7 +38,7 @@ namespace Dark::Physics
     uint64_t foliageRecordKey(const Terrain::FoliageRecord& rec);
 
     // Keys in live but not desired are appended to outRemove. Desired keys not in live
-    // are appended to outAdd in desired order.
+    // are appended to outAdd in first-seen desired order, each key at most once.
     void diffFoliageBodyKeys(
         const uint64_t* liveKeys,
         uint32_t liveCount,
@@ -70,4 +70,11 @@ namespace Dark::Physics
 
     void destroyFoliageCollision(PhysicsWorld& world, FoliageCollisionSet& set);
 
+    enum class FoliageAddDecision : uint8_t;
+    FoliageAddDecision foliageAddDecision(bool fillOk, bool createdOk, bool emplaced);
+    bool foliageAddConsumesOp(FoliageAddDecision decision);
+    bool foliageBudgetPending(bool removeBudgetHit, bool addBudgetHit);
+
 } // namespace Dark::Physics
+
+#include "Physics/FoliageCollisionLogic.h"
