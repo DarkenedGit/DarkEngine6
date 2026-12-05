@@ -3,6 +3,7 @@
 #include "Math/MathHelper.h"
 #include "Math/MathDefines.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -80,9 +81,14 @@ bool HeightMap::createWithMax(uint32_t width, uint32_t height, float cellSize, f
         DE_LOG_ERROR("HeightMap: {}x{} exceeds {}", width, height, maxSize);
         return false;
     }
-    if (cellSize <= 0.0f)
+    if (!(cellSize > 0.0f) || !std::isfinite(cellSize))
     {
-        DE_LOG_ERROR("HeightMap: cellSize must be > 0");
+        DE_LOG_ERROR("HeightMap: cellSize must be finite and > 0");
+        return false;
+    }
+    if (!std::isfinite(heightScale))
+    {
+        DE_LOG_ERROR("HeightMap: heightScale must be finite");
         return false;
     }
 
@@ -897,6 +903,11 @@ bool HeightMap::loadBinary(const std::filesystem::path& path)
         DE_LOG_ERROR("HeightMap: '{}' size {}x{} out of range", path.string(), width, height);
         return false;
     }
+    if (!std::isfinite(origin[0]) || !std::isfinite(origin[1]) || !std::isfinite(origin[2]))
+    {
+        DE_LOG_ERROR("HeightMap: '{}' origin is not finite", path.string());
+        return false;
+    }
 
     const uint64_t sampleBytes = static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * sizeof(float);
     if (kHeightHeaderBytes + sampleBytes > kMaxHeightSidecarBytes || fileBytes < kHeightHeaderBytes + sampleBytes)
@@ -911,6 +922,31 @@ bool HeightMap::loadBinary(const std::filesystem::path& path)
     {
         DE_LOG_ERROR("HeightMap: '{}' sample read failed", path.string());
         return false;
+    }
+    // Rendering, queries and the physics height field all take min/max over the samples, so a
+    // NaN or infinity spreads. Non-finite samples take the lowest finite height.
+    float  lowest      = 0.0f;
+    size_t finiteCount = 0;
+    for (float h : samples)
+    {
+        if (!std::isfinite(h))
+            continue;
+        lowest = finiteCount == 0 ? h : std::min(lowest, h);
+        ++finiteCount;
+    }
+    if (finiteCount == 0)
+    {
+        DE_LOG_ERROR("HeightMap: '{}' has no finite samples", path.string());
+        return false;
+    }
+    if (finiteCount < samples.size())
+    {
+        for (float& h : samples)
+        {
+            if (!std::isfinite(h))
+                h = lowest;
+        }
+        DE_LOG_WARN("HeightMap: '{}' replaced {} non-finite samples with {}", path.string(), samples.size() - finiteCount, lowest);
     }
     if (!createFrom(width, height, samples.data(), cellSize, heightScale))
         return false;
