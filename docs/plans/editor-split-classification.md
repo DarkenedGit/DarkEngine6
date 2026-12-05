@@ -76,7 +76,7 @@ ImGui outside `Editor/`, `Ui/`, `Sandbox/`, and `VisualDebugger/` is still only 
 | Pattern | Tag | Files |
 |---|---|---|
 | `Editor/Translate*` | EC | `TranslateGizmo.cpp`, `TranslateGizmo.h` |
-| `Editor/EditorImGui.*` | EC | `EditorImGui.cpp`, `EditorImGui.h` |
+| `EditorUi/EditorImGui.*` | EA | `EditorImGui.cpp`, `EditorImGui.h` |
 | `EditorUi/EditorFileDialog.*` | EA | `EditorFileDialog.cpp`, `EditorFileDialog.h` |
 | `Editor/EditorTypeIcon.h` | EC | `EditorTypeIcon.h` |
 | `Editor/LocalLightAuthoring.h` | EC | `LocalLightAuthoring.h` |

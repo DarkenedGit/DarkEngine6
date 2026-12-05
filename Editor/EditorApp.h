@@ -33,7 +33,7 @@
 #include "Play/PlaySession.h"
 #include "Editor/EditorObject.h"
 #include "Math/AABox2f.h"
-#include "Editor/EditorImGui.h"
+#include "EditorUi/EditorImGui.h"
 #include "Ui/RmlUiHost.h"
 #include "Editor/TranslateGizmo.h"
 #include "Editor/ParticleEditorPanel.h"

@@ -1,6 +1,6 @@
 #include "Editor/AnimEditorPanel.h"
 #include "EditorUi/EditorFileDialog.h"
-#include "Editor/EditorImGui.h"
+#include "EditorUi/EditorImGui.h"
 #include "Animation/AnimGraphJson.h"
 #include "Assets/ImageCache.h"
 #include "Core/Log.h"

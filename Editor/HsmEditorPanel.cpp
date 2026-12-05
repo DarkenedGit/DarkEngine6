@@ -1,6 +1,6 @@
 #include "Editor/HsmEditorPanel.h"
 #include "EditorUi/EditorFileDialog.h"
-#include "Editor/EditorImGui.h"
+#include "EditorUi/EditorImGui.h"
 #include "AI/HsmGraphJson.h"
 #include "Editor/HsmStatechart.h"
 #include "Assets/ImageCache.h"
