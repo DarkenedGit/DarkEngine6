@@ -4,7 +4,7 @@
     Record the render graph Phase 0 baselines: one PNG + timing JSON per camera preset.
 
 .DESCRIPTION
-    Runs Sandbox.exe and Editor.exe once per preset from content/perf/capture_cameras.json with
+    Runs Sandbox.exe and SandboxEditor.exe once per preset from content/perf/capture_cameras.json with
     -capture-frame, collects the output into docs/perf/baselines/<date>-<sha>-fxc-<config>/ and
     writes summary.md. PIX captures and the GBV list are manual (docs/perf/README.md).
 
@@ -48,7 +48,7 @@ if (-not $OutDir) {
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
 
-$exeFor = @{ sandbox = "Sandbox.exe"; editor = "Editor.exe" }
+$exeFor = @{ sandbox = "Sandbox.exe"; editor = "SandboxEditor.exe" }
 $sceneFor = @{ sandbox = $SandboxScene; editor = $EditorScene }
 $rows = New-Object System.Collections.Generic.List[object]
 $failed = 0

@@ -16,7 +16,7 @@ This engine is still in progress. This README covers only what is in the tree to
 | `DarkEngine` | static lib | Umbrella: `AI`, `Animation`, `Audio`, `Character`, `Debug`, `Input`, `Media`, `Particles`, `Physics`, `Play`, `Save`, `Scene`, `Sky`, `Sprite`, `Terrain`, `Water`, the content database (`ContentDb/*.cpp`), plus `Application` / `Window` / `MemoryTracker` and `Ui/MainMenu`. PUBLIC-links every layer; PRIVATE-links Box3D |
 | `Sandbox` | exe | 3D sample game (ImGui Dev Tools) |
 | `Sandbox2D` | exe | Side-scrolling 2D sample (Box2D) |
-| `Editor` | exe | ImGui editor (Win32 + DX12) with Play-in-editor |
+| `SandboxEditor` | exe | ImGui editor (Win32 + DX12) with Play-in-editor |
 | `VisualDebugger` | exe | Connects to a running host over TCP for performance and debug data |
 | `UnitTests` | exe | GoogleTest suite (built when `DE_BUILD_TESTS` is on) |
 
@@ -195,7 +195,7 @@ Build everything (Debug):
 cmake --build build --config Debug
 ```
 
-Executables land in `build/bin/<Config>/`. On each build, `content/` is copied next to `Sandbox.exe`, `Sandbox2D.exe`, `Editor.exe`, and `UnitTests.exe`. `WinPixEventRuntime.dll` is copied next to every executable when GPU markers are on. Every executable also gets the Agility runtime in `D3D12/` (`D3D12Core.dll`, plus `d3d12SDKLayers.dll` in Debug). Exes that compile shaders at runtime get `dxc/` (`dxcompiler.dll`, `dxil.dll`); game exes get the baked shaders in `shaders/`. The per-exe setup is `de_host_exe` in `cmake/HostExe.cmake`.
+Executables land in `build/bin/<Config>/`. On each build, `content/` is copied next to `Sandbox.exe`, `Sandbox2D.exe`, `SandboxEditor.exe`, and `UnitTests.exe`. `WinPixEventRuntime.dll` is copied next to every executable when GPU markers are on. Every executable also gets the Agility runtime in `D3D12/` (`D3D12Core.dll`, plus `d3d12SDKLayers.dll` in Debug). Exes that compile shaders at runtime get `dxc/` (`dxcompiler.dll`, `dxil.dll`); game exes get the baked shaders in `shaders/`. The per-exe setup is `de_host_exe` in `cmake/HostExe.cmake`.
 
 ### CMake options
 
@@ -234,7 +234,7 @@ Some art folders are gitignored (for example `content/models/BirchTree`, `Nature
 build\bin\Debug\Sandbox.exe
 build\bin\Debug\Sandbox.exe -scene:stealth_test.json
 build\bin\Debug\Sandbox2D.exe
-build\bin\Debug\Editor.exe
+build\bin\Debug\SandboxEditor.exe
 build\bin\Debug\VisualDebugger.exe -join 127.0.0.1
 ```
 

@@ -21,7 +21,7 @@ A baseline is valid only if its JSON says `"baselineValid": true`: the shot was 
 
 ## Command line
 
-Both `Sandbox.exe` and `Editor.exe` accept these. Parsing lives in the engine (`Core/FrameCapture`, `parseAppCommandLine`).
+Both `Sandbox.exe` and `SandboxEditor.exe` accept these. Parsing lives in the engine (`Core/FrameCapture`, `parseAppCommandLine`).
 
 | Argument | Meaning |
 |----------|---------|

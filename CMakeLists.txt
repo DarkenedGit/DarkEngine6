@@ -374,29 +374,29 @@ target_link_libraries(DarkEditor PUBLIC DarkEditorCore imgui_editor)
 target_link_libraries(DarkEditor PRIVATE comdlg32)
 set_target_properties(DarkEditor PROPERTIES FOLDER "Engine")
 
-# --- Editor executable -------------------------------------------------------------
-add_executable(Editor WIN32 ${DE_EDITOR_SOURCES})
+# --- SandboxEditor executable ------------------------------------------------------
+add_executable(SandboxEditor WIN32 ${DE_EDITOR_SOURCES})
 
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_EDITOR_SOURCES})
 
-target_link_libraries(Editor PRIVATE DarkEditor DarkEngine SandboxGame imgui_editor RmlUi::Core RmlUi::Debugger comdlg32)
+target_link_libraries(SandboxEditor PRIVATE DarkEditor DarkEngine SandboxGame imgui_editor RmlUi::Core RmlUi::Debugger comdlg32)
 
-target_include_directories(Editor PRIVATE
+target_include_directories(SandboxEditor PRIVATE
     "${CMAKE_SOURCE_DIR}/third_party"
     ${imgui_SOURCE_DIR}
     ${imgui_SOURCE_DIR}/backends
 )
 
 if (COMMAND de_set_compiler_options)
-    de_set_compiler_options(Editor)
+    de_set_compiler_options(SandboxEditor)
 endif()
 
-set_target_properties(Editor PROPERTIES
+set_target_properties(SandboxEditor PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 
-de_copy_content(Editor)
-de_host_exe(Editor SHADERS RUNTIME)
+de_copy_content(SandboxEditor)
+de_host_exe(SandboxEditor SHADERS RUNTIME)
 
 # --- Sandbox2DEditor executable ----------------------------------------------------
 de_glob_folder(DE_SANDBOX2DEDITOR_SOURCES Sandbox2DEditor)

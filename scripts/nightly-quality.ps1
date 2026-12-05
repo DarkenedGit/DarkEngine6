@@ -7,7 +7,7 @@
   Hard failures (exit 1):
     exception keywords in engine / Sandbox / Editor sources
     a new include-layering violation (scripts/layering/layering-baseline.txt)
-    Debug build of UnitTests, Sandbox, Sandbox2D, Editor, VisualDebugger
+    Debug build of UnitTests, Sandbox, Sandbox2D, SandboxEditor, VisualDebugger
     UnitTests.exe
     a clang-tidy or analyzer finding that is not in a gated baseline
 
@@ -60,7 +60,7 @@ param(
     # Forwarded to clang-tidy. Refused together with -UpdateBaseline, which replaces a whole baseline.
     [string[]]$Path = @(),
 
-    [string[]]$Targets = @("UnitTests", "Sandbox", "Sandbox2D", "Editor", "VisualDebugger"),
+    [string[]]$Targets = @("UnitTests", "Sandbox", "Sandbox2D", "SandboxEditor", "VisualDebugger"),
     [string]$Config = "Debug",
     [string]$BuildDir = "build",
     [string]$CompileDbDir = "build-sourcetrail",
