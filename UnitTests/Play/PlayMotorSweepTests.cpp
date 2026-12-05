@@ -57,5 +57,38 @@ TEST(PlayMotorSweep, CeilingStopsRise)
     // Contact when the center is 3 - 0.45 = 2.55: 1.55 m up of a 3 m rise.
     EXPECT_NEAR(ceilingFraction(ball, 3.0f, slab), 1.55f / 3.0f, 1.0e-3f);
     EXPECT_FLOAT_EQ(ceilingFraction(ball, 1.0f, slab), 1.0f);
-    EXPECT_FLOAT_EQ(ceilingFraction(Sphere3f(Vector3f(0.0f, 3.2f, 0.0f), 0.45f), 1.0f, slab), 1.0f); // already inside
+    // Already touching or embedded in the slab: cancel the rise instead of passing through.
+    EXPECT_FLOAT_EQ(ceilingFraction(Sphere3f(Vector3f(0.0f, 2.55f, 0.0f), 0.45f), 1.0f, slab), 0.0f);
+    EXPECT_FLOAT_EQ(ceilingFraction(Sphere3f(Vector3f(0.0f, 3.2f, 0.0f), 0.45f), 1.0f, slab), 0.0f);
+}
+
+TEST(PlayMotorSweep, CeilingStopsRiseIntoSphere)
+{
+    const Sphere3f solid(Vector3f(0.0f, 4.0f, 0.0f), 1.0f);
+    const Sphere3f ball(Vector3f(0.0f, 1.0f, 0.0f), 0.45f);
+    // Contact when the centers are 1.45 m apart: 1.55 m up of a 3 m rise.
+    EXPECT_NEAR(ceilingFraction(ball, 3.0f, solid), 1.55f / 3.0f, 1.0e-3f);
+    EXPECT_FLOAT_EQ(ceilingFraction(Sphere3f(Vector3f(0.0f, 2.55f, 0.0f), 0.45f), 1.0f, solid), 0.0f);
+}
+
+TEST(PlayMotorSweep, StandingOnLargeSphereIsNotPushed)
+{
+    // R = 2, planted on the upper hemisphere at horizontal 1.4 m (normal ~44 deg off vertical).
+    const Sphere3f solid(Vector3f(0.0f, 0.0f, 0.0f), 2.0f);
+    const Sphere3f ball(Vector3f(1.4f, 1.52f, 0.0f), 0.45f);
+    EXPECT_TRUE(depenetrateBallFromSphere(ball, solid).MagnitudeSqrd() < 1.0e-8f);
+    // Under the same sphere: also no sideways shove.
+    const Sphere3f under(Vector3f(1.4f, -1.52f, 0.0f), 0.45f);
+    EXPECT_TRUE(depenetrateBallFromSphere(under, solid).MagnitudeSqrd() < 1.0e-8f);
+}
+
+TEST(PlayMotorSweep, FrameBudgetCapsStackedPushes)
+{
+    float remaining = kMaxDepenetrationMetres;
+    const Vector3f first = takeDepenetration(Vector3f(0.4f, 0.0f, 0.0f), remaining);
+    EXPECT_NEAR(first.x, 0.4f, 1.0e-5f);
+    const Vector3f second = takeDepenetration(Vector3f(0.4f, 0.0f, 0.0f), remaining);
+    EXPECT_NEAR(second.x, 0.1f, 1.0e-5f);
+    EXPECT_NEAR(remaining, 0.0f, 1.0e-6f);
+    EXPECT_TRUE(takeDepenetration(Vector3f(1.0f, 0.0f, 0.0f), remaining).MagnitudeSqrd() < 1.0e-8f);
 }

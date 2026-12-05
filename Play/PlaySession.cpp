@@ -1016,24 +1016,26 @@ namespace Dark
             return pb && pb->valid && pb->mode != PhysicsBodyMode::Static && m_host.physics->bodyValid(pb->body);
         };
         const bool airborne = motor && (motor->state() == PlayerMoveState::Jumping || motor->state() == PlayerMoveState::Falling);
-        if (motor && !motorOut.climbed && !motorOut.splashed && motor->state() != PlayerMoveState::Hang && motor->state() != PlayerMoveState::WallRun)
+        if (motor && !motorOut.climbed && motor->state() != PlayerMoveState::Hang && motor->state() != PlayerMoveState::WallRun &&
+            motor->state() != PlayerMoveState::Swimming)
         {
             // A spawn, hit slide, snap or teleport can leave the body inside a solid, and the sweep ignores
             // solids it already overlaps. Push it out sideways first, a capped step per frame.
             Math::Sphere3f ball{ Math::Vector3f(xf->position.x, xf->position.y + motor->crouchOffset(), xf->position.z), kPlayBodyRadius };
-            for (int i = 0; i < m_host.cubeCount; ++i)
+            float          budget = kMaxDepenetrationMetres;
+            for (int i = 0; i < m_host.cubeCount && budget > 0.0f; ++i)
             {
                 if (m_host.cubeEntities && i < m_host.cubeEntityCount && liveDynamic(m_host.cubeEntities[i]))
                     continue;
-                const Math::Vector3f push = depenetrateBallFromBox(ball, m_host.cubes[i]);
+                const Math::Vector3f push = takeDepenetration(depenetrateBallFromBox(ball, m_host.cubes[i]), budget);
                 xf->position += push;
                 ball.Center += push;
             }
-            for (int i = 0; i < m_host.sphereCount; ++i)
+            for (int i = 0; i < m_host.sphereCount && budget > 0.0f; ++i)
             {
                 if (m_host.sphereEntities && i < m_host.sphereEntityCount && liveDynamic(m_host.sphereEntities[i]))
                     continue;
-                const Math::Vector3f push = depenetrateBallFromSphere(ball, m_host.spheres[i]);
+                const Math::Vector3f push = takeDepenetration(depenetrateBallFromSphere(ball, m_host.spheres[i]), budget);
                 xf->position += push;
                 ball.Center += push;
             }
@@ -1050,6 +1052,12 @@ namespace Dark
                 if (m_host.cubeEntities && i < m_host.cubeEntityCount && liveDynamic(m_host.cubeEntities[i]))
                     continue;
                 t = Math::Min(t, ceilingFraction(ball, rise, m_host.cubes[i]));
+            }
+            for (int i = 0; i < m_host.sphereCount; ++i)
+            {
+                if (m_host.sphereEntities && i < m_host.sphereEntityCount && liveDynamic(m_host.sphereEntities[i]))
+                    continue;
+                t = Math::Min(t, ceilingFraction(ball, rise, m_host.spheres[i]));
             }
             if (m_host.physics)
             {
