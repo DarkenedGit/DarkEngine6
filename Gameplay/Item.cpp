@@ -99,15 +99,22 @@ namespace Dark
         constexpr int      kMaxItemStack      = 9999;
         constexpr float    kMaxItemStat       = 1.0e6f;
 
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
+
         bool loadItemsFile(const std::filesystem::path& path)
         {
             std::string text;
             const TextFileStatus status = readTextFileCapped(path, kMaxItemsJsonBytes, text);
             if (status == TextFileStatus::TooLarge)
-                DE_LOG_WARN(LogCategory::Core, "Items: '{}' is over {} bytes", path.string(), kMaxItemsJsonBytes);
+                DE_LOG_WARN(LogCategory::Core, "Items: '{}' is over {} bytes", pathUtf8(path), kMaxItemsJsonBytes);
             if (status != TextFileStatus::Ok)
                 return false;
-            return loadItemCatalogJson(text, path.string());
+            return loadItemCatalogJson(text, pathUtf8(path));
         }
 
         // Reads key when it is a finite number in [0, kMaxItemStat]; otherwise out stays 0.
@@ -198,7 +205,7 @@ namespace Dark
             {
                 if (ec || !entry.is_regular_file())
                     continue;
-                if (!entry.path().filename().string().ends_with(".items.json"))
+                if (!pathUtf8(entry.path().filename()).ends_with(".items.json"))
                     continue;
                 if (loadItemsFile(entry.path()))
                     ++files;
@@ -214,6 +221,31 @@ namespace Dark
             reportCatalogIssue("Items", "no *.items.json found; every item lookup will miss");
     }
 
+    bool parseStartingLoadoutJson(std::string_view text, std::string_view where, std::vector<LoadoutGrant>& out)
+    {
+        out.clear();
+        const json root = json::parse(text.begin(), text.end(), nullptr, false);
+        if (root.is_discarded() || !root.is_object() || !root.contains("items") || !root["items"].is_array())
+            return false;
+        const std::string whereText(where);
+        for (const json& item : root["items"])
+        {
+            if (!item.is_object() || !item.contains("id") || !item["id"].is_string())
+                continue;
+            LoadoutGrant grant;
+            grant.id = item["id"].get<std::string>();
+            if (grant.id.empty())
+                continue;
+            if (!jsonIntOr(item, "count", grant.count, 1, whereText.c_str()) || grant.count < 1 || grant.count > kMaxItemStack)
+            {
+                DE_LOG_WARN(LogCategory::Core, "Items: '{}' loadout count for '{}' is not an integer in [1, {}]; granting 1", whereText, grant.id, kMaxItemStack);
+                grant.count = 1;
+            }
+            out.push_back(std::move(grant));
+        }
+        return !out.empty();
+    }
+
     bool loadStartingLoadout(std::vector<LoadoutGrant>& out)
     {
         out.clear();
@@ -223,24 +255,10 @@ namespace Dark
         std::string text;
         if (readTextFileCapped(path, kMaxItemsJsonBytes, text) != TextFileStatus::Ok)
         {
-            DE_LOG_WARN(LogCategory::Core, "Items: '{}' is missing, unreadable or over {} bytes", path.string(), kMaxItemsJsonBytes);
+            DE_LOG_WARN(LogCategory::Core, "Items: '{}' is missing, unreadable or over {} bytes", pathUtf8(path), kMaxItemsJsonBytes);
             return false;
         }
-        const json root = json::parse(text, nullptr, false);
-        if (root.is_discarded() || !root.is_object() || !root.contains("items") || !root["items"].is_array())
-            return false;
-        for (const json& item : root["items"])
-        {
-            if (!item.is_object() || !item.contains("id") || !item["id"].is_string())
-                continue;
-            LoadoutGrant grant;
-            grant.id = item["id"].get<std::string>();
-            if (!jsonIntOr(item, "count", grant.count, 1, path.string().c_str()))
-                continue;
-            if (!grant.id.empty() && grant.count > 0 && grant.count <= kMaxItemStack)
-                out.push_back(std::move(grant));
-        }
-        return !out.empty();
+        return parseStartingLoadoutJson(text, pathUtf8(path), out);
     }
 
     const ItemDef* tryFindItemDef(std::string_view id)

@@ -50,3 +50,26 @@ TEST(StatusCatalogJson, OutOfRangeFieldsKeepCompiledValues)
     EXPECT_FALSE(Combat::overlayStatusCatalogJson("not json"));
     Combat::reloadStatusCatalog();
 }
+
+TEST(StartingLoadoutJson, BadCountGrantsOneInsteadOfDroppingTheItem)
+{
+    std::vector<LoadoutGrant> grants;
+    ASSERT_TRUE(parseStartingLoadoutJson(R"({"items":[
+        {"id":"sword"},
+        {"id":"medkit","count":10000},
+        {"id":"chest","count":"many"},
+        {"id":"research","count":0},
+        {"id":"boots","count":3},
+        {"id":""}
+    ]})", "test", grants));
+    ASSERT_EQ(grants.size(), 5u);
+    EXPECT_EQ(grants[0].count, 1);
+    EXPECT_EQ(grants[1].id, "medkit");
+    EXPECT_EQ(grants[1].count, 1);
+    EXPECT_EQ(grants[2].id, "chest");
+    EXPECT_EQ(grants[2].count, 1);
+    EXPECT_EQ(grants[3].count, 1);
+    EXPECT_EQ(grants[4].count, 3);
+    EXPECT_FALSE(parseStartingLoadoutJson("not json", "test", grants));
+    EXPECT_TRUE(grants.empty());
+}
