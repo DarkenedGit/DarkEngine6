@@ -9,6 +9,8 @@ Editor/Hsm*,EC,Leaf HSM chart and panel. Calls engine hunter and player graph bu
 Editor/Dialogue*,EC,Leaf dialogue chart and panel.
 Editor/AnimEditorPanel*,EC,Leaf animation panel including the inl.
 Editor/ParticleEditorPanel*,EC,Leaf particle panel.
+EditorCore/*,EC,No-ImGui editor core library.
+EditorUi/*,EA,ImGui panel library. May include imgui later. This cpp does not.
 Editor/*,EA,EditorApp member translation units and main. Stay in Editor until a later split.
 Ui/*,E,ImGui and RmlUi host helpers shared by the host exes. Not compiled into an editor core library.
 Game/*,CR,Crisper echo camouflage and vision modes including CamouflageCopyRect.

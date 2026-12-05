@@ -189,6 +189,8 @@ list(APPEND DE_GAMEPLAY_SOURCES ${DE_GAME_SHADER_SOURCES})
 de_glob_folder(DE_SANDBOX_SOURCES Sandbox)
 de_glob_folder(DE_SANDBOX2D_SOURCES Sandbox2D)
 de_glob_folder(DE_EDITOR_SOURCES Editor)
+de_glob_folder(DE_EDITORCORE_SOURCES EditorCore)
+de_glob_folder(DE_EDITORUI_SOURCES EditorUi)
 de_glob_folder(DE_UI_SOURCES Ui)
 de_glob_folder(DE_VISUALDEBUGGER_SOURCES VisualDebugger)
 
@@ -223,6 +225,8 @@ de_mark_ide_only(
     ${DE_SANDBOX_SOURCES}
     ${DE_SANDBOX2D_SOURCES}
     ${DE_EDITOR_SOURCES}
+    ${DE_EDITORCORE_SOURCES}
+    ${DE_EDITORUI_SOURCES}
     ${DE_VISUALDEBUGGER_SOURCES}
 )
 
@@ -260,6 +264,10 @@ include(cmake/HostExe.cmake)
 #   Audio/Particles. Those .cpp stay in DarkEngine — unresolved symbols in
 #   DarkAssets / DarkGameplay resolve at final link. Game/* (the game's render code)
 #   calls DarkRender the same way.
+#
+#   DarkEditorCore links DarkFoundation only and must not see imgui.
+#   DarkEditor links DarkEditorCore and imgui_editor. Only editor exes
+#   link DarkEditor. UnitTests does not link DarkEditor.
 
 add_library(DarkFoundation STATIC ${DE_FOUNDATION_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_FOUNDATION_SOURCES})
@@ -366,3 +374,9 @@ target_link_libraries(DarkEngine
 # Box3D is added in the root CMakeLists after this file. Root appends
 # target_link_libraries(DarkEngine PRIVATE box3d::box3d).
 set_target_properties(DarkEngine PROPERTIES FOLDER "Engine")
+
+add_library(DarkEditorCore STATIC ${DE_EDITORCORE_SOURCES})
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_EDITORCORE_SOURCES})
+de_engine_target_common(DarkEditorCore)
+target_link_libraries(DarkEditorCore PRIVATE DarkFoundation)
+set_target_properties(DarkEditorCore PROPERTIES FOLDER "Engine")

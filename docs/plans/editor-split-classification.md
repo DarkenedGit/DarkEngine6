@@ -87,6 +87,8 @@ ImGui outside `Editor/`, `Ui/`, `Sandbox/`, and `VisualDebugger/` is still only 
 | `Editor/ParticleEditorPanel*` | EC | `ParticleEditorPanel.cpp`, `ParticleEditorPanel.h` |
 | `Editor/*` | EA | `EditorApp.cpp`, `EditorApp.h`, `EditorAppInit.cpp`, `EditorAssetBrowser.cpp`, `EditorInternals.cpp`, `EditorInternals.h`, `EditorModel.cpp`, `EditorNet.cpp`, `EditorObject.h`, `EditorPhysics.cpp`, `EditorPlay.cpp`, `EditorRender.cpp`, `EditorRender3D.cpp`, `EditorSave.cpp`, `EditorScene.cpp`, `EditorSceneFile.cpp`, `EditorSpawn.cpp`, `EditorTerrain.cpp`, `EditorTrails.cpp`, `EditorUi.cpp`, `main.cpp` |
 
+`EditorCore/*` is **EC** (no ImGui). `EditorUi/*` is **EA** (ImGui panels; this cpp does not include imgui).
+
 ## Ui/
 
 | Pattern | Tag | Files |
