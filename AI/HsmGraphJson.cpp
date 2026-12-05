@@ -1,9 +1,9 @@
 #include "AI/HsmGraphJson.h"
+#include "Core/AtomicFile.h"
 #include "Core/Log.h"
 
 #include "third_party/nlohmann/json.hpp"
 
-#include <fstream>
 
 namespace Dark
 {
@@ -310,7 +310,8 @@ namespace Dark
             root["transitions"] = std::move(transitions);
         }
 
-        outText = root.dump(2);
+        // Names come from user content; invalid UTF-8 is replaced rather than aborting the dump.
+        outText = root.dump(2, ' ', false, ojson::error_handler_t::replace);
         outText += '\n';
         return true;
     }
@@ -320,16 +321,10 @@ namespace Dark
         std::string text;
         if (!writeHsmGraphJson(def, text))
             return false;
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        if (!out)
+        std::string err;
+        if (writeFileAtomic(path, text, &err) != AtomicWriteResult::Ok)
         {
-            DE_LOG_ERROR(LogCategory::AI, "HsmGraph: cannot write '{}'", path.string());
-            return false;
-        }
-        out << text;
-        if (!out)
-        {
-            DE_LOG_ERROR(LogCategory::AI, "HsmGraph: write failed '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::AI, "HsmGraph: cannot write '{}': {}", path.string(), err);
             return false;
         }
         DE_LOG_INFO(LogCategory::AI, "HsmGraph: saved '{}'", path.string());
