@@ -687,10 +687,23 @@ void EditorApp::handleEditorCommands(float dt)
         {
             if (!typing && (input().keyDown(Key::LeftControl) || input().keyDown(Key::RightControl)))
             {
-                if (input().keyPressed(Key::Z))
-                    m_undo.undo();
-                if (input().keyPressed(Key::Y))
-                    m_undo.redo();
+                auto syncMoved = [&](EditorCommand* command) {
+                    if (!command)
+                        return;
+                    const Entity entity = command->entity();
+                    if (!entity.valid() || !world().alive(entity))
+                        return;
+                    syncGlowPairPosition(world(), entity);
+                    const TransformComponent* xf = world().get<TransformComponent>(entity);
+                    if (!xf)
+                        return;
+                    if (ParticleEmitterComponent* pe = world().get<ParticleEmitterComponent>(entity); pe && pe->runtime)
+                        pe->runtime->setTransform(xf->position, xf->rotation);
+                };
+                if (input().keyPressed(Key::Z) && m_undo.undo())
+                    syncMoved(m_undo.redoTop());
+                if (input().keyPressed(Key::Y) && m_undo.redo())
+                    syncMoved(m_undo.undoTop());
             }
             if (!typing && !netClientLocked())
             {

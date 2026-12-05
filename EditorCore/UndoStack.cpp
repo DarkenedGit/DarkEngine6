@@ -60,9 +60,40 @@ namespace Dark
         m_redo.clear();
     }
 
+    void UndoStack::dropDead()
+    {
+        auto eraseDead = [](std::vector<std::unique_ptr<EditorCommand>>& commands) {
+            std::vector<std::unique_ptr<EditorCommand>> kept;
+            kept.reserve(commands.size());
+            for (std::unique_ptr<EditorCommand>& command : commands)
+            {
+                if (command && command->dead())
+                    continue;
+                kept.push_back(std::move(command));
+            }
+            commands.swap(kept);
+        };
+        eraseDead(m_undo);
+        eraseDead(m_redo);
+    }
+
     int UndoStack::depth() const
     {
         return static_cast<int>(m_undo.size());
+    }
+
+    EditorCommand* UndoStack::undoTop() const
+    {
+        if (m_undo.empty())
+            return nullptr;
+        return m_undo.back().get();
+    }
+
+    EditorCommand* UndoStack::redoTop() const
+    {
+        if (m_redo.empty())
+            return nullptr;
+        return m_redo.back().get();
     }
 
 } // namespace Dark

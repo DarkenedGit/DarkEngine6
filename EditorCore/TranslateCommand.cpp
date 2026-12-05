@@ -37,4 +37,14 @@ namespace Dark
         return write(m_after);
     }
 
+    Entity TranslateCommand::entity() const
+    {
+        return m_entity;
+    }
+
+    bool TranslateCommand::dead() const
+    {
+        return m_world == nullptr || !m_world->alive(m_entity);
+    }
+
 } // namespace Dark

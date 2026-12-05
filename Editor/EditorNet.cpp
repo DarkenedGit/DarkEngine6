@@ -113,6 +113,7 @@ void EditorApp::discardLocalSceneForJoin()
     m_gizmoDragAxis    = TranslateGizmoAxis::None;
     m_gizmoHover       = TranslateGizmoAxis::None;
     m_gizmoHoverEntity = {};
+    m_undo.dropDead();
 }
 
 void EditorApp::joinNetworkSession()

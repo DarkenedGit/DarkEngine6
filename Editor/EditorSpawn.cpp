@@ -766,6 +766,7 @@ void EditorApp::deleteSelected()
     m_gizmoDragAxis    = TranslateGizmoAxis::None;
     m_gizmoHover       = TranslateGizmoAxis::None;
     m_gizmoHoverEntity = {};
+    m_undo.dropDead();
     DE_LOG_INFO("Editor: deleted ({} remaining)", editorObjectCount());
 }
 

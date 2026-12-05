@@ -45,3 +45,16 @@ TEST(TranslateCommand, DeadEntityReturnsFalse)
     EXPECT_FALSE(command.redo());
     EXPECT_FALSE(world.alive(entity));
 }
+
+TEST(TranslateCommand, MissingTransformReturnsFalse)
+{
+    World world;
+    const Entity entity = world.createEntity();
+    TranslateCommand command(world, entity, Vector3f(1.0f, 2.0f, 3.0f), Vector3f(4.0f, 5.0f, 6.0f));
+
+    EXPECT_TRUE(world.alive(entity));
+    EXPECT_EQ(world.get<TransformComponent>(entity), nullptr);
+    EXPECT_FALSE(command.undo());
+    EXPECT_FALSE(command.redo());
+    EXPECT_FALSE(command.dead());
+}

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ECS/Entity.h"
+
 #include <memory>
 #include <vector>
 
@@ -12,6 +14,8 @@ namespace Dark
         virtual ~EditorCommand() = default;
         virtual bool undo()      = 0;
         virtual bool redo()      = 0;
+        virtual Entity entity() const { return {}; }
+        virtual bool dead() const { return false; }
     };
 
     class UndoStack
@@ -21,7 +25,11 @@ namespace Dark
         bool undo();
         bool redo();
         void clear();
+        void dropDead();
         int  depth() const;
+
+        EditorCommand* undoTop() const;
+        EditorCommand* redoTop() const;
 
     private:
         std::vector<std::unique_ptr<EditorCommand>> m_undo;
