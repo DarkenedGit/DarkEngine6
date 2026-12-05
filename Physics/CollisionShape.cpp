@@ -1,4 +1,5 @@
 #include "Physics/CollisionShape.h"
+#include "Math/Quaternion.h"
 
 namespace Dark::Physics
 {
@@ -37,12 +38,19 @@ namespace Dark::Physics
             includeSphere(part.localPos, part.radius);
             break;
         case CollisionGeom::Box:
-            includePoint(part.localPos - part.halfExtents);
-            includePoint(part.localPos + part.halfExtents);
+        {
+            const Math::Vector3f h = part.halfExtents;
+            const Math::Vector3f corners[8] = {
+                { -h.x, -h.y, -h.z }, { h.x, -h.y, -h.z }, { -h.x,  h.y, -h.z }, { h.x,  h.y, -h.z },
+                { -h.x, -h.y,  h.z }, { h.x, -h.y,  h.z }, { -h.x,  h.y,  h.z }, { h.x,  h.y,  h.z },
+            };
+            for (const Math::Vector3f& c : corners)
+                includePoint(part.localPos + part.localRot.Rotate(c));
             break;
+        }
         case CollisionGeom::Capsule:
-            includeSphere(part.localPos + part.capsuleA, part.radius);
-            includeSphere(part.localPos + part.capsuleB, part.radius);
+            includeSphere(part.localPos + part.localRot.Rotate(part.capsuleA), part.radius);
+            includeSphere(part.localPos + part.localRot.Rotate(part.capsuleB), part.radius);
             break;
         case CollisionGeom::Hull:
             for (const Math::Vector3f& p : part.hullPoints)

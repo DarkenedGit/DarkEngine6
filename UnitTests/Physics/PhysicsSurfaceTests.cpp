@@ -1,9 +1,11 @@
 #include <gtest/gtest.h>
 
+#include "Physics/PhysicsComponent.h"
 #include "Physics/PhysicsSurface.h"
 
 using namespace Dark::Math;
 using namespace Dark::Physics;
+using Dark::PhysicsComponent;
 
 namespace
 {
@@ -157,4 +159,36 @@ TEST(PhysicsSurface, LoadFromContent)
     const PhysicsSurface* water = cat.find("water");
     ASSERT_NE(water, nullptr);
     EXPECT_TRUE(water->sensor);
+}
+
+TEST(PhysicsSurface, ApplyCatalogMaterialUsesCatalogUnlessBodyOverrides)
+{
+    PhysicsSurfaceCatalog catalog;
+    ASSERT_TRUE(catalog.parse(kCatalogJson));
+    const uint32_t metal = catalog.idOf("metal");
+    ASSERT_NE(metal, 0u);
+
+    float density     = PhysicsComponent::kDefaultDensity;
+    float friction    = PhysicsComponent::kDefaultFriction;
+    float restitution = PhysicsComponent::kDefaultRestitution;
+    PhysicsSurfaceCatalog::applyCatalogMaterial(&catalog, metal, density, friction, restitution);
+    EXPECT_NEAR(density, 3.0f, 1.0e-5f);
+    EXPECT_NEAR(friction, 0.4f, 1.0e-5f);
+    EXPECT_NEAR(restitution, 0.2f, 1.0e-5f);
+
+    // Body values that differ from the component defaults win.
+    density     = 0.5f;
+    friction    = 0.1f;
+    restitution = 0.9f;
+    PhysicsSurfaceCatalog::applyCatalogMaterial(&catalog, metal, density, friction, restitution);
+    EXPECT_NEAR(density, 0.5f, 1.0e-5f);
+    EXPECT_NEAR(friction, 0.1f, 1.0e-5f);
+    EXPECT_NEAR(restitution, 0.9f, 1.0e-5f);
+
+    // Unknown or null surface leaves the body values alone.
+    density = PhysicsComponent::kDefaultDensity;
+    PhysicsSurfaceCatalog::applyCatalogMaterial(&catalog, 0, density, friction, restitution);
+    EXPECT_NEAR(density, PhysicsComponent::kDefaultDensity, 1.0e-5f);
+    PhysicsSurfaceCatalog::applyCatalogMaterial(nullptr, metal, density, friction, restitution);
+    EXPECT_NEAR(density, PhysicsComponent::kDefaultDensity, 1.0e-5f);
 }

@@ -439,18 +439,36 @@ namespace Dark::Physics
             CollisionPart part;
             part.geom   = CollisionGeom::Capsule;
             part.radius = kPawnCapsuleRadius;
-            float height = kPawnDefaultHeight;
+            // The solid covers [y0, y1]. Endpoints sit a radius in from each end so the capsule
+            // no longer hangs 0.45 m below the origin when the model stands on y = 0.
+            float y0 = 0.0f;
+            float y1 = kPawnDefaultHeight;
+            float cx = 0.0f;
+            float cz = 0.0f;
             if (desc.bounds.IsValid())
             {
-                const float hy = desc.bounds.Size().y;
-                if (hy > 2.0f * kPawnCapsuleRadius)
-                    height = hy;
+                y0 = desc.bounds.Min.y;
+                y1 = desc.bounds.Max.y;
+                cx = desc.bounds.Center().x;
+                cz = desc.bounds.Center().z;
+                if (y1 < y0)
+                {
+                    const float t = y0;
+                    y0 = y1;
+                    y1 = t;
+                }
             }
-            float segment = height - 2.0f * kPawnCapsuleRadius;
-            if (segment < 0.0f)
-                segment = 0.0f;
-            part.capsuleA = Math::Vector3f(0.0f, 0.0f, 0.0f);
-            part.capsuleB = Math::Vector3f(0.0f, segment, 0.0f);
+            float a = y0 + kPawnCapsuleRadius;
+            float b = y1 - kPawnCapsuleRadius;
+            if (b < a)
+            {
+                const float mid = 0.5f * (y0 + y1);
+                a = mid;
+                b = mid;
+            }
+            part.localPos = Math::Vector3f(cx, 0.0f, cz);
+            part.capsuleA = Math::Vector3f(0.0f, a, 0.0f);
+            part.capsuleB = Math::Vector3f(0.0f, b, 0.0f);
             applySurfaceSensorCategory(part, desc, desc.surfaceName, desc.sensor, static_cast<uint64_t>(PhysicsLayer::Player));
             out.addPart(std::move(part));
             return true;

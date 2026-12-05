@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Physics/PhysicsIds.h"
+#include "Physics/PhysicsSurface.h"
 #include "Physics/PhysicsBodyComponent.h"
 #include "Physics/PhysicsDebugDraw.h"
 #include "Assets/MeshData.h"
@@ -190,6 +191,11 @@ namespace Dark::Physics
         void pushPoses(World& world, bool includeDynamic, Entity skip = {}, float frameDt = 0.0f);
         void writeDynamicPoses(World& world) const;
 
+        // Used by createBody to apply catalog friction, restitution and density. A null
+        // argument reverts to the catalog loaded in create() from content.
+        void setSurfaceCatalog(const PhysicsSurfaceCatalog* catalog);
+        const PhysicsSurfaceCatalog* surfaceCatalog() const;
+
         Math::Vector3f gravity() const;
 
         bool debugOverlay() const { return m_desc.debugDraw; }
@@ -218,6 +224,8 @@ namespace Dark::Physics
         PhysicsWorldId   m_id      = kNullPhysicsWorld;
         PhysicsWorldDesc m_desc{};
         float            m_accum = 0.0f;
+        const PhysicsSurfaceCatalog* m_surfaces = nullptr; // null: use m_ownedSurfaces
+        PhysicsSurfaceCatalog        m_ownedSurfaces;
         std::vector<BoundBody> m_bound;
         std::vector<HeightFieldSlot> m_heightFields;
     };

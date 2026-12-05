@@ -54,6 +54,12 @@ namespace Dark::Physics
         const PhysicsSurface& getDefault() const;
         const std::vector<PhysicsSurface>& surfaces() const { return m_surfaces; }
 
+        // When surfaceId is in the catalog, its density/friction/restitution become the base
+        // values. A body value overrides a catalog value when it differs from PhysicsComponent's
+        // defaults. No surface, or an unknown id, leaves the body values unchanged.
+        static void applyCatalogMaterial(const PhysicsSurfaceCatalog* catalog, uint32_t surfaceId,
+                                         float& density, float& friction, float& restitution);
+
     private:
         std::vector<PhysicsSurface> m_surfaces;
     };

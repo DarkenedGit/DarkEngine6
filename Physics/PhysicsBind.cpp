@@ -53,11 +53,16 @@ namespace Dark::Physics
             case PhysicsShapeKind::Capsule:
             {
                 desc.kind = CollisionCookKind::Pawn;
-                const Math::Vector3f size = scaledBoundsSize(model, xf.scale);
-                Math::AABox3f        box  = Math::AABox3f::Empty();
-                box.ExpandToInclude(Math::Vector3f(0.0f, 0.0f, 0.0f));
-                box.ExpandToInclude(size);
-                desc.bounds = box;
+                if (model && model->bounds().IsValid())
+                {
+                    const Math::AABox3f& src = model->bounds();
+                    auto scaled = [&](const Math::Vector3f& p) {
+                        return Math::Vector3f(p.x * xf.scale.x, p.y * xf.scale.y, p.z * xf.scale.z);
+                    };
+                    desc.bounds = Math::AABox3f::Empty();
+                    desc.bounds.ExpandToInclude(scaled(src.Min));
+                    desc.bounds.ExpandToInclude(scaled(src.Max));
+                }
                 return cookCollisionShape(desc, out);
             }
             case PhysicsShapeKind::Model:
@@ -122,8 +127,11 @@ namespace Dark::Physics
         desc.angularDamping = settings->angularDamping;
         desc.gravityScale   = settings->gravityScale;
         desc.fixedRotation  = settings->fixedRotation;
-        if (surfaces && !settings->surface.empty())
-            desc.surfaceId = surfaces->idOf(settings->surface);
+        const PhysicsSurfaceCatalog* catalog = surfaces ? surfaces : phys.surfaceCatalog();
+        if (catalog && !settings->surface.empty())
+            desc.surfaceId = catalog->idOf(settings->surface);
+        if (surfaces)
+            phys.setSurfaceCatalog(surfaces);
 
         if (!phys.createBody(world, entity, desc))
             return false;
