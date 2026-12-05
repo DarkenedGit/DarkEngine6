@@ -49,7 +49,20 @@ namespace Dark
         return completed >= waitedValue && storedValue == waitedValue + 1;
     }
 
-    // WaitForSingleObjectEx is only a wake-up. Success requires completed >= wanted,
+    // A removed device completes every fence at UINT64_MAX. That is not a successful wait:
+    // a drain would look finished and shutdown would Release resources without a DRED dump.
+    // deviceRemoved is FAILED(GetDeviceRemovedReason()); a healthy or missing device is false.
+    inline bool fenceIndicatesDeviceRemoved(uint64_t completed, bool deviceRemoved = false)
+    {
+        return deviceRemoved || completed == UINT64_MAX;
+    }
+
+    inline bool fenceValueReached(uint64_t completed, uint64_t wanted)
+    {
+        return !fenceIndicatesDeviceRemoved(completed) && completed >= wanted;
+    }
+
+    // WaitForSingleObjectEx is only a wake-up. Success requires fenceValueReached,
     // including after WAIT_OBJECT_0 (the shared auto-reset event can fire for another fence).
     enum class FenceWaitStatus
     {
@@ -62,6 +75,8 @@ namespace Dark
     // wake: 0 = WAIT_OBJECT_0, 1 = WAIT_TIMEOUT, anything else is a wait failure.
     inline FenceWaitStatus fenceWaitStep(uint64_t completed, uint64_t wanted, unsigned wake, bool timeLeft)
     {
+        if (fenceIndicatesDeviceRemoved(completed))
+            return FenceWaitStatus::Failed;
         if (completed >= wanted)
             return FenceWaitStatus::Complete;
         if (wake == 0)
@@ -76,6 +91,14 @@ namespace Dark
     inline bool fenceEventMayArm(const void* armedFence, uint64_t armedValue, uint64_t armedCompleted)
     {
         return armedFence == nullptr || armedCompleted >= armedValue;
+    }
+
+    // DRED (auto-breadcrumbs + page faults) in every build. flag is DE_D3D12_DRED's first
+    // character (0 when unset): '0' turns it off, '1' forces it on even under PIX/Nsight,
+    // whose captures would otherwise record the breadcrumb writes.
+    inline bool dredWanted(wchar_t flag, bool toolAttached)
+    {
+        return flag == L'1' || (flag != L'0' && !toolAttached);
     }
 
     // waitForGpu signals one past the last successful graphics-queue Signal, never a

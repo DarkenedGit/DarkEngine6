@@ -38,13 +38,17 @@ namespace Dark
     }
 
     // Event is a wake-up only. After WAIT_OBJECT_0, success still requires
-    // GetCompletedValue() >= value. SetEventOnCompletion is not armed again on
-    // this handle until the previous armed value has completed.
-    bool waitFenceSignaled(ID3D12Fence* fence, UINT64 value, HANDLE event, ID3D12Fence*& armedFence, UINT64& armedValue, const char* what)
+    // fenceValueReached. SetEventOnCompletion is not armed again on this handle
+    // until the previous armed value has completed.
+    bool waitFenceSignaled(ID3D12Fence* fence, UINT64 value, HANDLE event, ID3D12Fence*& armedFence, UINT64& armedValue, const char* what,
+                           ID3D12Device* device = nullptr)
     {
         if (!fence)
             return false;
-        if (fence->GetCompletedValue() >= value)
+        auto removed = [&]() { return fenceIndicatesDeviceRemoved(fence->GetCompletedValue(), device && FAILED(device->GetDeviceRemovedReason())); };
+        if (removed())
+            return false;
+        if (fenceValueReached(fence->GetCompletedValue(), value))
             return true;
         if (!event)
         {
@@ -55,7 +59,9 @@ namespace Dark
         const ULONGLONG deadline = GetTickCount64() + kGpuFenceWaitMs;
         for (;;)
         {
-            if (fence->GetCompletedValue() >= value)
+            if (removed())
+                return false;
+            if (fenceValueReached(fence->GetCompletedValue(), value))
                 return true;
             const ULONGLONG now = GetTickCount64();
             if (now >= deadline)
@@ -139,11 +145,22 @@ namespace Dark
         if (drained && m_copyQueue && m_copyFence)
         {
             const UINT64 v = m_copyFenceValue;
-            if (SUCCEEDED(m_copyQueue->Signal(m_copyFence.Get(), v)) && m_copyFence->GetCompletedValue() < v)
-                drained = waitFenceSignaled(m_copyFence.Get(), v, m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "copy fence drain");
+            if (FAILED(m_copyQueue->Signal(m_copyFence.Get(), v))
+                || !waitFenceSignaled(m_copyFence.Get(), v, m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "copy fence drain", m_device.Get()))
+            {
+                logDeviceRemoved("copy fence drain");
+                drained = false;
+            }
         }
-        if (drained && m_texUpdateFence && m_texUpdateFenceValue > 0 && m_texUpdateFence->GetCompletedValue() < m_texUpdateFenceValue)
-            drained = waitFenceSignaled(m_texUpdateFence.Get(), m_texUpdateFenceValue, m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "tex-update fence drain");
+        if (drained && m_texUpdateFence && m_texUpdateFenceValue > 0)
+        {
+            if (!waitFenceSignaled(m_texUpdateFence.Get(), m_texUpdateFenceValue, m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "tex-update fence drain",
+                                   m_device.Get()))
+            {
+                logDeviceRemoved("tex-update fence drain");
+                drained = false;
+            }
+        }
         detachDebugMessageLog();
         if (!drained)
         {
@@ -616,10 +633,12 @@ namespace Dark
 
         // m_frameIndex was advanced in moveToNextFrame(), which already waited until
         // this slot's prior GPU work finished. Safe to reset its allocator now.
-        if (!checkHr(m_commandAllocators[m_frameIndex]->Reset(), "CommandAllocator Reset"))
+        if (!checkHr(m_commandAllocators[m_frameIndex]->Reset(), "CommandAllocator Reset")
+            || !checkHr(m_commandList->Reset(m_commandAllocators[m_frameIndex].Get(), nullptr), "CommandList Reset"))
+        {
+            logDeviceRemoved("beginFrame");
             return false;
-        if (!checkHr(m_commandList->Reset(m_commandAllocators[m_frameIndex].Get(), nullptr), "CommandList Reset"))
-            return false;
+        }
 
         m_commandList->RSSetViewports(1, &m_viewport);
         m_commandList->RSSetScissorRects(1, &m_scissor);
@@ -763,6 +782,7 @@ namespace Dark
         if (!checkHr(m_commandList->Close(), "CommandList Close"))
         {
             m_shadowListRecorded = false;
+            logDeviceRemoved("endFrame");
             return false;
         }
 
@@ -990,6 +1010,7 @@ namespace Dark
         if (!checkHr(m_commandQueue->Signal(m_fence.Get(), currentFenceValue), "Queue Signal"))
         {
             m_gpuUnreachable = true;
+            logDeviceRemoved("frame Signal");
             return false;
         }
         m_lastGraphicsSignal = currentFenceValue;
@@ -1002,13 +1023,14 @@ namespace Dark
 
         // Block only if the GPU has not finished the last submission that used
         // this slot's command allocator (cannot Reset it until then).
-        if (m_fence->GetCompletedValue() < m_fenceValues[m_frameIndex])
+        // Always go through the wait helper: a removed device reports UINT64_MAX, which
+        // would skip this block if we only waited when GetCompletedValue() < the slot value.
+        if (!waitFenceSignaled(m_fence.Get(), m_fenceValues[m_frameIndex], m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "SetEventOnCompletion (next frame)",
+                               m_device.Get()))
         {
-            if (!waitFenceSignaled(m_fence.Get(), m_fenceValues[m_frameIndex], m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "SetEventOnCompletion (next frame)"))
-            {
-                m_gpuUnreachable = true;
-                return false;
-            }
+            m_gpuUnreachable = true;
+            logDeviceRemoved("next-frame wait");
+            return false;
         }
 
         // Next signal for this slot must be strictly greater than any prior signal.
@@ -1031,9 +1053,11 @@ namespace Dark
             if (FAILED(waitHr))
             {
                 DE_LOG_ERROR(LogCategory::Render, "Renderer: compute-queue Wait failed (0x{:08X}); falling back to a CPU wait", static_cast<unsigned>(waitHr));
-                if (!waitFenceSignaled(m_computeFence.Get(), m_computeFenceValue, m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "compute fence drain"))
+                if (!waitFenceSignaled(m_computeFence.Get(), m_computeFenceValue, m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "compute fence drain",
+                                       m_device.Get()))
                 {
                     m_gpuUnreachable = true;
+                    logDeviceRemoved("waitForGpu");
                     return false;
                 }
             }
@@ -1042,17 +1066,16 @@ namespace Dark
         if (FAILED(m_commandQueue->Signal(m_fence.Get(), fenceValue)))
         {
             m_gpuUnreachable = true;
+            logDeviceRemoved("waitForGpu");
             return false;
         }
         m_lastGraphicsSignal = fenceValue;
 
-        if (m_fence->GetCompletedValue() < fenceValue)
+        if (!waitFenceSignaled(m_fence.Get(), fenceValue, m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "waitForGpu", m_device.Get()))
         {
-            if (!waitFenceSignaled(m_fence.Get(), fenceValue, m_fenceEvent, m_fenceEventArmedFence, m_fenceEventArmedValue, "waitForGpu"))
-            {
-                m_gpuUnreachable = true;
-                return false;
-            }
+            m_gpuUnreachable = true;
+            logDeviceRemoved("waitForGpu");
+            return false;
         }
 
         m_fenceValues[m_frameIndex] = fenceValue + 1;

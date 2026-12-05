@@ -66,6 +66,34 @@ TEST(RendererFence, DrainSignalsOnePastTheLastSubmittedValue)
     EXPECT_NE(graphicsDrainSignalValue(5), 2u);
 }
 
+TEST(RendererFence, FenceAtUint64MaxIsDeviceRemoval)
+{
+    // ID3D12Fence::GetCompletedValue is UINT64_MAX after device removal, for every fence.
+    EXPECT_TRUE(fenceIndicatesDeviceRemoved(UINT64_MAX));
+    EXPECT_TRUE(fenceIndicatesDeviceRemoved(0, true));
+    EXPECT_TRUE(fenceIndicatesDeviceRemoved(5, true));
+    EXPECT_FALSE(fenceIndicatesDeviceRemoved(0));
+    EXPECT_FALSE(fenceIndicatesDeviceRemoved(5));
+}
+
+TEST(RendererFence, ARemovedFenceDoesNotCountAsReached)
+{
+    // completed >= wanted is true for UINT64_MAX, but that must not look like a finished drain.
+    EXPECT_FALSE(fenceValueReached(UINT64_MAX, 0));
+    EXPECT_FALSE(fenceValueReached(UINT64_MAX, 1));
+    EXPECT_FALSE(fenceValueReached(UINT64_MAX, UINT64_MAX));
+    EXPECT_TRUE(fenceValueReached(5, 5));
+    EXPECT_TRUE(fenceValueReached(6, 5));
+    EXPECT_FALSE(fenceValueReached(4, 5));
+}
+
+TEST(RendererFence, FenceWaitStepFailsWhenTheFenceIsUint64Max)
+{
+    EXPECT_EQ(fenceWaitStep(UINT64_MAX, 5, 0, true), FenceWaitStatus::Failed);
+    EXPECT_EQ(fenceWaitStep(UINT64_MAX, UINT64_MAX, 0, true), FenceWaitStatus::Failed);
+    EXPECT_EQ(fenceWaitStep(UINT64_MAX, 5, 1, false), FenceWaitStatus::Failed);
+}
+
 namespace
 {
     struct CountedUnknown : IUnknown
