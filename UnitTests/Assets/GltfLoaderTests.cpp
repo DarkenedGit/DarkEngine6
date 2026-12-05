@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -455,6 +456,50 @@ TEST(GltfLoader, ParsesSkinAndClip)
     EXPECT_NEAR(model.skeleton.joints[0].restT.y, 0.0f, 1.0e-4f);
     EXPECT_GT(std::fabs(model.skeleton.joints[0].ancestorBindWorld.GetTranslation().y), 3.0f);
     EXPECT_NEAR(model.skeleton.meshWorld.GetTranslation().x, 3.0f, 1.0e-3f);
+}
+
+namespace
+{
+    void overwriteF32(std::vector<uint8_t>& b, size_t offset, float v)
+    {
+        std::memcpy(b.data() + offset, &v, sizeof(v));
+    }
+
+    size_t clipChannelCount(const std::vector<uint8_t>& buf, const char* name)
+    {
+        const auto   path = writeTempGltf(name, makeSkinnedGltfJson(buf, false));
+        GltfCpuModel model;
+        if (!parseGltfFile(path, model) || model.clips.empty())
+            return 0;
+        return model.clips[0].channels.size();
+    }
+} // namespace
+
+TEST(GltfLoader, ClipChannelRejectsBadKeyTimesAndValues)
+{
+    // Key times sit at byte 232 (0, 1); translation values at 240.
+    EXPECT_EQ(clipChannelCount(makeSkinnedBuffer(), "keys_ok.gltf"), 1u);
+
+    std::vector<uint8_t> backwards = makeSkinnedBuffer();
+    overwriteF32(backwards, 232, 1.0f);
+    overwriteF32(backwards, 236, 0.0f);
+    EXPECT_EQ(clipChannelCount(backwards, "keys_backwards.gltf"), 0u);
+
+    std::vector<uint8_t> repeated = makeSkinnedBuffer();
+    overwriteF32(repeated, 236, 0.0f);
+    EXPECT_EQ(clipChannelCount(repeated, "keys_repeated.gltf"), 0u);
+
+    std::vector<uint8_t> nanTime = makeSkinnedBuffer();
+    overwriteF32(nanTime, 236, std::nanf(""));
+    EXPECT_EQ(clipChannelCount(nanTime, "keys_nan.gltf"), 0u);
+
+    std::vector<uint8_t> negative = makeSkinnedBuffer();
+    overwriteF32(negative, 232, -1.0f);
+    EXPECT_EQ(clipChannelCount(negative, "keys_negative.gltf"), 0u);
+
+    std::vector<uint8_t> infValue = makeSkinnedBuffer();
+    overwriteF32(infValue, 244, std::numeric_limits<float>::infinity());
+    EXPECT_EQ(clipChannelCount(infValue, "value_inf.gltf"), 0u);
 }
 
 TEST(GltfLoader, ChildFirstJointsKeepAccessorOrder)

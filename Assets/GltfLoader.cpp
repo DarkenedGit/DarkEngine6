@@ -676,6 +676,15 @@ namespace Dark
                         DE_LOG_WARN("GltfLoader: skipped channel with bad times");
                         continue;
                     }
+                    // The sampler's binary search needs finite, non-negative, strictly increasing keys (glTF 2.0 3.11).
+                    bool timesOk = true;
+                    for (size_t k = 0; k < ac.times.size() && timesOk; ++k)
+                        timesOk = std::isfinite(ac.times[k]) && ac.times[k] >= 0.0f && (k == 0 || ac.times[k] > ac.times[k - 1]);
+                    if (!timesOk)
+                    {
+                        DE_LOG_WARN("GltfLoader: skipped channel whose key times are not finite and strictly increasing");
+                        continue;
+                    }
 
                     const int comps = (ac.path == AnimPath::Rotation) ? 4 : 3;
                     const cgltf_size expected = (ac.interp == AnimInterp::CubicSpline)
@@ -688,6 +697,14 @@ namespace Dark
                             DE_LOG_ERROR("GltfLoader: CUBICSPLINE output count mismatch — skipping channel");
                         else
                             DE_LOG_WARN("GltfLoader: skipped channel with bad values");
+                        continue;
+                    }
+                    bool valuesOk = true;
+                    for (const float v : raw)
+                        valuesOk = valuesOk && std::isfinite(v);
+                    if (!valuesOk)
+                    {
+                        DE_LOG_WARN("GltfLoader: skipped channel with non-finite values");
                         continue;
                     }
                     if (ac.path == AnimPath::Rotation)
