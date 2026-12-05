@@ -180,6 +180,9 @@ namespace Dark
         host.uiMouse           = services.uiMouse;
         host.allowMouseButtons = services.allowMouseButtons;
         host.chaseReady        = services.chaseReady;
+        host.simAuthority      = services.simAuthority;
+        host.otherPlayers      = services.otherPlayers;
+        host.otherPlayerCount  = services.otherPlayerCount;
 
         host.cubes             = services.cubes;
         host.cubeCount         = services.cubeCount;

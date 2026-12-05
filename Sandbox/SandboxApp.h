@@ -164,6 +164,9 @@ private:
     Dark::Entity findPawn(Dark::ClientId owner);
     void ensureLocalCube();
     void attachReplicaCombat(Dark::Entity e);
+    // Client: a hunter or wolf replica gets its archetype's body and model and mirrors the host's
+    // ActorState. False when the archetype is not such an actor or its model did not load.
+    bool attachReplicaActor(Dark::Entity e, const Dark::Archetype& archetype);
     void attachLocalPlayer(Dark::Entity e);
     void ensurePlayerStealth(Dark::Entity e);
     Dark::PlayerStealthComponent* localStealth();
@@ -200,10 +203,14 @@ private:
     static bool onNetPhysicsRead(Dark::World& world, Dark::Entity e, Dark::NetPhysicsSample& out, void* user);
     static bool onNetPhysicsApply(Dark::World& world, Dark::Entity e, Dark::NetId id, const Dark::NetPhysicsState& state, void* user);
     void        bindReplicaPropBody(Dark::Entity e, const Dark::Archetype& archetype);
+    static void onNetPawnDamage(Dark::World& world, Dark::Entity pawn, const Dark::NetPawnDamage& damage, void* user);
+    static void onForwardPawnDamage(Dark::World& world, const Dark::Combat::DamageEvent& ev, void* user);
     void        registerSceneReplica(Dark::Entity entity, std::string_view archetypeId, const float color[4]);
 
     SandboxDemo  m_demo;
     Dark::ReplicatedPropDriver m_propDriver;
+    // Host: other players' pawns the AI may target, refilled with the play host each pull.
+    std::vector<Dark::Entity>  m_aiOtherPlayers;
     SandboxFrame m_frame;
     Dark::PlaySession                   m_play;
     bool                            m_sceneStarted = false;

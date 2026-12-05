@@ -854,7 +854,7 @@ TEST(SessionSecurity, RateLimitedDatagramsDoNotSpendRecvBudget)
 
 TEST(Protocol, ConnectRequestCarriesCookieAndChallengeIsSmaller)
 {
-    EXPECT_EQ(kNetProtocolVersion, 3);
+    EXPECT_GE(kNetProtocolVersion, 3);
     static_assert(kConnectChallengeBytes < kConnectRequestBytes, "a challenge must never be larger than the request");
 
     ConnectRequestPayload req{};

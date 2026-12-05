@@ -55,6 +55,19 @@ namespace Dark
         m_physUser    = user;
     }
 
+    void NetworkSystem::setActorCallbacks(NetActorReadFn read, NetActorApplyFn apply, void* user)
+    {
+        m_actorReadFn  = read;
+        m_actorApplyFn = apply;
+        m_actorUser    = user;
+    }
+
+    void NetworkSystem::setPawnDamageCallback(NetPawnDamageFn fn, void* user)
+    {
+        m_pawnDamageFn   = fn;
+        m_pawnDamageUser = user;
+    }
+
     void NetworkSystem::setPeerCallback(NetPeerFn fn, void* user)
     {
         m_peerFn   = fn;

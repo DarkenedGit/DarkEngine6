@@ -23,7 +23,9 @@ namespace Dark
         PawnState      = 9,
         Beacon           = 10,
         ConnectChallenge = 11,
-        PhysicsState     = 12 // host to client: pose and velocity of awake physics props; a reliable copy carries the rest pose
+        PhysicsState     = 12, // host to client: pose and velocity of awake physics props; a reliable copy carries the rest pose
+        ActorState       = 13, // host to client: health, motion and animation inputs of host-simulated actors; a reliable copy carries a death
+        PawnDamage       = 14  // host to the owning client: a hit the host landed on that client's pawn, resolved by the owner
     };
 
     constexpr uint32_t kConnectRequestBytes   = 60;
@@ -250,6 +252,88 @@ namespace Dark
         uint8_t pad = 0;
         return r.readU32(e.netId) && r.readU8(e.flags) && r.readU8(pad) && r.readU8(pad) && r.readU8(pad) && r.readF32(e.px) && r.readF32(e.py) && r.readF32(e.pz) && r.readF32(e.qw) &&
                r.readF32(e.qx) && r.readF32(e.qy) && r.readF32(e.qz) && r.readF32(e.vx) && r.readF32(e.vy) && r.readF32(e.vz);
+    }
+
+    constexpr uint32_t kActorStateHeaderBytes = 8;
+    constexpr uint32_t kActorStateEntryBytes  = 28;
+    constexpr uint8_t  kActorFlagDead         = 1; // health reached zero on the host
+    constexpr uint8_t  kActorFlagJumping      = 2; // a jump attack is in progress
+    constexpr uint8_t  kActorFlagStaggered    = 4; // a hit reaction (stun or knockback) is playing
+    constexpr uint8_t  kActorFlagsKnown       = kActorFlagDead | kActorFlagJumping | kActorFlagStaggered;
+
+    struct ActorStateEntry
+    {
+        uint32_t netId     = 0;
+        uint8_t  flags     = 0;
+        float    health    = 0.f;
+        float    maxHealth = 0.f;
+        float    vx = 0.f, vz = 0.f; // planar velocity, metres per second
+        float    windup    = 0.f;    // seconds left before a melee swing lands; 0 when none
+    };
+
+    inline bool writeActorStateHeader(PacketWriter& w, uint32_t serverTick, uint8_t count)
+    {
+        return w.writeU32(serverTick) && w.writeU8(count) && w.writeU8(0) && w.writeU8(0) && w.writeU8(0);
+    }
+
+    inline bool readActorStateHeader(PacketReader& r, uint32_t& serverTick, uint8_t& count)
+    {
+        uint8_t pad = 0;
+        return r.readU32(serverTick) && r.readU8(count) && r.readU8(pad) && r.readU8(pad) && r.readU8(pad);
+    }
+
+    inline bool writeActorStateEntry(PacketWriter& w, const ActorStateEntry& e)
+    {
+        return w.writeU32(e.netId) && w.writeU8(e.flags) && w.writeU8(0) && w.writeU8(0) && w.writeU8(0) && w.writeF32(e.health) && w.writeF32(e.maxHealth) && w.writeF32(e.vx) &&
+               w.writeF32(e.vz) && w.writeF32(e.windup);
+    }
+
+    inline bool readActorStateEntry(PacketReader& r, ActorStateEntry& e)
+    {
+        uint8_t pad = 0;
+        return r.readU32(e.netId) && r.readU8(e.flags) && r.readU8(pad) && r.readU8(pad) && r.readU8(pad) && r.readF32(e.health) && r.readF32(e.maxHealth) && r.readF32(e.vx) &&
+               r.readF32(e.vz) && r.readF32(e.windup);
+    }
+
+    constexpr uint32_t kPawnDamageBytes = 72;
+
+    // A Combat::DamageEvent in wire form. Entities travel as NetIds (0 = none or not replicated).
+    struct PawnDamagePayload
+    {
+        uint32_t targetNetId     = 0;
+        uint32_t sourceNetId     = 0;
+        uint8_t  type            = 0;
+        uint8_t  part            = 0;
+        uint8_t  statusId        = 0;
+        uint8_t  teamSource      = 0;
+        uint32_t flags           = 0;
+        uint8_t  skipHitReaction = 0;
+        float    amount          = 0.f;
+        float    poiseDamage     = 0.f;
+        float    armorPen        = 0.f;
+        float    hx = 0.f, hy = 0.f, hz = 0.f; // hit point
+        float    dx = 0.f, dy = 0.f, dz = 0.f; // attacker to victim
+        float    statusMagnitude  = 0.f;
+        float    statusDuration   = 0.f;
+        float    knockbackMetres  = 0.f;
+        float    knockbackSeconds = 0.f;
+    };
+
+    inline bool writePawnDamage(PacketWriter& w, const PawnDamagePayload& p)
+    {
+        return w.writeU32(p.targetNetId) && w.writeU32(p.sourceNetId) && w.writeU8(p.type) && w.writeU8(p.part) && w.writeU8(p.statusId) && w.writeU8(p.teamSource) && w.writeU32(p.flags) &&
+               w.writeU8(p.skipHitReaction) && w.writeU8(0) && w.writeU8(0) && w.writeU8(0) && w.writeF32(p.amount) && w.writeF32(p.poiseDamage) && w.writeF32(p.armorPen) && w.writeF32(p.hx) &&
+               w.writeF32(p.hy) && w.writeF32(p.hz) && w.writeF32(p.dx) && w.writeF32(p.dy) && w.writeF32(p.dz) && w.writeF32(p.statusMagnitude) && w.writeF32(p.statusDuration) &&
+               w.writeF32(p.knockbackMetres) && w.writeF32(p.knockbackSeconds);
+    }
+
+    inline bool readPawnDamage(PacketReader& r, PawnDamagePayload& p)
+    {
+        uint8_t pad = 0;
+        return r.readU32(p.targetNetId) && r.readU32(p.sourceNetId) && r.readU8(p.type) && r.readU8(p.part) && r.readU8(p.statusId) && r.readU8(p.teamSource) && r.readU32(p.flags) &&
+               r.readU8(p.skipHitReaction) && r.readU8(pad) && r.readU8(pad) && r.readU8(pad) && r.readF32(p.amount) && r.readF32(p.poiseDamage) && r.readF32(p.armorPen) && r.readF32(p.hx) &&
+               r.readF32(p.hy) && r.readF32(p.hz) && r.readF32(p.dx) && r.readF32(p.dy) && r.readF32(p.dz) && r.readF32(p.statusMagnitude) && r.readF32(p.statusDuration) &&
+               r.readF32(p.knockbackMetres) && r.readF32(p.knockbackSeconds);
     }
 
     inline bool writeSnapshotHeader(PacketWriter& w, uint32_t serverTick, uint8_t count)

@@ -4,6 +4,7 @@
 #include "AI/Motive.h"
 #include "Audio/SoundStimulus.h"
 #include "AI/AttackPattern.h"
+#include "AI/HunterTarget.h"
 #include "AI/Pathfinder.h"
 #include "AI/Walkability.h"
 #include "Assets/AssetHandle.h"
@@ -87,7 +88,10 @@ namespace Dark
         void setHideSpots(std::vector<Math::Vector3f> spots) { m_hideSpots = std::move(spots); }
         const PreySense& preySense() const { return m_prey; }
 
+        // One player: the local one, using the exposure, motion, depth and swimming set above.
         void tickHunters(World& world, Terrain::TerrainGrid& terrain, bool playerInWater, float dt, Entity player, const Math::AABox3f* cubes = nullptr, int cubeCount = 0, const Math::Sphere3f* spheres = nullptr, int sphereCount = 0);
+        // Any number of players. Each guard picks its own target (AI::pickHunterTarget) every tick.
+        void tickHunters(World& world, Terrain::TerrainGrid& terrain, float dt, const AiPlayerTarget* targets, int targetCount, const Math::AABox3f* cubes = nullptr, int cubeCount = 0, const Math::Sphere3f* spheres = nullptr, int sphereCount = 0);
 
         // Non-owning. Used for the next tickHunters calls. Null splat leaves NPCs at full speed.
         void setGroundSurface(const Terrain::TerrainGround* ground, const Terrain::HeightMap* height, const Terrain::SplatMap* splat);

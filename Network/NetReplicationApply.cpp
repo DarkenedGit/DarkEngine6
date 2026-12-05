@@ -30,6 +30,19 @@ namespace Dark
             applyPhysicsState(world, payload.data(), static_cast<uint32_t>(payload.size()));
             return;
         }
+        if (op == static_cast<uint8_t>(NetOpcode::ActorState) || op == static_cast<uint8_t>(NetOpcode::PawnDamage))
+        {
+            if (m_role != NetRole::Client)
+            {
+                warnDrop("host-only opcode");
+                return;
+            }
+            if (op == static_cast<uint8_t>(NetOpcode::ActorState))
+                applyActorState(world, payload.data(), static_cast<uint32_t>(payload.size()));
+            else
+                applyPawnDamage(world, payload.data(), static_cast<uint32_t>(payload.size()));
+            return;
+        }
         if (op == static_cast<uint8_t>(NetOpcode::Spawn) || op == static_cast<uint8_t>(NetOpcode::Despawn))
         {
             if (m_role != NetRole::Client)
@@ -82,6 +95,22 @@ namespace Dark
                 return;
             }
             applyPhysicsState(world, payload, size);
+            return;
+        }
+        if (op == static_cast<uint8_t>(NetOpcode::ActorState))
+        {
+            if (m_role != NetRole::Client)
+            {
+                warnDrop("host-only opcode");
+                return;
+            }
+            applyActorState(world, payload, size);
+            return;
+        }
+        if (op == static_cast<uint8_t>(NetOpcode::PawnDamage))
+        {
+            // Reliable only: a dropped hit must not vanish, and a duplicate must not land twice.
+            warnDrop("unreliable pawn damage");
             return;
         }
         if (op == static_cast<uint8_t>(NetOpcode::PawnState))
