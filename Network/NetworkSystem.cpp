@@ -48,6 +48,13 @@ namespace Dark
         m_despawnUser = user;
     }
 
+    void NetworkSystem::setPhysicsCallbacks(NetPhysicsReadFn read, NetPhysicsApplyFn apply, void* user)
+    {
+        m_physReadFn  = read;
+        m_physApplyFn = apply;
+        m_physUser    = user;
+    }
+
     void NetworkSystem::setPeerCallback(NetPeerFn fn, void* user)
     {
         m_peerFn   = fn;

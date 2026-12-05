@@ -22,7 +22,8 @@ namespace Dark
         Snapshot       = 8,
         PawnState      = 9,
         Beacon           = 10,
-        ConnectChallenge = 11
+        ConnectChallenge = 11,
+        PhysicsState     = 12 // host to client: pose and velocity of awake physics props; a reliable copy carries the rest pose
     };
 
     constexpr uint32_t kConnectRequestBytes   = 60;
@@ -212,6 +213,43 @@ namespace Dark
     inline bool readPawnState(PacketReader& r, PawnStatePayload& p)
     {
         return r.readU32(p.netId) && r.readF32(p.px) && r.readF32(p.py) && r.readF32(p.pz) && r.readF32(p.qw) && r.readF32(p.qx) && r.readF32(p.qy) && r.readF32(p.qz);
+    }
+
+    constexpr uint32_t kPhysicsStateHeaderBytes = 8;
+    constexpr uint32_t kPhysicsStateEntryBytes  = 48;
+    constexpr uint8_t  kPhysicsFlagRest         = 1; // the prop fell asleep: this is its final pose
+
+    struct PhysicsStateEntry
+    {
+        uint32_t netId = 0;
+        uint8_t  flags = 0;
+        float    px = 0.f, py = 0.f, pz = 0.f;
+        float    qw = 1.f, qx = 0.f, qy = 0.f, qz = 0.f;
+        float    vx = 0.f, vy = 0.f, vz = 0.f;
+    };
+
+    inline bool writePhysicsStateHeader(PacketWriter& w, uint32_t serverTick, uint8_t count)
+    {
+        return w.writeU32(serverTick) && w.writeU8(count) && w.writeU8(0) && w.writeU8(0) && w.writeU8(0);
+    }
+
+    inline bool readPhysicsStateHeader(PacketReader& r, uint32_t& serverTick, uint8_t& count)
+    {
+        uint8_t pad = 0;
+        return r.readU32(serverTick) && r.readU8(count) && r.readU8(pad) && r.readU8(pad) && r.readU8(pad);
+    }
+
+    inline bool writePhysicsStateEntry(PacketWriter& w, const PhysicsStateEntry& e)
+    {
+        return w.writeU32(e.netId) && w.writeU8(e.flags) && w.writeU8(0) && w.writeU8(0) && w.writeU8(0) && w.writeF32(e.px) && w.writeF32(e.py) && w.writeF32(e.pz) && w.writeF32(e.qw) &&
+               w.writeF32(e.qx) && w.writeF32(e.qy) && w.writeF32(e.qz) && w.writeF32(e.vx) && w.writeF32(e.vy) && w.writeF32(e.vz);
+    }
+
+    inline bool readPhysicsStateEntry(PacketReader& r, PhysicsStateEntry& e)
+    {
+        uint8_t pad = 0;
+        return r.readU32(e.netId) && r.readU8(e.flags) && r.readU8(pad) && r.readU8(pad) && r.readU8(pad) && r.readF32(e.px) && r.readF32(e.py) && r.readF32(e.pz) && r.readF32(e.qw) &&
+               r.readF32(e.qx) && r.readF32(e.qy) && r.readF32(e.qz) && r.readF32(e.vx) && r.readF32(e.vy) && r.readF32(e.vz);
     }
 
     inline bool writeSnapshotHeader(PacketWriter& w, uint32_t serverTick, uint8_t count)

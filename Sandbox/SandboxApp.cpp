@@ -18,6 +18,8 @@
 #include "ContentDb/SceneObjectSpawn.h"
 #include "Play/PhysicsGround.h"
 #include "Play/PlayBody.h"
+#include "Play/ReplicatedProps.h"
+#include "third_party/nlohmann/json.hpp"
 #include "Play/ShoulderCamera.h"
 #include "Render/ShadowFeature.h"
 #include "Play/TerrainStream.h"
@@ -420,6 +422,7 @@ void SandboxApp::stepPlayPhysics(void* user, float dt)
     if (!app)
         return;
     syncTerrainGround(app->m_sceneWorld.physics, app->m_sceneWorld.terrainCollision, app->m_sceneWorld.terrain);
+    app->m_propDriver.drive(app->world(), dt);
     stepPossessedBody(app->m_sceneWorld.physics, app->world(), app->possessedBody(), dt);
 }
 
@@ -1651,6 +1654,8 @@ bool SandboxApp::onNetSpawn(World& world, Entity e, NetPrefab wirePrefab, uint16
     const NetPrefab prefab = spawn.prefab;
     if (!world.has<ModelComponent>(e))
         attachSandboxCubeModel(world, app->pins(), app->assets(), e, app->m_demo.cubeModelId());
+    if (spawn.archetype)
+        app->bindReplicaPropBody(e, *spawn.archetype);
     if (prefab == NetPrefab::PlayerPawn)
     {
         const NetworkedComponent* nc = world.get<NetworkedComponent>(e);
@@ -1669,9 +1674,56 @@ void SandboxApp::onNetDespawn(World& world, Entity e, NetId, void* user)
     if (!app)
         return;
     clearPlayerFlashlight(world, e);
+    app->m_propDriver.remove(e);
+    if (app->m_sceneWorld.physics.isBound(e))
+        app->m_sceneWorld.physics.destroyBody(world, e);
     onEntityRemoved(world, e, &app->pins());
     if (app->m_demo.cube() == e)
         app->m_demo.cube() = {};
+}
+
+// Client: a replicated archetype whose physics card is dynamic gets a kinematic body here. The host
+// simulates it; this body only follows the host pose, so the local player collides with the prop.
+void SandboxApp::bindReplicaPropBody(Entity e, const Archetype& archetype)
+{
+    if (!m_sceneWorld.physics.valid() || !archetype.replicate)
+        return;
+    std::string file;
+    for (const ArchetypeComponent& component : archetype.components)
+    {
+        if (component.name != "Physics")
+            continue;
+        const nlohmann::json params = nlohmann::json::parse(component.paramsJson, nullptr, false);
+        if (!params.is_discarded() && params.is_object() && params.contains("file") && params["file"].is_string())
+            file = params["file"].get<std::string>();
+    }
+    if (file.empty())
+        return;
+    const std::filesystem::path path = resolveContentFile(file);
+    PhysicsComponent            settings;
+    if (path.empty() || !Physics::loadPhysicsSettingsFile(path, settings) || !settings.enabled || settings.mode != PhysicsBodyMode::Dynamic)
+        return;
+    settings.mode = PhysicsBodyMode::Kinematic;
+    if (world().has<PhysicsComponent>(e))
+        world().remove<PhysicsComponent>(e);
+    world().emplace<PhysicsComponent>(e, std::move(settings));
+    const Model* model = nullptr;
+    if (const ModelComponent* mc = world().get<ModelComponent>(e))
+        model = assets().find<Model>(mc->modelAssetID);
+    if (!Physics::bindPhysicsEntity(m_sceneWorld.physics, world(), e, model))
+        DE_LOG_WARN(LogCategory::Networking, "Sandbox: replica prop body failed for '{}' #{}", archetype.name, e.id());
+}
+
+bool SandboxApp::onNetPhysicsRead(World& world, Entity e, NetPhysicsSample& out, void* user)
+{
+    auto* app = static_cast<SandboxApp*>(user);
+    return app && sampleReplicatedProp(app->m_sceneWorld.physics, world, e, out);
+}
+
+bool SandboxApp::onNetPhysicsApply(World& world, Entity e, NetId, const NetPhysicsState& state, void* user)
+{
+    auto* app = static_cast<SandboxApp*>(user);
+    return app && app->m_propDriver.setTarget(app->m_sceneWorld.physics, world, e, state);
 }
 
 void SandboxApp::onNetPeer(const NetPeerInfo& info, NetPeerEvent event, void* user)

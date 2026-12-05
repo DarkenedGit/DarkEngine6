@@ -8,6 +8,8 @@
 #include "ContentDb/SceneObjectSpawn.h"
 #include "Network/ArchetypeNet.h"
 #include "Play/SpawnHost.h"
+#include "Physics/PhysicsBind.h"
+#include "Physics/PhysicsComponent.h"
 #include "Play/GuardVoice.h"
 
 #include "Assets/Image.h"
@@ -95,17 +97,6 @@ uint32_t sceneReplicaColor(const float color[4])
         return static_cast<uint32_t>(v * 255.0f + 0.5f);
     };
     return (channel(color[0]) << 24) | (channel(color[1]) << 16) | (channel(color[2]) << 8) | channel(color[3]);
-}
-
-void registerSceneReplica(NetworkSystem& network, World& world, Entity entity, std::string_view archetypeId, const float color[4])
-{
-    if (!entity.valid())
-        return;
-    NetPrefab prefab = NetPrefab::Unknown;
-    uint16_t index = 0;
-    if (!archetypeNetRegistration(archetypeId, prefab, index))
-        return;
-    network.registerEntity(world, entity, prefab, ClientId::Host, sceneReplicaColor(color), index);
 }
 
 bool enqueueBootIo(JobSystem& jobs, const char* name, JobStatus (*fn)(void*), void* user)
@@ -1139,6 +1130,29 @@ bool SandboxApp::advanceBootSlice()
     return false;
 }
 
+// Host: registers a scene archetype for replication. A replicated archetype whose physics card is dynamic
+// also gets its host body here, since this is the only place every scene spawn path passes through; the
+// net physics read callback samples that body. Static and kinematic cards keep the snapshot path.
+void SandboxApp::registerSceneReplica(Entity entity, std::string_view archetypeId, const float color[4])
+{
+    if (!entity.valid())
+        return;
+    NetPrefab prefab = NetPrefab::Unknown;
+    uint16_t index = 0;
+    if (!archetypeNetRegistration(archetypeId, prefab, index))
+        return;
+    if (!network().registerEntity(world(), entity, prefab, ClientId::Host, sceneReplicaColor(color), index))
+        return;
+    const PhysicsComponent* card = world().get<PhysicsComponent>(entity);
+    if (index == 0 || !card || !card->enabled || card->mode != PhysicsBodyMode::Dynamic || !m_sceneWorld.physics.valid() || m_sceneWorld.physics.isBound(entity))
+        return;
+    const Model* model = nullptr;
+    if (const ModelComponent* mc = world().get<ModelComponent>(entity))
+        model = assets().find<Model>(mc->modelAssetID);
+    if (!Physics::bindPhysicsEntity(m_sceneWorld.physics, world(), entity, model))
+        DE_LOG_WARN(LogCategory::Networking, "Sandbox: host prop body failed for '{}' #{}", archetypeId, entity.id());
+}
+
 bool SandboxApp::ensureScenePrimitive(void* user, Entity entity, const char* primitive)
 {
     auto* app = static_cast<SandboxApp*>(user);
@@ -1225,7 +1239,7 @@ Dark::Entity SandboxApp::spawnAuthoredArchetype(const Dark::SceneObjectData& obj
         DE_LOG_WARN(LogCategory::AI, "Sandbox: archetype '{}' failed ({})", placed.archetype, err.message);
         return {};
     }
-    registerSceneReplica(network(), world(), e, placed.archetype, placed.color);
+    registerSceneReplica(e, placed.archetype, placed.color);
     int stamp = 0;
     if (m_boot)
         stamp = m_boot->archetypeStamp++;
@@ -1341,7 +1355,7 @@ bool SandboxApp::advanceSpawnBatch()
                     DE_LOG_WARN(LogCategory::Render, "SandboxApp: cloud failed ({})", err.message);
                 else
                 {
-                    registerSceneReplica(network(), world(), e, o.archetype, o.color);
+                    registerSceneReplica(e, o.archetype, o.color);
                     ++boot.spawnedClouds;
                 }
                 ++spawned;
@@ -1389,6 +1403,7 @@ bool SandboxApp::advanceSpawnBatch()
             network().setPlayerName("Sandbox");
             network().setSpawnCallback(&SandboxApp::onNetSpawn, this);
             network().setDespawnCallback(&SandboxApp::onNetDespawn, this);
+            network().setPhysicsCallbacks(&SandboxApp::onNetPhysicsRead, &SandboxApp::onNetPhysicsApply, this);
             network().setPeerCallback(&SandboxApp::onNetPeer, this);
             if (!network().registerEntity(world(), m_demo.cube(), NetPrefab::Cube))
             {
@@ -1543,7 +1558,7 @@ bool SandboxApp::advanceSpawnBatch()
                     DE_LOG_WARN(LogCategory::Render, "SandboxApp: light failed ({})", err.message);
                 else
                 {
-                    registerSceneReplica(network(), world(), e, placed.archetype, placed.color);
+                    registerSceneReplica(e, placed.archetype, placed.color);
                     applySceneActor(world(), e, o, nullptr, nullptr);
                 }
                 ++spawned;
@@ -1564,7 +1579,7 @@ bool SandboxApp::advanceSpawnBatch()
                 if (!e.valid())
                     DE_LOG_WARN(LogCategory::Render, "SandboxApp: scene prop failed ({})", err.message);
                 else
-                    registerSceneReplica(network(), world(), e, o.archetype, o.color);
+                    registerSceneReplica(e, o.archetype, o.color);
                 return true;
             }
             boot.phase = SandboxBootLoad::SpawnPhase::ChasePhysics;
@@ -1603,7 +1618,7 @@ bool SandboxApp::advanceSpawnBatch()
                     DE_LOG_WARN(LogCategory::AI, "SandboxApp: scene {} failed ({})", wolf ? "wolf" : "hunter", err.message);
                     return true;
                 }
-                registerSceneReplica(network(), world(), hunter, placedObject.archetype, placedObject.color);
+                registerSceneReplica(hunter, placedObject.archetype, placedObject.color);
                 if (PathAgentComponent* path = world().get<PathAgentComponent>(hunter))
                     path->repathAt = static_cast<float>(m_chase.hunterCount()) * (0.5f / 3.0f);
                 m_chase.addHunter(hunter);
@@ -1653,7 +1668,7 @@ bool SandboxApp::advanceSpawnBatch()
                     DE_LOG_WARN(LogCategory::Render, "SandboxApp: scene model '{}' did not attach ({})", modelPath, err.message);
                     return true;
                 }
-                registerSceneReplica(network(), world(), e, placedObject.archetype, placedObject.color);
+                registerSceneReplica(e, placedObject.archetype, placedObject.color);
                 if (TransformComponent* placed = world().get<TransformComponent>(e))
                     placed->scale = authoredScale;
                 stampProceduralId(world(), e, std::format("sandbox/level/model/{}", boot.modelStamp++), "model");
@@ -1711,7 +1726,7 @@ bool SandboxApp::advanceSpawnBatch()
                     DE_LOG_WARN(LogCategory::AI, "SandboxApp: spawner failed ({})", err.message);
                 else
                 {
-                    registerSceneReplica(network(), world(), e, placedObject.archetype, placedObject.color);
+                    registerSceneReplica(e, placedObject.archetype, placedObject.color);
                     stampProceduralId(world(), e, std::format("sandbox/level/spawner/{}", boot.spawnerStamp++), "spawner");
                 }
                 ++spawned;
@@ -1761,7 +1776,7 @@ bool SandboxApp::advanceSpawnBatch()
                     DE_LOG_WARN(LogCategory::Media, "SandboxApp: movie failed ({})", err.message);
                 else
                 {
-                    registerSceneReplica(network(), world(), e, placedObject.archetype, placedObject.color);
+                    registerSceneReplica(e, placedObject.archetype, placedObject.color);
                     stampProceduralId(world(), e, std::format("sandbox/level/movie/{}", boot.movieStamp++), "movie");
                 }
                 ++spawned;
