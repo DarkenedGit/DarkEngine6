@@ -1,4 +1,5 @@
 #include "Game/CamouflagePipeline.h"
+#include "Game/CamouflageCopyRect.h"
 #include "Render/Profile.h"
 
 #include "Assets/Model.h"
@@ -205,7 +206,7 @@ namespace Dark
         cb.time          = time;
         cb.invSize[0]    = 1.0f / static_cast<float>(Dark::Math::Max(copyWidth, 1u));
         cb.invSize[1]    = 1.0f / static_cast<float>(Dark::Math::Max(copyHeight, 1u));
-        cb.distort       = 0.028f;
+        cb.distort       = kCamouflageDistort;
         cb.rimStrength   = 1.15f;
 
         bool boundSkinned = false;

@@ -1,6 +1,7 @@
 #include "Render/HdrPassViews.h"
 
 #include "Core/Log.h"
+#include "Render/EnhancedBarrierEmitter.h"
 #include "Render/HdrDrawInputs.h"
 #include "Render/LightingViews.h"
 #include "Render/Renderer.h"
@@ -53,6 +54,52 @@ namespace Dark
     void copyHdr(Rg::PassContext& c, const HdrCopyTargets& d)
     {
         c.cmd()->CopyResource(c.resource(d.copy), c.resource(d.hdr));
+    }
+
+    void copyHdrRegion(Rg::PassContext& c, const HdrCopyTargets& d, uint32_t x, uint32_t y, uint32_t width, uint32_t height)
+    {
+        if (width == 0 || height == 0)
+            return;
+        ID3D12Resource* const dst = c.resource(d.copy);
+        ID3D12Resource* const src = c.resource(d.hdr);
+        if (!dst || !src)
+            return;
+
+        D3D12_TEXTURE_COPY_LOCATION dstLoc{};
+        dstLoc.pResource        = dst;
+        dstLoc.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        dstLoc.SubresourceIndex = 0;
+
+        D3D12_TEXTURE_COPY_LOCATION srcLoc{};
+        srcLoc.pResource        = src;
+        srcLoc.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        srcLoc.SubresourceIndex = 0;
+
+        D3D12_BOX box{};
+        box.left   = x;
+        box.top    = y;
+        box.right  = x + width;
+        box.bottom = y + height;
+        box.front  = 0;
+        box.back   = 1;
+        c.cmd()->CopyTextureRegion(&dstLoc, x, y, 0, &srcLoc, &box);
+    }
+
+    bool copyHdrSrvToRt(Rg::PassContext& c, Rg::TextureHandle src, Rg::TextureHandle dst)
+    {
+        ID3D12GraphicsCommandList* const cmd = c.cmd();
+        ID3D12Resource* const            srcRes = c.resource(src);
+        ID3D12Resource* const            dstRes = c.resource(dst);
+        if (!cmd || !srcRes || !dstRes || srcRes == dstRes)
+            return false;
+        EnhancedBarrierList barriers(cmd);
+        barriers.transition(srcRes, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        barriers.transition(dstRes, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_DEST);
+        barriers.record();
+        cmd->CopyResource(dstRes, srcRes);
+        barriers.transition(srcRes, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        barriers.transition(dstRes, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        return true;
     }
 
     void logMissingSceneTargets(const char* entry)

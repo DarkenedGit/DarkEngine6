@@ -43,24 +43,35 @@ namespace Dark
         return t;
     }
 
-    bool WaterRendering::underwaterCopyReady(const Renderer& renderer) const
+    bool WaterRendering::underwaterTargetReady(const Renderer& renderer) const
     {
         const GraphTargets* targets = renderer.targets();
         return m_underwater.isValid() && targets && targets->valid() && targets->transients().ready();
     }
 
-    HdrTransientCopy WaterRendering::underwaterCopy()
+    HdrTransientCopy WaterRendering::underwaterTarget()
     {
-        HdrTransientCopy copy;
-        copy.name        = "DE.Underwater.HdrCopy";
-        copy.desc.format = DXGI_FORMAT_R16G16B16A16_FLOAT; // CopyResource from HDR needs the same format
-        return copy;
+        HdrTransientCopy target;
+        target.name        = "DE.Underwater.Hdr";
+        target.desc.format = DXGI_FORMAT_R16G16B16A16_FLOAT; // becomes HDR for the passes after it: HDR's format
+        return target;
     }
 
     void WaterRendering::drawUnderwater(Rg::PassContext& c, const Renderer& renderer, const UnderwaterTargets& d, const UnderwaterFrame& frame) const
     {
-        bindHdr(c, renderer, d.hdr);
-        m_underwater.draw(c.cmd(), rgSrvTable(c, { d.copy, d.depth }), frame);
+        // The fog is the only writer of d.hdr before the ceiling: it draws at amount 0 too (a pass-through).
+        UnderwaterFrame f = frame;
+        f.amount          = f.amount > 0.0f ? f.amount : 0.0f;
+        const D3D12_GPU_DESCRIPTOR_HANDLE table = rgSrvTable(c, { d.copy, d.depth });
+        // If the fog cannot record, copy the previous HDR onto the new target so the ceiling and
+        // Post do not present an unwritten texture. The copy must not run with the RT bound.
+        if (c.cmd() && m_underwater.isValid() && table.ptr != 0)
+        {
+            bindHdr(c, renderer, d.hdr);
+            m_underwater.draw(c.cmd(), table, f);
+        }
+        else
+            copyHdrSrvToRt(c, d.copy, d.hdr);
     }
 
 } // namespace Dark

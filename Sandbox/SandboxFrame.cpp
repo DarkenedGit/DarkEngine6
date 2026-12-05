@@ -871,6 +871,30 @@ void SandboxFrame::render()
                                                                app().m_sceneWorld.cloudTime, fill);
         }
     };
+    // Lives until after execute(): the copy pass reads these, and viewProj, when it records.
+    CamouflageBodyBounds camoBody{};
+    if (app().m_vision.camouflage)
+    {
+        const Entity              body  = app().possessedBody();
+        const TransformComponent* xf    = body.valid() ? app().world().get<TransformComponent>(body) : nullptr;
+        const ModelComponent*     mc    = body.valid() ? app().world().get<ModelComponent>(body) : nullptr;
+        const Model*              model = (mc && xf) ? app().assets().find<Model>(mc->modelAssetID) : nullptr;
+        if (xf && model)
+        {
+            // A skinned pose may leave the inflated bind AABB, so that copy is the whole target.
+            // Otherwise the copy pass projects these bounds when it records, after the G-buffer
+            // has written this frame's camera into viewProj.
+            if (model->skinned())
+                m_camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Full });
+            else
+            {
+                camoBody = CamouflageBodyBounds{ model->bounds(), makeWorldMatrix(*xf) };
+                m_camouflage.setFrameCopyBodies(&camoBody, 1, &viewProj, app().renderer().width(), app().renderer().height());
+            }
+        }
+        else
+            m_camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Empty });
+    }
     m_camouflage.setFrameDraw(app().m_vision.camouflage ? CamouflageFeature::Draw::of(drawBody) : CamouflageFeature::Draw{});
 
     const auto drawTranslucent = [&](Rg::PassContext& pass, const WorldDrawContext& worldDraws) {
@@ -1058,24 +1082,29 @@ void SandboxFrame::render()
                     app().m_vision.echoCapture       = false;
                 });
         }
-        if (!in.copy.valid() || !(capture || (app().m_vision.echoHaveChirp && echo.hasSnapshot())))
+        if (!(capture || (app().m_vision.echoHaveChirp && echo.hasSnapshot())))
+            return in.hdr;
+        // Ping-pong: the composite reads HDR and writes every pixel of the second target, which Post
+        // then reads. Without that target or the descriptor ring Post reads HDR unchanged.
+        const Rg::TextureHandle target = echo.importHdr(b.graph(), *rr);
+        if (!target.valid() || !rr->descriptorRing())
             return in.hdr;
         Rg::TextureHandle out = in.hdr;
         b.addPass<EchoCompositePass>(
             "Post.Echo",
             [&](Rg::PassBuilder& pb, EchoCompositePass& d)
             {
-                d   = EchoPipeline::declareComposite(pb, snap, in.depth, in.copy, in.hdr);
+                d   = EchoPipeline::declareComposite(pb, snap, in.depth, in.hdr, target);
                 out = d.hdr;
             },
             [this, rr, capture, frameViewProj](Rg::PassContext& c, const EchoCompositePass& d)
             {
                 // The chirp's camera is the one the snapshot pass stored (this frame or an earlier one).
-                if (!app().m_vision.echoHaveChirp)
-                    return;
+                // With no chirp yet the composite still runs as a pass-through: it is the target's only writer.
                 EchoCompositeFrame comp{};
                 copyMatrix(comp.currInvViewProj, frameViewProj->Inverse());
-                copyMatrix(comp.chirpViewProj, app().m_vision.echoChirpViewProj);
+                if (app().m_vision.echoHaveChirp)
+                    copyMatrix(comp.chirpViewProj, app().m_vision.echoChirpViewProj);
                 comp.chirpCamera[0] = app().m_vision.echoChirpPos.x;
                 comp.chirpCamera[1] = app().m_vision.echoChirpPos.y;
                 comp.chirpCamera[2] = app().m_vision.echoChirpPos.z;
@@ -1083,7 +1112,7 @@ void SandboxFrame::render()
                 if (capture && !app().m_vision.echoCapture)
                     radius = Math::Max(radius, EchoPipeline::kEdgeMeters);
                 comp.radius   = radius;
-                comp.strength = app().m_vision.echo;
+                comp.strength = app().m_vision.echoHaveChirp ? app().m_vision.echo : 0.0f;
                 comp.maxRange = m_echo.chirp().rangeMeters;
                 m_echo.pipeline().drawComposite(c, d, *rr, comp);
             });
@@ -1092,7 +1121,6 @@ void SandboxFrame::render()
     if (app().m_vision.echo > 0.0f && m_echo.isValid())
     {
         core.beforePostPasses = CorePassDeclare::of(echoPasses);
-        core.beforePostCopy   = { "Post.Echo.Copy", EchoPipeline::kBeautyCopyName, m_echo.pipeline().beautyCopy(app().renderer()), m_echo.pipeline().beautyCopySrv(app().renderer()) };
     }
 
     const bool       movieBlocks = app().m_movie.blocksWorld();

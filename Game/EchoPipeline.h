@@ -41,7 +41,7 @@ struct EchoSnapshotPass
 };
 struct EchoCompositePass
 {
-    Rg::TextureHandle snapshot, depth, copy, hdr; // hdr: the new version this pass wrote
+    Rg::TextureHandle snapshot, depth, beauty, hdr; // beauty: HDR as read; hdr: the second HDR target written
 };
 
 // Deferred echolocation. A low-resolution G-buffer snapshot once per chirp, then a
@@ -65,7 +65,7 @@ public:
     static constexpr float    kRangeTolerance    = 0.75f;
     static constexpr uint32_t kSnapshotDivisor   = 8;
 
-    static constexpr const char* kBeautyCopyName = "DE.Echo.BeautyCopy";
+    static constexpr const char* kHdrName        = "DE.Echo.Hdr";
     static constexpr const char* kSnapshotName   = "DE.Echo.Snapshot";
 
     static_assert(kSnapshotDivisor >= 1u, "snapshot scale");
@@ -79,22 +79,26 @@ public:
     void release();
 
     // Snapshot: reads the G-buffer attrib and depth, writes the snapshot (a render target). Composite:
-    // reads the snapshot, depth and the core's HDR copy, rewrites HDR (a render target). Pixel-shader
-    // reads, graphics queue.
+    // reads the snapshot, depth and HDR (`beauty`), writes every pixel of the second HDR target
+    // (`target`, ping-pong), which is HDR for the passes after it. Pixel-shader reads, graphics queue.
     static EchoSnapshotPass  declareSnapshot(Rg::PassBuilder& pb, Rg::TextureHandle attrib, Rg::TextureHandle depth, Rg::TextureHandle snapshot);
-    static EchoCompositePass declareComposite(Rg::PassBuilder& pb, Rg::TextureHandle snapshot, Rg::TextureHandle depth, Rg::TextureHandle copy, Rg::TextureHandle hdr);
+    static EchoCompositePass declareComposite(Rg::PassBuilder& pb, Rg::TextureHandle snapshot, Rg::TextureHandle depth, Rg::TextureHandle beauty, Rg::TextureHandle target);
 
     // The snapshot target imported into `g` for this frame (tracked, no final layout, SRV and RTV),
     // registered on first use; invalid when it cannot be registered.
     Rg::TextureHandle importSnapshot(Rg::RenderGraph& g, Renderer& renderer);
-    // The persistent copy target for the core's copy pass (registered on first use), or null, and its SRV.
-    ID3D12Resource*             beautyCopy(Renderer& renderer);
-    D3D12_CPU_DESCRIPTOR_HANDLE beautyCopySrv(Renderer& renderer);
+    // The second HDR target (HDR's format and size, SRV and RTV), imported likewise; invalid when it
+    // cannot be registered.
+    Rg::TextureHandle importHdr(Rg::RenderGraph& g, Renderer& renderer);
 
     // Execute inside the declared passes: the tables come from the frame's descriptor ring and the
     // targets from the graph's views; neither records a barrier. drawSnapshot marks the snapshot held.
     bool drawSnapshot(Rg::PassContext& c, const EchoSnapshotPass& d, const Renderer& renderer, const EchoSnapshotFrame& frame);
-    void drawComposite(Rg::PassContext& c, const EchoCompositePass& d, const Renderer& renderer, const EchoCompositeFrame& frame) const;
+    // Writes every pixel of d.hdr whenever it records anything. With no held snapshot, or
+    // frame.strength <= 0, it is a pass-through of d.beauty. If the composite draw cannot run
+    // (no pipeline, list, table or RTV) it copies beauty onto d.hdr so Post still has a written
+    // target. False when nothing was recorded; d.hdr is then unwritten.
+    bool drawComposite(Rg::PassContext& c, const EchoCompositePass& d, const Renderer& renderer, const EchoCompositeFrame& frame) const;
 
     bool isValid() const { return m_snapPso != nullptr && m_compositePso != nullptr; }
     bool hasSnapshot() const;

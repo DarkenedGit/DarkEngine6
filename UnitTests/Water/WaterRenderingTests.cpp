@@ -140,3 +140,11 @@ TEST(WaterRendering, UnderwaterWithoutSceneTargetsIsOneOpaquePass)
     ASSERT_TRUE(f.hasPass("Underwater"));
     EXPECT_FALSE(f.declaresUses("Underwater"));
 }
+
+TEST(WaterRendering, UnderwaterDrawWithoutAListReturnsFalse)
+{
+    UnderwaterPipeline pipe;
+    EXPECT_FALSE(pipe.isValid());
+    EXPECT_FALSE(pipe.draw(nullptr, {}, UnderwaterFrame{}));
+}
+
