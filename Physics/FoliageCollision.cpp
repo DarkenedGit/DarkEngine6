@@ -11,6 +11,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <unordered_set>
 #include <vector>
 
 namespace Dark::Physics
@@ -301,15 +303,88 @@ namespace Dark::Physics
         return kept;
     }
 
-    void destroyFoliageCollision(PhysicsWorld& world, FoliageCollisionSet& set)
+    uint64_t foliageRecordKey(const Terrain::FoliageRecord& rec)
+    {
+        uint64_t hash = 14695981039346656037ull;
+        auto mixBits = [&](uint64_t value) {
+            hash ^= value;
+            hash *= 1099511628211ull;
+        };
+        auto mixFloat = [&](float v) {
+            uint32_t bits = 0;
+            static_assert(sizeof(bits) == sizeof(v), "float is 32 bits");
+            std::memcpy(&bits, &v, sizeof(bits));
+            mixBits(bits);
+        };
+        mixFloat(rec.x);
+        mixFloat(rec.y);
+        mixFloat(rec.z);
+        mixFloat(rec.yaw);
+        mixFloat(rec.scale);
+        mixFloat(rec.pitch);
+        mixFloat(rec.tiltYaw);
+        mixBits(rec.kind);
+        return hash;
+    }
+
+    void diffFoliageBodyKeys(
+        const uint64_t* liveKeys,
+        uint32_t liveCount,
+        const uint64_t* desiredKeys,
+        uint32_t desiredCount,
+        std::vector<uint64_t>& outRemove,
+        std::vector<uint64_t>& outAdd)
+    {
+        outRemove.clear();
+        outAdd.clear();
+        std::unordered_set<uint64_t> desired;
+        desired.reserve(desiredCount);
+        for (uint32_t i = 0; i < desiredCount; ++i)
+        {
+            if (desiredKeys)
+                desired.insert(desiredKeys[i]);
+        }
+        std::unordered_set<uint64_t> live;
+        live.reserve(liveCount);
+        for (uint32_t i = 0; i < liveCount; ++i)
+        {
+            const uint64_t key = liveKeys ? liveKeys[i] : 0;
+            live.insert(key);
+            if (desired.find(key) == desired.end())
+                outRemove.push_back(key);
+        }
+        for (uint32_t i = 0; i < desiredCount; ++i)
+        {
+            const uint64_t key = desiredKeys ? desiredKeys[i] : 0;
+            if (live.find(key) == live.end())
+                outAdd.push_back(key);
+        }
+    }
+
+    void rebuildBodiesList(FoliageCollisionSet& set)
+    {
+        set.bodies.clear();
+        set.bodies.reserve(set.live.size());
+        for (const auto& entry : set.live)
+            set.bodies.push_back(entry.second);
+    }
+
+    void clearLiveBodies(PhysicsWorld& world, FoliageCollisionSet& set)
     {
         if (world.valid())
         {
-            for (PhysicsBodyId id : set.bodies)
-                world.destroyBody(id);
+            for (const auto& entry : set.live)
+                world.destroyBody(entry.second);
         }
+        set.live.clear();
         set.bodies.clear();
-        set.built = false;
+        set.built          = false;
+        set.rebuildPending = false;
+    }
+
+    void destroyFoliageCollision(PhysicsWorld& world, FoliageCollisionSet& set)
+    {
+        clearLiveBodies(world, set);
     }
 
     void syncFoliageCollision(
@@ -322,8 +397,7 @@ namespace Dark::Physics
     {
         if (!world.valid())
         {
-            set.bodies.clear();
-            set.built = false;
+            clearLiveBodies(world, set);
             if (!set.invalidLogged)
             {
                 DE_LOG_WARN(LogCategory::Collision, "Foliage collision: physics world is not valid");
@@ -333,7 +407,7 @@ namespace Dark::Physics
         }
 
         const uint64_t stamp = editorFoliage ? editorStamp(grid, *editorFoliage) : sandboxStamp(grid);
-        if (set.built && set.sourceStamp == stamp)
+        if (!set.rebuildPending && set.built && set.sourceStamp == stamp)
         {
             const float dx = playerX - set.anchorX;
             const float dz = playerZ - set.anchorZ;
@@ -346,10 +420,6 @@ namespace Dark::Physics
             gatherEditor(grid, *editorFoliage, playerX, playerZ, gathered);
         else
             gatherSandbox(grid, playerX, playerZ, gathered);
-
-        for (PhysicsBodyId id : set.bodies)
-            world.destroyBody(id);
-        set.bodies.clear();
 
         uint32_t qualified = 0;
         std::vector<uint32_t> indices(static_cast<size_t>(kMaxLiveFoliageBodies));
@@ -367,21 +437,86 @@ namespace Dark::Physics
             DE_LOG_WARN(LogCategory::Collision, "Foliage collision: {} qualifying trees and rocks, keeping {}", qualified, kept);
         }
 
-        set.bodies.reserve(kept);
+        std::vector<uint64_t> desiredKeys(kept);
+        std::unordered_map<uint64_t, const Terrain::FoliageRecord*> desiredRecs;
+        desiredRecs.reserve(kept);
         for (uint32_t i = 0; i < kept; ++i)
         {
-            PhysicsBoxDesc box;
-            if (!fillFoliageBox(gathered[indices[static_cast<size_t>(i)]], box))
-                continue;
-            const PhysicsBodyId id = world.createBox(box);
-            if (id != kNullPhysicsBody)
-                set.bodies.push_back(id);
+            const Terrain::FoliageRecord& rec = gathered[indices[static_cast<size_t>(i)]];
+            const uint64_t key = foliageRecordKey(rec);
+            desiredKeys[static_cast<size_t>(i)] = key;
+            desiredRecs.emplace(key, &rec);
         }
 
+        std::vector<uint64_t> liveKeys;
+        liveKeys.reserve(set.live.size());
+        for (const auto& entry : set.live)
+            liveKeys.push_back(entry.first);
+
+        std::vector<uint64_t> toRemove;
+        std::vector<uint64_t> toAdd;
+        diffFoliageBodyKeys(
+            liveKeys.empty() ? nullptr : liveKeys.data(),
+            static_cast<uint32_t>(liveKeys.size()),
+            desiredKeys.empty() ? nullptr : desiredKeys.data(),
+            static_cast<uint32_t>(desiredKeys.size()),
+            toRemove,
+            toAdd);
+
+        uint32_t ops = 0;
+        for (uint64_t key : toRemove)
+        {
+            if (ops >= kFoliageBodyOpsPerFrame)
+                break;
+            const auto it = set.live.find(key);
+            if (it == set.live.end())
+                continue;
+            world.destroyBody(it->second);
+            set.live.erase(it);
+            ++ops;
+        }
+        for (uint64_t key : toAdd)
+        {
+            if (ops >= kFoliageBodyOpsPerFrame)
+                break;
+            const auto recIt = desiredRecs.find(key);
+            if (recIt == desiredRecs.end())
+                continue;
+            PhysicsBoxDesc box;
+            if (!fillFoliageBox(*recIt->second, box))
+                continue;
+            const PhysicsBodyId id = world.createBox(box);
+            if (id == kNullPhysicsBody)
+                continue;
+            set.live.emplace(key, id);
+            ++ops;
+        }
+
+        rebuildBodiesList(set);
         set.anchorX     = playerX;
         set.anchorZ     = playerZ;
         set.sourceStamp = stamp;
         set.built       = true;
+        set.rebuildPending = false;
+        for (uint64_t key : toRemove)
+        {
+            if (set.live.find(key) != set.live.end())
+            {
+                set.rebuildPending = true;
+                break;
+            }
+        }
+        if (!set.rebuildPending)
+        {
+            for (uint64_t key : toAdd)
+            {
+                if (set.live.find(key) == set.live.end())
+                {
+                    set.rebuildPending = true;
+                    break;
+                }
+            }
+        }
     }
 
 } // namespace Dark::Physics

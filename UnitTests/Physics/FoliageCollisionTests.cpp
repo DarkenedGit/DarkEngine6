@@ -78,3 +78,39 @@ TEST(FoliageCollision, KeepsNearestWhenOverCap)
     }
     EXPECT_EQ(mismatch, kept);
 }
+
+TEST(FoliageCollision, RecordKeyIsStableAndDiffers)
+{
+    FoliageRecord a = makeRec(FoliageKind::Tree, 4.0f, 1.0f);
+    FoliageRecord b = a;
+    EXPECT_EQ(foliageRecordKey(a), foliageRecordKey(b));
+    b.x = 5.0f;
+    EXPECT_NE(foliageRecordKey(a), foliageRecordKey(b));
+    b = a;
+    b.kind = static_cast<uint8_t>(FoliageKind::Rock);
+    EXPECT_NE(foliageRecordKey(a), foliageRecordKey(b));
+}
+
+TEST(FoliageCollision, DiffAddsAndRemovesOnlyTheDifference)
+{
+    const uint64_t live[]    = { 1, 2, 3, 4 };
+    const uint64_t desired[] = { 3, 4, 5, 6 };
+    std::vector<uint64_t> remove;
+    std::vector<uint64_t> add;
+    diffFoliageBodyKeys(live, 4, desired, 4, remove, add);
+    ASSERT_EQ(remove.size(), 2u);
+    EXPECT_TRUE((remove[0] == 1 && remove[1] == 2) || (remove[0] == 2 && remove[1] == 1));
+    ASSERT_EQ(add.size(), 2u);
+    EXPECT_EQ(add[0], 5u);
+    EXPECT_EQ(add[1], 6u);
+}
+
+TEST(FoliageCollision, DiffOfEqualSetsIsEmpty)
+{
+    const uint64_t keys[] = { 10, 20, 30 };
+    std::vector<uint64_t> remove;
+    std::vector<uint64_t> add;
+    diffFoliageBodyKeys(keys, 3, keys, 3, remove, add);
+    EXPECT_TRUE(remove.empty());
+    EXPECT_TRUE(add.empty());
+}
