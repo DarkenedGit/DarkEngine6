@@ -73,6 +73,13 @@ namespace Dark::Physics
                         return false;
                 }
                 return true;
+            case CollisionGeom::Mesh:
+                for (const Math::Vector3f& p : part.meshPositions)
+                {
+                    if (!finite3(p))
+                        return false;
+                }
+                return true;
             default:
                 return true;
             }
@@ -252,7 +259,58 @@ namespace Dark::Physics
             return createBoxOnBody(bodyId, fallback, shapeDef);
         }
 
-        bool attachPart(b3BodyId bodyId, const CollisionPart& part, const PhysicsBodyDesc& desc, bool dynamic)
+        // Mesh collision only generates contacts on static bodies. The mesh data is owned by the
+        // caller and must outlive the shape.
+        bool createMeshOnBody(b3BodyId bodyId, const CollisionPart& part, const b3ShapeDef& shapeDef, bool staticBody, std::vector<b3MeshData*>& outMeshes)
+        {
+            if (!staticBody)
+            {
+                DE_LOG_WARN(LogCategory::Collision, "PhysicsWorld: mesh parts are static only");
+                return false;
+            }
+            const size_t vertCount = part.meshPositions.size();
+            const size_t indexCount = part.meshIndices.size();
+            if (vertCount < 3 || indexCount < 3 || indexCount % 3 != 0)
+                return false;
+            if (vertCount > static_cast<size_t>(INT32_MAX) || (indexCount / 3) > static_cast<size_t>(INT32_MAX))
+                return false;
+            std::vector<b3Vec3>  verts(vertCount);
+            std::vector<int32_t> indices;
+            indices.reserve(indexCount);
+            for (size_t i = 0; i < vertCount; ++i)
+                verts[i] = toB3(part.meshPositions[i]);
+            for (uint32_t ix : part.meshIndices)
+            {
+                if (ix >= vertCount)
+                    return false;
+                indices.push_back(static_cast<int32_t>(ix));
+            }
+
+            b3MeshDef def{};
+            def.vertices      = verts.data();
+            def.indices       = indices.data();
+            def.vertexCount   = static_cast<int>(vertCount);
+            def.triangleCount = static_cast<int>(indexCount / 3);
+            def.weldVertices  = true;
+            def.weldTolerance = 1.0e-4f;
+            def.identifyEdges = true;
+            b3MeshData* mesh  = b3CreateMesh(&def, nullptr, 0);
+            if (!mesh)
+            {
+                DE_LOG_WARN(LogCategory::Collision, "PhysicsWorld: b3CreateMesh failed");
+                return false;
+            }
+            const b3ShapeId sid = b3CreateMeshShape(bodyId, &shapeDef, mesh, b3Vec3{ 1.0f, 1.0f, 1.0f });
+            if (!b3Shape_IsValid(sid))
+            {
+                b3DestroyMesh(mesh);
+                return false;
+            }
+            outMeshes.push_back(mesh);
+            return true;
+        }
+
+        bool attachPart(b3BodyId bodyId, const CollisionPart& part, const PhysicsBodyDesc& desc, bool dynamic, bool staticBody, std::vector<b3MeshData*>& outMeshes)
         {
             if (!finitePart(part))
             {
@@ -275,6 +333,7 @@ namespace Dark::Physics
                 DE_LOG_WARN(LogCategory::Collision, "PhysicsWorld: hull create failed; falling back to AABB box");
                 return createAabbBoxFallback(bodyId, part.hullPoints, shapeDef);
             case CollisionGeom::Mesh:
+                return createMeshOnBody(bodyId, part, shapeDef, staticBody, outMeshes);
             case CollisionGeom::HeightField:
             case CollisionGeom::Compound:
             case CollisionGeom::None:
@@ -296,6 +355,7 @@ namespace Dark::Physics
         , m_accum(other.m_accum)
         , m_bound(std::move(other.m_bound))
         , m_heightFields(std::move(other.m_heightFields))
+        , m_meshes(std::move(other.m_meshes))
     {
         other.resetState();
     }
@@ -310,6 +370,7 @@ namespace Dark::Physics
         m_accum = other.m_accum;
         m_bound = std::move(other.m_bound);
         m_heightFields = std::move(other.m_heightFields);
+        m_meshes       = std::move(other.m_meshes);
         other.resetState();
         return *this;
     }
@@ -321,6 +382,7 @@ namespace Dark::Physics
         m_accum = 0.0f;
         m_bound.clear();
         m_heightFields.clear();
+        m_meshes.clear();
     }
 
     bool PhysicsWorld::create(const PhysicsWorldDesc& desc)
@@ -369,6 +431,8 @@ namespace Dark::Physics
             b3DestroyWorld(worldId);
         for (HeightFieldSlot& slot : m_heightFields)
             b3DestroyHeightField(static_cast<b3HeightFieldData*>(slot.data));
+        for (MeshSlot& slot : m_meshes)
+            b3DestroyMesh(static_cast<b3MeshData*>(slot.data));
         resetState();
     }
 
@@ -650,21 +714,27 @@ namespace Dark::Physics
             return false;
         }
 
-        const bool dynamic = bodyDef.type == b3_dynamicBody;
-        int        attached = 0;
+        const bool dynamic    = bodyDef.type == b3_dynamicBody;
+        const bool staticBody = bodyDef.type == b3_staticBody;
+        int                    attached = 0;
+        std::vector<b3MeshData*> meshes;
         for (const CollisionPart& part : desc.shape->parts())
         {
-            if (attachPart(bodyId, part, desc, dynamic))
+            if (attachPart(bodyId, part, desc, dynamic, staticBody, meshes))
                 ++attached;
         }
         if (attached == 0)
         {
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBody attached no shapes");
             b3DestroyBody(bodyId);
+            for (b3MeshData* mesh : meshes)
+                b3DestroyMesh(mesh);
             return false;
         }
 
         const PhysicsBodyId stored = b3StoreBodyId(bodyId);
+        for (b3MeshData* mesh : meshes)
+            m_meshes.push_back({ stored, mesh });
         PhysicsBodyComponent comp;
         comp.mode       = mode;
         comp.body       = stored;
@@ -686,16 +756,7 @@ namespace Dark::Physics
         if (!bodyValid(id))
             return;
         b3DestroyBody(loadBody(id));
-        for (size_t i = 0; i < m_heightFields.size(); ++i)
-        {
-            if (m_heightFields[i].body == id)
-            {
-                b3DestroyHeightField(static_cast<b3HeightFieldData*>(m_heightFields[i].data));
-                m_heightFields[i] = m_heightFields.back();
-                m_heightFields.pop_back();
-                break;
-            }
-        }
+        releaseOwnedData(id);
         for (size_t i = 0; i < m_bound.size(); ++i)
         {
             if (m_bound[i].body == id)
@@ -1189,8 +1250,29 @@ namespace Dark::Physics
         const PhysicsBodyId id = m_bound[index].body;
         if (bodyValid(id))
             b3DestroyBody(loadBody(id));
+        releaseOwnedData(id);
         m_bound[index] = m_bound.back();
         m_bound.pop_back();
+    }
+
+    void PhysicsWorld::releaseOwnedData(PhysicsBodyId id)
+    {
+        for (size_t i = m_heightFields.size(); i > 0; --i)
+        {
+            if (m_heightFields[i - 1].body != id)
+                continue;
+            b3DestroyHeightField(static_cast<b3HeightFieldData*>(m_heightFields[i - 1].data));
+            m_heightFields[i - 1] = m_heightFields.back();
+            m_heightFields.pop_back();
+        }
+        for (size_t i = m_meshes.size(); i > 0; --i)
+        {
+            if (m_meshes[i - 1].body != id)
+                continue;
+            b3DestroyMesh(static_cast<b3MeshData*>(m_meshes[i - 1].data));
+            m_meshes[i - 1] = m_meshes.back();
+            m_meshes.pop_back();
+        }
     }
 
     int PhysicsWorld::findBound(Entity e) const
