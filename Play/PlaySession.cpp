@@ -3,7 +3,7 @@
 
 #include "AI/AiComponents.h"
 #include "AI/Motive.h"
-#include "Content/ContentDb.h"
+#include "ContentDb/ContentDb.h"
 #include "AI/Exposure.h"
 #include "AI/AiSystem.h"
 #include "Collision/Occlusion.h"

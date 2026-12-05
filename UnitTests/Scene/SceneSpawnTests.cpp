@@ -6,8 +6,8 @@
 #include "Gameplay/PowerComponents.h"
 #include "Play/DialogueBinding.h"
 #include "Play/DialogueMemory.h"
-#include "Content/ContentDb.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/ContentDb.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Scene/SceneSpawn.h"
 #include "Scene/SceneTypes.h"
 

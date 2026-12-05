@@ -17,7 +17,7 @@
 #include "Play/ContactGrind.h"
 #include "Gameplay/PowerComponents.h"
 #include "Media/MovieCue.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Scene/SceneSpawn.h"
 #include "Scene/WalkObstacles.h"
 #include "Gameplay/PowerSystem.h"

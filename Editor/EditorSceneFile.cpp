@@ -2,7 +2,7 @@
 #include "AI/Motive.h"
 
 #include "Combat/StatusDef.h"
-#include "Content/ContentDb.h"
+#include "ContentDb/ContentDb.h"
 #include "Editor/EditorInternals.h"
 #include "Gameplay/Item.h"
 #include "Play/CharacterAudio.h"

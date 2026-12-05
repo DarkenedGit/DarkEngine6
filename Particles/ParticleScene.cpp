@@ -6,7 +6,7 @@
 #include "ECS/Components.h"
 #include "ECS/World.h"
 #include "Particles/ParticleComponents.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Particles/ParticleMaterials.h"
 
 namespace Dark

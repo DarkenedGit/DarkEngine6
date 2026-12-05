@@ -164,10 +164,11 @@ de_glob_folders(DE_GAMEPLAY_SOURCES ${DE_GAMEPLAY_FOLDERS})
 de_glob_folders(DE_ENGINE_REST_SOURCES ${DE_ENGINE_REST_FOLDERS})
 list(APPEND DE_ENGINE_REST_SOURCES ${DE_ENGINE_CORE_SOURCES})
 
-# Content/*.cpp lives in the game content tree. Glob only the top level so shaders are not compiled as engine sources.
+# Engine C++ for the content database lives in ContentDb/ (not content/, which holds data
+# assets, and not Content/, which is the same folder as content/ on Windows).
 file(GLOB DE_CONTENT_CODE_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/Content/*.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Content/*.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ContentDb/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ContentDb/*.h"
 )
 list(APPEND DE_ENGINE_REST_SOURCES ${DE_CONTENT_CODE_SOURCES})
 

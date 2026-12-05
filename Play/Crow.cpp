@@ -1,6 +1,6 @@
 #include "Play/Crow.h"
 
-#include "Content/ArchetypeParams.h"
+#include "ContentDb/ArchetypeParams.h"
 
 #include "Assets/AssetManager.h"
 #include "Assets/Material.h"

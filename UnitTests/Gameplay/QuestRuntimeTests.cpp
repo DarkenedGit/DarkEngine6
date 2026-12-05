@@ -8,7 +8,7 @@
 #include "Play/Carry.h"
 #include "Math/Quaternion.h"
 #include "Math/Vector3f.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Scene/SceneSpawn.h"
 #include "Scene/SceneTypes.h"
 

@@ -1,9 +1,9 @@
 #include "EditorApp.h"
 
-#include "Content/ArchetypeParams.h"
-#include "Content/ArchetypeSpawn.h"
-#include "Content/ContentDb.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/ArchetypeParams.h"
+#include "ContentDb/ArchetypeSpawn.h"
+#include "ContentDb/ContentDb.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "Scene/SceneSpawn.h"
 
 #include "Editor/EditorInternals.h"

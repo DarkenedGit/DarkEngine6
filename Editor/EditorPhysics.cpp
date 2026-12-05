@@ -7,7 +7,7 @@
 #include "Character/PlayerMotorComponent.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
-#include "Content/SceneObjectSpawn.h"
+#include "ContentDb/SceneObjectSpawn.h"
 #include "ECS/Components.h"
 #include "Physics/PhysicsBind.h"
 #include "Physics/PhysicsComponent.h"

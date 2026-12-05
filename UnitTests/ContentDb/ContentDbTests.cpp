@@ -1,5 +1,5 @@
-#include "Content/ContentDb.h"
-#include "Content/ContentId.h"
+#include "ContentDb/ContentDb.h"
+#include "ContentDb/ContentId.h"
 #include "Core/Paths.h"
 #include "EnvRestore.h"
 #include "Gameplay/Item.h"

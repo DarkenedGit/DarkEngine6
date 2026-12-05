@@ -1,4 +1,4 @@
-#include "Content/ArchetypeParams.h"
+#include "ContentDb/ArchetypeParams.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
 #include "Play/CharacterAttach.h"

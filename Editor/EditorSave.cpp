@@ -18,8 +18,8 @@
 #include "Save/HostSync.h"
 #include "Save/PersistentId.h"
 #include "Save/ProgressComponents.h"
-#include "Content/ArchetypeSpawn.h"
-#include "Content/ContentDb.h"
+#include "ContentDb/ArchetypeSpawn.h"
+#include "ContentDb/ContentDb.h"
 #include "Scene/SceneTypes.h"
 #include "Weapons/WeaponLoadoutComponent.h"
 
