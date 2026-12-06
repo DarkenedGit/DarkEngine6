@@ -51,7 +51,7 @@ TEST(StatusCatalogJson, OutOfRangeFieldsKeepCompiledValues)
     Combat::reloadStatusCatalog();
 }
 
-TEST(StartingLoadoutJson, BadCountGrantsOneInsteadOfDroppingTheItem)
+TEST(StartingLoadoutJson, BadCountKeepsTheItem)
 {
     std::vector<LoadoutGrant> grants;
     ASSERT_TRUE(parseStartingLoadoutJson(R"({"items":[
@@ -65,7 +65,7 @@ TEST(StartingLoadoutJson, BadCountGrantsOneInsteadOfDroppingTheItem)
     ASSERT_EQ(grants.size(), 5u);
     EXPECT_EQ(grants[0].count, 1);
     EXPECT_EQ(grants[1].id, "medkit");
-    EXPECT_EQ(grants[1].count, 1);
+    EXPECT_EQ(grants[1].count, 9999);
     EXPECT_EQ(grants[2].id, "chest");
     EXPECT_EQ(grants[2].count, 1);
     EXPECT_EQ(grants[3].count, 1);

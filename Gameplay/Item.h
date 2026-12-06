@@ -63,8 +63,9 @@ namespace Dark
 
     // content/player/loadout.json. False leaves `out` empty so the caller can use its built-in list.
     bool loadStartingLoadout(std::vector<LoadoutGrant>& out);
-    // Parses one loadout document. A count that is missing keeps 1; one that is not an integer in
-    // [1, 9999] logs a warning and grants 1. False leaves `out` empty when no grant remains.
+    // Parses one loadout document. A missing count keeps 1. A non-numeric or non-positive count
+    // logs a warning and grants 1. A count over 9999 logs a warning and is clamped to 9999.
+    // False leaves `out` empty when no grant remains.
     bool parseStartingLoadoutJson(std::string_view text, std::string_view where, std::vector<LoadoutGrant>& out);
 
 } // namespace Dark

@@ -236,10 +236,15 @@ namespace Dark
             grant.id = item["id"].get<std::string>();
             if (grant.id.empty())
                 continue;
-            if (!jsonIntOr(item, "count", grant.count, 1, whereText.c_str()) || grant.count < 1 || grant.count > kMaxItemStack)
+            if (!jsonIntOr(item, "count", grant.count, 1, whereText.c_str()) || grant.count < 1)
             {
                 DE_LOG_WARN(LogCategory::Core, "Items: '{}' loadout count for '{}' is not an integer in [1, {}]; granting 1", whereText, grant.id, kMaxItemStack);
                 grant.count = 1;
+            }
+            else if (grant.count > kMaxItemStack)
+            {
+                DE_LOG_WARN(LogCategory::Core, "Items: '{}' loadout count for '{}' is over {}; granting {}", whereText, grant.id, kMaxItemStack, kMaxItemStack);
+                grant.count = kMaxItemStack;
             }
             out.push_back(std::move(grant));
         }
