@@ -90,11 +90,12 @@ namespace Dark::AI
         {
             return m_lastUsedClusters;
         }
-        // Builds or refreshes the cluster graph now (a loading screen can pay for it) instead of on the first long trip.
+        // Builds or refreshes the whole cluster graph, edges included, now (bake or a loading screen can pay for it)
+        // instead of on the first long trip.
         void prepareClusters()
         {
             if (m_walk)
-                m_clusters.sync(*m_walk);
+                m_clusters.prepare(*m_walk);
         }
         const PathClusterGraph& clusters() const
         {

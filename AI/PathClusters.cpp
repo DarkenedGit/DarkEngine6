@@ -128,6 +128,26 @@ namespace Dark::AI
         rebuildDirty(walk);
     }
 
+    void PathClusterGraph::prepare(const Walkability& walk)
+    {
+        sync(walk);
+        if (!m_built)
+            return;
+        for (int c = 0; c < clusterCount(); ++c)
+        {
+            if (!m_clusters[static_cast<size_t>(c)].edgesReady)
+                buildEdges(walk, c);
+        }
+    }
+
+    int PathClusterGraph::pendingEdgeClusters() const
+    {
+        int pending = 0;
+        for (const Cluster& cl : m_clusters)
+            pending += cl.edgesReady ? 0 : 1;
+        return pending;
+    }
+
     void PathClusterGraph::rebuildDirty(const Walkability& walk)
     {
         const int cxN = m_clustersX;
@@ -432,6 +452,7 @@ namespace Dark::AI
     {
         waypoints.clear();
         m_lastCoarseExpanded = 0;
+        m_lastLazyEdges      = 0;
         if (!m_built || m_walk != &walk || m_totalNodes == 0)
             return false;
         const int sc = clusterOf(startCell);
@@ -518,7 +539,10 @@ namespace Dark::AI
             const int c     = m_nodeCluster[static_cast<size_t>(id)];
             const int local = id - m_base[static_cast<size_t>(c)];
             if (!m_clusters[static_cast<size_t>(c)].edgesReady)
+            {
                 buildEdges(walk, c);
+                ++m_lastLazyEdges;
+            }
             const Cluster& cl = m_clusters[static_cast<size_t>(c)];
             if (m_goalSeen[static_cast<size_t>(id)] == gen)
                 relax(id, goalId, m_goalCost[static_cast<size_t>(id)], 0.0f);

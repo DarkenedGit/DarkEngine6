@@ -26,6 +26,9 @@ namespace Dark::AI
         // Brings the graph up to date with `walk`. A new or resized grid rebuilds everything. A re-bake with the same
         // grid rebuilds only the clusters whose cells or heights changed, plus the clusters that share a border with them.
         void sync(const Walkability& walk);
+        // sync() plus the intra-cluster edges of every cluster, so a later route() builds nothing lazily.
+        // Costs a full graph build on a new grid; call it where a stall is acceptable (bake, load).
+        void prepare(const Walkability& walk);
         // Marks clusters touching the cell box dirty; the next sync() rebuilds them and their neighbours.
         void invalidateCells(int minCx, int minCz, int maxCx, int maxCz);
         // Cells to walk through, start first and goal last. Consecutive cells in one cluster need a fine search;
@@ -38,6 +41,10 @@ namespace Dark::AI
         int nodeCount() const { return m_totalNodes; }
         // Clusters whose nodes the last sync() rebuilt; their edges are rebuilt when a search first reaches them.
         int lastRebuiltClusters() const { return m_lastRebuilt; }
+        // Clusters whose intra-cluster edges the last route() had to build because a search expanded them first.
+        int lastLazyEdgeClusters() const { return m_lastLazyEdges; }
+        // Clusters whose intra-cluster edges are not built yet. 0 after prepare() until a re-bake dirties clusters.
+        int pendingEdgeClusters() const;
         // Abstract nodes expanded by the last route().
         int lastCoarseExpanded() const { return m_lastCoarseExpanded; }
 
@@ -82,6 +89,7 @@ namespace Dark::AI
         int                   m_totalNodes    = 0;
         int                   m_lastRebuilt   = 0;
         int                   m_lastCoarseExpanded = 0;
+        int                   m_lastLazyEdges = 0;
         const Walkability*    m_walk          = nullptr;
         uint32_t              m_serial        = 0;
         float                 m_cellSize      = 0.0f;

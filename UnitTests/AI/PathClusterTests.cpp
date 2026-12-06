@@ -328,3 +328,99 @@ TEST(PathCluster, ForcedModeFallsBackToTheFineSearchWhenTheGraphCannotRoute)
     EXPECT_FALSE(pf.lastUsedClusters());
     EXPECT_GT(pf.lastExpanded(), 0);
 }
+
+TEST(PathCluster, TheFirstLongTripBuildsEdgesLazilyWithoutPrepare)
+{
+    HeightMap hm = makeFlat(kSamples);
+    buildSerpentine(hm);
+    Walkability w;
+    ASSERT_TRUE(bakeMap(w, hm));
+    Pathfinder pf;
+    ASSERT_TRUE(pf.bind(&w));
+    PathResult first;
+    ASSERT_TRUE(pf.find(serpentineRequest(), first));
+    EXPECT_TRUE(pf.lastUsedClusters());
+    EXPECT_GT(pf.clusters().lastLazyEdgeClusters(), 0);
+    PathResult second;
+    ASSERT_TRUE(pf.find(serpentineRequest(), second));
+    EXPECT_EQ(pf.clusters().lastLazyEdgeClusters(), 0);
+}
+
+TEST(PathCluster, ALongTripAfterPrepareRebuildsNothing)
+{
+    HeightMap hm = makeFlat(kSamples);
+    buildSerpentine(hm);
+    Walkability w;
+    ASSERT_TRUE(bakeMap(w, hm));
+
+    Pathfinder lazy;
+    ASSERT_TRUE(lazy.bind(&w));
+    PathResult expected;
+    ASSERT_TRUE(lazy.find(serpentineRequest(), expected));
+
+    Pathfinder pf;
+    ASSERT_TRUE(pf.bind(&w));
+    EXPECT_EQ(pf.clusters().nodeCount(), 0);
+    pf.prepareClusters();
+    EXPECT_GT(pf.clusters().nodeCount(), 0);
+    EXPECT_EQ(pf.clusters().lastRebuiltClusters(), pf.clusters().clusterCount());
+    EXPECT_EQ(pf.clusters().pendingEdgeClusters(), 0);
+
+    PathResult out;
+    ASSERT_TRUE(pf.find(serpentineRequest(), out));
+    EXPECT_TRUE(pf.lastUsedClusters());
+    EXPECT_EQ(pf.clusters().lastRebuiltClusters(), 0);
+    EXPECT_EQ(pf.clusters().lastLazyEdgeClusters(), 0);
+    EXPECT_EQ(pf.clusters().pendingEdgeClusters(), 0);
+    ASSERT_EQ(out.points.size(), expected.points.size());
+    for (size_t i = 0; i < out.points.size(); ++i)
+    {
+        EXPECT_FLOAT_EQ(out.points[i].x, expected.points[i].x);
+        EXPECT_FLOAT_EQ(out.points[i].z, expected.points[i].z);
+    }
+}
+
+TEST(PathCluster, PrepareAfterARebakeLeavesNoLazyWork)
+{
+    HeightMap hm = makeFlat(kSamples);
+    buildSerpentine(hm);
+    Walkability w;
+    ASSERT_TRUE(bakeMap(w, hm));
+    Pathfinder pf;
+    ASSERT_TRUE(pf.bind(&w));
+    pf.prepareClusters();
+    pf.prepareClusters(); // a second call with nothing changed rebuilds nothing
+    EXPECT_EQ(pf.clusters().lastRebuiltClusters(), 0);
+    EXPECT_EQ(pf.clusters().pendingEdgeClusters(), 0);
+
+    wallRow(hm, 190, 741, kSamples - 1);
+    wallRow(hm, 190, 0, 27, kLand);
+    ASSERT_TRUE(bakeMap(w, hm));
+    pf.prepareClusters();
+    EXPECT_GT(pf.clusters().lastRebuiltClusters(), 0);
+    EXPECT_EQ(pf.clusters().pendingEdgeClusters(), 0);
+
+    PathResult out;
+    ASSERT_TRUE(pf.find(serpentineRequest(), out));
+    EXPECT_TRUE(pf.lastUsedClusters());
+    EXPECT_EQ(pf.clusters().lastLazyEdgeClusters(), 0);
+    EXPECT_TRUE(pathIsWalkable(w, out));
+}
+
+TEST(PathCluster, PrepareWithoutABindOrAfterUnbindDoesNothing)
+{
+    Pathfinder pf;
+    pf.prepareClusters();
+    EXPECT_EQ(pf.clusters().nodeCount(), 0);
+
+    HeightMap hm = makeFlat(65);
+    Walkability w;
+    ASSERT_TRUE(bakeMap(w, hm));
+    ASSERT_TRUE(pf.bind(&w));
+    pf.prepareClusters();
+    EXPECT_GT(pf.clusters().nodeCount(), 0);
+    pf.unbind();
+    pf.prepareClusters();
+    EXPECT_EQ(pf.clusters().nodeCount(), 0);
+    EXPECT_EQ(pf.clusters().pendingEdgeClusters(), 0);
+}
