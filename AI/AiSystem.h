@@ -36,6 +36,12 @@ namespace Dark
     }
 
     struct SkillComponent;
+    struct EntityCombat;
+
+    namespace Combat
+    {
+        class JumpAttack;
+    }
 
     class AiSystem
     {
@@ -168,6 +174,35 @@ namespace Dark
         Math::Vector3f nudgeWolfPoint(const Math::Vector3f& islandAt, const Math::Vector3f& origin, const Math::Vector3f& ideal) const;
         void updateWolfApproach(World& world, View& v, AI::Leaf leaf, bool sees, bool playerAlive, bool standoff, const Math::Vector3f& playerPos, const Math::Vector3f& playerForward, float horiz, float dt);
         bool wolfApproachDest(const View& v, const Math::Vector3f& playerPos, const Math::Vector3f& playerForward, float& destX, float& destZ) const;
+
+        // tickHunters runs these in order for each hunter. A bool phase returns false when the hunter's step ends there.
+        struct HunterTick;
+        struct HunterStep;
+        void  releaseDeadJumpToken(World& world);
+        void  tickStatusEffects(World& world, float dt);
+        void  prepareHunterTick(HunterTick& t);
+        void  finishHunterTick(HunterTick& t);
+        void  tickHunter(HunterTick& t, Entity e);
+        void  bindHunterTarget(HunterTick& t, const AiPlayerTarget* target);
+        bool  beginJumpTelegraph(HunterTick& t, View& v, Combat::JumpAttack& jumpAttack);
+        float duelPauseSeconds(World& world, Entity e, const EntityCombat& agentCombat) const;
+        bool  beginHunterStep(HunterTick& t, HunterStep& s);
+        bool  tickJumpAttack(HunterTick& t, HunterStep& s);
+        void  tickHitReaction(HunterTick& t, HunterStep& s);
+        void  senseTarget(HunterTick& t, HunterStep& s);
+        void  tickGuardAwareness(HunterTick& t, HunterStep& s);
+        void  applySenses(HunterTick& t, HunterStep& s);
+        void  tickSearchTimers(HunterTick& t, HunterStep& s);
+        void  tickBrain(HunterTick& t, HunterStep& s);
+        bool  tickStun(HunterTick& t, HunterStep& s);
+        bool  tickMeleeWindup(HunterTick& t, HunterStep& s);
+        void  tickDuel(HunterTick& t, HunterStep& s);
+        bool  tickAttackChoice(HunterTick& t, HunterStep& s);
+        void  computeMoveSpeeds(HunterTick& t, HunterStep& s);
+        bool  tickRush(HunterTick& t, HunterStep& s);
+        bool  tickSpecialMoves(HunterTick& t, HunterStep& s);
+        bool  chooseDestination(HunterTick& t, HunterStep& s);
+        void  moveAndFace(HunterTick& t, HunterStep& s);
 
         struct JumpTargetScratch
         {
