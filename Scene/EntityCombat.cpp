@@ -165,6 +165,9 @@ namespace Dark
             takeFloat(root, "footstepWalk", parsed.footstepWalk, false);
             takeFloat(root, "footstepSwim", parsed.footstepSwim, false);
             takeFloat(root, "drownDps", parsed.drownDps, false);
+            takeFloat(root, "fallMinSpeed", parsed.fallMinSpeed, false);
+            takeFloat(root, "fallDamagePerSpeed", parsed.fallDamagePerSpeed, false);
+            takeFloat(root, "fallDamageCap", parsed.fallDamageCap, false);
             takeFloat(root, "takedownRange", parsed.takedownRange, false);
             takeFloat(root, "takedownHeight", parsed.takedownHeight, false);
             takeFloat(root, "takedownBackDot", parsed.takedownBackDot, true);
@@ -194,6 +197,18 @@ namespace Dark
             combat.jumpKnockdownForce = 2.4f;
             combat.jumpLeapVertical  = 10.0f;
             combat.jumpHoming        = 6.0f;
+        }
+        else if (typeName == "hunter")
+        {
+            combat.fallMinSpeed       = 14.0f;
+            combat.fallDamagePerSpeed = 4.0f;
+            combat.fallDamageCap      = 48.0f;
+        }
+        else if (typeName == "wolf")
+        {
+            combat.fallMinSpeed       = 14.0f;
+            combat.fallDamagePerSpeed = 5.0f;
+            combat.fallDamageCap      = 48.0f;
         }
         return combat;
     }

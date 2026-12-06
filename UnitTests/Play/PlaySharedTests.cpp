@@ -242,6 +242,20 @@ TEST(PhysicsGround, HeightFieldAndRaisedSurface)
     EXPECT_NEAR(raised, 3.0f, 0.35f);
     EXPECT_FLOAT_EQ(raisedGroundY(physics, Physics::kNullPhysicsBody, deck, 0.0f, 0.0f, 0.0f, 10.0f), 0.0f);
     EXPECT_FLOAT_EQ(raisedGroundY(physics, Physics::kNullPhysicsBody, field, 4.0f, 0.0f, 0.0f, 10.0f), 4.0f);
+
+    // The climb probe stands beside the same box and ignores the height field. Face is at x = -1,
+    // so a 0.3 m capsule from x = -2 reaches it 0.7 m into a 2 m cast.
+    Physics::PhysicsWorld::MoverCast cast;
+    cast.origin      = Vector3f(-2.0f, 2.0f, 0.0f);
+    cast.radius      = 0.3f;
+    cast.bottom      = -0.1f;
+    cast.top         = 1.1f;
+    cast.translation = Vector3f(2.0f, 0.0f, 0.0f);
+    cast.ignore2     = field;
+    cast.staticOnly  = true;
+    const float wall = physics.clipMover(cast);
+    EXPECT_GT(wall, 0.2f);
+    EXPECT_LT(wall, 0.5f);
 }
 
 TEST(TerrainGround, NullGridContactIsGrass)

@@ -98,6 +98,10 @@ namespace Dark
         float footstepSwim    = 0.55f;
 
         float drownDps         = 8.0f;
+        // Downward speed past fallMinSpeed deals fallDamagePerSpeed per extra m/s. 0 per m/s turns it off. A cap of 0 does not cap.
+        float fallMinSpeed       = 16.0f;
+        float fallDamagePerSpeed = 8.0f;
+        float fallDamageCap      = 0.0f;
         float takedownRange    = 2.5f;
         float takedownHeight   = 1.2f;
         float takedownBackDot  = -0.2f;

@@ -44,5 +44,8 @@
   "respawnSeconds": 8,
   "team": 2,
   "meleeVertical": 1.5,
-  "repathBackoff": 0.5
+  "repathBackoff": 0.5,
+  "fallMinSpeed": 14,
+  "fallDamagePerSpeed": 5,
+  "fallDamageCap": 48
 }

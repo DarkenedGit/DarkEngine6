@@ -551,6 +551,8 @@ namespace Dark::Physics
         b3ShapeDef shapeDef = b3DefaultShapeDef();
         shapeDef.density    = desc.dynamic ? desc.density : 0.0f;
         shapeDef.baseMaterial.friction = desc.friction;
+        // Default bits include Terrain. A query that skips the height field would then miss this box.
+        shapeDef.filter.categoryBits = static_cast<uint64_t>(PhysicsLayer::World);
 
         const b3ShapeId shapeId = b3CreateHullShape(bodyId, &shapeDef, &hull.base);
         if (!b3Shape_IsValid(shapeId))

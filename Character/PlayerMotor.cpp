@@ -959,7 +959,8 @@ namespace Dark
 
         if (m_velocity.y <= 0.0f && position.y <= feetY)
         {
-            result.landed = true;
+            result.landed    = true;
+            result.landSpeed = m_velocity.y;
             enterGrounded(position, groundY);
             if (m_jumpBuffer > 0.0f && in.allowJumpBuffer && !columnDeep(groundY, waterY))
             {

@@ -13,6 +13,7 @@
 #include "Audio/SoundComponents.h"
 #include "Character/ArmorView.h"
 #include "Character/DamageEntity.h"
+#include "Character/FallDamage.h"
 #include "Character/HealthComponent.h"
 #include "Character/HitReaction.h"
 #include "Character/PlayerStealth.h"
@@ -1180,6 +1181,22 @@ namespace Dark
         m_rt.submerged = motor && motor->submerged();
         if (m_rt.wet && hp && hp->alive() && motor->breath() <= 0.0f)
             damageEntity(*world, body, playerCombat.drownDps * dt);
+        if (motor && motorOut.landed && !motorOut.climbed && hp && hp->alive())
+        {
+            const Combat::ResolveResult fell = applyFallDamage(*world, m_combat, body, motorOut.landSpeed, playerCombat, xf->position);
+            if (fell.killed)
+            {
+                DE_LOG_INFO("Player: fall");
+                if (m_host.audio && m_host.assets)
+                    playSoundCue(*world, *m_host.audio, *m_host.assets, body, "death");
+            }
+            else if (fell.applied && fell.finalDamage > 0.0f && m_rt.hurtTimer <= 0.0f)
+            {
+                if (m_host.audio && m_host.assets)
+                    playSoundCue(*world, *m_host.audio, *m_host.assets, body, "pain");
+                m_rt.hurtTimer = 0.40f;
+            }
+        }
 
         bool skipLandCue = false;
         if (jump)

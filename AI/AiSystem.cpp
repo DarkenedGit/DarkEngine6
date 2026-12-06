@@ -7,6 +7,7 @@
 #include "AI/Sight.h"
 #include "AI/WaterPeek.h"
 #include "Character/DamageEntity.h"
+#include "Character/FallDamage.h"
 #include "Character/PlayerMotor.h"
 #include "Character/SkillSense.h"
 #include "Character/SkillXp.h"
@@ -1753,6 +1754,7 @@ namespace Dark
                 }
                 else if (landed)
                 {
+                    const float impactY = jump->velocity().y;
                     walkableBackStep(v.xf->position, jump->velocity());
                     v.xf->position.y = terrain.heightAtWorld(v.xf->position.x, v.xf->position.z) + jump->def().groundOffset;
                     jump->onLanded(v.xf->position);
@@ -1765,6 +1767,14 @@ namespace Dark
                         if (m_hunterCueFn)
                             m_hunterCueFn(m_hunterCueUser, e, "pound");
                         resolveJumpHits(world, poundEvents, n);
+                    }
+                    Combat::CombatSystem landing{};
+                    const EntityCombat& bodyCombat = entityCombatProfile(world, e);
+                    const Combat::ResolveResult fell = applyFallDamage(world, landing, e, impactY, bodyCombat, v.xf->position);
+                    if (fell.killed)
+                    {
+                        noteHunterDown(world, e);
+                        continue;
                     }
                 }
                 else if (jump->phase() == Combat::JumpAttackPhase::Leap)

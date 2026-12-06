@@ -153,18 +153,27 @@ TEST(GameplayReview, CombatFilesKeepSeedsAndLoadSidecars)
     EXPECT_EQ(hunter.team, 2);
     EXPECT_FLOAT_EQ(hunter.jumpKnockdown, 0.8f);
     EXPECT_FLOAT_EQ(hunter.jumpConnectPoise, 28.0f);
+    EXPECT_FLOAT_EQ(hunter.fallMinSpeed, 14.0f);
+    EXPECT_FLOAT_EQ(hunter.fallDamagePerSpeed, 4.0f);
+    EXPECT_FLOAT_EQ(hunter.fallDamageCap, 48.0f);
 
     EntityCombat wolf = entityCombatDefault("wolf");
     ASSERT_TRUE(loadEntityCombatType("wolf", wolf));
     EXPECT_EQ(wolf.team, 2);
     EXPECT_FLOAT_EQ(wolf.jumpKnockdown, 0.8f);
     EXPECT_FLOAT_EQ(wolf.jumpConnectPoise, 28.0f);
+    EXPECT_FLOAT_EQ(wolf.fallMinSpeed, 14.0f);
+    EXPECT_FLOAT_EQ(wolf.fallDamagePerSpeed, 5.0f);
+    EXPECT_FLOAT_EQ(wolf.fallDamageCap, 48.0f);
 
     EntityCombat player = entityCombatDefault("player");
     ASSERT_TRUE(loadEntityCombatType("player", player));
     EXPECT_EQ(player.team, 1);
     EXPECT_FLOAT_EQ(player.drownDps, 8.0f);
     EXPECT_FLOAT_EQ(player.jumpConnectDamage, 32.0f);
+    EXPECT_FLOAT_EQ(player.fallMinSpeed, 16.0f);
+    EXPECT_FLOAT_EQ(player.fallDamagePerSpeed, 8.0f);
+    EXPECT_FLOAT_EQ(player.fallDamageCap, 0.0f);
     EXPECT_FLOAT_EQ(player.weaponRange, 90.0f);
 }
 

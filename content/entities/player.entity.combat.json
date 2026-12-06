@@ -46,5 +46,8 @@
   "jumpConnectPoise": 28,
   "jumpPoundDamage": 20,
   "jumpKnockdown": 1.4,
-  "jumpKnockdownForce": 2.4
+  "jumpKnockdownForce": 2.4,
+  "fallMinSpeed": 16,
+  "fallDamagePerSpeed": 8,
+  "fallDamageCap": 0
 }

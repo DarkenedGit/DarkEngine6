@@ -120,6 +120,7 @@ namespace Dark
         bool jumped       = false;
         bool doubleJumped = false;
         bool landed       = false;  // airborne -> ground
+        float landSpeed   = 0.0f;   // vertical m/s at that landing. Negative is downward. A climb leaves this at 0.
         bool splashed     = false;  // entered water
         bool stood        = false;  // left swim onto a wadable bed this tick
         bool dodged       = false;  // entered Dodge this tick
