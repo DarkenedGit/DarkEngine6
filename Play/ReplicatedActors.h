@@ -11,10 +11,9 @@ namespace Dark
     class World;
     struct AnimGraphComponent;
 
-    // Networked actors (hunters, wolves), host-authoritative. Only the host runs their AI, health
-    // and damage. It sends health, planar velocity and animation inputs each net tick (ActorState);
-    // a client mirrors them onto a replica that has the archetype's model but no AI. Damage a client
-    // deals to a replica locally is dropped (RemoteAuthorityComponent); the host decides hits.
+    // Host-authoritative networked actors. The host sends health, planar velocity and animation
+    // inputs each net tick (ActorState). A replica mirrors them and drops local damage
+    // (RemoteAuthorityComponent); the host decides hits.
 
     // Client-side state of a host-simulated actor. Not saved.
     struct ReplicaActorComponent
