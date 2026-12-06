@@ -97,11 +97,14 @@ namespace Dark
                 return AttackVerdict::AimTooFar;
             if (distance(c.request.hitPoint, targetPos + lift) > m_rules.hitPointSlack)
                 return AttackVerdict::HitTooFar;
-            from = c.request.aimOrigin;
-            to   = c.request.hitPoint;
+            // The client segment is only a claimed path. Slack balls can place both ends on one
+            // side of a wall, and weaponSegmentBlocked treats a segment under 5 cm as clear.
+            if (weaponSegmentBlocked(c.solids, c.solidCount, c.spheres, c.sphereCount, c.request.aimOrigin, c.request.hitPoint))
+                return AttackVerdict::Blocked;
         }
         else if (kind == NetAttackKind::Melee && distance(c.request.hitPoint, targetPos + lift) > m_rules.hitPointSlack)
             return AttackVerdict::HitTooFar;
+        // Host chest to host chest always: a ranged claim must not skip the space between the bodies.
         if (weaponSegmentBlocked(c.solids, c.solidCount, c.spheres, c.sphereCount, from, to))
             return AttackVerdict::Blocked;
 
@@ -114,12 +117,21 @@ namespace Dark
             return AttackVerdict::Accepted;
         }
 
-        // Cooldowns run on the client's view tick, so delivery jitter does not bunch legal attacks.
+        // View-tick cooldown absorbs delivery jitter; host-tick cooldown stops a burst of
+        // increasing stamps inside the 20-tick age window from landing faster than the cooldown.
         const uint64_t slot = key(c.attacker, static_cast<EntityID>(kind));
-        const auto     last = m_lastTick.find(slot);
-        if (last != m_lastTick.end() && static_cast<int32_t>(c.request.tick - last->second) < static_cast<int32_t>(cooldownFor(m_rules, kind)))
-            return AttackVerdict::Cooldown;
-        m_lastTick[slot] = c.request.tick;
+        const auto     last = m_last.find(slot);
+        const uint32_t cd   = cooldownFor(m_rules, kind);
+        if (last != m_last.end())
+        {
+            if (static_cast<int32_t>(c.request.tick - last->second.viewTick) < static_cast<int32_t>(cd))
+                return AttackVerdict::Cooldown;
+            if (static_cast<int32_t>(c.hostTick - last->second.hostTick) < static_cast<int32_t>(cd))
+                return AttackVerdict::Cooldown;
+        }
+        // Facing and alertness are checked after this, so a takedown does not occupy the slot yet.
+        if (kind != NetAttackKind::Takedown)
+            m_last[slot] = LastAttack{ c.request.tick, c.hostTick };
         return AttackVerdict::Accepted;
     }
 
@@ -140,17 +152,24 @@ namespace Dark
             m_pawnHits[key(pawn, source)] = hostTick;
     }
 
+    void HostAttackGate::noteAccepted(EntityID attacker, NetAttackKind kind, uint32_t viewTick, uint32_t hostTick)
+    {
+        if (attacker == 0 || kind == NetAttackKind::None || kind >= NetAttackKind::Count || kind == NetAttackKind::Parry)
+            return;
+        m_last[key(attacker, static_cast<EntityID>(kind))] = LastAttack{ viewTick, hostTick };
+    }
+
     void HostAttackGate::forget(EntityID attacker)
     {
-        for (auto it = m_lastTick.begin(); it != m_lastTick.end();)
-            it = (static_cast<EntityID>(it->first >> 32) == attacker) ? m_lastTick.erase(it) : std::next(it);
+        for (auto it = m_last.begin(); it != m_last.end();)
+            it = (static_cast<EntityID>(it->first >> 32) == attacker) ? m_last.erase(it) : std::next(it);
         for (auto it = m_pawnHits.begin(); it != m_pawnHits.end();)
             it = (static_cast<EntityID>(it->first >> 32) == attacker) ? m_pawnHits.erase(it) : std::next(it);
     }
 
     void HostAttackGate::clear()
     {
-        m_lastTick.clear();
+        m_last.clear();
         m_pawnHits.clear();
         m_poses.clear();
     }

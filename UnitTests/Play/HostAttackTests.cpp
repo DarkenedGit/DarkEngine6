@@ -302,6 +302,68 @@ TEST(HostLagComp, LineOfSightUsesTheRewoundPose)
     HostAttackGate late;
     record(late);
     EXPECT_EQ(late.check(swingAt(99, Vector3f{ 3.0f, 0.0f, 1.0f })), AttackVerdict::Blocked);
+TEST(HostAttackGate, RangedLineOfSightAlwaysCrossesTheChests)
+{
+    // Slack balls of 2.5 m overlap when the chests are 4 m apart. A wall at mid-range can sit
+    // between the bodies while a collapsed client segment stays entirely on one side (and a
+    // segment under 5 cm is treated as clear).
+    HostAttackGate      gate;
+    const Math::AABox3f wall = Math::AABox3f::FromCenterExtents(Vector3f{ 0.0f, 1.5f, 2.0f }, Vector3f{ 3.0f, 2.0f, 0.2f });
+    AttackCheck         shot = rangedAt(4.0f, 100);
+    shot.solids              = &wall;
+    shot.solidCount          = 1;
+    // Aim and hit sit in the overlap of the two 2.5 m slack balls, still on the near side of the wall (z=1.8..2.2).
+    shot.request.aimOrigin   = Vector3f{ 0.0f, 1.4f, 1.60f };
+    shot.request.hitPoint    = Vector3f{ 0.0f, 1.4f, 1.65f };
+    EXPECT_EQ(gate.check(shot), AttackVerdict::Blocked);
+
+    // The same collapsed segment with no wall is still accepted: the chests see each other.
+    shot.solids     = nullptr;
+    shot.solidCount = 0;
+    EXPECT_EQ(gate.check(shot), AttackVerdict::Accepted);
+}
+
+TEST(HostAttackGate, CooldownAlsoRunsOnTheHostTick)
+{
+    HostAttackGate gate;
+    const uint32_t cd    = gate.rules().meleeCooldownTicks;
+    AttackCheck    first = meleeAt(2.0f, 80);
+    first.hostTick       = 100;
+    EXPECT_EQ(gate.check(first), AttackVerdict::Accepted);
+
+    // Increasing view ticks inside the 20-tick age window, all arriving on the same host tick.
+    for (const uint32_t view : { 80u + cd, 80u + 2u * cd, 80u + 3u * cd })
+    {
+        AttackCheck burst = meleeAt(2.0f, view);
+        burst.hostTick    = 100;
+        EXPECT_EQ(gate.check(burst), AttackVerdict::Cooldown);
+    }
+
+    // Host time has to advance by the cooldown too, even when the view tick has.
+    AttackCheck soon = meleeAt(2.0f, 80 + cd);
+    soon.hostTick    = 100 + cd - 1;
+    EXPECT_EQ(gate.check(soon), AttackVerdict::Cooldown);
+
+    AttackCheck ready = meleeAt(2.0f, 80 + cd);
+    ready.hostTick    = 100 + cd;
+    EXPECT_EQ(gate.check(ready), AttackVerdict::Accepted);
+}
+
+TEST(HostAttackGate, TakedownCooldownStartsOnlyOnceAccepted)
+{
+    HostAttackGate gate;
+    auto           take = [](uint32_t view, uint32_t host) {
+        AttackCheck c  = meleeAt(2.0f, view);
+        c.request.kind = NetAttackKind::Takedown;
+        c.hostTick     = host;
+        return c;
+    };
+    EXPECT_EQ(gate.check(take(100, 102)), AttackVerdict::Accepted);
+    // check() must not occupy the slot: a refused facing check would otherwise burn the cooldown.
+    EXPECT_EQ(gate.check(take(101, 103)), AttackVerdict::Accepted);
+    gate.noteAccepted(kPawn, NetAttackKind::Takedown, 100, 102);
+    EXPECT_EQ(gate.check(take(101, 103)), AttackVerdict::Cooldown);
+    EXPECT_EQ(gate.check(take(100 + gate.rules().takedownCooldownTicks, 102 + gate.rules().takedownCooldownTicks)), AttackVerdict::Accepted);
 }
 
 TEST(HostTakedown, AllowedOnlyFromBehindAnUnalertedGuard)

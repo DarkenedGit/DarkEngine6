@@ -79,8 +79,11 @@ namespace Dark
 
         const HostAttackRules& rules() const { return m_rules; }
 
-        // Accepted requests start their kind's cooldown; an accepted parry uses up the hit it answers.
+        // Accepted melee and ranged requests start their kind's cooldown; an accepted parry uses
+        // up the hit it answers. A takedown does not: call noteAccepted after the facing check.
         AttackVerdict check(const AttackCheck& c);
+        // Records the takedown cooldown once the facing and alert checks have also passed.
+        void noteAccepted(EntityID attacker, NetAttackKind kind, uint32_t viewTick, uint32_t hostTick);
         // Damage the host applies for an accepted melee or ranged request.
         float capDamage(NetAttackKind kind, float amount) const;
         // The host landed a hit from `source` on the client pawn `pawn`: the owner may parry it.
@@ -110,10 +113,16 @@ namespace Dark
 
         static uint64_t key(EntityID a, EntityID b) { return (static_cast<uint64_t>(a) << 32) | b; }
 
+        struct LastAttack
+        {
+            uint32_t viewTick = 0;
+            uint32_t hostTick = 0;
+        };
+
         HostAttackRules                        m_rules;
-        std::unordered_map<uint64_t, uint32_t> m_lastTick;  // (attacker, kind) -> request tick
-        std::unordered_map<uint64_t, uint32_t> m_pawnHits;  // (pawn, source) -> host tick
-        std::unordered_map<EntityID, PoseRing> m_poses;
+        std::unordered_map<uint64_t, LastAttack> m_last;      // (attacker, kind) -> last accepted ticks
+        std::unordered_map<uint64_t, uint32_t>   m_pawnHits;  // (pawn, source) -> host tick
+        std::unordered_map<EntityID, PoseRing>   m_poses;
     };
 
 } // namespace Dark

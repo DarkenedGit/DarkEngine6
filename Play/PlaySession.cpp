@@ -745,6 +745,7 @@ namespace Dark
             if (!m_host.ai || !takedownAllowed(*world, attacker, target, profile.takedownRange + kRemoteTakedownSlack, profile.takedownHeight, profile.takedownBackDot,
                                                  m_rt.weaponBlocks, m_rt.weaponBlockCount, spheres, m_host.sphereCount))
                 return AttackVerdict::NotFromBehind;
+            m_attackGate.noteAccepted(attacker.id(), NetAttackKind::Takedown, request.tick, hostTick);
             m_host.ai->applyHunterDamage(*world, target, 1.0e6f);
             if (m_host.audio && m_host.assets)
                 playSoundCueAt(*world, *m_host.audio, *m_host.assets, target, "grunt", txf->position, AI::appliedCuePitch(world->get<AI::MotiveComponent>(target)));
