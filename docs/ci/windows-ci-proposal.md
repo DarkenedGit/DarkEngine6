@@ -5,7 +5,7 @@
 ## To turn it on
 
 1. Register the PC as a self-hosted runner for this repo (Settings > Actions > Runners > New self-hosted runner, Windows x64). Give it the labels `self-hosted`, `windows`, `x64`. Run the runner service under a normal user account, not an administrator.
-2. Keep fork pull requests off the runner. A self-hosted runner executes whatever a PR's code says, so the job below only runs for branches in this repository. If the repo is public, also set Settings > Actions > General > "Fork pull request workflows" to require approval.
+2. Keep fork pull requests off the runner. A self-hosted runner executes whatever a PR's workflow file says, and a fork can delete an `if:` and still schedule the job, so the Windows job does not trigger on `pull_request`. It runs only on push to `main` and `workflow_dispatch`. Fork PR checks stay on the GitHub-hosted Linux job. If the repo is public, also set Settings > Actions > General > "Fork pull request workflows" to require approval.
 3. Copy the YAML below to `.github/workflows/ci.yml` in a PR and merge it. Until step 1 is done the job would queue forever, which is why it is not committed as a workflow yet.
 4. Pin the two `actions/*` steps to full commit SHAs (the repo pins FreeType, RmlUi, ImGui and GoogleTest the same way); the `@v4` tags below are placeholders.
 
@@ -25,6 +25,8 @@
 name: CI
 
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -38,8 +40,9 @@ concurrency:
 
 jobs:
   windows:
-    # Same-repo branches only: a fork PR must never run code on the self-hosted runner.
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    # Not on pull_request: a fork can change this file and drop any `if`, and GitHub
+    # would then run that PR's workflow on the self-hosted machine.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, windows, x64]
     timeout-minutes: 90
     env:

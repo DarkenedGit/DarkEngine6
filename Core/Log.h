@@ -77,9 +77,10 @@ namespace Dark
     };
 
     // Reports a failed DE_ASSERT: logs "Assertion failed: <cond> (<file>:<line>)" at Fatal (the log file is flushed
-    // per line). Returns true when a debugger is attached, and the caller then breaks. With no debugger it shows an
-    // error box naming the condition, the location and the log file, then ends the process; it does not return.
-    // Setting the environment variable DE_NO_ASSERT_DIALOG skips the box (unattended runs).
+    // per line). Returns true when a debugger is attached, and the caller then breaks. With no debugger it ends the
+    // process (exit 0xDE06) and does not return. On the main thread it first shows an error box naming the condition,
+    // the location and the log file (wide APIs, so a non-ACP log path cannot throw). Other threads skip the box, so
+    // a worker assert cannot stall behind a join. DE_NO_ASSERT_DIALOG skips the box (unattended runs).
     bool assertFailed(const char* condition, const char* file, int line);
 
     // Opens the log file on construction and closes it on destruction.

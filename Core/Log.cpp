@@ -1,4 +1,5 @@
 #include "Core/Log.h"
+#include "Core/MainThread.h"
 #include "Core/Paths.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -299,6 +300,26 @@ namespace Dark
         }
     }
 
+    namespace
+    {
+        std::wstring widenUtf8(const char* text)
+        {
+            if (!text || !text[0])
+                return L"";
+            const int needed = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, nullptr, 0);
+            if (needed <= 0)
+            {
+                std::wstring out;
+                for (const char* p = text; *p; ++p)
+                    out.push_back(static_cast<wchar_t>(static_cast<unsigned char>(*p)));
+                return out;
+            }
+            std::wstring out(static_cast<size_t>(needed - 1), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, text, -1, out.data(), needed);
+            return out;
+        }
+    } // namespace
+
     bool assertFailed(const char* condition, const char* file, int line)
     {
         const char* const where = file ? file : "?";
@@ -306,12 +327,16 @@ namespace Dark
         if (IsDebuggerPresent())
             return true;
 
-        if (GetEnvironmentVariableA("DE_NO_ASSERT_DIALOG", nullptr, 0) == 0)
+        const bool allowDialog = GetEnvironmentVariableA("DE_NO_ASSERT_DIALOG", nullptr, 0) == 0;
+        // Unbound tests and the real main thread may show the box. A bound worker must not:
+        // the main thread may be joining that job, and the box would never be dismissed.
+        if (allowDialog && (!mainThreadBound() || isMainThread()))
         {
-            const std::string logPath = Log::filePath().string();
-            const std::string text    = std::format("Assertion failed:\n{}\n\n{}:{}\n\nThe game will close. Log file: {}", condition ? condition : "?", where, line,
-                                                 logPath.empty() ? std::string("(none)") : logPath);
-            MessageBoxA(nullptr, text.c_str(), "DarkEngine6", MB_OK | MB_ICONERROR | MB_TASKMODAL | MB_SETFOREGROUND);
+            const std::wstring logPath = Log::filePath().wstring();
+            const std::wstring text    = std::wstring(L"Assertion failed:\n") + widenUtf8(condition ? condition : "?") + L"\n\n" +
+                                      widenUtf8(where) + L":" + std::to_wstring(line) + L"\n\nThe game will close. Log file: " +
+                                      (logPath.empty() ? std::wstring(L"(none)") : logPath);
+            MessageBoxW(nullptr, text.c_str(), L"DarkEngine6", MB_OK | MB_ICONERROR | MB_TASKMODAL | MB_SETFOREGROUND);
         }
         TerminateProcess(GetCurrentProcess(), 0xDE06u);
         return false;
