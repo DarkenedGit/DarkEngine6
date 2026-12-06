@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Builds and runs the unit tests that compile on Linux: Collision, Math, Box3D, Physics, and the
-# Play/Character code that only needs those. g++ 13 or newer (libstdc++ std::format), gtest and pthreads. No CMake needed.
+# Builds and runs the unit tests that compile on Linux: Collision, Math, Box3D, Physics, Character, Play,
+# AI (Pathfinder, HSM, attack patterns), Animation player, Particle emitter caps, Terrain grass budget and
+# range set, Save file names and the Inventory count. g++ 13 or newer (libstdc++ std::format), gtest and
+# pthreads. No CMake needed.
 #
 #   scripts/linux-tests/run.sh [--no-sanitize] [gtest args...]
 #
-# Output goes to $DE_LINUX_TESTS_OUT (default: <repo>/linux-tests-out). Test files that don't
-# exist in the tree are skipped, so the list can name files from branches that haven't landed.
+# Output goes to $DE_LINUX_TESTS_OUT (default: <repo>/linux-tests-out). DE_LINUX_TESTS_JOBS caps the parallel
+# compiles (default: all cores). A listed source or test file that is missing from the tree fails the run, so a
+# rename cannot silently drop a suite. Add a file to SRC or TESTS only once it is in the tree.
 # Not covered: anything that needs d3d12, Windows APIs or Model/glTF loading (FoliageCollision,
 # CollisionCookTests, PlaySession, TerrainGrid). Those still need the MSVC build.
 set -euo pipefail
@@ -24,7 +27,8 @@ fi
 
 mkdir -p "$OUT/box3d"
 B3="$ROOT/third_party/box3d"
-JOBS="$(nproc 2>/dev/null || echo 4)"
+# DE_LINUX_TESTS_JOBS caps the parallel compiles (set it low on a shared box).
+JOBS="${DE_LINUX_TESTS_JOBS:-$(nproc 2>/dev/null || echo 4)}"
 
 require_glob()
 {
@@ -73,6 +77,9 @@ SRC=( "${MATH_SRC[@]}" Collision/StaticCollision.cpp Collision/SweptCollision.cp
 for f in "${PHYS_SRC[@]}"; do
     [[ "$f" == *Foliage* ]] || SRC+=("$f")
 done
+SRC+=( AI/Pathfinder.cpp AI/Walkability.cpp AI/HsmGraph.cpp AI/HsmMachine.cpp AI/HsmState.cpp AI/AttackPattern.cpp
+       AI/HsmGraphJson.cpp Animation/AnimPlayer.cpp Animation/AnimSampler.cpp Animation/AnimationSet.cpp Animation/Locomotion.cpp Character/Health.cpp
+       Particles/ParticleEmitter.cpp Particles/ParticleRibbon.cpp Core/MemoryTracker.cpp Debug/DebugProtocol.cpp Network/Packet.cpp Terrain/TerrainLodFile.cpp Save/SaveFileName.cpp Gameplay/Inventory.cpp )
 SRC+=( scripts/linux-tests/LogStub.cpp scripts/linux-tests/Stubs.cpp )
 
 TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/StaticCollisionTests.cpp
@@ -84,13 +91,22 @@ TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/Static
         UnitTests/Physics/CollisionHullTests.cpp UnitTests/Terrain/HeightMapLoadTests.cpp
         UnitTests/Character/PlayerMotorTests.cpp UnitTests/Character/PlayerMotorFallTests.cpp
         UnitTests/Play/PlayBodyTests.cpp UnitTests/Play/PlayMotorSweepTests.cpp
-        UnitTests/Play/ReplicatedPropsTests.cpp )
+        UnitTests/Play/ReplicatedPropsTests.cpp
+        UnitTests/AI/PathfinderTests.cpp UnitTests/AI/HsmCycleTests.cpp UnitTests/AI/AiRandomTests.cpp
+        UnitTests/AI/AttackPatternTests.cpp UnitTests/AI/HsmGraphJsonSaveTests.cpp
+        UnitTests/Character/HealthTests.cpp UnitTests/Particles/ParticleEmitterCapsTests.cpp
+        UnitTests/Terrain/GrassBudgetTests.cpp UnitTests/Terrain/GrassRangeSetTests.cpp
+        UnitTests/Animation/AnimNotifyTests.cpp UnitTests/Animation/AnimRootMotionTests.cpp
+        UnitTests/Save/SaveNameOrderTests.cpp UnitTests/Gameplay/InventoryCountTests.cpp )
 
-CXXFLAGS="-std=c++20 -g -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Werror $SAN -fno-exceptions -I$ROOT -I$ROOT/UnitTests -I$B3/include -I$ROOT/third_party"
+CXXFLAGS="-std=c++20 -g -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-missing-field-initializers -Werror $SAN -fno-exceptions -I$ROOT -I$ROOT/UnitTests -I$B3/include -I$ROOT/third_party"
 : > "$OUT/cxx.cmds"
 OBJS=()
 for f in "${SRC[@]}" "${TESTS[@]}"; do
-    [[ -f "$ROOT/$f" ]] || continue
+    if [[ ! -f "$ROOT/$f" ]]; then
+        echo "scripts/linux-tests/run.sh: listed file is missing: $f (in $ROOT)" >&2
+        exit 1
+    fi
     obj="$OUT/$(echo "$f" | tr '/' '_').o"
     OBJS+=("$obj")
     if [[ ! -f "$obj" || "$ROOT/$f" -nt "$obj" ]]; then
