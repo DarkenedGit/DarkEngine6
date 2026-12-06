@@ -675,6 +675,7 @@ void EditorApp::setPlayMode(bool play)
         ensurePlayMuzzle(world(), m_play.muzzle(), m_play.feedback().muzzleTimer);
         bindPlayFeedback();
         m_playMode = true;
+        m_propGesture.cancel(); // drop a mid-drag so clear does not leave a pending after-value
         m_undo.clear();
         ensurePhysicsWorld();
         rebuildPhysicsGround(); // pick up a terrain loaded since the last Play

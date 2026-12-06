@@ -591,7 +591,9 @@ void EditorApp::drawEditorUi()
     if (m_sceneMode == SceneMode::Scene3D)
     {
         drawInspector3D();
-        m_propGesture.endFrame(uiActiveId());
+        // Play does not record inspector edits. endFrame must not commit a gesture left open when Play started.
+        if (!m_playMode)
+            m_propGesture.endFrame(uiActiveId());
         if (!m_playMode)
             drawTranslateGizmos();
         if (m_playMode)
@@ -722,6 +724,14 @@ namespace
                 gesture->edited(*world, entity, member, before, after, uiActiveId(), label, hook);
         }
 
+        template <typename Comp, typename T>
+        void note(T Comp::* first, T Comp::* second, const T& beforeFirst, const T& afterFirst, const T& beforeSecond, const T& afterSecond,
+                  const char* label, typename PropertyChangePair<Comp, T>::Hook hook = nullptr) const
+        {
+            if (record)
+                gesture->edited(*world, entity, first, second, beforeFirst, afterFirst, beforeSecond, afterSecond, uiActiveId(), label, hook);
+        }
+
         // Runs `draw(T&)` on the field and records the edit when it reports one.
         template <typename Comp, typename T, typename Draw>
         bool field(Comp& comp, T Comp::* member, const char* label, Draw&& draw, typename PropertyChange<Comp, T>::Hook hook = nullptr) const
@@ -760,7 +770,7 @@ void EditorApp::drawInspector3D()
         ImGui::End();
         return;
     }
-    const InspectorUndo undo{ &m_propGesture, &world(), m_selected, !m_playMode };
+    const InspectorUndo undo{ &m_propGesture, &world(), m_selected, !m_playMode && !netClientLocked() };
 
     if (const ModelComponent* mc = m_selected.valid() ? world().get<ModelComponent>(m_selected) : nullptr)
     {
@@ -771,6 +781,7 @@ void EditorApp::drawInspector3D()
             ImGui::TextWrapped("%s", model->sourcePath().string().c_str());
         if (xf)
         {
+            ImGui::BeginDisabled(netClientLocked());
             const Vector3f posBefore = xf->position;
             float pos[3] = { xf->position.x, xf->position.y, xf->position.z };
             if (Dark::PropFloat3("Position", pos, 0.05f))
@@ -789,6 +800,7 @@ void EditorApp::drawInspector3D()
                 xf->scale.z = Max(0.01f, scale[2]);
                 undo.note(&TransformComponent::scale, scaleBefore, xf->scale, "Scale");
             }
+            ImGui::EndDisabled();
         }
         if (ImGui::Button("Open Parts / Material"))
         {
@@ -884,14 +896,12 @@ void EditorApp::drawInspector3D()
         ImGui::Separator();
         ImGui::TextUnformatted("Ambient Light");
         undo.field(*amb, &AmbientLightComponent::enabled, "Ambient Enabled", [](bool& v) { return Dark::PropCheckbox("Enabled", &v); });
-        undo.field(*amb, &AmbientLightComponent::color, "Ambient Color", [&](Vector3f& v) {
-            const bool changed = Dark::PropColor3("Color", &v.x);
-            if (changed)
-                mirrorLightColor(world(), m_selected);
-            return changed;
-        }, &mirrorLightColor);
+        // Color is not authored: applySkyToLights overwrites it from the sky every tick, as with the sun.
+        ImGui::BeginDisabled();
+        Dark::PropColor3("Color", &amb->color.x);
+        ImGui::EndDisabled();
         undo.field(*amb, &AmbientLightComponent::intensity, "Ambient Intensity", [](float& v) { return Dark::PropFloat("Intensity", &v, 0.01f, 0.0f, 8.0f); });
-        ImGui::TextDisabled("Fills the whole scene. Position is only a handle.");
+        ImGui::TextDisabled("Fills the whole scene. Color follows Sky / time of day. Position is only a handle.");
     }
     else if (auto* sun = world().get<DirectionalLightComponent>(m_selected))
     {
@@ -951,20 +961,26 @@ void EditorApp::drawInspector3D()
         undo.field(*light, &LocalLightComponent::castShadow, "Light Shadow", [](bool& v) { return Dark::PropCheckbox("Cast shadow", &v); });
         if (light->type == LocalLightType::Spot)
         {
-            // The sliders clamp each other. Only the dragged angle is recorded: undo and redo keep inner <= outer.
+            // The sliders clamp each other. Both angles go in one command so undo restores the pre-drag cone.
             const float innerBefore = light->innerConeDeg;
             const float outerBefore = light->outerConeDeg;
+            bool        coneEdited  = false;
             if (Dark::PropSlider("Inner (deg)", &light->innerConeDeg, 0.0f, 80.0f))
             {
                 if (light->innerConeDeg > light->outerConeDeg)
                     light->outerConeDeg = light->innerConeDeg;
-                undo.note(&LocalLightComponent::innerConeDeg, innerBefore, light->innerConeDeg, "Spot Cone");
+                coneEdited = true;
             }
             if (Dark::PropSlider("Outer (deg)", &light->outerConeDeg, 0.0f, 80.0f))
             {
                 if (light->innerConeDeg > light->outerConeDeg)
                     light->innerConeDeg = light->outerConeDeg;
-                undo.note(&LocalLightComponent::outerConeDeg, outerBefore, light->outerConeDeg, "Spot Cone");
+                coneEdited = true;
+            }
+            if (coneEdited)
+            {
+                undo.note(&LocalLightComponent::innerConeDeg, &LocalLightComponent::outerConeDeg, innerBefore, light->innerConeDeg,
+                          outerBefore, light->outerConeDeg, "Spot Cone");
             }
             float pitch = 0.0f, yaw = 0.0f, roll = 0.0f;
             eulerXYZFromQuat(xf->rotation, pitch, yaw, roll);
