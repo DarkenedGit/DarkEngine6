@@ -15,6 +15,9 @@ namespace Dark
     class AssetManager;
     class ArchetypeSnapshot;
 
+    // The exact text saveSceneToJson writes, without touching the disk.
+    std::string sceneToJsonString(const SceneFileData& scene);
+
     // JSON scene I/O (versioned). No exceptions — returns false + fills errorOut on failure.
     bool saveSceneToJson(const std::filesystem::path& path, const SceneFileData& scene, std::string* errorOut = nullptr);
 

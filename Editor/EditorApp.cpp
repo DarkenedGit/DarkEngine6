@@ -127,6 +127,7 @@ void EditorApp::newScene3D()
     m_camera.LookAt(Vector3f(8.0f, 6.0f, -10.0f), Vector3f(0.0f, 0.0f, 0.0f), Vector3f(0.0f, 1.0f, 0.0f));
     DE_LOG_INFO("Editor: new 3D scene");
     resetFoliageAuthoring();
+    markSceneClean();
 }
 
 const Mesh* EditorApp::meshForObject(const SceneObjectData& object, bool netStandIn) const

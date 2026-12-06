@@ -40,6 +40,15 @@ namespace Dark
         void setCursorCaptured(bool capture);
         bool cursorCaptured() const { return m_cursorCaptured; }
 
+        // Called on WM_CLOSE (the X button, Alt+F4, taskbar close). Return false to keep the window open;
+        // the owner then closes it later with requestClose(). Runs on the thread that pumps messages.
+        using WindowCloseHook = bool (*)(void* user);
+        void setCloseHook(WindowCloseHook hook, void* user = nullptr)
+        {
+            m_closeHook     = hook;
+            m_closeHookUser = user;
+        }
+
         void setMessageHook(WindowMessageHook hook, void* user = nullptr)
         {
             m_msgHook = hook;
@@ -63,6 +72,8 @@ namespace Dark
         bool     m_cursorCaptured = false;
         Input*   m_input  = nullptr;
 
+        WindowCloseHook   m_closeHook     = nullptr;
+        void*             m_closeHookUser = nullptr;
         WindowMessageHook m_msgHook     = nullptr;
         void*             m_msgHookUser = nullptr;
     };

@@ -453,7 +453,7 @@ void copyWindFieldToGrass(const Terrain::WindSettings& wind, GrassSceneDesc& gra
 
 } // namespace
 
-bool saveSceneToJson(const std::filesystem::path& path, const SceneFileData& scene, std::string* errorOut)
+std::string sceneToJsonString(const SceneFileData& scene)
 {
     json root;
     root["version"] = scene.version > 0 ? scene.version : 1;
@@ -680,7 +680,12 @@ bool saveSceneToJson(const std::filesystem::path& path, const SceneFileData& sce
     root["objects"] = std::move(arr);
 
     // Invalid UTF-8 in a string becomes U+FFFD; the strict handler would abort (no exceptions).
-    const std::string text = root.dump(2, ' ', false, json::error_handler_t::replace);
+    return root.dump(2, ' ', false, json::error_handler_t::replace);
+}
+
+bool saveSceneToJson(const std::filesystem::path& path, const SceneFileData& scene, std::string* errorOut)
+{
+    const std::string text = sceneToJsonString(scene);
     std::string             reason;
     const AtomicWriteResult wrote = writeFileAtomic(path, text, &reason);
     if (wrote != AtomicWriteResult::Ok)

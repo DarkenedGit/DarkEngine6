@@ -620,6 +620,7 @@ void EditorApp::setPlayMode(bool play)
             DE_LOG_WARN("Editor: place a Player before Play (Create → Player, then F12)");
             return;
         }
+        m_dirtyAtPlayStart = sceneDirty();
         applyAuthoredStealth();
         captureAuthoredPoses();
         // Same actor load as the game. The pose was stored first, so Stop puts the file position back.

@@ -159,6 +159,8 @@ namespace Dark
             return 0;
 
         case WM_CLOSE:
+            if (self && self->m_closeHook && !self->m_closeHook(self->m_closeHookUser))
+                return 0; // owner keeps the window open (unsaved changes prompt)
             if (self)
                 self->m_closed = true;
             DestroyWindow(hwnd);
