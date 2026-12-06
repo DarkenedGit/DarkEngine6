@@ -16,6 +16,7 @@
 #include "Scene/EntityMaster.h"
 #include "Scene/SceneTypes.h"
 #include "Core/ContentRoots.h"
+#include "Core/PathText.h"
 #include "EditorUi/EditorFileDialog.h"
 
 #include "Ui/ImGuiWidgets.h"
@@ -235,7 +236,7 @@ void EditorApp::tryLoadModelPhysics(Entity e)
         return;
     world().emplace<PhysicsComponent>(e, std::move(loaded));
     rebuildPhysicsBody(e);
-    DE_LOG_INFO(LogCategory::Collision, "Editor: loaded physics for '{}'", typeKey.empty() ? model->sourcePath().filename().string() : typeKey);
+    DE_LOG_INFO(LogCategory::Collision, "Editor: loaded physics for '{}'", typeKey.empty() ? pathUtf8(model->sourcePath().filename()) : typeKey);
 }
 
 std::filesystem::path EditorApp::physicsFileSuggestion(Entity e)
@@ -273,7 +274,7 @@ bool EditorApp::savePhysicsWithDialog(Entity e)
         return false;
     if (m_sfxSave)
         audio().play2D(m_sfxSave, 0.45f);
-    DE_LOG_INFO(LogCategory::Collision, "Editor: saved physics '{}'", chosen.string());
+    DE_LOG_INFO(LogCategory::Collision, "Editor: saved physics '{}'", pathUtf8(chosen));
     return true;
 }
 
@@ -288,12 +289,12 @@ bool EditorApp::loadPhysicsWithDialog(Entity e)
     PhysicsComponent loaded;
     if (!Physics::loadPhysicsSettingsFile(chosen, loaded))
     {
-        DE_LOG_WARN(LogCategory::Collision, "Editor: could not load physics '{}'", chosen.string());
+        DE_LOG_WARN(LogCategory::Collision, "Editor: could not load physics '{}'", pathUtf8(chosen));
         return false;
     }
     world().emplace<PhysicsComponent>(e, std::move(loaded));
     rebuildPhysicsBody(e);
-    DE_LOG_INFO(LogCategory::Collision, "Editor: loaded physics '{}'", chosen.string());
+    DE_LOG_INFO(LogCategory::Collision, "Editor: loaded physics '{}'", pathUtf8(chosen));
     return true;
 }
 
@@ -392,7 +393,7 @@ void EditorApp::drawPhysicsInspector(Entity e)
     const std::filesystem::path sidecar = (model && !model->sourcePath().empty()) ? Physics::physicsSidecarAuthoringPath(model->sourcePath())
                                                                                     : std::filesystem::path{};
     if (!sidecar.empty())
-        ImGui::TextWrapped("%s", sidecar.string().c_str());
+        ImGui::TextWrapped("%s", pathUtf8(sidecar).c_str());
     else
         ImGui::TextDisabled("Cubes and spheres keep physics until the scene closes. A model can save a .physics.json.");
 

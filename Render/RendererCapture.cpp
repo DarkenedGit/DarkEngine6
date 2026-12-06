@@ -3,6 +3,7 @@
 
 #include "Assets/Image.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 
 #include <cstring>
 #include <limits>
@@ -145,7 +146,7 @@ namespace Dark
         m_captureReadback.Reset();
         m_captureWritten = writeRgbaPng(m_capturePath, pixels.data(), width, height, packedPitch);
         if (m_captureWritten)
-            DE_LOG_INFO(LogCategory::Render, "Frame capture: wrote '{}' ({}x{})", m_capturePath.string(), width, height);
+            DE_LOG_INFO(LogCategory::Render, "Frame capture: wrote '{}' ({}x{})", pathUtf8(m_capturePath), width, height);
     }
 
 } // namespace Dark

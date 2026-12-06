@@ -5,6 +5,7 @@
 #include "Core/Log.h"
 #include "Gameplay/Item.h"
 #include "Core/MainThread.h"
+#include "Core/PathText.h"
 #include "Core/Version.h"
 #include "Input/InputCodes.h"
 #include "Render/FrameRecord.h"
@@ -920,12 +921,12 @@ namespace Dark
         std::string                error;
         if (!in.good() && !in.eof())
         {
-            DE_LOG_FATAL(LogCategory::Render, "Frame capture: cannot read '{}'", file.string());
+            DE_LOG_FATAL(LogCategory::Render, "Frame capture: cannot read '{}'", pathUtf8(file));
             return false;
         }
         if (!parseCapturePresets(text, presets, &error))
         {
-            DE_LOG_FATAL(LogCategory::Render, "Frame capture: '{}': {}", file.string(), error);
+            DE_LOG_FATAL(LogCategory::Render, "Frame capture: '{}': {}", pathUtf8(file), error);
             return false;
         }
         const CapturePreset* preset = findCapturePreset(presets, args.camera, host);
@@ -951,13 +952,13 @@ namespace Dark
         std::filesystem::create_directories(m_captureDir, ec);
         if (ec)
         {
-            DE_LOG_FATAL(LogCategory::Render, "Frame capture: cannot create '{}' ({})", m_captureDir.string(), ec.message());
+            DE_LOG_FATAL(LogCategory::Render, "Frame capture: cannot create '{}' ({})", pathUtf8(m_captureDir), ec.message());
             return false;
         }
         m_captureSchedule.configure(args.frame, args.averageCount);
         m_captureTimings.clear();
         DE_LOG_INFO(LogCategory::Render, "Frame capture: {} preset '{}', shot at ready frame {}, timings over frames {}..{}, output '{}'", host,
-                    m_capturePreset.name, args.frame, m_captureSchedule.firstRecordedFrame(), args.frame - 1, m_captureDir.string());
+                    m_capturePreset.name, args.frame, m_captureSchedule.firstRecordedFrame(), args.frame - 1, pathUtf8(m_captureDir));
         return true;
     }
 
@@ -991,13 +992,13 @@ namespace Dark
             out << captureReportJson(info, m_captureTimings) << '\n';
         if (!out)
         {
-            DE_LOG_ERROR(LogCategory::Render, "Frame capture: cannot write '{}'", report.string());
+            DE_LOG_ERROR(LogCategory::Render, "Frame capture: cannot write '{}'", pathUtf8(report));
             return;
         }
         const CaptureStat gpu = m_captureTimings.gpuStat();
         const CaptureStat cpu = m_captureTimings.cpuStat();
         DE_LOG_INFO(LogCategory::Render, "Frame capture: {} '{}' {} — GPU {:.3f} ms, CPU {:.3f} ms (mean of {} frames) → {}", host, m_capturePreset.name,
-                    shotOk ? "shot" : "NO SHOT", gpu.mean, cpu.mean, m_captureTimings.frames(), report.string());
+                    shotOk ? "shot" : "NO SHOT", gpu.mean, cpu.mean, m_captureTimings.frames(), pathUtf8(report));
     }
 
     void Application::releaseUnreferencedAssets()

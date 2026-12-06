@@ -3,6 +3,7 @@
 #include "Assets/Model.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Math/MathHelper.h"
 #include "Math/Vector4f.h"
 #include "Physics/MeshWinding.h"
@@ -26,12 +27,6 @@ namespace Dark::Physics
 
         constexpr std::uintmax_t kMaxJsonBytes   = 256u * 1024u;
 
-        // path::string() throws on MSVC when a component is not representable in the active code page.
-        std::string pathUtf8(const std::filesystem::path& path)
-        {
-            const std::u8string u8 = path.generic_u8string();
-            return std::string(u8.begin(), u8.end());
-        }
         constexpr uint32_t       kMaxHullPoints  = 4096;
         constexpr int            kMaxHullVerts   = 64;
         constexpr float          kPointEps       = 1.0e-5f;
@@ -617,13 +612,13 @@ namespace Dark::Physics
             }
             else if (desc.loadSidecarFile && !desc.model->sourcePath().empty())
             {
-                const std::filesystem::path path = desc.model->sourcePath().parent_path() / (desc.model->sourcePath().stem().string() + ".collision.json");
+                const std::filesystem::path path = desc.model->sourcePath().parent_path() / (pathUtf8(desc.model->sourcePath().stem()) + ".collision.json");
                 std::error_code             ec;
                 if (std::filesystem::is_regular_file(path, ec) && !ec)
                 {
                     haveSidecar = loadSidecarFile(path, sidecar);
                     if (!haveSidecar)
-                        DE_LOG_WARN(LogCategory::Collision, "CollisionCook: sidecar file '{}' failed; falling back to named _col parts", path.string());
+                        DE_LOG_WARN(LogCategory::Collision, "CollisionCook: sidecar file '{}' failed; falling back to named _col parts", pathUtf8(path));
                 }
             }
 

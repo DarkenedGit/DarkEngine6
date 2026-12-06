@@ -1,6 +1,7 @@
 #include "Audio/SoundClip.h"
 #include "Audio/AudioMatrix.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Math/MathDefines.h"
 #include "Math/MathHelper.h"
 
@@ -24,7 +25,7 @@ namespace Dark::Audio
             return false;
         DE_LOG_INFO(LogCategory::Audio, 
             "SoundClip: '{}'  {} Hz  {} ch  {} frames",
-            path.string(),
+            pathUtf8(path),
             m_wav.sampleRate,
             m_wav.channels,
             m_wav.frameCount());

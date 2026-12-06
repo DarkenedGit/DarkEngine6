@@ -4,6 +4,7 @@
 #include "Animation/AnimGraphJson.h"
 #include "Assets/ImageCache.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Ui/Icons.h"
 
 #include <imgui.h>
@@ -182,7 +183,7 @@ void AnimEditorPanel::draw(AnimGraphComponent& ag, AssetManager& assets, bool* o
         def.animSet = ag.animSet;
 
     const std::filesystem::path sidecar = sidecarPathForModel(*ag.model);
-    ImGui::TextUnformatted(sidecar.empty() ? "(in-memory graph)" : sidecar.filename().string().c_str());
+    ImGui::TextUnformatted(sidecar.empty() ? "(in-memory graph)" : pathUtf8(sidecar.filename()).c_str());
     if (ImGui::Button(ICON_FA_FLOPPY_DISK "  Save..."))
         saveGraph(ag, assets);
     ImGui::SameLine();

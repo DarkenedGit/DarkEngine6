@@ -21,6 +21,7 @@
 #include "Core/Log.h"
 #include "Save/PersistentId.h"
 #include "Save/SaveSystem.h"
+#include "Core/PathText.h"
 #include "Core/UiPalette.h"
 #include "Ui/Icons.h"
 #include "Ui/ImGuiTheme.h"
@@ -285,7 +286,7 @@ bool EditorApp::saveScene()
         DE_LOG_ERROR("Editor: save failed — {}", err);
         return false;
     }
-    DE_LOG_INFO("Editor: saved {} objects → {}", data.objects.size(), m_scenePath.string());
+    DE_LOG_INFO("Editor: saved {} objects → {}", data.objects.size(), pathUtf8(m_scenePath));
     audio().play2D(m_sfxSave, 0.45f);
     markSceneClean();
     return true;
@@ -387,7 +388,7 @@ bool EditorApp::applyLoadedSceneInner(SceneFileData& data)
     if (data.mode == SceneMode::Scene2D)
     {
         const std::filesystem::path refused = m_pendingScenePath.empty() ? m_scenePath : m_pendingScenePath;
-        DE_LOG_WARN("Editor: refusing 2D scene '{}'", refused.string());
+        DE_LOG_WARN("Editor: refusing 2D scene '{}'", pathUtf8(refused));
         m_pendingScenePath.clear();
         return false;
     }

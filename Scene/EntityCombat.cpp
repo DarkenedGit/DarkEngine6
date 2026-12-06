@@ -6,6 +6,7 @@
 #include "ContentDb/ContentId.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
 #include "Scene/EntityMaster.h"
@@ -262,7 +263,7 @@ namespace Dark
         const auto sz = std::filesystem::file_size(path, ec);
         if (ec || sz > kMaxJsonBytes)
         {
-            DE_LOG_ERROR(LogCategory::Core, "EntityCombat: unreadable or too large '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Core, "EntityCombat: unreadable or too large '{}'", pathUtf8(path));
             return false;
         }
         std::ifstream in(path, std::ios::binary);
@@ -285,7 +286,7 @@ namespace Dark
             return false;
         if (parsed.type != typeName)
         {
-            DE_LOG_ERROR(LogCategory::Core, "EntityCombat: '{}' type is '{}'", path.string(), parsed.type);
+            DE_LOG_ERROR(LogCategory::Core, "EntityCombat: '{}' type is '{}'", pathUtf8(path), parsed.type);
             return false;
         }
         DE_LOG_INFO(LogCategory::Core, "EntityCombat: {} team {}", parsed.type, parsed.team);

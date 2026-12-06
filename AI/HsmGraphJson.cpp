@@ -1,6 +1,7 @@
 #include "AI/HsmGraphJson.h"
 #include "Core/AtomicFile.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 
 #include "third_party/nlohmann/json.hpp"
 
@@ -324,10 +325,10 @@ namespace Dark
         std::string err;
         if (writeFileAtomic(path, text, &err) != AtomicWriteResult::Ok)
         {
-            DE_LOG_ERROR(LogCategory::AI, "HsmGraph: cannot write '{}': {}", path.string(), err);
+            DE_LOG_ERROR(LogCategory::AI, "HsmGraph: cannot write '{}': {}", pathUtf8(path), err);
             return false;
         }
-        DE_LOG_INFO(LogCategory::AI, "HsmGraph: saved '{}'", path.string());
+        DE_LOG_INFO(LogCategory::AI, "HsmGraph: saved '{}'", pathUtf8(path));
         return true;
     }
 } // namespace Dark

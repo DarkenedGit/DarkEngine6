@@ -6,6 +6,7 @@
 #include "Core/Application.h"
 #include "Core/HrCheck.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Media/MoviePath.h"
 #include "Media/MoviePlayer.h"
 #include "Media/MovieStatus.h"
@@ -681,7 +682,7 @@ namespace Dark
                 {
                     m_pso = std::move(diskPso);
                     m_pso->SetName(L"LoadingScreen.PSO");
-                    DE_LOG_INFO(LogCategory::Render, "LoadingScreen: replaced embedded PSO from '{}'", hlsl.string());
+                    DE_LOG_INFO(LogCategory::Render, "LoadingScreen: replaced embedded PSO from '{}'", pathUtf8(hlsl));
                 }
             }
         }

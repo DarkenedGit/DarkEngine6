@@ -1,6 +1,7 @@
 #include "Ui/ImGuiHost.h"
 #include "Ui/ImGuiTheme.h"
 #include "Ui/Icons.h"
+#include "Core/PathText.h"
 #include "Core/Window.h"
 #include "Core/Log.h"
 #include "Core/ContentRoots.h"
@@ -159,7 +160,7 @@ namespace
         ImFontConfig ic = fontConfig();
         ic.MergeMode     = true;
         ic.GlyphOffset.y = 0.5f;
-        io.Fonts->AddFontFromFileTTF(icons.string().c_str(), size * 0.88f, &ic, iconGlyphRanges());
+        io.Fonts->AddFontFromFileTTF(Dark::pathUtf8(icons).c_str(), size * 0.88f, &ic, iconGlyphRanges());
     }
 
     ImFont* addFace(ImGuiIO& io, const char* contentRelative, const char* windowsFallback, float size)
@@ -170,7 +171,7 @@ namespace
         {
             const std::filesystem::path face = findContentFile(contentRelative);
             if (!face.empty())
-                font = io.Fonts->AddFontFromFileTTF(face.string().c_str(), size, &cfg);
+                font = io.Fonts->AddFontFromFileTTF(Dark::pathUtf8(face).c_str(), size, &cfg);
         }
         if (!font && windowsFallback)
             font = io.Fonts->AddFontFromFileTTF(windowsFallback, size, &cfg);

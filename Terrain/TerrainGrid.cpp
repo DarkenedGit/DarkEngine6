@@ -2,6 +2,7 @@
 #include "Assets/Image.h"
 #include "Core/ConfinedPath.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Render/Camera3D.h"
 #include "Render/Frustum3f.h"
 #include "Render/GpuResourceCache.h"
@@ -130,12 +131,12 @@ bool TerrainGrid::configure(const TerrainGridDesc& desc, HeightMap&& coarse)
     }
     if (pathHasDotDot(desc.tileDir))
     {
-        DE_LOG_ERROR(LogCategory::Render, "TerrainGrid: tileDir '{}' rejected", desc.tileDir.string());
+        DE_LOG_ERROR(LogCategory::Render, "TerrainGrid: tileDir '{}' rejected", pathUtf8(desc.tileDir));
         return false;
     }
     if (!coarse.valid())
     {
-        DE_LOG_ERROR(LogCategory::Render, "TerrainGrid: missing coarse '{}' — create failed", desc.coarseFile.string());
+        DE_LOG_ERROR(LogCategory::Render, "TerrainGrid: missing coarse '{}' — create failed", pathUtf8(desc.coarseFile));
         return false;
     }
 
@@ -163,14 +164,14 @@ bool TerrainGrid::create(const TerrainGridDesc& desc)
 {
     if (desc.coarseFile.empty() || pathHasDotDot(desc.coarseFile))
     {
-        DE_LOG_ERROR(LogCategory::Render, "TerrainGrid: missing coarse '{}' — create failed", desc.coarseFile.string());
+        DE_LOG_ERROR(LogCategory::Render, "TerrainGrid: missing coarse '{}' — create failed", pathUtf8(desc.coarseFile));
         return false;
     }
 
     HeightMap coarse;
     if (!coarse.loadBinary(desc.coarseFile))
     {
-        DE_LOG_ERROR(LogCategory::Render, "TerrainGrid: missing coarse '{}' — create failed", desc.coarseFile.string());
+        DE_LOG_ERROR(LogCategory::Render, "TerrainGrid: missing coarse '{}' — create failed", pathUtf8(desc.coarseFile));
         return false;
     }
     return configure(desc, std::move(coarse));

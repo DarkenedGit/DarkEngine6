@@ -3,6 +3,7 @@
 #include "Core/AtomicFile.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Core/Paths.h"
 
 #include "third_party/nlohmann/json.hpp"
@@ -33,12 +34,6 @@ namespace Dark
             if (volume > 1.0f)
                 return 1.0f;
             return volume;
-        }
-
-        std::string pathUtf8(const std::filesystem::path& path)
-        {
-            const std::u8string u8 = path.generic_u8string();
-            return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
         }
 
     } // namespace
