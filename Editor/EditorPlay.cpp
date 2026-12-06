@@ -259,8 +259,10 @@ void EditorApp::resetPlayCombat()
 
 void EditorApp::captureAuthoredPoses()
 {
+    // Every non-generated object whose transform buildSceneData would write. Pawns are not enough:
+    // Play also steps dynamic props, and a leftover pose after Stop looks like an unsaved edit.
     world().each<EditorObjectComponent>([&](Entity e, EditorObjectComponent& so) {
-        if (!editorPawn(so.source))
+        if (so.generated)
             return;
         TransformComponent* xf = world().get<TransformComponent>(e);
         if (!xf)
@@ -620,6 +622,7 @@ void EditorApp::setPlayMode(bool play)
             DE_LOG_WARN("Editor: place a Player before Play (Create → Player, then F12)");
             return;
         }
+        m_dirtyAtPlayStart = sceneDirty();
         applyAuthoredStealth();
         captureAuthoredPoses();
         // Same actor load as the game. The pose was stored first, so Stop puts the file position back.

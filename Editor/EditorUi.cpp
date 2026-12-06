@@ -169,12 +169,12 @@ void EditorApp::drawEditorUi()
         {
             const bool sceneOk = !netSceneLocked();
             if (ImGui::MenuItem(ICON_FA_CUBE "  New 3D Scene", nullptr, false, sceneOk))
-                newScene3D();
+                requestDiscardGuard(DiscardAction::NewScene);
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_FA_FLOPPY_DISK "  Save Scene...", "Ctrl+S", false, !m_playMode))
                 saveSceneWithDialog();
             if (ImGui::MenuItem(ICON_FA_FOLDER_OPEN "  Load Scene...", "Ctrl+O", false, sceneOk))
-                loadSceneWithDialog(m_scenePath);
+                requestDiscardGuard(DiscardAction::LoadScene, m_scenePath);
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_FA_CUBE "  Load Model...", nullptr, false, sceneOk))
                 loadGltfModel();
@@ -183,12 +183,12 @@ void EditorApp::drawEditorUi()
             if (ImGui::MenuItem(ICON_FA_FLOPPY_DISK "  Save Model As...", nullptr, selectedModel() != nullptr))
                 saveGltfModelAs();
             if (ImGui::MenuItem(ICON_FA_FILE "  Open 3D Level...", nullptr, false, sceneOk))
-                loadSceneWithDialog(defaultScenePath("level.json"));
+                requestDiscardGuard(DiscardAction::LoadScene, defaultScenePath("level.json"));
             if (!sceneOk && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayShort))
                 ImGui::SetTooltip("Disconnect before changing the scene");
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_FA_RIGHT_FROM_BRACKET "  Quit", "Esc"))
-                requestQuit();
+                requestDiscardGuard(DiscardAction::Quit);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Panels"))
@@ -339,6 +339,7 @@ void EditorApp::drawEditorUi()
         drawDebugMenu();
         ImGui::EndMainMenuBar();
     }
+    drawUnsavedChangesPrompt();
 
     const float toolbarH = ImGui::GetFrameHeight() + 4.0f;
     {

@@ -288,9 +288,25 @@ private:
     static void onNetPeer(const NetPeerInfo& info, NetPeerEvent event, void* user);
 
     void clearScene();
+    void buildSceneData(SceneFileData& data);
     bool saveScene();
+
+    // Unsaved-changes tracking. The scene counts as changed when the text saveScene would write differs from the
+    // text at the last load, new, or save, or when a trail edit or trail splat ran since. Play mode reports the
+    // state from when it started, because Stop restores the authored poses.
+    enum class DiscardAction : uint8_t { None, NewScene, LoadScene, Quit };
+    uint64_t sceneSnapshotHash();
+    void     markSceneClean();
+    bool     sceneDirty();
+    // Runs `action` now when nothing is unsaved; otherwise opens the Save / Discard / Cancel prompt first.
+    // Returns true when the action ran immediately.
+    bool requestDiscardGuard(DiscardAction action, const std::filesystem::path& loadStart = {});
+    void runDiscardAction(DiscardAction action, const std::filesystem::path& loadStart);
+    void drawUnsavedChangesPrompt();
+    static bool onWindowCloseRequested(void* user);
     bool loadScene();
     bool applyLoadedScene(SceneFileData& data);
+    bool applyLoadedSceneInner(SceneFileData& data);
     void pollSceneOpen();
     void invalidatePendingSceneLoad();
     static float sceneGroundY(void* user, float x, float z);
@@ -505,6 +521,14 @@ private:
     Terrain::SplatMap             m_splat;
     Terrain::TerrainSurfaceDesc   m_terrainSurface;
     bool                          m_haveTerrain         = false;
+    uint64_t                      m_savedSceneHash      = 0;
+    uint32_t                      m_savedTrailGeneration = 0;
+    uint32_t                      m_terrainEditRevision = 0; // bumped by edits the scene text cannot show (trail splat)
+    uint32_t                      m_savedTerrainRevision = 0;
+    bool                          m_dirtyAtPlayStart    = false;
+    DiscardAction                 m_discardAction       = DiscardAction::None;
+    std::filesystem::path         m_discardLoadStart;
+    bool                          m_discardPromptOpen   = false;
     bool                          m_terrainHeightDirty  = false;
     bool                          m_terrainSplatDirty   = false;
     char                          m_worldEnginePath[512]{};

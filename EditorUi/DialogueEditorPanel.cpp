@@ -10,7 +10,9 @@
 #include <cstdio>
 #include <fstream>
 #include <sstream>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -51,7 +53,8 @@ void DialogueEditorPanel::loadPath(const std::filesystem::path& path)
         return;
     }
     m_graph = std::move(graph);
-    m_graph.sourcePath = path.generic_string();
+    m_virtualPath      = path.generic_string(); // Save suggests this file, not the previous graph's
+    m_graph.sourcePath = m_virtualPath;
     m_selectedNode = 0;
     m_selectedChoice = 0;
     m_selectedLine = 0;
@@ -87,10 +90,9 @@ bool DialogueEditorPanel::save()
         std::snprintf(m_status, sizeof(m_status), "Save failed: %s", path.string().c_str());
         return false;
     }
-    const std::filesystem::path authoring = Dark::authoringContentFile(m_virtualPath);
-    if (!authoring.empty() && authoring != path)
-        Dark::saveDialogueGraphJsonFile(m_graph, authoring);
-    m_graph.sourcePath = path.generic_string();
+    // Only the chosen file is written. Later Saves and Loads start from it, so Save As never touches the file that was open.
+    m_virtualPath      = path.generic_string();
+    m_graph.sourcePath = m_virtualPath;
     std::snprintf(m_status, sizeof(m_status), "Saved %s", path.string().c_str());
     return true;
 }
@@ -101,7 +103,7 @@ void DialogueEditorPanel::drawBank(const char* label, std::vector<Dark::Dialogue
     if (ImGui::Button((std::string("Add ") + label).c_str()))
     {
         Dark::DialogueLine line;
-        line.id = std::string(label) + std::to_string(bank.size() + 1);
+        line.id = Dark::nextFreeDialogueId(label, Dark::usedDialogueIds(m_graph));
         line.text = "Line";
         bank.push_back(std::move(line));
     }
@@ -160,15 +162,17 @@ void DialogueEditorPanel::drawNode()
     if (ImGui::Button("Add choice") && node.choices.size() < 8)
     {
         Dark::DialogueChoice choice;
-        choice.id = node.id + "_c" + std::to_string(node.choices.size() + 1);
+        choice.id = Dark::nextFreeDialogueId(node.id + "_c", Dark::usedDialogueIds(m_graph));
         choice.text = "Continue";
         node.choices.push_back(std::move(choice));
         m_selectedChoice = static_cast<int>(node.choices.size()) - 1;
     }
     for (int i = 0; i < static_cast<int>(node.choices.size()); ++i)
     {
+        ImGui::PushID(i); // two rows can share an id; the index keeps their widget ids apart
         if (ImGui::Selectable(node.choices[static_cast<size_t>(i)].id.c_str(), m_selectedChoice == i))
             m_selectedChoice = i;
+        ImGui::PopID();
     }
     if (m_selectedChoice < 0 || m_selectedChoice >= static_cast<int>(node.choices.size()))
         return;
@@ -376,10 +380,15 @@ void DialogueEditorPanel::draw(bool* open)
     if (ImGui::Button("Add node"))
     {
         Dark::DialogueNode node;
-        node.id = "node" + std::to_string(m_graph.nodes.size() + 1);
+        std::vector<std::string> used = Dark::usedDialogueIds(m_graph);
+        node.id = Dark::nextFreeDialogueId("node", used);
+        used.push_back(node.id);
         node.x = 40.0f + static_cast<float>(m_graph.nodes.size()) * 30.0f;
         node.y = 40.0f;
-        node.lines.push_back(Dark::DialogueLine{ node.id + "_line", "...", false, {} });
+        Dark::DialogueLine line;
+        line.id = Dark::nextFreeDialogueId(node.id + "_line", used);
+        line.text = "...";
+        node.lines.push_back(std::move(line));
         m_graph.nodes.push_back(std::move(node));
         m_selectedNode = static_cast<int>(m_graph.nodes.size()) - 1;
     }

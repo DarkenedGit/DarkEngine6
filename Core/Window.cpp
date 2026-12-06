@@ -140,7 +140,7 @@ namespace Dark
             auto* self = static_cast<Window*>(cs->lpCreateParams);
             SetWindowLongPtrA(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
             self->m_hwnd = reinterpret_cast<HWND__*>(hwnd);
-            return TRUE;
+            return DefWindowProcA(hwnd, msg, static_cast<WPARAM>(wp), static_cast<LPARAM>(lp)); // sets the caption; returns TRUE
         }
 
         Window* self = windowFromHwnd(hwnd);
@@ -159,6 +159,8 @@ namespace Dark
             return 0;
 
         case WM_CLOSE:
+            if (self && self->m_closeHook && !self->m_closeHook(self->m_closeHookUser))
+                return 0; // owner keeps the window open (unsaved changes prompt)
             if (self)
                 self->m_closed = true;
             DestroyWindow(hwnd);
@@ -173,6 +175,10 @@ namespace Dark
                 const bool     repeat = (lp & (1LL << 30)) != 0;
                 input->onKeyDown(sidedVirtualKey(raw, flags), repeat);
             }
+            // Alt+F4 and Alt+Space need the default handler (close, system menu). Every other Alt chord stays
+            // swallowed so a bare Alt tap does not open the menu loop and stall the game.
+            if (msg == WM_SYSKEYDOWN && (wp == VK_F4 || wp == VK_SPACE))
+                return DefWindowProcA(hwnd, msg, static_cast<WPARAM>(wp), static_cast<LPARAM>(lp));
             return 0;
 
         case WM_KEYUP:
@@ -183,6 +189,8 @@ namespace Dark
                 const uint16_t flags = static_cast<uint16_t>((static_cast<unsigned long long>(lp) >> 16) & 0xFFFF);
                 input->onKeyUp(sidedVirtualKey(raw, flags));
             }
+            if (msg == WM_SYSKEYUP && (wp == VK_F4 || wp == VK_SPACE))
+                return DefWindowProcA(hwnd, msg, static_cast<WPARAM>(wp), static_cast<LPARAM>(lp));
             return 0;
 
         case WM_SETFOCUS:

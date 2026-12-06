@@ -1601,8 +1601,12 @@ void EditorApp::pollFoliageSpawn()
     {
         if (!m_sceneWorld.terrain.setWorkingSplat(std::move(m_foliagePendingSplat)))
             DE_LOG_ERROR(LogCategory::Render, "Editor: trail splat was not applied");
-        else if (!uploadTerrainSplatGpu())
-            DE_LOG_ERROR(LogCategory::Render, "Editor: trail splat upload failed");
+        else
+        {
+            ++m_terrainEditRevision; // sidecar bytes changed; bump even if a save ran while the job was in flight
+            if (!uploadTerrainSplatGpu())
+                DE_LOG_ERROR(LogCategory::Render, "Editor: trail splat upload failed");
+        }
     }
     else if (ok && !trailsMoved)
     {

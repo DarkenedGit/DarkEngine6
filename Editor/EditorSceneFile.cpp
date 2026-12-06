@@ -94,9 +94,8 @@ bool EditorApp::loadSceneWithDialog(const std::filesystem::path& suggested)
     return loadScene();
 }
 
-bool EditorApp::saveScene()
+void EditorApp::buildSceneData(SceneFileData& data)
 {
-    SceneFileData data{};
     data.version         = kSceneVersion;
     data.name            = m_sceneName;
     data.mode            = SceneMode::Scene3D;
@@ -240,23 +239,6 @@ bool EditorApp::saveScene()
         data.exposure = m_authoredExposure;
     if (m_sceneWorld.stealth.present)
         data.stealth = m_sceneWorld.stealth;
-    if (data.hasTerrain)
-    {
-        if (!saveTerrainSidecars(m_scenePath))
-        {
-            DE_LOG_ERROR("Editor: terrain sidecar save failed");
-            return false;
-        }
-        m_terrainHeightFile = data.terrain.heightFile;
-        m_terrainSplatFile  = data.terrain.splatFile;
-        if (data.terrain.hasGrid)
-        {
-            m_terrainCoarseFile = data.terrain.grid.coarseFile;
-            m_terrainTileDir    = data.terrain.grid.tileDir;
-            m_terrainSeed       = data.terrain.grid.seed;
-            m_sceneWorld.terrainSeaLevel   = data.terrain.grid.seaLevel;
-        }
-    }
     for (size_t i = 0; i < data.objects.size(); ++i)
     {
         const auto* light = world().get<LocalLightComponent>(saved[i]);
@@ -274,6 +256,29 @@ bool EditorApp::saveScene()
 
     data.quest     = m_play.sceneQuest();
     data.buildings = m_sceneBuildings;
+}
+
+bool EditorApp::saveScene()
+{
+    SceneFileData data{};
+    buildSceneData(data);
+    if (data.hasTerrain)
+    {
+        if (!saveTerrainSidecars(m_scenePath))
+        {
+            DE_LOG_ERROR("Editor: terrain sidecar save failed");
+            return false;
+        }
+        m_terrainHeightFile = data.terrain.heightFile;
+        m_terrainSplatFile  = data.terrain.splatFile;
+        if (data.terrain.hasGrid)
+        {
+            m_terrainCoarseFile = data.terrain.grid.coarseFile;
+            m_terrainTileDir    = data.terrain.grid.tileDir;
+            m_terrainSeed       = data.terrain.grid.seed;
+            m_sceneWorld.terrainSeaLevel   = data.terrain.grid.seaLevel;
+        }
+    }
     std::string err;
     if (!saveSceneToJson(m_scenePath, data, &err))
     {
@@ -282,6 +287,7 @@ bool EditorApp::saveScene()
     }
     DE_LOG_INFO("Editor: saved {} objects → {}", data.objects.size(), m_scenePath.string());
     audio().play2D(m_sfxSave, 0.45f);
+    markSceneClean();
     return true;
 }
 
@@ -369,6 +375,14 @@ void EditorApp::pollSceneOpen()
 }
 
 bool EditorApp::applyLoadedScene(SceneFileData& data)
+{
+    const bool ok = applyLoadedSceneInner(data);
+    if (ok)
+        markSceneClean();
+    return ok;
+}
+
+bool EditorApp::applyLoadedSceneInner(SceneFileData& data)
 {
     if (data.mode == SceneMode::Scene2D)
     {
@@ -602,7 +616,7 @@ void EditorApp::handleEditorCommands(float dt)
             m_gizmoHoverEntity = {};
         }
         else
-            requestQuit();
+            requestDiscardGuard(DiscardAction::Quit);
         return;
     }
 
@@ -623,7 +637,7 @@ void EditorApp::handleEditorCommands(float dt)
         else if (!m_playMode && input().actionPressed("save_scene"))
             saveSceneWithDialog();
         if (!m_playMode && input().actionPressed("load_scene") && !netSceneLocked())
-            loadSceneWithDialog(m_scenePath);
+            requestDiscardGuard(DiscardAction::LoadScene, m_scenePath);
         if (input().actionPressed("toggle_particle_ui"))
             m_showParticlePanel = !m_showParticlePanel;
         if (input().actionPressed("toggle_anim_ui"))

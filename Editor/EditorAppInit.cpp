@@ -185,6 +185,7 @@ void EditorApp::onInit()
         DE_LOG_ERROR(LogCategory::Render, "EditorApp: leaf renderer failed");
     if (!pumpBootFrame())
         return;
+    window().setCloseHook(&EditorApp::onWindowCloseRequested, this);
     if (!m_imgui.init(window(), renderer(), "editor_imgui.ini", true, UiAccent::Editor, false))
     {
         DE_LOG_WARN("EditorApp: ImGui init failed — particle UI disabled");
@@ -422,6 +423,7 @@ bool EditorApp::groundHitFromMouse(Vector3f& outPoint)
 
 void EditorApp::onShutdown()
 {
+    window().setCloseHook(nullptr);
     // Join MovieDecode before the device and stopAll. LoadingScreen closes later.
     m_movie.close();
     jobs().shutdown();

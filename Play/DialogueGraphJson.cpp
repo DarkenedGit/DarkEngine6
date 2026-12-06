@@ -1,6 +1,7 @@
 #include "Play/DialogueGraphJson.h"
 
 #include "AI/Motive.h"
+#include "Core/AtomicFile.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
 
@@ -441,44 +442,48 @@ namespace Dark
         return true;
     }
 
+    std::string nextFreeDialogueId(const std::string& prefix, const std::vector<std::string>& used)
+    {
+        const std::unordered_set<std::string> taken(used.begin(), used.end());
+        for (size_t n = 1;; ++n)
+        {
+            std::string candidate = prefix + std::to_string(n);
+            if (taken.find(candidate) == taken.end())
+                return candidate;
+        }
+    }
+
+    std::vector<std::string> usedDialogueIds(const DialogueGraphDef& graph)
+    {
+        std::vector<std::string> used;
+        auto addLines = [&](const std::vector<DialogueLine>& bank) {
+            for (const DialogueLine& line : bank)
+                used.push_back(line.id);
+        };
+        addLines(graph.refusal);
+        addLines(graph.resume);
+        for (const DialogueNode& node : graph.nodes)
+        {
+            used.push_back(node.id);
+            addLines(node.lines);
+            for (const DialogueChoice& choice : node.choices)
+                used.push_back(choice.id);
+        }
+        return used;
+    }
+
     bool saveDialogueGraphJsonFile(const DialogueGraphDef& graph, const std::filesystem::path& path)
     {
         std::string text;
         if (path.empty() || !writeDialogueGraphJson(graph, text))
             return false;
-        const std::filesystem::path temp = path.native() + L".tmp";
+        std::string             reason;
+        const AtomicWriteResult wrote = writeFileAtomic(path, text, &reason);
+        if (wrote != AtomicWriteResult::Ok)
         {
-            std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-            if (!out)
-            {
-                DE_LOG_ERROR(LogCategory::AI, "Dialogue: cannot write {}", temp.string());
-                return false;
-            }
-            out << text;
-            if (!out.good())
-            {
-                std::error_code ec;
-                std::filesystem::remove(temp, ec);
-                DE_LOG_ERROR(LogCategory::AI, "Dialogue: write failed {}", temp.string());
-                return false;
-            }
-        }
-        std::error_code ec;
-        std::filesystem::rename(temp, path, ec);
-        if (!ec)
-            return true;
-        const std::filesystem::path backup = path.native() + L".bak";
-        std::filesystem::rename(path, backup, ec);
-        std::filesystem::rename(temp, path, ec);
-        if (ec)
-        {
-            std::error_code back;
-            std::filesystem::rename(backup, path, back);
-            std::filesystem::remove(temp, back);
-            DE_LOG_ERROR(LogCategory::AI, "Dialogue: cannot replace {}", path.string());
+            DE_LOG_ERROR(LogCategory::AI, "Dialogue: write failed {} ({})", path.string(), reason);
             return false;
         }
-        std::filesystem::remove(backup, ec);
         return true;
     }
 

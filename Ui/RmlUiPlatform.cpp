@@ -22,12 +22,12 @@ namespace RmlUiDetail
     namespace
     {
 
-        // Placeholder loc table. The pause title is a long German string so the card can be checked for wrap.
+        // Placeholder loc table (English only until a content string table replaces it).
         // A finished replacement returns 0. A positive count asks RmlUi to translate the result again.
         const char* lookupLocToken(const Rml::String& input)
         {
             if (input == "[PAUSE_TITLE]")
-                return "UNTERBRECHUNG DER FLUGKAMERASIMULATION IM QUARANTAENEBEREICH";
+                return "Pause";
             if (input == "[menu.title]")
                 return "CRISPER";
             if (input == "[menu.tagline]")
@@ -128,11 +128,6 @@ namespace RmlUiDetail
         if (const char* found = lookupLocToken(input))
         {
             translated = found;
-            if (input == "[PAUSE_TITLE]" && !m_loggedPause)
-            {
-                m_loggedPause = true;
-                DE_LOG_INFO("RmlUi loc: [PAUSE_TITLE] de");
-            }
             return 0;
         }
         translated = input;
@@ -178,8 +173,6 @@ namespace RmlUiDetail
             DE_LOG_WARN("RmlUi: file not found: {}", path);
             return 0;
         }
-        if (path.find("main_menu.rml") != Rml::String::npos || path.find("front.rml") != Rml::String::npos)
-            DE_LOG_INFO("RmlUi open {} -> {}", path, resolved.string());
         std::FILE* file = nullptr;
         if (_wfopen_s(&file, resolved.wstring().c_str(), L"rb") != 0 || !file)
         {
