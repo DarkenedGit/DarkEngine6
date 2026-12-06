@@ -237,8 +237,7 @@ include(FetchContent)
 FetchContent_Declare(
     imgui
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG        v1.91.8-docking
-    GIT_SHALLOW    TRUE
+    GIT_TAG        11b3a7c8ca23201294464c7f368614a9106af2a1 # v1.91.8-docking (peeled commit)
 )
 FetchContent_GetProperties(imgui)
 if(NOT imgui_POPULATED)

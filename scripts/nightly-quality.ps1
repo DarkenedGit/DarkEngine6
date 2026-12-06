@@ -7,7 +7,7 @@
   Hard failures (exit 1):
     exception keywords in engine / Sandbox / Editor sources
     a new include-layering violation (scripts/layering/layering-baseline.txt)
-    Debug build of UnitTests, Sandbox, Sandbox2D, SandboxEditor, VisualDebugger
+    Debug build of UnitTests, Sandbox, Sandbox2D, SandboxEditor, Sandbox2DEditor, VisualDebugger
     UnitTests.exe
     a clang-tidy or analyzer finding that is not in a gated baseline
 
@@ -60,7 +60,7 @@ param(
     # Forwarded to clang-tidy. Refused together with -UpdateBaseline, which replaces a whole baseline.
     [string[]]$Path = @(),
 
-    [string[]]$Targets = @("UnitTests", "Sandbox", "Sandbox2D", "SandboxEditor", "VisualDebugger"),
+    [string[]]$Targets = @("UnitTests", "Sandbox", "Sandbox2D", "SandboxEditor", "Sandbox2DEditor", "VisualDebugger"),
     [string]$Config = "Debug",
     [string]$BuildDir = "build",
     [string]$CompileDbDir = "build-sourcetrail",
@@ -318,6 +318,8 @@ if (-not $SkipTests) {
             try {
                 # gtest treats the colon in "xml:D:\..." as part of the format, so the
                 # file is written next to the exe under a name with no drive letter.
+                # A failed DE_ASSERT shows an error box unless this is set; an unattended run must not wait on it.
+                $env:DE_NO_ASSERT_DIALOG = "1"
                 $out = & $exe --gtest_brief=1 --gtest_color=no --gtest_print_time=1 "--gtest_output=xml:$xmlName" 2>&1
                 $code = $LASTEXITCODE
             }

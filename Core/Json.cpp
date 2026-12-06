@@ -2,13 +2,38 @@
 
 #include "Core/Log.h"
 
-#include <cfloat>
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+#endif
 
 namespace Dark
 {
+    [[noreturn]] void jsonThrow(const std::exception& ex, const char* file, int line)
+    {
+        const char* what  = ex.what() ? ex.what() : "(no message)";
+        const char* where = (file && file[0]) ? file : "?";
+        DE_LOG_FATAL("nlohmann json throw: {} ({}:{})", what, where, line);
+        // stderr too: Log may be quiet in tests, and the process is about to end.
+        std::fprintf(stderr, "nlohmann json throw: %s (%s:%d)\n", what, where, line);
+        std::fflush(stderr);
+        // abort() shows a CRT dialog in Windows debug builds; DE_NO_ASSERT_DIALOG does not cover it.
+#if defined(_WIN32)
+        TerminateProcess(GetCurrentProcess(), 0xDE06u);
+#else
+        std::abort();
+#endif
+    }
+
     namespace
     {
         bool rejectType(const char* where, const char* key, const nlohmann::json& value, const char* expected, std::string* error)

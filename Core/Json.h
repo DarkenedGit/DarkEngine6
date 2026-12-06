@@ -1,5 +1,8 @@
 #pragma once
 
+// JSON_THROW_USER must be defined before the first include of json.hpp.
+#include "Core/JsonThrowConfig.h"
+
 #include "third_party/nlohmann/json.hpp"
 
 #include <cstdint>
@@ -9,7 +12,7 @@
 namespace Dark
 {
 
-    // nlohmann value()/get<T>() aborts on a type mismatch when exceptions are disabled.
+    // nlohmann value()/get<T>() hits JSON_THROW_USER (log and abort) on a type mismatch.
     // A missing key writes fallback and returns true. A wrong type logs
     // `{where}: "{key}" is a {type}, expected ...`, writes fallback, stores that detail
     // in `error` when it is non-null, and returns false.
