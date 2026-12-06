@@ -193,7 +193,6 @@ void EditorApp::startTrailSplat()
     SplatMap* splat = m_sceneWorld.terrain.editableWorkingSplat();
     if (height == nullptr || splat == nullptr || !height->valid() || !splat->valid())
         return;
-    ++m_terrainEditRevision; // the splat sidecar changes; the scene text does not
 
     SplatMap copy = *splat;
     std::vector<TrailPath> paths = m_trails.paths;
