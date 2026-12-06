@@ -28,6 +28,7 @@ namespace Dark::AI
     bool Pathfinder::bind(const Walkability* walk)
     {
         m_walk = walk;
+        m_clusters.reset();
         if (!m_walk || !m_walk->valid())
         {
             DE_LOG_ERROR(LogCategory::AI, "Pathfinder::bind: walkability is invalid");
@@ -40,7 +41,9 @@ namespace Dark::AI
     bool Pathfinder::find(const PathRequest& req, PathResult& out)
     {
         out.points.clear();
-        m_lastExpanded = 0;
+        m_lastExpanded     = 0;
+        m_lastFailedFine   = 0;
+        m_lastUsedClusters = false;
         if (!m_walk || !m_walk->valid())
             return false;
 
@@ -61,11 +64,83 @@ namespace Dark::AI
         if (m_walk->island(sx, sz) != m_walk->island(dx, dz) || m_walk->island(sx, sz) == 0)
             return false;
 
+        if (req.clusterMode == PathClusterMode::Force)
+        {
+            if (findViaClusters(req, sx, sz, dx, dz, out))
+                return true;
+            out.points.clear();
+            m_lastExpanded = 0;
+        }
+
         std::vector<int> cells;
-        if (!search(sx, sz, dx, dz, req, cells))
+        if (search(sx, sz, dx, dz, req, cells))
+        {
+            stringPull(cells, out);
+            return !out.points.empty();
+        }
+
+        // Only a request the fine search could not solve reaches the cluster search, so every path the fine search
+        // finds is returned unchanged. A failed cluster search leaves the fine search's failure standing.
+        if (req.clusterMode == PathClusterMode::Auto && heuristic(sx, sz, dx, dz) > static_cast<float>(kPathClusterFromCells))
+        {
+            const int failedFine = m_lastExpanded;
+            if (findViaClusters(req, sx, sz, dx, dz, out))
+            {
+                m_lastFailedFine = failedFine;
+                return true;
+            }
+            out.points.clear();
+            m_lastExpanded = failedFine;
+        }
+        return false;
+    }
+
+    bool Pathfinder::findViaClusters(const PathRequest& req, int sx, int sz, int dx, int dz, PathResult& out)
+    {
+        const int cellsX = m_walk->cellsX();
+        m_clusters.sync(*m_walk);
+        if (!m_clusters.route(*m_walk, sz * cellsX + sx, dz * cellsX + dx, m_waypoints))
             return false;
-        stringPull(cells, out);
-        return !out.points.empty();
+
+        std::vector<int> cells;
+        int              budget = kPathMaxExpansions;
+        int              total  = 0;
+        cells.push_back(m_waypoints.front());
+        for (size_t i = 1; i < m_waypoints.size(); ++i)
+        {
+            const int from = m_waypoints[i - 1];
+            const int to   = m_waypoints[i];
+            if (m_clusters.clusterOf(from) != m_clusters.clusterOf(to))
+            {
+                cells.push_back(to);
+                continue;
+            }
+            const int   fx      = from % cellsX;
+            const int   fz      = from / cellsX;
+            const int   tx      = to % cellsX;
+            const int   tz      = to / cellsX;
+            const float legCap  = heuristic(fx, fz, tx, tz) * static_cast<float>(kPathExpansionsPerCell);
+            int         cap     = std::clamp(static_cast<int>(legCap), kPathLegMinExpansions, kPathLegMaxExpansions);
+            cap                 = std::min(cap, budget);
+            const bool  found   = searchCore(fx, fz, tx, tz, req, sx, sz, 1.0f, cap, m_leg);
+            total += m_lastExpanded;
+            budget -= m_lastExpanded;
+            if (!found || budget < 0)
+            {
+                m_lastExpanded = 0;
+                return false;
+            }
+            cells.insert(cells.end(), m_leg.begin() + 1, m_leg.end());
+        }
+        m_lastExpanded     = total;
+        m_lastUsedClusters = true;
+        stringPull(cells, out, kPathStringPullWindow);
+        if (out.points.empty())
+        {
+            m_lastUsedClusters = false;
+            return false;
+        }
+        return true;
     }
 
     bool Pathfinder::destInCube(float x, float z) const
@@ -175,6 +250,17 @@ namespace Dark::AI
 
     bool Pathfinder::search(int sx, int sz, int dx, int dz, const PathRequest& req, std::vector<int>& cells)
     {
+        const float tripCells = heuristic(sx, sz, dx, dz);
+        const float w         = tripCells > static_cast<float>(kPathWeightedFromCells) ? kPathLongTripWeight : 1.0f;
+        const int   minCap    = req.expansionCap > 0 ? req.expansionCap : 4096;
+        const float tripCap   = tripCells * static_cast<float>(kPathExpansionsPerCell);
+        int         cap       = tripCap > static_cast<float>(minCap) ? static_cast<int>(tripCap) : minCap;
+        cap                   = std::min(cap, kPathMaxExpansions);
+        return searchCore(sx, sz, dx, dz, req, sx, sz, w, cap, cells);
+    }
+
+    bool Pathfinder::searchCore(int sx, int sz, int dx, int dz, const PathRequest& req, int agentSx, int agentSz, float w, int cap, std::vector<int>& cells)
+    {
         const int cellsX = m_walk->cellsX();
         const int cellsZ = m_walk->cellsZ();
         const int n      = cellsX * cellsZ;
@@ -201,11 +287,6 @@ namespace Dark::AI
         };
 
         const float tripCells = heuristic(sx, sz, dx, dz);
-        const float w         = tripCells > static_cast<float>(kPathWeightedFromCells) ? kPathLongTripWeight : 1.0f;
-        const int   minCap    = req.expansionCap > 0 ? req.expansionCap : 4096;
-        const float tripCap   = tripCells * static_cast<float>(kPathExpansionsPerCell);
-        int         cap       = tripCap > static_cast<float>(minCap) ? static_cast<int>(tripCap) : minCap;
-        cap                   = std::min(cap, kPathMaxExpansions);
 
         m_open.clear();
         m_seen[static_cast<size_t>(start)]   = gen;
@@ -246,7 +327,7 @@ namespace Dark::AI
                 const int ni = nz * cellsX + nx;
                 if (m_closed[static_cast<size_t>(ni)] == gen)
                     continue;
-                const float ng = m_g[static_cast<size_t>(cur.i)] + stepCost(x, z, nx, nz, req, sx, sz);
+                const float ng = m_g[static_cast<size_t>(cur.i)] + stepCost(x, z, nx, nz, req, agentSx, agentSz);
                 if (ng >= gOf(ni))
                     continue;
                 m_seen[static_cast<size_t>(ni)]   = gen;
@@ -276,7 +357,7 @@ namespace Dark::AI
         return true;
     }
 
-    void Pathfinder::stringPull(const std::vector<int>& cells, PathResult& out) const
+    void Pathfinder::stringPull(const std::vector<int>& cells, PathResult& out, int window) const
     {
         out.points.clear();
         if (cells.empty())
@@ -295,7 +376,8 @@ namespace Dark::AI
             int ax, az, ix, iz;
             cellXZ(cells[anchor], ax, az);
             cellXZ(cells[i], ix, iz);
-            if (!m_walk->lineOfSight(ax, az, ix, iz))
+            const bool tooLong = window > 0 && i - anchor > static_cast<size_t>(window);
+            if (tooLong || !m_walk->lineOfSight(ax, az, ix, iz))
             {
                 keep.push_back(cells[i - 1]);
                 anchor = i - 1;
