@@ -45,7 +45,7 @@ namespace Dark
             const HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
             if (!kernel)
                 return;
-            auto setDesc = reinterpret_cast<SetThreadDescriptionFn>(GetProcAddress(kernel, "SetThreadDescription"));
+            auto setDesc = reinterpret_cast<SetThreadDescriptionFn>(reinterpret_cast<void (*)()>(GetProcAddress(kernel, "SetThreadDescription")));
             if (setDesc)
                 setDesc(GetCurrentThread(), L"MovieDecode");
         }

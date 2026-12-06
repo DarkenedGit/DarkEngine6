@@ -68,20 +68,6 @@ bool pickGltfPath(HWND owner, bool save, const std::filesystem::path& suggested,
     return true;
 }
 
-const char* alphaModeLabel(MaterialAlphaMode mode)
-{
-    switch (mode)
-    {
-    case MaterialAlphaMode::Mask:
-        return "Mask";
-    case MaterialAlphaMode::Blend:
-        return "Blend";
-    case MaterialAlphaMode::Opaque:
-    default:
-        return "Opaque";
-    }
-}
-
 bool pickImagePath(HWND owner, std::filesystem::path& out)
 {
     wchar_t file[MAX_PATH];

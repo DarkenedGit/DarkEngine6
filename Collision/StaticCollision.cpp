@@ -11,14 +11,6 @@ namespace Dark::Collision
 	// Helpers
 	// ─────────────────────────────────────────────────────────────────────
 
-	static Vector3f ClosestPointOnAabb(const Vector3f& p, const AABox3f& box)
-	{
-		return Vector3f(
-			std::max(box.Min.x, std::min(p.x, box.Max.x)),
-			std::max(box.Min.y, std::min(p.y, box.Max.y)),
-			std::max(box.Min.z, std::min(p.z, box.Max.z)));
-	}
-
 	static Vector3f ClosestPointOnObb(const Vector3f& p, const Box3f& box)
 	{
 		Vector3f d = p - box.Center;
@@ -397,13 +389,6 @@ namespace Dark::Collision
 	// ─────────────────────────────────────────────────────────────────────
 	// 2D
 	// ─────────────────────────────────────────────────────────────────────
-
-	static Vector2f ClosestPointOnAabb2(const Vector2f& p, const AABox2f& box)
-	{
-		return Vector2f(
-			std::max(box.Min.x, std::min(p.x, box.Max.x)),
-			std::max(box.Min.y, std::min(p.y, box.Max.y)));
-	}
 
 	static Vector2f ClosestPointOnObb2(const Vector2f& p, const Box2f& box)
 	{
