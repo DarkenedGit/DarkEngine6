@@ -59,7 +59,7 @@ flowchart TB
 
 ### What the tip actually does
 
-Verified against `E:\DarkDev\DarkEngine6` at time of writing (`Terrain/`, `Editor/EditorTerrain.cpp`, `Scene/SceneTypes.h`, `Sandbox/SandboxApp.cpp`, `Water/`, `Render/Fog.cpp`, `Render/TerrainPipeline.h`). Conversation does not override the tree. Look-track is **live**, not aspirational.
+Verified against `E:\DarkDev\DarkEngine6` at time of writing (`Terrain/`, `Editor/EditorTerrain.cpp`, `Scene/SceneTypes.h`, `Sandbox/SandboxApp.cpp`, `Water/`, `Render/Fog.cpp`, `Terrain/TerrainPipeline.h`). Conversation does not override the tree. Look-track is **live**, not aspirational.
 
 ```mermaid
 flowchart LR
@@ -86,7 +86,7 @@ flowchart LR
 | TerrainLod | `Terrain/TerrainLod.h` | `buildPatchMesh` / `buildGridIndices`. Water shares the index helper (`Water/Water.cpp`). |
 | SplatMap | `Terrain/SplatMap.h` | `kMaxTerrainLayers = 4` **exactly**. `kMaxSplatMapSize = 1025`. `generateFromHeight` dirt/grass/rock/snow from height + slope (`rockSlope = 0.45`). Paint helpers live. |
 | TerrainMaterial | `Terrain/TerrainMaterial.h` | **14-slot** heap. `kSplatSlot = 12`, `kShadowSlot = 13`. `kMaxLayerImageSize = 2048`. Not `Dark::Material`. |
-| TerrainPipeline | `Render/TerrainPipeline.h` | G-buffer CB **63 floats**, RS **64/64**. Forward CB **60 floats**, RS **63/64**. **Cannot grow either CB.** Shadow last. |
+| TerrainPipeline | `Terrain/TerrainPipeline.h` | G-buffer CB **63 floats**, RS **64/64**. Forward CB **60 floats**, RS **63/64**. **Cannot grow either CB.** Shadow last. |
 | Scene JSON | `Scene/SceneTypes.h` `TerrainSceneDesc` | `bindLayout: 1`, `chunkCells`, blend params, **one** `heightFile` + **one** `splatFile`, 4 layer paths. `version` stays **2**. 2D ignores. |
 | Editor | `Editor/EditorTerrain.cpp` | `createEditorTerrain` = Sandbox FBM 129². Terrain window: layers, blend, splat rules + paint, sculpt raise/lower/smooth. Save: `HeightMap::saveBinary` + WIC splat PNG next to the scene. **No seed/size/erosion UI. No undo stack** (grep `Undo` in `Editor/` is empty). `createTerrainPipeline = true`, `createWorldEnvironment = false` (`EditorAppInit.cpp`). |
 | Sandbox | `Sandbox/SandboxApp.cpp` ~2431–2494 | Always boots its own 129² FBM. **Does not load** Editor `terrain{}` sidecars. `syncTerrainLod` + `waitForGpu`. `setHeightSrv` + water `setHeightSrv` from the one height texture. |
@@ -634,7 +634,7 @@ Vegetation scatter, rivers as splines, roads, locations, 8 splat layers, RVT, te
 | `HeightMap` | Keep 1025 cap on `create`. Add `createWorking` (or `create(width,height,...,AllowWorkingSize)`) capped at 4097, **Editor/gen only**. Queries unchanged. DEHF unchanged. |
 | `SplatMap` | Working-size create matches HF. Runtime tiles stay ≤ 513. |
 | **New** `Terrain/TerrainGen.h/.cpp` | `ErosionParams`, `WorldGenDesc`, `generateWorld`, `regenerateRect`, `hash21`, CPU thermal+droplets fallback; GPU dispatch + readback when pipeline valid. |
-| **New** `Render/TerrainErosionPipeline.h/.cpp` | First `cs_5_0` PSOs, private DIRECT list, UAV targets. |
+| **New** `Terrain/TerrainErosionPipeline.h/.cpp` | First `cs_5_0` PSOs, private DIRECT list, UAV targets. |
 | **New** `content/shaders/TerrainErosion.hlsl` | Thermal Jacobi CS + Mei pipe CS. `0.0.xxx` literals. |
 | **New** `Terrain/TerrainGrid.h/.cpp` | Residency, queries, draw, coarse texture, tile I/O, **per-tile 14-slot heap**, `shadowBounds`. |
 | `TerrainWorld` | **Contract change (PR 4):** `applyExternalLods`; `setUploadHeightTexture(false)` for tiles; default `chunkCells = 64` when used as a tile. Legacy one-world 129² still uploads its R32F. |
@@ -926,7 +926,7 @@ Independently reviewable. No look-track G-buffer/heap edits. No DESIGN in code P
 ### PR 2 — First compute PSO + UAV bake resources (no erosion math)
 
 - **Title:** `Render: TerrainErosionPipeline cs_5_0, UAV R32F bake targets`
-- **Files:** **new** `Render/TerrainErosionPipeline.h/.cpp`, **new** `content/shaders/TerrainErosion.hlsl` (stub CS that compiles; identity or 1-iter thermal OK), `Render/Texture2D.h/.cpp` (`createUavR32Float`), `UnitTests/Render/ShaderCompileTests.cpp` (cs_5_0 compiles), CMake.
+- **Files:** **new** `Terrain/TerrainErosionPipeline.h/.cpp`, **new** `content/shaders/TerrainErosion.hlsl` (stub CS that compiles; identity or 1-iter thermal OK), `Render/Texture2D.h/.cpp` (`createUavR32Float`), `UnitTests/Render/ShaderCompileTests.cpp` (cs_5_0 compiles), CMake.
 - **Depends on:** nothing (device FL 11_0).
 - **Description:** **Platform exception PR.** Compute PSO + private DIRECT allocator/list (IblBake-shaped). UAV **only** on bake textures. **No** `ALLOW_UNORDERED_ACCESS` on general Texture2D. **No** Dispatch on `Renderer::commandList()`. **No** GTAO/SSR/IBL edits. **No** look change. Create fail → `isValid()==false`. No throw.
 

@@ -88,7 +88,7 @@ Concrete facts:
 | CSM 3 cascades | `Render/ShadowSystem.*`, `content/shaders/Shadow.hlsli` | `Texture2DArray` `R32_TYPELESS`/`D32_FLOAT`, PCF 3×3, `b1` + comparison `s1` |
 | Fog | `Terrain.hlsl` only | `1 - exp(-fogDensity * dist)`, `Environment::fogColor/fogDensity`. Meshes unfogged |
 | Sky first, depth off | `SkyPipeline::create` `DepthEnable = FALSE`; `Sky.hlsl` `z = 0` | Must draw before geometry or it would z-fight / occlude |
-| Materials | `Render/Material.h` | Albedo `Texture2D` (`R8G8B8A8_UNORM`, **not sRGB**) + tint. 2-slot shader-visible heap: t0 albedo, t1 shadow. No metallic/roughness/normal/emissive |
+| Materials | `Assets/Material.h` | Albedo `Texture2D` (`R8G8B8A8_UNORM`, **not sRGB**) + tint. 2-slot shader-visible heap: t0 albedo, t1 shadow. No metallic/roughness/normal/emissive |
 | Terrain materials | `Terrain/TerrainMaterial.h` | 6-slot heap: 4 layers + splat + shadow |
 | Water | `Water.hlsl` | Own Blinn-Phong + Fresnel + analytic `SkyColor`. `specPower < 0` is the lighting-off path |
 | Particles / blood | `Particle.hlsl`, `BloodSplatPool` | Unlit. Alpha or additive. Depth write off, `LESS_EQUAL` |
@@ -1265,7 +1265,7 @@ Staged look changes to warn artists/QA:
 - `Render/TerrainPipeline.*`, `content/shaders/Terrain.hlsl`, `Terrain/Terrain.cpp` — fog, splat, 6-slot heap, lighting flag zeros fog
 - `Render/SkyPipeline.*`, `content/shaders/Sky.hlsl` — depth off, z=0, `exposure` multiply, fullscreen `SV_VertexID`
 - `Render/WaterPipeline.*`, `content/shaders/Water.hlsl` — alpha blend, depth write zero, `specPower < 0` unlit
-- `Render/ParticlePipeline.cpp`, `Particles/BloodSplatPool.h`, `Particles/ParticleRenderer.h`
+- `Particles/ParticlePipeline.cpp`, `Particles/BloodSplatPool.h`, `Particles/ParticleRenderer.h`
 - `Render/ShadowSystem.*`, `Render/ShadowCascades.h`, `content/shaders/Shadow.hlsli` — CSM, `ShadowConstants` `b1`
 - `Render/Material.*` — `packSrvHeap` `MeshPipeline::kSrvCount`, `setShadowSrv`
 - `Render/DebugOverlay.*`, `Sandbox/SandboxApp.cpp` `drawDebugOverlays` — DSV unbound to sample depth

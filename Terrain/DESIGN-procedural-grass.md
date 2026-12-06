@@ -36,7 +36,7 @@ The resident cap is **1,048,576** blades. A standing full-grass disc inside the 
 | Piece | Location | Fact this design uses |
 |-------|----------|------------------------|
 | Tuft kind | `Terrain/FoliageFile.h` `FoliageKind::Grass` | Probability is `grassPerM2 *` grass splat weight only (`FoliageSpawn.cpp`). Dirt, rock, and snow place no tufts. Range 0–1. Sidecar records stay 32 bytes. World cap `kMaxFoliageInstances` (12,582,912) is saved props, not GPU blades. |
-| Tuft draw | `Render/FoliagePipeline.cpp`, `content/shaders/FoliageGBuffer.hlsl` | `partLocalToRoot` does `local * ScaleMatrix(10)` for Grass and Flower. Row-vector matrices, translation in the last row. `drawDepth` / `drawPreparedDepth` skip `FoliageKind::Grass` on purpose. G-buffer is two-sided. No collision. The ×10 scale is on the order of a metre. No in-repo bound records a tuft height past that. |
+| Tuft draw | `Terrain/FoliagePipeline.cpp`, `content/shaders/FoliageGBuffer.hlsl` | `partLocalToRoot` does `local * ScaleMatrix(10)` for Grass and Flower. Row-vector matrices, translation in the last row. `drawDepth` / `drawPreparedDepth` skip `FoliageKind::Grass` on purpose. G-buffer is two-sided. No collision. The ×10 scale is on the order of a metre. No in-repo bound records a tuft height past that. |
 | Instance load | `content/shaders/FoliageWorld.hlsli` | `StructuredBuffer<float4x4>` ignores `pack_matrix` and promotes translation into `w`. The live shader loads four `float4` rows. A new blade buffer must not repeat the broken load. Translations stay in metres. Cbuffers do honor `pack_matrix`. Every current G-buffer shader sets `#pragma pack_matrix(row_major)`. `GrassGBuffer.hlsl` must too, or `viewProj` / `prevViewProj` transpose and `VelocityUv` breaks. |
 | Draw cap | `FoliagePipeline.cpp` `kGatherRadiusM` 96 m, `kMaxFoliageDraw` 65,536 | One matrix is 64 bytes. 65,536 matrices is the tuft path’s ceiling. Do not reuse `m_worlds` for blades. |
 | Splat | `Terrain/SplatMap.h`, `SplatMap.cpp` | Gameplay channels are R dirt (0), G grass (1), B rock (2), A snow (3). `sampleWeights` is bilinear in sample space and renormalizes when the sum is above `1e-5`. An invalid map writes four zeros. An all-zero texel stays zero. |
@@ -51,7 +51,7 @@ The resident cap is **1,048,576** blades. A standing full-grass disc inside the 
 | Frame dt | `Core/Application.cpp` | `dt` is replaced only when it is negative or above 0.25 s. There is no 60 Hz lock. A 30 Hz frame (`dt ≈ 0.033`) passes through. Tile rates below are `tiles_per_frame / dt`. |
 | Depth | `Render/DepthState.h` | Reverse-Z is always on. Scene compare is `sceneDepthFunc()` (`GREATER`). Clear is `kDepthClear` (0). Sky is `EQUAL` at 0. No `SV_Depth` write. |
 | G-buffer | `content/shaders/GBuffer.hlsli`, `FoliageGBuffer.hlsl` | `GBufferOut` is albedo (emissive in alpha), octahedral normal + roughness + metallic, `VelocityUv`, AO. `DeferredLighting.hlsl` then applies IBL plus the directional sun times the cascade shadow. Local lights are a later volume pass. Foliage does not have its own lighting model. |
-| Terrain RS | `Render/TerrainPipeline.cpp` | The terrain G-buffer root signature is at the 64 DWORD cap (`TerrainGBufferConstants` is 63 floats plus one descriptor table). Grass does not add a root parameter to it. |
+| Terrain RS | `Terrain/TerrainPipeline.cpp` | The terrain G-buffer root signature is at the 64 DWORD cap (`TerrainGBufferConstants` is 63 floats plus one descriptor table). Grass does not add a root parameter to it. |
 | GPU lifetime | `Render/Mesh.h` `GpuMeshRetire`, `Renderer::deferRelease`, `Renderer::submitBufferCopies` | Do not destroy a buffer the previous command list still references. `GpuMeshRetire::tick` hands meshes to `Renderer::deferRelease`, which frees them once the graphics fence passes `nextGraphicsSignal()`. `submitBufferCopies` copies whole resources from offset 0 only (one or two buffers). It is the wrong tool for a 32 MiB sub-range update. Foliage already binds a persistently mapped UPLOAD heap as a root SRV (`FoliagePipeline::uploadWorlds`, slot = `renderer.frameIndex() % kFrameCount`, `kFrameCount == Renderer::kFrameCount` which is 2). `beginFrame` waits `m_fenceValues[m_frameIndex]` before that slot is reused. |
 | Noise | `Terrain/TerrainGen.h` `hash21`, `Terrain/TerrainGen.cpp`, `HeightMap.cpp` | `hash21(int, int, uint32_t)` returns `[0, 1)` from the low 24 bits and is public. `ValueNoise` in `HeightMap.cpp` is a private value-noise helper, not Perlin, and not callable. `TerrainGen.cpp` also has a file-local `GradientNoise` inside an anonymous namespace: IQ gradient noise (quintic fade, `Hash2`, analytic derivatives). It is not `hash21`, it is not declared in a header, and it is not the wind API. Do not call it and do not copy it into `perlin2`. There is no public Perlin in `Math/`, `Terrain/`, or `Core/`. |
 | Curves | `Math/Curves.h` | `BezierQuadratic` exists. The shared grass algebra is `grassTipOffset` plus `grassBladeLocal` in `Terrain/GrassBend.h`, duplicated in `content/shaders/GrassBend.hlsli`. Tests call the C++ functions. The shader does not link `Curves.h`. |
@@ -811,7 +811,7 @@ New, all infallible math or `bool`:
 - `Terrain/GrassMesh.h` — `bool buildGrassBladeMesh(int lod, MeshData& out)`.
 - `Terrain/GrassField.h` — `update`, `reset`, read-only blade span per LOD, tile wind span. No D3D12 includes.
 - `Terrain/TerrainGrid.h` — `const SplatMap* residentSplat(int tx, int tz) const`. Null when the slot is empty. No other grid behavior changes.
-- `Render/GrassPipeline.h` — `bool create(Renderer& renderer)`, `void destroy()`, `bool isValid()`, `void draw(...)`. `create` stores the renderer pointer for `destroy`.
+- `Terrain/GrassPipeline.h` — `bool create(Renderer& renderer)`, `void destroy()`, `bool isValid()`, `void draw(...)`. `create` stores the renderer pointer for `destroy`.
 - `Scene/SceneTypes.h` — `GrassSceneDesc` on `TerrainSceneDesc`.
 - `Scene/SceneFile.cpp` — read/write `terrain.grass`, clamps.
 - `content/shaders/GrassGBuffer.hlsl` (starts with `#pragma pack_matrix(row_major)`), `content/shaders/GrassBend.hlsli`.
@@ -1022,7 +1022,7 @@ Editor builds do not construct `GrassPipeline` in v1, so an Editor crash in gras
 
 ## Tests
 
-GPU not required. `UnitTests` already `GLOB_RECURSE`s `UnitTests/`. New files under `UnitTests/Terrain/` are picked up without a `CMakeLists.txt` edit. Terrain and Render sources are `GLOB_RECURSE` in `cmake/DarkEngineTargets.cmake`. New `Terrain/*.cpp` files are picked up that way. `Render/GrassPipeline.cpp` is compiled once in the DarkEngine target (`DE_ENGINE_REST_SOURCES` in `cmake/DarkEngineTargets.cmake`), not in DarkRender, because the TU calls `Terrain::buildGrassBladeMesh`. The header stays with Render. Shaders are copied by the existing shader glob.
+GPU not required. `UnitTests` already `GLOB_RECURSE`s `UnitTests/`. New files under `UnitTests/Terrain/` are picked up without a `CMakeLists.txt` edit. Terrain and Render sources are `GLOB_RECURSE` in `cmake/DarkEngineTargets.cmake`. New `Terrain/*.cpp` files are picked up that way. `Terrain/GrassPipeline.cpp` is compiled once in the DarkEngine target (`DE_ENGINE_REST_SOURCES` in `cmake/DarkEngineTargets.cmake`), not in DarkRender, because the TU calls `Terrain::buildGrassBladeMesh`. The header stays with Render. Shaders are copied by the existing shader glob.
 
 `UnitTests/Terrain/GrassWindTests.cpp` (PR 1):
 
@@ -1077,7 +1077,7 @@ None. The calls that would have stayed open are decided in Key Decisions: the Ed
 - `content/shaders/FoliageWorld.hlsli` — why instance matrices are four `float4`s, and why `pack_matrix` does not save a `StructuredBuffer<float4x4>`. Blades store no matrix. The grass cbuffer still sets row-major.
 - `content/shaders/FoliageGBuffer.hlsl`, `content/shaders/GBuffer.hlsli`, `content/shaders/Depth.hlsli` — G-buffer layout, octahedral normals, `VelocityUv`, reverse-Z reconstruct floor, `#pragma pack_matrix(row_major)`.
 - `Render/DepthState.h` — `sceneDepthFunc`, `kDepthClear`.
-- `Render/FoliagePipeline.cpp` — two-sided G-buffer PSO formats, `kGatherRadiusM`, `partLocalToRoot` (`ScaleMatrix(10)`).
+- `Terrain/FoliagePipeline.cpp` — two-sided G-buffer PSO formats, `kGatherRadiusM`, `partLocalToRoot` (`ScaleMatrix(10)`).
 - `Render/Mesh.h` — `MeshVertex`, `Mesh::tryCreate(Renderer&, ...)`, `Mesh::deferRelease(Renderer&)`, `GpuMeshRetire`.
 - `Render/Renderer.h` — `kFrameCount` 2, `frameIndex`, `deferRelease` (graphics fence), `submitBufferCopies` (whole buffer only).
 - `Core/Application.cpp` — `dt` clamp at 0 and 0.25 s, no 60 Hz lock.
@@ -1104,7 +1104,7 @@ Each PR compiles on its own. Do not put the design doc in a code PR. Do not comb
 ### PR 2 — Blade mesh and instanced draw
 
 - **Title:** `render: draw procedural grass blade LODs`
-- **Files:** `Terrain/GrassMesh.h`, `Terrain/GrassMesh.cpp`, `Terrain/GrassBend.h`, `Terrain/GrassTypes.h` (add `GrassBlade`, `GrassTileWind`, the region caps, and the LOD distances), `Render/GrassPipeline.h`, `Render/GrassPipeline.cpp`, `content/shaders/GrassGBuffer.hlsl`, `content/shaders/GrassBend.hlsli`, `UnitTests/Terrain/GrassMeshTests.cpp`, `UnitTests/Terrain/GrassBendTests.cpp`, `Render/Profile.h` (`ProfileColor::Grass` only).
+- **Files:** `Terrain/GrassMesh.h`, `Terrain/GrassMesh.cpp`, `Terrain/GrassBend.h`, `Terrain/GrassTypes.h` (add `GrassBlade`, `GrassTileWind`, the region caps, and the LOD distances), `Terrain/GrassPipeline.h`, `Terrain/GrassPipeline.cpp`, `content/shaders/GrassGBuffer.hlsl`, `content/shaders/GrassBend.hlsli`, `UnitTests/Terrain/GrassMeshTests.cpp`, `UnitTests/Terrain/GrassBendTests.cpp`, `Render/Profile.h` (`ProfileColor::Grass` only).
 - **Depends on:** PR 1 for `GrassParams`. The bend header does not need Perlin.
 - **Description:** `buildGrassBladeMesh` into `MeshData`, including index counts 24 / 12 / 6 / 6. LOD2 and LOD3 share one quad mesh. `bool create(Renderer&)` stores the renderer, uploads meshes with `Mesh::tryCreate(renderer, data, mesh)`, builds the two-sided G-buffer PSO (`sceneDepthFunc`, the four RTV formats, `D32_FLOAT`), and can draw four LOD ranges from a caller-provided CPU blade array. On any failed step, `deferRelease` what was committed and return false. Do not `requestQuit`. Instance struct is `GrassBlade`. The shader starts with `#pragma pack_matrix(row_major)`, reads explicit blade floats, evaluates `grassBladeLocal` for LOD0–3, and writes `GBufferOut`. HLSL zeros are `0.0.xxx`. `GrassBendTests` lock flex 0, the 0.85·height clamp, P0 at the local origin, no second 0.015 lift, and “mesh X is not multiplied by height” before the HLSL is the only copy of the algebra. No Sandbox call yet. No compute shader.
 

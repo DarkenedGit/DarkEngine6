@@ -48,7 +48,7 @@ The sun term, and only the sun term, is shadowed:
 
 `ComputeShadow` (`content/shaders/Shadow.hlsli`) is a 3×3 `SampleCmpLevelZero` of a `Texture2DArray`. Reverse-Z `GREATER_EQUAL` is lit when `receiverZ >= storedZ`. The receiver adds `shadowParams.x * cascadeInvZ` (default `0.05` m from `ShadowSettings::depthBias` in `Render/ShadowCascades.h`) before the compare. Out of the cascade, or strength 0, returns 1.
 
-Cascades are `R32_TYPELESS` / DSV `D32_FLOAT` / SRV `R32_FLOAT`, cleared to `kDepthClear` (0). Depth test is `shadowDepthFunc()` (`GREATER`). The comparison sampler is `D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT`, `shadowCmpFunc()` (`GREATER_EQUAL`), border opaque white (`DeferredLightingPipeline.cpp`). Rasterizer bias on the model, skinned, and foliage depth PSOs is `DepthBias = -4000`, `SlopeScaledDepthBias = -2.5`, `DepthBiasClamp = 0` (`Render/ShadowPipeline.cpp`, `Render/SkinnedMeshPipeline.cpp`, `Render/FoliagePipeline.cpp`). Negative bias on reverse-Z stores the caster farther (closer to 0), which is the same direction as the positive receiver bias.
+Cascades are `R32_TYPELESS` / DSV `D32_FLOAT` / SRV `R32_FLOAT`, cleared to `kDepthClear` (0). Depth test is `shadowDepthFunc()` (`GREATER`). The comparison sampler is `D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT`, `shadowCmpFunc()` (`GREATER_EQUAL`), border opaque white (`DeferredLightingPipeline.cpp`). Rasterizer bias on the model, skinned, and foliage depth PSOs is `DepthBias = -4000`, `SlopeScaledDepthBias = -2.5`, `DepthBiasClamp = 0` (`Render/ShadowPipeline.cpp`, `Render/SkinnedMeshPipeline.cpp`, `Terrain/FoliagePipeline.cpp`). Negative bias on reverse-Z stores the caster farther (closer to 0), which is the same direction as the positive receiver bias.
 
 Local lights do not sample that array. `PSMain` in `LocalLightVolume.hlsl` evaluates `PbrPunctual`, windowed distance attenuation, and spot-angle attenuation, then:
 
@@ -74,7 +74,7 @@ The 2026-09-17 draft of this file stops at spots, uses a 2D atlas, and starts fr
 
 - A lantern or flashlight lights through trunks, the player, and birch cards. The sun does not.
 - Two shadow models would show up immediately next to a cascade: different depth direction, different acne, foliage cards that the sun already clips.
-- The local-light root signature has one DWORD left (see below). The terrain G-buffer CB is frozen at 63 floats (`Render/TerrainPipeline.h`) and the terrain heap at 14 slots (`TerrainPipeline::kSrvCount`). The foliage G-buffer root is 63 of 64 DWORDs (`FoliagePipeline.cpp`). Stuffing shadow data into any of those is not a path.
+- The local-light root signature has one DWORD left (see below). The terrain G-buffer CB is frozen at 63 floats (`Terrain/TerrainPipeline.h`) and the terrain heap at 14 slots (`TerrainPipeline::kSrvCount`). The foliage G-buffer root is 63 of 64 DWORDs (`FoliagePipeline.cpp`). Stuffing shadow data into any of those is not a path.
 
 ---
 
@@ -734,7 +734,7 @@ These four are closed.
 - `content/shaders/LocalLightVolume.hlsl` — additive local term, fog transmittance, `LocalLightFogScatter`.
 - `content/shaders/Shadow.hlsli` — `ShadowCoord`, 3×3 PCF, reverse-Z bias sign.
 - `content/shaders/Fog.hlsli` — with `FOG_SAMPLE_CSM` unset, `FogIntegrate`’s shadow scalar only scales `inScatter` through `FogSunTerm`. The volume shader passes `1` and discards `inScatter`. Deferred lighting is what passes the sun’s `ComputeShadow`.
-- `content/shaders/FoliageDepth.hlsl`, `Render/FoliagePipeline.cpp` `drawDepth` — mask clip, grass skip, view cap.
+- `content/shaders/FoliageDepth.hlsl`, `Terrain/FoliagePipeline.cpp` `drawDepth` — mask clip, grass skip, view cap.
 - `content/shaders/ShadowDepth.hlsl`, `content/shaders/SkinnedShadowDepth.hlsl` — no pixel shader.
 - `Render/ShadowSystem.cpp`, `Render/ShadowCascades.h`, `Render/ShadowPipeline.cpp` — `D32` array, clear 0, bias −4000 / −2.5, receiver 0.05 m.
 - `Render/DepthState.h` — `kDepthClear`, `shadowDepthFunc`, `shadowCmpFunc`.
@@ -749,8 +749,8 @@ These four are closed.
 - `Character/ShieldView.cpp` — `spawnPlayerFlashlight`, `placePlayerFlashlight`.
 - `Render/DESIGN-reverse-z.md` — accepted reverse-Z contract. Spot shadows were called out as the reason to keep one compare.
 - This file before 2026-10-04 — superseded spots-only draft. Its text remains in git history.
-- `Render/TerrainPipeline.h` — 63-float terrain G-buffer CB, 14-slot heap. Not used here.
-- `Render/FoliagePipeline.cpp` — foliage G-buffer root, 63 of 64 DWORDs. Not used here.
+- `Terrain/TerrainPipeline.h` — 63-float terrain G-buffer CB, 14-slot heap. Not used here.
+- `Terrain/FoliagePipeline.cpp` — foliage G-buffer root, 63 of 64 DWORDs. Not used here.
 
 ---
 
@@ -793,7 +793,7 @@ These four are closed.
 ### PR 3 — Spot casters
 
 - **Title:** Draw cascade casters into spot shadow slices
-- **Files / components:** `Render/ModelDraw.h/.cpp`, `Render/FoliagePipeline.h/.cpp`, `Sandbox/SandboxApp.cpp`, `Editor/EditorRender3D.cpp`, `Render/LocalShadowSystem.cpp`
+- **Files / components:** `Render/ModelDraw.h/.cpp`, `Terrain/FoliagePipeline.h/.cpp`, `Sandbox/SandboxApp.cpp`, `Editor/EditorRender3D.cpp`, `Render/LocalShadowSystem.cpp`
 - **Depends on:** PR 2
 - **Description:** View-proj overloads for model and skinned depth. Foliage `beginDepthView` / `drawPreparedDepth`, sphere cull, `kViewsPerFrame` 8 with the static assert. Each host’s cascade body becomes the lambda the face loop calls. The host always calls `update(..., renderer().frameIndex(), select)`. `select` is true only when `scenePath()` is HybridDeferred and `debugState().localLights` and `debugState().lightingActive()` are both true. `select == false` latches `frameIndex`, writes no records, and leaves `recordFor` at −1. `LocalShadowSystem::debugEnabled() == false` does that same latch inside `update`. The flag defaults true, is not `ShadowSystem::m_debugEnabled`, and is not how the host expresses `select`. Hosts write it in PR 6. The host calls `beginCapture` only when `faceCountThisFrame() > 0`. Otherwise, if the system `isValid()`, it calls `endCapture` and does not call `beginCapture`. The second-row tiles are drawn only after that `endCapture`. This PR only allocates and draws **spots** (one face). Points with the flag still get `pad = -1` and no slices, so the face loop stays one draw per light while the foliage path is proven. Tiles show terrain, models, and clipped birch / dandelion. Grass is absent because the kind loop `continue`s after `prepare`, same as the cascades. Flowers are not skipped. The volume shader still does not sample.
 
