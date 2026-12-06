@@ -9,7 +9,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <Windows.h>
+#include <windows.h>
 
 // Debug layer, GPU-based validation and DRED. Render graph plan Phase 0 (§3.12).
 //
