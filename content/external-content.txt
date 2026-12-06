@@ -1,0 +1,58 @@
+# Files the engine loads from folders that .gitignore excludes.
+# They are not in the repository; copy them into content/ by hand.
+# One path per line, relative to content/. Lines starting with # are comments.
+# scripts/check-content.ps1 reports which of these are missing, and fails
+# when code or content JSON names a file in an excluded folder that is not
+# listed here.
+audio/human/pain/human_pain_female_11.wav
+audio/human/pain/human_pain_female_12.wav
+audio/human/pain/human_pain_unspec_07.wav
+audio/human/pain/human_pain_unspec_10.wav
+audio/wolf/effort/wolf_effort_growl_01.wav
+audio/wolf/effort/wolf_effort_growl_02.wav
+audio/wolf/effort/wolf_effort_growl_03.wav
+audio/wolf/effort/wolf_effort_growl_04.wav
+audio/wolf/effort/wolf_effort_growl_05.wav
+audio/wolf/effort/wolf_effort_growl_06.wav
+audio/wolf/effort/wolf_effort_growl_07.wav
+audio/wolf/effort/wolf_effort_growl_08.wav
+audio/wolf/effort/wolf_effort_snarl_01.wav
+models/AnimatedAnimals/Alpaca.anim.json
+models/AnimatedAnimals/Alpaca.gltf
+models/AnimatedAnimals/Bull.anim.json
+models/AnimatedAnimals/Bull.gltf
+models/AnimatedAnimals/Cow.anim.json
+models/AnimatedAnimals/Cow.gltf
+models/AnimatedAnimals/Deer.anim.json
+models/AnimatedAnimals/Deer.gltf
+models/AnimatedAnimals/Donkey.anim.json
+models/AnimatedAnimals/Donkey.gltf
+models/AnimatedAnimals/Fox.anim.json
+models/AnimatedAnimals/Fox.gltf
+models/AnimatedAnimals/Horse.anim.json
+models/AnimatedAnimals/Horse.gltf
+models/AnimatedAnimals/Horse_White.anim.json
+models/AnimatedAnimals/Horse_White.gltf
+models/AnimatedAnimals/Husky.anim.json
+models/AnimatedAnimals/Husky.gltf
+models/AnimatedAnimals/ShibaInu.anim.json
+models/AnimatedAnimals/ShibaInu.gltf
+models/AnimatedAnimals/Stag.anim.json
+models/AnimatedAnimals/Stag.gltf
+models/AnimatedAnimals/Wolf.anim.json
+models/AnimatedAnimals/Wolf.gltf
+models/BirchTree/scene.gltf
+models/Dandelion/dandelion_01_2k.gltf
+models/Grass/grass_medium_01_2k.gltf
+models/NaturePack/glTF/Bush_Common.gltf
+models/NaturePack/glTF/Fern_1.gltf
+models/NaturePack/glTF/Rock_Medium_1.gltf
+models/RockMoss/rock_moss_set_01_2k.gltf
+movies/loading/editor_logo.mp4
+movies/loading/engine_logo.mp4
+movies/loading/sandbox_logo.mp4
+movies/sample.mp4
+textures/loading/editor_logo.png
+textures/loading/engine_logo.png
+textures/loading/sandbox2d_logo.png
+textures/loading/sandbox_logo.png
