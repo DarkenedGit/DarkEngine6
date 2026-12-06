@@ -1,5 +1,6 @@
 #include "Render/LocalShadowSystem.h"
 #include "Render/EnhancedBarrierEmitter.h"
+#include "Render/FenceWait.h"
 
 #include "Core/HrCheck.h"
 #include "Core/Log.h"
@@ -98,17 +99,11 @@ void warnOverCap(int eligible, int kept)
     DE_LOG_WARN(LogCategory::Render, "local shadow lights {} eligible, {} kept, {} skipped", eligible, kept, eligible - kept);
 }
 
-bool waitQueue(ID3D12CommandQueue* queue, ID3D12Fence* fence, HANDLE event)
+FenceWaitStatus waitQueue(ID3D12CommandQueue* queue, ID3D12Fence* fence, HANDLE event)
 {
     if (FailedHr(queue->Signal(fence, 1), "Signal (local shadow dummy)"))
-        return false;
-    if (fence->GetCompletedValue() < 1)
-    {
-        if (FailedHr(fence->SetEventOnCompletion(1, event), "SetEventOnCompletion (local shadow dummy)"))
-            return false;
-        WaitForSingleObject(event, INFINITE);
-    }
-    return true;
+        return FenceWaitStatus::Failed;
+    return waitFenceBounded(fence, 1, event, "Local shadow dummy upload");
 }
 
 } // namespace
@@ -251,9 +246,13 @@ bool LocalShadowSystem::createDummy(ID3D12Device* device)
     {
         ID3D12CommandList* lists[] = { list.Get() };
         queue->ExecuteCommandLists(1, lists);
-        ok = waitQueue(queue.Get(), fence.Get(), event);
+        const FenceWaitStatus waited = waitQueue(queue.Get(), fence.Get(), event);
+        ok = waited == FenceWaitStatus::Complete;
+        if (waited == FenceWaitStatus::TimedOut)
+            event = nullptr; // still armed; leaked so a late signal cannot hit a reused handle
     }
-    CloseHandle(event);
+    if (event)
+        CloseHandle(event);
     if (!ok)
     {
         m_dummy.Reset();
