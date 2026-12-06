@@ -87,6 +87,64 @@ TEST(PropertyChange, QuaternionFieldComparesByComponents)
     EXPECT_FLOAT_EQ(rig.xf().rotation.w, a.w);
 }
 
+TEST(PropertyChange, Vector3EqualsIsExactForTheNoOpTest)
+{
+    Rig rig;
+    const Vector3f start(1.0f, 2.0f, 3.0f);
+    const Vector3f nudged(1.05f, 2.0f, 3.0f); // 0.05 is a one-pixel Move; Vector3f::operator== would call this equal
+    PropertyChange<TransformComponent, Vector3f> change(rig.world, rig.entity, &TransformComponent::position, start, nudged, "Move");
+    EXPECT_FALSE(change.unchanged());
+    rig.xf().position = nudged;
+    EXPECT_TRUE(change.undo());
+    EXPECT_FLOAT_EQ(rig.xf().position.x, 1.0f);
+    EXPECT_FLOAT_EQ(rig.xf().position.y, 2.0f);
+    EXPECT_FLOAT_EQ(rig.xf().position.z, 3.0f);
+}
+
+TEST(PropertyChange, PairUndoRestoresBothMembers)
+{
+    Rig rig;
+    rig.light().innerConeDeg = 40.0f;
+    rig.light().outerConeDeg = 40.0f;
+    PropertyChangePair<LocalLightComponent, float> change(
+        rig.world, rig.entity, &LocalLightComponent::innerConeDeg, &LocalLightComponent::outerConeDeg, 12.0f, 40.0f, 25.0f, 40.0f, "Spot Cone");
+    EXPECT_STREQ(change.label(), "Spot Cone");
+    EXPECT_FALSE(change.unchanged());
+    EXPECT_TRUE(change.undo());
+    EXPECT_FLOAT_EQ(rig.light().innerConeDeg, 12.0f);
+    EXPECT_FLOAT_EQ(rig.light().outerConeDeg, 25.0f);
+    EXPECT_TRUE(change.redo());
+    EXPECT_FLOAT_EQ(rig.light().innerConeDeg, 40.0f);
+    EXPECT_FLOAT_EQ(rig.light().outerConeDeg, 40.0f);
+}
+
+TEST(PropertyChange, PairUndoThenRedoOfTwoClampedEdits)
+{
+    Rig       rig;
+    UndoStack stack;
+    // inner 30->60 clamps outer 50->60, then outer 60->25 clamps inner to 25.
+    rig.light().innerConeDeg = 60.0f;
+    rig.light().outerConeDeg = 60.0f;
+    stack.push(std::make_unique<PropertyChangePair<LocalLightComponent, float>>(
+        rig.world, rig.entity, &LocalLightComponent::innerConeDeg, &LocalLightComponent::outerConeDeg, 30.0f, 60.0f, 50.0f, 60.0f, "Spot Cone"));
+    rig.light().innerConeDeg = 25.0f;
+    rig.light().outerConeDeg = 25.0f;
+    stack.push(std::make_unique<PropertyChangePair<LocalLightComponent, float>>(
+        rig.world, rig.entity, &LocalLightComponent::innerConeDeg, &LocalLightComponent::outerConeDeg, 60.0f, 25.0f, 60.0f, 25.0f, "Spot Cone"));
+    EXPECT_TRUE(stack.undo());
+    EXPECT_FLOAT_EQ(rig.light().innerConeDeg, 60.0f);
+    EXPECT_FLOAT_EQ(rig.light().outerConeDeg, 60.0f);
+    EXPECT_TRUE(stack.undo());
+    EXPECT_FLOAT_EQ(rig.light().innerConeDeg, 30.0f);
+    EXPECT_FLOAT_EQ(rig.light().outerConeDeg, 50.0f);
+    EXPECT_TRUE(stack.redo());
+    EXPECT_FLOAT_EQ(rig.light().innerConeDeg, 60.0f);
+    EXPECT_FLOAT_EQ(rig.light().outerConeDeg, 60.0f);
+    EXPECT_TRUE(stack.redo());
+    EXPECT_FLOAT_EQ(rig.light().innerConeDeg, 25.0f);
+    EXPECT_FLOAT_EQ(rig.light().outerConeDeg, 25.0f);
+}
+
 TEST(PropertyChange, AccessorFieldAndHook)
 {
     Rig rig;
@@ -329,4 +387,53 @@ TEST(PropertyGesture, EntityDeletedMidGestureLeavesADeadEntry)
     gesture.endFrame(0u);
     EXPECT_FALSE(rig.stack.canUndo());
     EXPECT_FALSE(rig.stack.undo());
+}
+
+TEST(PropertyGesture, SubThresholdPositionDragIsOneEntry)
+{
+    Rig             rig;
+    PropertyGesture gesture(rig.stack);
+    rig.xf().position = Vector3f(0.0f, 0.0f, 0.0f);
+    Vector3f        before(0.0f, 0.0f, 0.0f);
+    for (int i = 0; i < 2; ++i)
+    {
+        before = rig.xf().position;
+        rig.xf().position.x += 0.05f;
+        gesture.edited(rig.world, rig.entity, &TransformComponent::position, before, rig.xf().position, 7u, "Move");
+        gesture.endFrame(7u);
+    }
+    gesture.endFrame(0u);
+    EXPECT_EQ(rig.stack.depth(), 1);
+    EXPECT_TRUE(rig.stack.undo());
+    EXPECT_FLOAT_EQ(rig.xf().position.x, 0.0f);
+    EXPECT_TRUE(rig.stack.redo());
+    EXPECT_FLOAT_EQ(rig.xf().position.x, 0.10f);
+}
+
+TEST(PropertyGesture, PairDragWithClampIsOneEntry)
+{
+    Rig             rig;
+    PropertyGesture gesture(rig.stack);
+    rig.light().innerConeDeg = 12.0f;
+    rig.light().outerConeDeg = 25.0f;
+    float innerBefore        = 12.0f;
+    float outerBefore        = 25.0f;
+    for (int i = 0; i < 10; ++i)
+    {
+        innerBefore              = rig.light().innerConeDeg;
+        outerBefore              = rig.light().outerConeDeg;
+        rig.light().innerConeDeg = 12.0f + 3.0f * static_cast<float>(i + 1);
+        if (rig.light().innerConeDeg > rig.light().outerConeDeg)
+            rig.light().outerConeDeg = rig.light().innerConeDeg;
+        gesture.edited(rig.world, rig.entity, &LocalLightComponent::innerConeDeg, &LocalLightComponent::outerConeDeg, innerBefore,
+                       rig.light().innerConeDeg, outerBefore, rig.light().outerConeDeg, 9u, "Spot Cone");
+        gesture.endFrame(9u);
+    }
+    gesture.endFrame(0u);
+    EXPECT_EQ(rig.stack.depth(), 1);
+    EXPECT_FLOAT_EQ(rig.light().innerConeDeg, 42.0f);
+    EXPECT_FLOAT_EQ(rig.light().outerConeDeg, 42.0f);
+    EXPECT_TRUE(rig.stack.undo());
+    EXPECT_FLOAT_EQ(rig.light().innerConeDeg, 12.0f);
+    EXPECT_FLOAT_EQ(rig.light().outerConeDeg, 25.0f);
 }

@@ -34,7 +34,9 @@ namespace Dark
             key.size = sizeof(member);
             static_assert(sizeof(member) <= sizeof(key.bytes), "member pointer too large for the gesture key");
             std::memcpy(key.bytes, &member, sizeof(member));
-            record<Comp, T>(key, activeId, after, [&] { return std::make_unique<PropertyChange<Comp, T>>(world, entity, member, before, after, label, hook); });
+            record(key, activeId,
+                   [&] { return std::make_unique<PropertyChange<Comp, T>>(world, entity, member, before, after, label, hook); },
+                   [&](PropertyChangeBase& pending) { static_cast<PropertyChange<Comp, T>&>(pending).setAfter(after); });
         }
 
         template <typename Comp, typename T>
@@ -43,7 +45,35 @@ namespace Dark
             Key key = makeKey<Comp>(entity);
             key.size = sizeof(access);
             std::memcpy(key.bytes, &access, sizeof(access));
-            record<Comp, T>(key, activeId, after, [&] { return std::make_unique<PropertyChange<Comp, T>>(world, entity, access, before, after, label, hook); });
+            record(key, activeId,
+                   [&] { return std::make_unique<PropertyChange<Comp, T>>(world, entity, access, before, after, label, hook); },
+                   [&](PropertyChangeBase& pending) { static_cast<PropertyChange<Comp, T>&>(pending).setAfter(after); });
+        }
+
+        // Two members as one gesture. A clamp that writes the sibling field stays in the same entry.
+        template <typename Comp, typename T>
+        void edited(World& world, Entity entity, T Comp::* first, T Comp::* second, const T& beforeFirst, const T& afterFirst,
+                    const T& beforeSecond, const T& afterSecond, uint32_t activeId, const char* label = "Edit",
+                    typename PropertyChangePair<Comp, T>::Hook hook = nullptr)
+        {
+            Key key = makeKey<Comp>(entity);
+            struct PairId
+            {
+                T Comp::* a;
+                T Comp::* b;
+            };
+            const PairId id{ first, second };
+            static_assert(sizeof(id) <= sizeof(key.bytes), "member-pointer pair too large for the gesture key");
+            key.size = sizeof(id);
+            std::memcpy(key.bytes, &id, sizeof(id));
+            record(key, activeId,
+                   [&] {
+                       return std::make_unique<PropertyChangePair<Comp, T>>(
+                           world, entity, first, second, beforeFirst, afterFirst, beforeSecond, afterSecond, label, hook);
+                   },
+                   [&](PropertyChangeBase& pending) {
+                       static_cast<PropertyChangePair<Comp, T>&>(pending).setAfter(afterFirst, afterSecond);
+                   });
         }
 
         // Call once per frame after the UI ran. `activeId` is the UI's active item id, 0 when none.
@@ -104,8 +134,8 @@ namespace Dark
             return key;
         }
 
-        template <typename Comp, typename T, typename Make>
-        void record(const Key& key, uint32_t activeId, const T& after, Make&& make)
+        template <typename Make, typename Update>
+        void record(const Key& key, uint32_t activeId, Make&& make, Update&& update)
         {
             if (m_pending && !(m_key == key))
                 commit();
@@ -116,8 +146,8 @@ namespace Dark
                 m_activeId = activeId;
                 return;
             }
-            // Same property, so the open command has this exact Comp and T.
-            static_cast<PropertyChange<Comp, T>*>(m_pending.get())->setAfter(after);
+            // Same property, so the open command has this exact change type.
+            update(*m_pending);
         }
 
         UndoStack*                          m_stack = nullptr;

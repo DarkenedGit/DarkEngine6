@@ -4,6 +4,7 @@
 #include "ECS/World.h"
 #include "EditorCore/UndoStack.h"
 #include "Math/Quaternion.h"
+#include "Math/Vector3f.h"
 
 #include <cstring>
 #include <type_traits>
@@ -12,7 +13,9 @@ namespace Dark
 {
 
     // Equality for the no-change test. Types without operator== compare as bytes, which is only
-    // valid for trivially copyable types without padding.
+    // valid for trivially copyable types without padding. Vector3f and Quaternion are compared by
+    // exact component equality: Vector3f::operator== treats a 0.1 change as equal, which would drop
+    // a one-pixel Move or a small color edit as a no-op.
     template <typename T>
     bool propertyValuesEqual(const T& a, const T& b)
     {
@@ -29,6 +32,11 @@ namespace Dark
     inline bool propertyValuesEqual(const Math::Quaternion& a, const Math::Quaternion& b)
     {
         return a.w == b.w && a.x == b.x && a.y == b.y && a.z == b.z;
+    }
+
+    inline bool propertyValuesEqual(const Math::Vector3f& a, const Math::Vector3f& b)
+    {
+        return a.x == b.x && a.y == b.y && a.z == b.z;
     }
 
     class PropertyChangeBase : public EditorCommand
@@ -117,6 +125,80 @@ namespace Dark
         T           m_after{};
         const char* m_label  = "Edit";
         Hook        m_hook   = nullptr;
+    };
+
+    // Two members of one component, undone and redone together. Used when one edit clamps a sibling
+    // field (spot inner/outer cone): a single entry must restore both values captured before the drag.
+    template <typename Comp, typename T>
+    class PropertyChangePair final : public PropertyChangeBase
+    {
+    public:
+        using Member = T Comp::*;
+        using Hook   = void (*)(World&, Entity);
+
+        PropertyChangePair(World& world, Entity entity, Member first, Member second, const T& beforeFirst, const T& afterFirst,
+                           const T& beforeSecond, const T& afterSecond, const char* label = "Edit", Hook afterApply = nullptr) :
+            m_world(&world),
+            m_entity(entity),
+            m_first(first),
+            m_second(second),
+            m_beforeFirst(beforeFirst),
+            m_afterFirst(afterFirst),
+            m_beforeSecond(beforeSecond),
+            m_afterSecond(afterSecond),
+            m_label(label),
+            m_hook(afterApply)
+        {
+        }
+
+        bool undo() override { return write(m_beforeFirst, m_beforeSecond); }
+        bool redo() override { return write(m_afterFirst, m_afterSecond); }
+
+        Entity      entity() const override { return m_entity; }
+        const char* label() const override { return m_label; }
+        bool        dead() const override { return component() == nullptr; }
+
+        bool unchanged() const override
+        {
+            return propertyValuesEqual(m_beforeFirst, m_afterFirst) && propertyValuesEqual(m_beforeSecond, m_afterSecond);
+        }
+
+        void setAfter(const T& afterFirst, const T& afterSecond)
+        {
+            m_afterFirst  = afterFirst;
+            m_afterSecond = afterSecond;
+        }
+
+    private:
+        Comp* component() const
+        {
+            if (!m_world || !m_world->alive(m_entity))
+                return nullptr;
+            return m_world->template get<Comp>(m_entity);
+        }
+
+        bool write(const T& firstValue, const T& secondValue)
+        {
+            Comp* comp = component();
+            if (!comp || !m_first || !m_second)
+                return false;
+            comp->*m_first  = firstValue;
+            comp->*m_second = secondValue;
+            if (m_hook)
+                m_hook(*m_world, m_entity);
+            return true;
+        }
+
+        World*      m_world = nullptr;
+        Entity      m_entity{};
+        Member      m_first  = nullptr;
+        Member      m_second = nullptr;
+        T           m_beforeFirst{};
+        T           m_afterFirst{};
+        T           m_beforeSecond{};
+        T           m_afterSecond{};
+        const char* m_label = "Edit";
+        Hook        m_hook  = nullptr;
     };
 
 } // namespace Dark
