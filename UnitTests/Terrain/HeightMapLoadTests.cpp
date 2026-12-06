@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <vector>
@@ -102,4 +103,38 @@ TEST(HeightMapLoad, CreateRejectsNonFiniteScale)
     HeightMap hm;
     EXPECT_FALSE(hm.create(4, 4, kNan, 1.0f));
     EXPECT_FALSE(hm.create(4, 4, 1.0f, kInf));
+}
+
+TEST(HeightMapLoad, SaveWritesTheSameBytesAsTheV1Layout)
+{
+    const std::vector<float> samples = ramp(4, 3);
+    RawHeader header;
+    header.cellSize    = 2.0f;
+    header.heightScale = 0.5f;
+    header.origin[0]   = -8.0f;
+    header.origin[1]   = 1.5f;
+    header.origin[2]   = 4.0f;
+    const std::filesystem::path expectedPath = writeRaw("layout_ref", header, samples, 4, 3);
+
+    HeightMap hm;
+    ASSERT_TRUE(hm.createFrom(4, 3, samples.data(), header.cellSize, header.heightScale));
+    hm.setOrigin({ header.origin[0], header.origin[1], header.origin[2] });
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "de6_hm_layout_saved.bin";
+    {
+        std::ofstream old(path, std::ios::binary | std::ios::trunc);
+        old << std::string(4096, 'x'); // a longer previous file must not leave a tail
+    }
+    ASSERT_TRUE(hm.saveBinary(path));
+
+    const auto slurp = [](const std::filesystem::path& p) {
+        std::ifstream in(p, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+    EXPECT_EQ(slurp(path), slurp(expectedPath));
+    std::filesystem::path tmp = path;
+    tmp += ".tmp";
+    std::error_code ec;
+    EXPECT_FALSE(std::filesystem::exists(tmp, ec));
+    std::filesystem::remove(path, ec);
+    std::filesystem::remove(expectedPath, ec);
 }

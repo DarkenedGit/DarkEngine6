@@ -1,5 +1,7 @@
 #include "Animation/AnimGraphJson.h"
+#include "Core/AtomicFile.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 
 #include "third_party/nlohmann/json.hpp"
 
@@ -511,19 +513,13 @@ namespace Dark
 		std::string text;
 		if (!writeAnimGraphJson(def, text))
 			return false;
-		std::ofstream out(path, std::ios::binary | std::ios::trunc);
-		if (!out)
+		std::string reason;
+		if (writeFileAtomic(path, text, &reason) != AtomicWriteResult::Ok)
 		{
-			DE_LOG_ERROR("AnimGraph: cannot write '{}'", path.string());
+			DE_LOG_ERROR("AnimGraph: write failed '{}' ({})", pathUtf8(path), reason);
 			return false;
 		}
-		out << text;
-		if (!out)
-		{
-			DE_LOG_ERROR("AnimGraph: write failed '{}'", path.string());
-			return false;
-		}
-		DE_LOG_INFO("AnimGraph: saved '{}'", path.string());
+		DE_LOG_INFO("AnimGraph: saved '{}'", pathUtf8(path));
 		return true;
 	}
 }
