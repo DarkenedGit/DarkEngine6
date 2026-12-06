@@ -5,6 +5,7 @@
 
 #include "third_party/nlohmann/json.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -84,7 +85,7 @@ namespace Dark::Terrain
                 return false;
             if (!readFloat(*create, createRadius) || !readFloat(*evict, evictRadius) || !readFloat(*fade0, fadeStart) || !readFloat(*fade1, fadeEnd))
                 return false;
-            if (!(createRadius > 0.0f) || createRadius != nominal[3] || !(evictRadius > createRadius))
+            if (!(createRadius > 0.0f) || createRadius != nominal[3] || !(evictRadius > createRadius) || !(evictRadius <= kMaxGrassEvictRadius))
                 return false;
             if (!(fadeStart > 0.0f) || !(fadeEnd > fadeStart) || !(fadeEnd <= evictRadius))
                 return false;
@@ -208,7 +209,7 @@ namespace Dark::Terrain
     GrassRegionBudget measureGrassRegions(const GrassLodDistances& distances)
     {
         GrassRegionBudget out{};
-        const double      outer[kGrassLodCount] = {
+        double            outer[kGrassLodCount] = {
             static_cast<double>(distances.demote0),
             static_cast<double>(distances.demote1),
             static_cast<double>(distances.demote2),
@@ -216,20 +217,43 @@ namespace Dark::Terrain
         };
         if (!(outer[kGrassLodCount - 1] > 0.0))
             return out;
+        // Settings built in code skip readGrass, so the radius cap applies here as well.
+        for (double& r : outer)
+            r = std::min(r, static_cast<double>(kMaxGrassEvictRadius));
 
         double outer2[kGrassLodCount]{};
-        double inner2[kGrassLodCount]{};
         for (int band = 0; band < kGrassLodCount; ++band)
-        {
             outer2[band] = outer[band] * outer[band];
-            if (band > 0)
-                inner2[band] = outer2[band - 1];
-        }
 
         // 0.125 m across one 8 m tile. 0.25 m misses two LOD3 tiles at the old 147.2 m edge.
         constexpr int    kSteps = 64;
         constexpr double kStep  = 0.125;
         const int        reach  = static_cast<int>(std::ceil((outer[kGrassLodCount - 1] + 8.0) / 8.0)) + 2;
+
+        // Tiles in column ix whose centre lies within radius^2 of (px, pz): count iz directly
+        // rather than visiting every tile. Edges are fixed up with the exact d2 test.
+        auto columnCount = [&](double dx2, double r2, double pz) -> uint32_t {
+            if (dx2 > r2)
+                return 0u;
+            const double h  = std::sqrt(r2 - dx2);
+            int          lo = static_cast<int>(std::ceil((pz - h - 4.0) / 8.0));
+            int          hi = static_cast<int>(std::floor((pz + h - 4.0) / 8.0));
+            auto inside = [&](int iz) {
+                const double dz = static_cast<double>(iz) * 8.0 + 4.0 - pz;
+                return dx2 + dz * dz <= r2;
+            };
+            while (lo - 1 >= -reach && inside(lo - 1))
+                --lo;
+            while (lo <= hi && !inside(lo))
+                ++lo;
+            while (hi + 1 <= reach && inside(hi + 1))
+                ++hi;
+            while (hi >= lo && !inside(hi))
+                --hi;
+            lo = std::max(lo, -reach);
+            hi = std::min(hi, reach);
+            return hi >= lo ? static_cast<uint32_t>(hi - lo + 1) : 0u;
+        };
 
         uint32_t bestBand[kGrassLodCount]{};
         uint32_t bestDisc = 0;
@@ -239,40 +263,23 @@ namespace Dark::Terrain
             for (int sz = 0; sz < kSteps; ++sz)
             {
                 const double pz = static_cast<double>(sz) * kStep;
-                uint32_t     bandCount[kGrassLodCount]{};
-                uint32_t     disc = 0;
+                uint32_t     within[kGrassLodCount]{};
                 for (int ix = -reach; ix <= reach; ++ix)
                 {
-                    const double cx  = static_cast<double>(ix) * 8.0 + 4.0;
-                    const double dx  = cx - px;
+                    const double dx  = static_cast<double>(ix) * 8.0 + 4.0 - px;
                     const double dx2 = dx * dx;
-                    if (dx2 > outer2[kGrassLodCount - 1])
-                        continue;
-                    for (int iz = -reach; iz <= reach; ++iz)
-                    {
-                        const double cz = static_cast<double>(iz) * 8.0 + 4.0;
-                        const double dz = cz - pz;
-                        const double d2 = dx2 + dz * dz;
-                        if (d2 > outer2[kGrassLodCount - 1])
-                            continue;
-                        ++disc;
-                        for (int band = 0; band < kGrassLodCount; ++band)
-                        {
-                            if (d2 <= outer2[band] && (band == 0 || d2 > inner2[band]))
-                            {
-                                ++bandCount[band];
-                                break;
-                            }
-                        }
-                    }
+                    for (int band = 0; band < kGrassLodCount; ++band)
+                        within[band] += columnCount(dx2, outer2[band], pz);
                 }
+                // Bands are nested discs, so each band is its disc minus the next finer one.
                 for (int band = 0; band < kGrassLodCount; ++band)
                 {
-                    if (bandCount[band] > bestBand[band])
-                        bestBand[band] = bandCount[band];
+                    const uint32_t count = band == 0 ? within[0] : within[band] - within[band - 1];
+                    if (count > bestBand[band])
+                        bestBand[band] = count;
                 }
-                if (disc > bestDisc)
-                    bestDisc = disc;
+                if (within[kGrassLodCount - 1] > bestDisc)
+                    bestDisc = within[kGrassLodCount - 1];
             }
         }
 

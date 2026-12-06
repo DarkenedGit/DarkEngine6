@@ -9,6 +9,10 @@
 namespace Dark::Terrain
 {
 
+    // Largest grass evictRadius (metres) a lod.json may ask for. The blade budget and the GPU
+    // grass buffers grow with its square; the shipped file uses 280.
+    constexpr float kMaxGrassEvictRadius = 384.0f;
+
     // Grass band distances in metres. Loaded from content/terrain/lod.json.
     struct GrassLodDistances
     {

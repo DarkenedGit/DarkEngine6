@@ -1119,15 +1119,15 @@ void EditorApp::drawEditorGrass(ID3D12GraphicsCommandList* cmd, const Matrix4f& 
         const Terrain::GrassField::BladeSpan span = m_sceneWorld.grassField.blades(lod);
         grassLods[lod].blades                     = span.data;
         grassLods[lod].count                      = span.count;
-        grassLods[lod].staleMask                  = m_sceneWorld.grassField.lodStaleMask(lod);
+        grassLods[lod].dirty                      = &m_sceneWorld.grassField.dirtyRanges(lod);
     }
     const uint32_t                      residentTiles = Terrain::grassRegionBudget().residentTiles;
     std::vector<Terrain::GrassTileDraw> grassTiles(residentTiles);
     const uint32_t                      grassDraws = m_sceneWorld.grassField.visibleTiles(frustum, grassTiles.data(), residentTiles);
     if (m_grassPipeline.draw(cmd, renderer(), grassLods, m_sceneWorld.grassField.tileWind(), m_sceneWorld.grassField.tileWindCount(), grassFrame, grassTiles.data(), grassDraws))
     {
-        const uint32_t slot = renderer().frameIndex() % Terrain::kGrassFrameSlots;
+        // The pipeline owns the dirty ranges once draw accepts them.
         for (int lod = 0; lod < Terrain::kGrassLodCount; ++lod)
-            m_sceneWorld.grassField.clearLodStale(lod, slot);
+            m_sceneWorld.grassField.clearDirty(lod);
     }
 }

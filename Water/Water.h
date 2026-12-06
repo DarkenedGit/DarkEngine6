@@ -73,9 +73,18 @@ namespace Dark
         const WaterParams& params() const { return m_params; }
         WaterParams&       params()       { return m_params; }
 
-        void tick(float dt);
-        float time() const { return m_time; }
-        void setTime(float t) { m_time = t; }
+        // The clock accumulates in double and wraps at kWaterTimePeriodSec, so the float sent to shaders and
+        // wave queries keeps sub-millisecond steps and never stalls. Waves, flow and foam jump once per period.
+        static constexpr float kWaterTimePeriodSec = 4096.0f;
+        static double          wrapWaterTime(double t);
+
+        void  tick(float dt);
+        float time() const
+        {
+            const float t = static_cast<float>(m_time);
+            return t >= kWaterTimePeriodSec ? 0.0f : t;
+        }
+        void  setTime(float t) { m_time = wrapWaterTime(t); }
 
         // renderer: parked GPU meshes are retired through it (null: freed now, no GPU).
         void updateLod(const Math::Vector3f& cameraPos, Renderer* renderer);
@@ -149,7 +158,7 @@ namespace Dark
         int         m_maxLod     = 0;
         float       m_lodDistances[Terrain::kMaxLodLevels]{};
         int         m_lodDistanceCount = 0;
-        float       m_time = 0.0f;
+        double      m_time = 0.0; // always in [0, kWaterTimePeriodSec)
 
         std::vector<WaterChunk> m_chunks;
         std::vector<int>        m_lods;

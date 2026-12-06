@@ -37,6 +37,13 @@ namespace Dark
     constexpr uint32_t kMaxGpuParticlesPerEmitter = 262144;
     constexpr uint32_t kMaxSecondaryPerFrameHard  = 8192;
     constexpr uint32_t kMaxSecondaryParticles     = 16384;
+    // Authored timing limits. setDesc clamps to these, so a modded file cannot hang prewarm or
+    // spawn unbounded work per frame.
+    constexpr float kMaxParticleLifetime   = 120.0f;   // seconds
+    constexpr float kMaxEmissionRate       = 100000.0f; // particles / second
+    constexpr float kMaxEmitterDuration    = 3600.0f;  // seconds
+    constexpr float kMaxSimulationSpeed    = 16.0f;
+    constexpr float kMaxPrewarmSeconds     = 10.0f;
 
     struct ParticleSecondaryDesc
     {

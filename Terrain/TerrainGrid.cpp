@@ -411,19 +411,14 @@ void TerrainGrid::boxFilterCoarseFrom(const HeightMap& src)
         return;
     const uint32_t fineW = src.width();
     const uint32_t fineH = src.height();
-    uint32_t coarseW = fineW;
-    uint32_t coarseH = fineH;
-    if (coarseW > kMaxHeightMapSize)
-        coarseW = kMaxHeightMapSize;
-    if (coarseH > kMaxHeightMapSize)
-        coarseH = kMaxHeightMapSize;
-
-    const float worldX = src.cellSize() * static_cast<float>(fineW - 1u);
-    const float worldZ = src.cellSize() * static_cast<float>(fineH - 1u);
-    const float coarseCellX = (coarseW > 1u) ? (worldX / static_cast<float>(coarseW - 1u)) : src.cellSize();
-    const float coarseCellZ = (coarseH > 1u) ? (worldZ / static_cast<float>(coarseH - 1u)) : src.cellSize();
-    const float coarseCell  = coarseCellX > 0.0f ? coarseCellX : src.cellSize();
-    (void)coarseCellZ;
+    // HeightMap cells are square, so both axes shrink by the same whole step. With 2^n + 1 maps the
+    // step divides both spans and the coarse map covers exactly the same world rectangle.
+    const uint32_t maxSpan = kMaxHeightMapSize - 1u;
+    const uint32_t span    = fineW > fineH ? fineW - 1u : fineH - 1u;
+    const uint32_t step    = (span + maxSpan - 1u) / maxSpan;
+    const uint32_t coarseW = std::max(2u, (fineW - 1u) / step + 1u);
+    const uint32_t coarseH = std::max(2u, (fineH - 1u) / step + 1u);
+    const float    coarseCell = src.cellSize() * static_cast<float>(step);
 
     HeightMap coarse;
     if (!coarse.create(coarseW, coarseH, coarseCell, src.heightScale()))
@@ -443,20 +438,12 @@ void TerrainGrid::boxFilterCoarseFrom(const HeightMap& src)
 
     for (uint32_t cz = 0; cz < coarseH; ++cz)
     {
-        const int z0 = static_cast<int>((static_cast<uint64_t>(cz) * (fineH - 1u)) / (coarseH - 1u));
-        int       z1 = static_cast<int>((static_cast<uint64_t>(cz + 1u) * (fineH - 1u)) / (coarseH - 1u));
-        if (z1 <= z0)
-            z1 = z0 + 1;
-        if (z1 > static_cast<int>(fineH))
-            z1 = static_cast<int>(fineH);
+        const int z0 = std::min(static_cast<int>(cz * step), static_cast<int>(fineH) - 1);
+        const int z1 = std::min(z0 + static_cast<int>(step), static_cast<int>(fineH));
         for (uint32_t cx = 0; cx < coarseW; ++cx)
         {
-            const int x0 = static_cast<int>((static_cast<uint64_t>(cx) * (fineW - 1u)) / (coarseW - 1u));
-            int       x1 = static_cast<int>((static_cast<uint64_t>(cx + 1u) * (fineW - 1u)) / (coarseW - 1u));
-            if (x1 <= x0)
-                x1 = x0 + 1;
-            if (x1 > static_cast<int>(fineW))
-                x1 = static_cast<int>(fineW);
+            const int x0 = std::min(static_cast<int>(cx * step), static_cast<int>(fineW) - 1);
+            const int x1 = std::min(x0 + static_cast<int>(step), static_cast<int>(fineW));
             double sum = 0.0;
             int    n   = 0;
             for (int z = z0; z < z1; ++z)

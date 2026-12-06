@@ -582,17 +582,16 @@ void SandboxFrame::render()
                         const GrassField::BladeSpan span = app().m_sceneWorld.grassField.blades(lod);
                         grassLods[lod].blades            = span.data;
                         grassLods[lod].count             = span.count;
-                        grassLods[lod].staleMask         = app().m_sceneWorld.grassField.lodStaleMask(lod);
+                        grassLods[lod].dirty             = &app().m_sceneWorld.grassField.dirtyRanges(lod);
                     }
                     const uint32_t residentTiles = grassRegionBudget().residentTiles;
                     std::vector<GrassTileDraw> grassTiles(residentTiles);
                     const uint32_t grassDraws = app().m_sceneWorld.grassField.visibleTiles(frustum, grassTiles.data(), residentTiles);
-                    // This slot has seen the CPU blades. Leave the other slot stale until its fence.
+                    // The pipeline owns the dirty ranges once draw accepts them.
                     if (app().m_frame.grassPipeline().draw(cmd, app().renderer(), grassLods, app().m_sceneWorld.grassField.tileWind(), app().m_sceneWorld.grassField.tileWindCount(), grassFrame, grassTiles.data(), grassDraws))
                     {
-                        const uint32_t slot = app().renderer().frameIndex() % kGrassFrameSlots;
                         for (int lod = 0; lod < kGrassLodCount; ++lod)
-                            app().m_sceneWorld.grassField.clearLodStale(lod, slot);
+                            app().m_sceneWorld.grassField.clearDirty(lod);
                     }
                 }
                 if (instanceColor && !m_drawList.gpuCullActive())
