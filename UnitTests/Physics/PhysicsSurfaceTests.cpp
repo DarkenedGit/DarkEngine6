@@ -4,6 +4,10 @@
 #include "Physics/PhysicsLimits.h"
 #include "Physics/PhysicsSurface.h"
 
+#include <filesystem>
+#include <fstream>
+#include <string>
+
 using namespace Dark::Math;
 using namespace Dark::Physics;
 using Dark::PhysicsComponent;
@@ -243,4 +247,29 @@ TEST(PhysicsSurface, ClampMaterialAfterCatalog)
     EXPECT_NEAR(density, kMinDensity, 1.0e-6f);
     EXPECT_NEAR(friction, kMaxFriction, 1.0e-6f);
     EXPECT_NEAR(restitution, 1.0f, 1.0e-6f);
+}
+
+// A catalog file is read through one capped reader: a missing file and a file past 256 KiB fail.
+TEST(PhysicsSurface, LoadFileReadsAFileAndRejectsMissingAndOversizeFiles)
+{
+    std::error_code ec;
+    const std::filesystem::path dir = std::filesystem::temp_directory_path(ec) / "darkengine-surface-cap";
+    std::filesystem::remove_all(dir, ec);
+    ASSERT_TRUE(std::filesystem::create_directories(dir, ec));
+
+    auto write = [&](const char* name, const std::string& text) {
+        const std::filesystem::path path = dir / name;
+        std::ofstream               f(path, std::ios::binary);
+        f << text;
+        return path;
+    };
+    PhysicsSurfaceCatalog cat;
+    EXPECT_TRUE(cat.loadFile(write("ok.json", kCatalogJson)));
+    EXPECT_NE(cat.find("metal"), nullptr);
+
+    PhysicsSurfaceCatalog missing;
+    EXPECT_FALSE(missing.loadFile(dir / "missing.json"));
+    PhysicsSurfaceCatalog big;
+    EXPECT_FALSE(big.loadFile(write("big.json", std::string(kCatalogJson) + std::string(256u * 1024u, ' '))));
+    std::filesystem::remove_all(dir, ec);
 }

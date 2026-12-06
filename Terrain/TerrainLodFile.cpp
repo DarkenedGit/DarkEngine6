@@ -1,6 +1,7 @@
 #include "Terrain/TerrainLodFile.h"
 
 #include "Core/ContentRoots.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 
 #include "third_party/nlohmann/json.hpp"
@@ -9,8 +10,6 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 
 namespace Dark::Terrain
 {
@@ -113,21 +112,16 @@ namespace Dark::Terrain
                 if (root.empty())
                     continue;
                 const std::filesystem::path path = root / "terrain" / "lod.json";
-                std::error_code             ec;
-                if (!std::filesystem::is_regular_file(path, ec) || ec)
+                std::string          text;
+                const TextFileStatus status = readTextFileCapped(path, kMaxJsonBytes, text);
+                if (status == TextFileStatus::NotAFile)
                     continue;
-                const auto sz = std::filesystem::file_size(path, ec);
-                if (ec || sz == 0 || sz > kMaxJsonBytes)
+                if (status != TextFileStatus::Ok || text.empty())
                 {
                     DE_LOG_ERROR(LogCategory::Render, "TerrainLod: unreadable '{}'", path.string());
                     return false;
                 }
-                std::ifstream in(path, std::ios::binary);
-                if (!in)
-                    return false;
-                std::ostringstream ss;
-                ss << in.rdbuf();
-                if (!parseTerrainLodSettings(ss.str(), out))
+                if (!parseTerrainLodSettings(text, out))
                 {
                     DE_LOG_ERROR(LogCategory::Render, "TerrainLod: parse failed '{}'", path.string());
                     return false;

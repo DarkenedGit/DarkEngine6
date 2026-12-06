@@ -1,6 +1,7 @@
 #include "Physics/CollisionCook.h"
 #include "Assets/AssetManager.h"
 #include "Assets/Model.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
 #include "Math/Vector4f.h"
@@ -16,8 +17,6 @@
 #include <climits>
 #include <cstdint>
 #include <cmath>
-#include <fstream>
-#include <sstream>
 
 namespace Dark::Physics
 {
@@ -544,21 +543,19 @@ namespace Dark::Physics
 
         bool loadSidecarFile(const std::filesystem::path& path, CollisionSidecar& out)
         {
-            std::error_code ec;
-            if (!std::filesystem::is_regular_file(path, ec) || ec)
-                return false;
-            const auto sz = std::filesystem::file_size(path, ec);
-            if (ec || sz > kMaxJsonBytes)
+            std::string text;
+            switch (readTextFileCapped(path, kMaxJsonBytes, text))
             {
-                DE_LOG_ERROR(LogCategory::Collision, "CollisionCook: sidecar unreadable or too large '{}'", path.string());
+            case TextFileStatus::Ok:
+                return parseCollisionSidecar(text, out);
+            case TextFileStatus::NotAFile:
                 return false;
+            case TextFileStatus::TooLarge:
+            case TextFileStatus::ReadFailed:
+                break;
             }
-            std::ifstream in(path, std::ios::binary);
-            if (!in)
-                return false;
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            return parseCollisionSidecar(ss.str(), out);
+            DE_LOG_ERROR(LogCategory::Collision, "CollisionCook: sidecar unreadable or too large '{}'", path.string());
+            return false;
         }
 
         bool cookFromSidecar(const CollisionCookDesc& desc, const CollisionSidecar& sidecar, CollisionShape& out)

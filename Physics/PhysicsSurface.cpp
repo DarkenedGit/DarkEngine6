@@ -2,12 +2,11 @@
 #include "Physics/PhysicsComponent.h"
 #include "Physics/PhysicsLimits.h"
 #include "Core/ContentRoots.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 
 #include "third_party/nlohmann/json.hpp"
 
-#include <fstream>
-#include <sstream>
 
 namespace Dark::Physics
 {
@@ -308,28 +307,20 @@ namespace Dark::Physics
 
     bool PhysicsSurfaceCatalog::loadFile(const std::filesystem::path& path)
     {
-        std::error_code ec;
-        if (!std::filesystem::is_regular_file(path, ec) || ec)
+        std::string text;
+        switch (readTextFileCapped(path, kMaxJsonBytes, text))
         {
+        case TextFileStatus::Ok:
+            return parse(text);
+        case TextFileStatus::NotAFile:
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsSurface: not a file '{}'", path.string());
             return false;
+        case TextFileStatus::TooLarge:
+        case TextFileStatus::ReadFailed:
+            break;
         }
-        const auto sz = std::filesystem::file_size(path, ec);
-        if (ec || sz > kMaxJsonBytes)
-        {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsSurface: unreadable or too large '{}'", path.string());
-            return false;
-        }
-
-        std::ifstream in(path, std::ios::binary);
-        if (!in)
-        {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsSurface: failed to open '{}'", path.string());
-            return false;
-        }
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        return parse(ss.str());
+        DE_LOG_ERROR(LogCategory::Collision, "PhysicsSurface: unreadable or too large '{}'", path.string());
+        return false;
     }
 
     bool PhysicsSurfaceCatalog::loadFromContent()

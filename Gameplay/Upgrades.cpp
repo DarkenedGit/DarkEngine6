@@ -3,14 +3,15 @@
 #include "Core/Json.h"
 
 #include <algorithm>
-#include <fstream>
-#include <sstream>
+#include <cstdint>
 
 namespace Dark
 {
     namespace
     {
         using json = nlohmann::json;
+
+        constexpr std::uint64_t kMaxUpgradesJsonBytes = 64u * 1024u;
 
         bool fail(std::string* error, std::string message)
         {
@@ -73,15 +74,19 @@ namespace Dark
 
     bool loadUpgrades(const std::filesystem::path& path, std::vector<UpgradeDef>& out, std::string* error)
     {
-        std::error_code ec;
-        if (path.empty() || !std::filesystem::is_regular_file(path, ec) || ec)
+        std::string text;
+        switch (readTextFileCapped(path, kMaxUpgradesJsonBytes, text))
+        {
+        case TextFileStatus::Ok:
+            return parseUpgrades(text, out, error);
+        case TextFileStatus::NotAFile:
             return fail(error, "file not found: " + path.string());
-        std::ifstream in(path, std::ios::binary);
-        if (!in)
-            return fail(error, "cannot open: " + path.string());
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        return parseUpgrades(ss.str(), out, error);
+        case TextFileStatus::TooLarge:
+            return fail(error, "file too large: " + path.string());
+        case TextFileStatus::ReadFailed:
+            break;
+        }
+        return fail(error, "cannot open: " + path.string());
     }
 
     int heldCount(const InventoryComponent& inv, std::string_view itemId)

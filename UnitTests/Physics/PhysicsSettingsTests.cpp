@@ -10,6 +10,7 @@
 #include "Physics/PhysicsWorld.h"
 
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 using Dark::Entity;
@@ -611,3 +612,26 @@ TEST(PhysicsSettings, DestroyBodyByIdClearsComponent)
     EXPECT_EQ(phys.bodyOf(other), otherBody);
 }
 
+
+// A settings file is read through one capped reader: a missing file, a directory and a file past 64 KiB all fail.
+TEST(PhysicsSettings, LoadFileRejectsMissingDirectoryAndOversizeFiles)
+{
+    std::error_code ec;
+    const std::filesystem::path dir = std::filesystem::temp_directory_path(ec) / "darkengine-physics-cap";
+    std::filesystem::remove_all(dir, ec);
+    ASSERT_TRUE(std::filesystem::create_directories(dir, ec));
+
+    PhysicsComponent out;
+    EXPECT_FALSE(loadPhysicsSettingsFile(dir / "missing.physics.json", out));
+    EXPECT_FALSE(loadPhysicsSettingsFile(dir, out));
+
+    auto write = [&](const char* name, size_t pad) {
+        const std::filesystem::path path = dir / name;
+        std::ofstream               f(path, std::ios::binary);
+        f << "{}" << std::string(pad, ' ');
+        return path;
+    };
+    EXPECT_TRUE(loadPhysicsSettingsFile(write("at-cap.physics.json", 64u * 1024u - 2u), out));
+    EXPECT_FALSE(loadPhysicsSettingsFile(write("past-cap.physics.json", 64u * 1024u - 1u), out));
+    std::filesystem::remove_all(dir, ec);
+}

@@ -2,13 +2,13 @@
 #include "Assets/AssetManager.h"
 #include "Render/GpuUpload.h"
 #include "Render/Renderer.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 
 #include "third_party/nlohmann/json.hpp"
 
 #include <cmath>
-#include <fstream>
-#include <sstream>
+#include <cstdint>
 #include <vector>
 
 namespace Dark
@@ -18,6 +18,8 @@ namespace Dark
 
     namespace
     {
+
+        constexpr std::uint64_t kMaxSheetJsonBytes = 1024u * 1024u;
 
         uint32_t clampU32(uint32_t v, uint32_t lo, uint32_t hi)
         {
@@ -371,15 +373,13 @@ namespace Dark
         if (path.empty())
             return false;
 
-        std::ifstream in(path, std::ios::binary);
-        if (!in)
+        std::string text;
+        if (readTextFileCapped(path, kMaxSheetJsonBytes, text) != TextFileStatus::Ok)
         {
-            DE_LOG_ERROR("SpriteSheet: cannot open '{}'", path.string());
+            DE_LOG_ERROR("SpriteSheet: cannot read '{}'", path.string());
             return false;
         }
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        if (!parseSpriteSheetJson(ss.str().c_str(), outDesc, outTexturePath, outClips))
+        if (!parseSpriteSheetJson(text.c_str(), outDesc, outTexturePath, outClips))
         {
             DE_LOG_ERROR("SpriteSheet: invalid json '{}'", path.string());
             return false;

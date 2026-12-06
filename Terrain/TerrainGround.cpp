@@ -1,13 +1,12 @@
 #include "Terrain/TerrainGround.h"
 #include "Terrain/TerrainGrid.h"
 #include "Core/ContentRoots.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
 
 #include "third_party/nlohmann/json.hpp"
 
-#include <fstream>
-#include <sstream>
 
 namespace Dark::Terrain
 {
@@ -183,21 +182,16 @@ namespace Dark::Terrain
             if (root.empty())
                 continue;
             const std::filesystem::path path = root / "terrain" / "ground.json";
-            std::error_code             ec;
-            if (!std::filesystem::is_regular_file(path, ec) || ec)
+            std::string          text;
+            const TextFileStatus status = readTextFileCapped(path, kMaxJsonBytes, text);
+            if (status == TextFileStatus::NotAFile)
                 continue;
-            const auto sz = std::filesystem::file_size(path, ec);
-            if (ec || sz > kMaxJsonBytes)
+            if (status != TextFileStatus::Ok)
             {
                 DE_LOG_ERROR(LogCategory::Core, "TerrainGround: unreadable '{}'", path.string());
                 return false;
             }
-            std::ifstream in(path, std::ios::binary);
-            if (!in)
-                return false;
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            if (!parse(ss.str()))
+            if (!parse(text))
             {
                 DE_LOG_ERROR(LogCategory::Core, "TerrainGround: parse failed '{}'", path.string());
                 return false;

@@ -2,6 +2,8 @@
 
 #include "AI/AttackPattern.h"
 
+#include <filesystem>
+#include <fstream>
 #include <string>
 
 using namespace Dark::AI;
@@ -146,4 +148,26 @@ TEST(AttackPattern, NonFiniteOrHugeNumbersAreRejected)
     EXPECT_FALSE(parseAttackPattern(R"({ "version": 1e30, "attacks": [ { "id": "a", "maxRange": 1 } ] })", pattern));
     EXPECT_FALSE(parseAttackPattern(R"({ "version": 1.5, "attacks": [ { "id": "a", "maxRange": 1 } ] })", pattern));
     EXPECT_TRUE(parseAttackPattern(patternWith(R"("gapSeconds": 0.5,)", R"(, "windup": 0.3, "damage": 20)"), pattern));
+}
+
+// A pattern file is read through one capped reader: a missing file and a file past 64 KiB fail.
+TEST(AttackPattern, LoadFileReadsAFileAndRejectsMissingAndOversizeFiles)
+{
+    std::error_code ec;
+    const std::filesystem::path dir = std::filesystem::temp_directory_path(ec) / "darkengine-pattern-cap";
+    std::filesystem::remove_all(dir, ec);
+    ASSERT_TRUE(std::filesystem::create_directories(dir, ec));
+
+    auto write = [&](const char* name, const std::string& text) {
+        const std::filesystem::path path = dir / name;
+        std::ofstream               f(path, std::ios::binary);
+        f << text;
+        return path;
+    };
+    AttackPattern pattern;
+    EXPECT_TRUE(loadAttackPatternFile(write("ok.json", patternWith("", "")), pattern));
+    EXPECT_EQ(pattern.id, "p");
+    EXPECT_FALSE(loadAttackPatternFile(dir / "missing.json", pattern));
+    EXPECT_FALSE(loadAttackPatternFile(write("big.json", patternWith("", "") + std::string(64u * 1024u, ' ')), pattern));
+    std::filesystem::remove_all(dir, ec);
 }

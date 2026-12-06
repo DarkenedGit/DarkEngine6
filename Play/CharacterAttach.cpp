@@ -40,10 +40,9 @@
 #include "Weapons/MeleeWeapon.h"
 #include "Weapons/WeaponLoadoutComponent.h"
 
+#include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <memory>
-#include <sstream>
 #include <string>
 #include <string_view>
 
@@ -207,6 +206,9 @@ namespace Dark
             return false;
         }
 
+        // The same cap ContentDb applies to an archetype file.
+        constexpr std::uint64_t kMaxArchetypeJsonBytes = 256u * 1024u;
+
         // Before the content database is loaded, the archetype file is the only Health source.
         // A loaded database is authoritative: a missing entry does not fall through to a stripped filename.
         bool healthFromArchetypeFile(std::string_view archetypeId, HealthSettings& settings)
@@ -218,12 +220,10 @@ namespace Dark
             const std::filesystem::path path = resolveContentFile(std::string("archetypes/") + std::string(bare) + ".archetype.json");
             if (path.empty())
                 return false;
-            std::ifstream in(path, std::ios::binary);
-            if (!in)
+            std::string text;
+            if (readTextFileCapped(path, kMaxArchetypeJsonBytes, text) != TextFileStatus::Ok)
                 return false;
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            const nlohmann::json root = nlohmann::json::parse(ss.str(), nullptr, false);
+            const nlohmann::json root = nlohmann::json::parse(text, nullptr, false);
             if (root.is_discarded() || !root.is_object() || !root.contains("components") || !root["components"].is_object())
                 return false;
             const nlohmann::json& components = root["components"];

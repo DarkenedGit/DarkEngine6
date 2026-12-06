@@ -1,13 +1,12 @@
 #include "Physics/PhysicsFile.h"
 #include "Core/AtomicFile.h"
 #include "Core/ContentRoots.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 #include "Physics/PhysicsLimits.h"
 
 #include "third_party/nlohmann/json.hpp"
 
-#include <fstream>
-#include <sstream>
 
 namespace Dark::Physics
 {
@@ -311,25 +310,19 @@ namespace Dark::Physics
 
     bool loadPhysicsSettingsFile(const std::filesystem::path& path, PhysicsComponent& out)
     {
-        std::error_code ec;
-        if (path.empty() || !std::filesystem::is_regular_file(path, ec) || ec)
-            return false;
-        const auto sz = std::filesystem::file_size(path, ec);
-        if (ec || sz > kMaxJsonBytes)
+        std::string text;
+        switch (readTextFileCapped(path, kMaxJsonBytes, text))
         {
+        case TextFileStatus::Ok:
+            break;
+        case TextFileStatus::NotAFile:
+            return false;
+        case TextFileStatus::TooLarge:
+        case TextFileStatus::ReadFailed:
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: unreadable or too large '{}'", path.string());
             return false;
         }
-
-        std::ifstream in(path, std::ios::binary);
-        if (!in)
-        {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: failed to open '{}'", path.string());
-            return false;
-        }
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        if (!parsePhysicsSettings(ss.str(), out))
+        if (!parsePhysicsSettings(text, out))
         {
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: parse failed '{}'", path.string());
             return false;

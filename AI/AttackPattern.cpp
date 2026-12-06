@@ -1,12 +1,11 @@
 #include "AI/AttackPattern.h"
 #include "Core/ContentRoots.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 
 #include "third_party/nlohmann/json.hpp"
 
 #include <cmath>
-#include <fstream>
-#include <sstream>
 
 namespace Dark::AI
 {
@@ -194,18 +193,10 @@ namespace Dark::AI
 
     bool loadAttackPatternFile(const std::filesystem::path& path, AttackPattern& out)
     {
-        std::error_code ec;
-        if (path.empty() || !std::filesystem::is_regular_file(path, ec) || ec)
+        std::string text;
+        if (readTextFileCapped(path, kMaxJsonBytes, text) != TextFileStatus::Ok)
             return false;
-        const auto sz = std::filesystem::file_size(path, ec);
-        if (ec || sz > kMaxJsonBytes)
-            return false;
-        std::ifstream in(path, std::ios::binary);
-        if (!in)
-            return false;
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        return parseAttackPattern(ss.str(), out);
+        return parseAttackPattern(text, out);
     }
 
     AttackPattern loadAttackPattern(std::string_view virtualPath)
