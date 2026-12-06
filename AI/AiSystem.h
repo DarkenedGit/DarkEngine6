@@ -21,6 +21,7 @@
 #include "Terrain/TerrainGround.h"
 #include "Weapons/ThrowableFlight.h"
 
+#include <cmath>
 #include <vector>
 
 namespace Dark
@@ -104,8 +105,9 @@ namespace Dark
 
         Entity jumpAttackToken() const { return m_jumpAttackToken; }
         void   setJumpAttackToken(Entity e) { m_jumpAttackToken = e; }
-        float  simTime() const { return m_time; }
-        void   setSimTime(float seconds) { m_time = seconds; }
+        double simTime() const { return m_time; }
+        // A negative or non-finite clock would poison every deadline compare, so it becomes zero.
+        void   setSimTime(double seconds) { m_time = std::isfinite(seconds) && seconds > 0.0 ? seconds : 0.0; }
         float  packAttackGap() const { return m_packAttackGap; }
         void   setPackAttackGap(float seconds) { m_packAttackGap = seconds; }
         void   setJumpAttackHits(void (*fn)(void* user, const Combat::DamageEvent* events, int count), void* user);
@@ -218,7 +220,8 @@ namespace Dark
         AI::PackSettings    m_pack{};
         PreySense           m_prey{};
         HitReactionSettings m_hunterHit{};
-        float               m_time   = 0.0f;
+        // Seconds as double: a float stops resolving a 1/60 s step near 1e6 s.
+        double              m_time   = 0.0;
         float               m_agentR = 0.8f;
         float               m_waterY = -1.0e9f;
         Entity              m_jumpAttackToken{};

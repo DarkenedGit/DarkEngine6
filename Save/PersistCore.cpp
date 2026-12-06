@@ -405,7 +405,7 @@ namespace Dark
         {
             const auto& clock = *static_cast<const AiClockComponent*>(component);
             auto&       out   = *static_cast<SaveWriter*>(writer);
-            out.f32("time", clock.time);
+            out.f64("time", clock.time);
             out.f32("packAttackGap", clock.packAttackGap);
             out.entity("token", clock.token);
         }
@@ -414,9 +414,9 @@ namespace Dark
         {
             auto& clock = *static_cast<AiClockComponent*>(component);
             auto& in    = *static_cast<SaveReader*>(reader);
-            float time = clock.time;
-            float gap  = clock.packAttackGap;
-            if (!in.f32("time", time, 0.0f, 1.0e7f) || !in.f32("packAttackGap", gap, 0.0f, Save::kMaxTimerSeconds))
+            double time = clock.time;
+            float  gap  = clock.packAttackGap;
+            if (!in.f64("time", time, 0.0, 1.0e12) || !in.f32("packAttackGap", gap, 0.0f, Save::kMaxTimerSeconds))
                 return;
             clock.time          = time;
             clock.packAttackGap = gap;

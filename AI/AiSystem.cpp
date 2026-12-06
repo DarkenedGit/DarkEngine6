@@ -264,7 +264,7 @@ namespace Dark
         m_ground         = nullptr;
         m_groundHeight   = nullptr;
         m_groundSplat    = nullptr;
-        m_time           = 0.0f;
+        m_time           = 0.0;
         m_waterY         = -1.0e9f;
         m_waterLevel     = -1.0e9f;
         m_playerDepth    = 0.0f;
@@ -782,9 +782,9 @@ namespace Dark
             if (v.ai->glanceLeft <= 0.0f)
             {
                 const float base  = std::atan2(v.ai->forward.x, v.ai->forward.z);
-                const float swing = (0.6f + 0.8f * hash(m_time)) * (hash(m_time + 3.1f) < 0.5f ? -1.0f : 1.0f);
+                const float swing = (0.6f + 0.8f * hash(AI::aiClockSalt(m_time))) * (hash(AI::aiClockSalt(m_time) + 3.1f) < 0.5f ? -1.0f : 1.0f);
                 v.ai->holdYaw     = base + swing;
-                v.ai->glanceLeft  = 1.2f + hash(m_time + 7.7f);
+                v.ai->glanceLeft  = 1.2f + hash(AI::aiClockSalt(m_time) + 7.7f);
             }
             turnTo(Vector3f{ std::sin(v.ai->holdYaw), 0.0f, std::cos(v.ai->holdYaw) }, 1.6f);
         };
@@ -879,7 +879,7 @@ namespace Dark
             }
             else if (walkTo(patrol->points[static_cast<size_t>(patrol->next)], (0.32f + 0.08f * hash(1.0f)) * patrolMul))
             {
-                patrol->waitLeft = (entityCombatProfile(world, v.e).patrolWait + 3.0f * hash(static_cast<float>(patrol->next) + m_time * 0.37f)) * (aw.wary ? 1.8f : 1.0f);
+                patrol->waitLeft = (entityCombatProfile(world, v.e).patrolWait + 3.0f * hash(static_cast<float>(patrol->next) + AI::aiClockPhase(m_time, 0.37, 0.0, AI::kAiSaltPeriodSec))) * (aw.wary ? 1.8f : 1.0f);
                 patrol->peering  = AI::findWaterBeside(&terrainHeightAt, &terrain, v.xf->position, m_waterLevel, patrol->peerDir);
                 if (patrol->peering)
                     patrol->waitLeft += 2.5f;
@@ -918,8 +918,8 @@ namespace Dark
                 }
                 for (int tries = 0; tries < 8; ++tries)
                 {
-                    const float a = std::fmod(m_time * 2.39f + static_cast<float>(tries) * 1.7f, 6.2831853f);
-                    const float r = 2.0f + std::fmod(m_time * 3.1f + static_cast<float>(tries), 3.5f);
+                    const float a = AI::aiClockPhase(m_time, 2.39, static_cast<double>(tries) * 1.7, 6.2831853);
+                    const float r = 2.0f + AI::aiClockPhase(m_time, 3.1, static_cast<double>(tries), 3.5);
                     const Vector3f p{ aw.noticePos.x + std::sin(a) * r, 0.0f, aw.noticePos.z + std::cos(a) * r };
                     if (m_walk.valid() && !m_walk.walkableWorld(p.x, p.z))
                         continue;
@@ -984,7 +984,7 @@ namespace Dark
         v.ai->lureLeft    = 0.0f;
         v.path->path.points.clear();
         v.path->waypoint = 0;
-        v.path->repathAt = 0.0f;
+        v.path->repathAt = 0.0;
         if (v.brain->brain->leaf() == AI::Leaf::Flee)
         {
             v.ai->fleeLeft = 0.0f;
@@ -1057,7 +1057,7 @@ namespace Dark
             {
                 path->path.points.clear();
                 path->waypoint = 0;
-                path->repathAt = 0.0f;
+                path->repathAt = 0.0;
             }
         });
         world.each<CrowComponent>([&](Entity e, CrowComponent& crow) {
@@ -1222,7 +1222,7 @@ namespace Dark
             return;
         v.ai->assistLeft = m_pack.assistSeconds;
         v.ai->helpPos    = helpPos;
-        v.path->repathAt = 0.0f;
+        v.path->repathAt = 0.0;
         v.brain->brain->onAssist();
     }
 
@@ -1233,7 +1233,7 @@ namespace Dark
         v.ai->assistLeft = 0.0f;
         v.path->path.points.clear();
         v.path->waypoint = 0;
-        v.path->repathAt = 0.0f;
+        v.path->repathAt = 0.0;
         v.brain->brain->onFlee();
     }
 
@@ -1449,7 +1449,7 @@ namespace Dark
         auto dropPath = [&]() {
             v.path->path.points.clear();
             v.path->waypoint = 0;
-            v.path->repathAt = 0.0f;
+            v.path->repathAt = 0.0;
         };
         auto clearStalk = [&]() {
             v.ai->stalk     = AI::WolfStalk::Inactive;
@@ -1505,7 +1505,7 @@ namespace Dark
             uint32_t saltEntity = static_cast<uint32_t>(v.e.id());
             if (const PersistentIdComponent* pid = world.get<PersistentIdComponent>(v.e))
                 saltEntity = static_cast<uint32_t>(static_cast<uint64_t>(pid->id));
-            notice.salt = saltEntity * 0x9E3779B9u ^ static_cast<uint32_t>(m_time * 1000.0f);
+            notice.salt = saltEntity * 0x9E3779B9u ^ AI::aiClockTicks(m_time, 1000.0);
             const AI::WolfApproachPlan plan = AI::planWolfApproach(notice);
             v.ai->stalkSide                  = plan.side;
             if (plan.direct || standoff)
@@ -1726,7 +1726,7 @@ namespace Dark
     float AiSystem::duelPauseSeconds(World& world, Entity e, const EntityCombat& agentCombat) const
     {
         const float span = agentCombat.duelPauseMax - agentCombat.duelPauseMin;
-        float pause = agentCombat.duelPauseMin + std::fmod(static_cast<float>(e.id()) * 0.618f + m_time * 7.31f, 1.0f) * (span > 0.0f ? span : 0.0f);
+        float pause = agentCombat.duelPauseMin + AI::aiClockPhase(m_time, 7.31, static_cast<double>(e.id()) * 0.618, 1.0) * (span > 0.0f ? span : 0.0f);
         if (const AI::MotiveComponent* duelMotive = world.get<AI::MotiveComponent>(e))
         {
             if (duelMotive->last.apply)
@@ -2844,7 +2844,7 @@ namespace Dark
                     {
                         m_duelToken      = {};
                         v.ai->circleLeft = duelPauseSeconds(world, e, agentCombat);
-                        if (std::fmod(m_time * 3.7f, 1.0f) < 0.5f)
+                        if (AI::aiClockPhase(m_time, 3.7, 0.0, 1.0) < 0.5f)
                             v.ai->circleDir = -v.ai->circleDir;
                     }
                 }
@@ -3167,8 +3167,8 @@ namespace Dark
                 Vector3f toW{ v.ai->wanderDest.x - v.xf->position.x, 0.0f, v.ai->wanderDest.z - v.xf->position.z };
                 if (toW.MagnitudeSqrd() < 1.0f)
                 {
-                    v.ai->wanderDest.x = v.xf->position.x + ((static_cast<int>(m_time * 17.0f) & 1) ? 8.0f : -8.0f);
-                    v.ai->wanderDest.z = v.xf->position.z + ((static_cast<int>(m_time * 13.0f) & 1) ? 6.0f : -6.0f);
+                    v.ai->wanderDest.x = v.xf->position.x + (((AI::aiClockTicks(m_time, 17.0) & 1u) != 0u) ? 8.0f : -8.0f);
+                    v.ai->wanderDest.z = v.xf->position.z + (((AI::aiClockTicks(m_time, 13.0) & 1u) != 0u) ? 6.0f : -6.0f);
                 }
                 seekToward(world, v, dt, terrain, paced, v.ai->wanderDest.x, v.ai->wanderDest.z);
             }
@@ -3515,7 +3515,7 @@ namespace Dark
         const Vector3f to     = flattenDir(Vector3f{ attackerPos.x - xf->position.x, 0.0f, attackerPos.z - xf->position.z }, ai->forward);
         const EntityCombat& combat = entityCombatProfile(world, e);
         const bool     facing = to.Dot(flattenDir(ai->forward, to)) > 0.5f;
-        const float    roll   = std::fmod(static_cast<float>(e.id()) * 0.37f + m_time * 5.13f, 1.0f);
+        const float    roll   = AI::aiClockPhase(m_time, 5.13, static_cast<double>(e.id()) * 0.37, 1.0);
         const bool     leftArmDown = Combat::hitVolumesBlockHunterBlock(world.get<Combat::HitVolumesComponent>(e));
         if (!leftArmDown && facing && ai->meleeWindup <= 0.0f && (ai->guardLeft > 0.0f || roll < combat.blockChance))
         {

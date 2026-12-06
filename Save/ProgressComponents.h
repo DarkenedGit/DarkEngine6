@@ -40,7 +40,8 @@ namespace Dark
         static constexpr uint16_t    kSaveVersion = 1;
         static const PersistFns      kPersist;
 
-        float  time          = 0.0f;
+        // Double seconds, written under the same "time" key a float clock used.
+        double time          = 0.0;
         float  packAttackGap = 0.0f;
         Entity token{};
     };
