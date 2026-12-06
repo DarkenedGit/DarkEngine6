@@ -88,7 +88,7 @@ bool EditorApp::onWindowCloseRequested(void* user)
     EditorApp* self = static_cast<EditorApp*>(user);
     if (!self->m_imgui.isReady())
         return true; // no UI to draw the prompt in: close as before
-    // Clean: the window closes. Dirty: the prompt opens and the window stays until Discard or a successful Save.
+    // The hook only returns whether WM_CLOSE should proceed. It must not draw ImGui or destroy the window.
     return self->requestDiscardGuard(DiscardAction::Quit);
 }
 
@@ -96,6 +96,9 @@ void EditorApp::drawUnsavedChangesPrompt()
 {
     if (m_discardAction == DiscardAction::None)
         return;
+    // Escape must not cancel on the open frame: handleEditorCommands already saw this press and opened the prompt.
+    // Repeat is off so a held Escape cannot cancel after the key-repeat delay.
+    const bool openedThisFrame = m_discardPromptOpen;
     if (m_discardPromptOpen)
     {
         ImGui::OpenPopup(kUnsavedTitle);
@@ -127,7 +130,7 @@ void EditorApp::drawUnsavedChangesPrompt()
     if (ImGui::Button("Discard"))
         run = m_discardAction;
     ImGui::SameLine();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    if (ImGui::Button("Cancel") || (!openedThisFrame && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
         cancel = true;
 
     if (run != DiscardAction::None || cancel)
