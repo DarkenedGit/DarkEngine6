@@ -299,4 +299,22 @@ namespace Dark
         }
     }
 
+    bool assertFailed(const char* condition, const char* file, int line)
+    {
+        const char* const where = file ? file : "?";
+        Log::log(LogLevel::Fatal, LogCategory::Core, "Assertion failed: {} ({}:{})", condition ? condition : "?", where, line);
+        if (IsDebuggerPresent())
+            return true;
+
+        if (GetEnvironmentVariableA("DE_NO_ASSERT_DIALOG", nullptr, 0) == 0)
+        {
+            const std::string logPath = Log::filePath().string();
+            const std::string text    = std::format("Assertion failed:\n{}\n\n{}:{}\n\nThe game will close. Log file: {}", condition ? condition : "?", where, line,
+                                                 logPath.empty() ? std::string("(none)") : logPath);
+            MessageBoxA(nullptr, text.c_str(), "DarkEngine6", MB_OK | MB_ICONERROR | MB_TASKMODAL | MB_SETFOREGROUND);
+        }
+        TerminateProcess(GetCurrentProcess(), 0xDE06u);
+        return false;
+    }
+
 } // namespace Dark

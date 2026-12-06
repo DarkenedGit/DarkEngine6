@@ -72,5 +72,5 @@ include(GoogleTest)
 gtest_discover_tests(UnitTests
     DISCOVERY_MODE PRE_TEST
     WORKING_DIRECTORY $<TARGET_FILE_DIR:UnitTests>
-    PROPERTIES LABELS "unit"
+    PROPERTIES LABELS "unit" ENVIRONMENT "DE_NO_ASSERT_DIALOG=1"
 )

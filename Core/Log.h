@@ -76,6 +76,12 @@ namespace Dark
         static void write(LogLevel level, LogCategory category, std::string_view message);
     };
 
+    // Reports a failed DE_ASSERT: logs "Assertion failed: <cond> (<file>:<line>)" at Fatal (the log file is flushed
+    // per line). Returns true when a debugger is attached, and the caller then breaks. With no debugger it shows an
+    // error box naming the condition, the location and the log file, then ends the process; it does not return.
+    // Setting the environment variable DE_NO_ASSERT_DIALOG skips the box (unattended runs).
+    bool assertFailed(const char* condition, const char* file, int line);
+
     // Opens the log file on construction and closes it on destruction.
     struct LogSession
     {
@@ -99,7 +105,7 @@ namespace Dark
 
 #if DE_ENABLE_ASSERTS
     #define DE_ASSERT(cond, ...) \
-        do { if(!(cond)) { DE_LOG_FATAL("Assertion failed: " #cond); __debugbreak(); } } while(0)
+        do { if(!(cond)) { if (::Dark::assertFailed(#cond, __FILE__, __LINE__)) __debugbreak(); } } while(0)
 #else
     #define DE_ASSERT(cond, ...) ((void)(cond))
 #endif
