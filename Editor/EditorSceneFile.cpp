@@ -517,6 +517,44 @@ float EditorApp::sceneGroundY(void* user, float x, float z)
     return app->m_sceneWorld.terrain.heightAtWorld(x, z);
 }
 
+bool EditorApp::undoEdit()
+{
+    if (m_playMode || netClientLocked())
+        return false;
+    m_propGesture.commit();
+    if (!m_undo.undo())
+        return false;
+    syncEditedEntity(m_undo.redoTop());
+    return true;
+}
+
+bool EditorApp::redoEdit()
+{
+    if (m_playMode || netClientLocked())
+        return false;
+    m_propGesture.commit();
+    if (!m_undo.redo())
+        return false;
+    syncEditedEntity(m_undo.undoTop());
+    return true;
+}
+
+// Brings state derived from a transform back in line with the entity after undo or redo wrote it.
+void EditorApp::syncEditedEntity(EditorCommand* applied)
+{
+    if (!applied)
+        return;
+    const Entity entity = applied->entity();
+    if (!entity.valid() || !world().alive(entity))
+        return;
+    syncGlowPairPosition(world(), entity);
+    const TransformComponent* xf = world().get<TransformComponent>(entity);
+    if (!xf)
+        return;
+    if (ParticleEmitterComponent* pe = world().get<ParticleEmitterComponent>(entity); pe && pe->runtime)
+        pe->runtime->setTransform(xf->position, xf->rotation);
+}
+
 void EditorApp::handleEditorCommands(float dt)
 {
     if (!m_playMode)
@@ -668,23 +706,16 @@ void EditorApp::handleEditorCommands(float dt)
         {
             if (!typing && (input().keyDown(Key::LeftControl) || input().keyDown(Key::RightControl)))
             {
-                auto syncMoved = [&](EditorCommand* command) {
-                    if (!command)
-                        return;
-                    const Entity entity = command->entity();
-                    if (!entity.valid() || !world().alive(entity))
-                        return;
-                    syncGlowPairPosition(world(), entity);
-                    const TransformComponent* xf = world().get<TransformComponent>(entity);
-                    if (!xf)
-                        return;
-                    if (ParticleEmitterComponent* pe = world().get<ParticleEmitterComponent>(entity); pe && pe->runtime)
-                        pe->runtime->setTransform(xf->position, xf->rotation);
-                };
-                if (input().keyPressed(Key::Z) && m_undo.undo())
-                    syncMoved(m_undo.redoTop());
-                if (input().keyPressed(Key::Y) && m_undo.redo())
-                    syncMoved(m_undo.undoTop());
+                const bool shift = input().keyDown(Key::LeftShift) || input().keyDown(Key::RightShift);
+                if (input().keyPressed(Key::Z))
+                {
+                    if (shift)
+                        redoEdit();
+                    else
+                        undoEdit();
+                }
+                if (input().keyPressed(Key::Y))
+                    redoEdit();
             }
             if (!typing && !netClientLocked())
             {

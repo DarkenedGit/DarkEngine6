@@ -70,6 +70,15 @@ using namespace Dark;
 using namespace Dark::EditorDetail;
 using namespace Math;
 
+namespace
+{
+    // The gesture recorder only needs to know whether some widget is still being held.
+    uint32_t uiActiveId()
+    {
+        return ImGui::IsAnyItemActive() ? 1u : 0u;
+    }
+} // namespace
+
 void EditorApp::drawEngineParticlePanel(EditorContext&, void* user)
 {
     EditorApp& self = *static_cast<EditorApp*>(user);
@@ -189,6 +198,25 @@ void EditorApp::drawEditorUi()
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_FA_RIGHT_FROM_BRACKET "  Quit", "Esc"))
                 requestQuit();
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Edit"))
+        {
+            const bool editOk = !m_playMode && !netClientLocked();
+            char       undoText[64];
+            char       redoText[64];
+            if (const EditorCommand* top = m_undo.undoTop())
+                std::snprintf(undoText, sizeof(undoText), "Undo %s", top->label());
+            else
+                std::snprintf(undoText, sizeof(undoText), "Undo");
+            if (const EditorCommand* top = m_undo.redoTop())
+                std::snprintf(redoText, sizeof(redoText), "Redo %s", top->label());
+            else
+                std::snprintf(redoText, sizeof(redoText), "Redo");
+            if (ImGui::MenuItem(undoText, "Ctrl+Z", false, editOk && m_undo.canUndo()))
+                undoEdit();
+            if (ImGui::MenuItem(redoText, "Ctrl+Y", false, editOk && m_undo.canRedo()))
+                redoEdit();
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Panels"))
@@ -563,6 +591,7 @@ void EditorApp::drawEditorUi()
     if (m_sceneMode == SceneMode::Scene3D)
     {
         drawInspector3D();
+        m_propGesture.endFrame(uiActiveId());
         if (!m_playMode)
             drawTranslateGizmos();
         if (m_playMode)
@@ -676,6 +705,54 @@ void EditorApp::drawContentReport()
     ImGui::End();
 }
 
+namespace
+{
+    // Records inspector edits as undo entries. Play mode edits are not recorded: Stop restores the authored scene.
+    struct InspectorUndo
+    {
+        PropertyGesture* gesture = nullptr;
+        World*           world   = nullptr;
+        Entity           entity{};
+        bool             record = false;
+
+        template <typename Comp, typename T>
+        void note(T Comp::* member, const T& before, const T& after, const char* label, typename PropertyChange<Comp, T>::Hook hook = nullptr) const
+        {
+            if (record)
+                gesture->edited(*world, entity, member, before, after, uiActiveId(), label, hook);
+        }
+
+        // Runs `draw(T&)` on the field and records the edit when it reports one.
+        template <typename Comp, typename T, typename Draw>
+        bool field(Comp& comp, T Comp::* member, const char* label, Draw&& draw, typename PropertyChange<Comp, T>::Hook hook = nullptr) const
+        {
+            const T before = comp.*member;
+            const bool changed = draw(comp.*member);
+            if (changed)
+                note(member, before, comp.*member, label, hook);
+            return changed;
+        }
+    };
+
+    // The scene record keeps the light color for the marker tint, so it follows the component.
+    void mirrorLightColor(World& world, Entity e)
+    {
+        EditorObjectComponent* so = world.get<EditorObjectComponent>(e);
+        if (!so)
+            return;
+        Vector3f color{};
+        if (const LocalLightComponent* local = world.get<LocalLightComponent>(e))
+            color = local->color;
+        else if (const AmbientLightComponent* ambient = world.get<AmbientLightComponent>(e))
+            color = ambient->color;
+        else
+            return;
+        so->color[0] = color.x;
+        so->color[1] = color.y;
+        so->color[2] = color.z;
+    }
+} // namespace
+
 void EditorApp::drawInspector3D()
 {
     if (!ImGui::Begin("Inspector"))
@@ -683,6 +760,7 @@ void EditorApp::drawInspector3D()
         ImGui::End();
         return;
     }
+    const InspectorUndo undo{ &m_propGesture, &world(), m_selected, !m_playMode };
 
     if (const ModelComponent* mc = m_selected.valid() ? world().get<ModelComponent>(m_selected) : nullptr)
     {
@@ -693,19 +771,23 @@ void EditorApp::drawInspector3D()
             ImGui::TextWrapped("%s", model->sourcePath().string().c_str());
         if (xf)
         {
+            const Vector3f posBefore = xf->position;
             float pos[3] = { xf->position.x, xf->position.y, xf->position.z };
             if (Dark::PropFloat3("Position", pos, 0.05f))
             {
                 xf->position.x = pos[0];
                 xf->position.y = pos[1];
                 xf->position.z = pos[2];
+                undo.note(&TransformComponent::position, posBefore, xf->position, "Move");
             }
+            const Vector3f scaleBefore = xf->scale;
             float scale[3] = { xf->scale.x, xf->scale.y, xf->scale.z };
             if (Dark::PropFloat3("Scale", scale, 0.01f, 0.01f, 100.0f))
             {
                 xf->scale.x = Max(0.01f, scale[0]);
                 xf->scale.y = Max(0.01f, scale[1]);
                 xf->scale.z = Max(0.01f, scale[2]);
+                undo.note(&TransformComponent::scale, scaleBefore, xf->scale, "Scale");
             }
         }
         if (ImGui::Button("Open Parts / Material"))
@@ -786,6 +868,7 @@ void EditorApp::drawInspector3D()
         }
     }
     ImGui::BeginDisabled(locked);
+    const Vector3f posBefore = xf->position;
     float pos[3] = { xf->position.x, xf->position.y, xf->position.z };
     if (Dark::PropFloat3("Position", pos, 0.05f))
     {
@@ -793,31 +876,32 @@ void EditorApp::drawInspector3D()
         xf->position.y = pos[1];
         xf->position.z = pos[2];
         syncGlowPairPosition(world(), m_selected);
+        undo.note(&TransformComponent::position, posBefore, xf->position, "Move", &syncGlowPairPosition);
     }
 
     if (auto* amb = world().get<AmbientLightComponent>(m_selected))
     {
         ImGui::Separator();
         ImGui::TextUnformatted("Ambient Light");
-        Dark::PropCheckbox("Enabled", &amb->enabled);
-        if (Dark::PropColor3("Color", &amb->color.x))
-        {
-            so->color[0] = amb->color.x;
-            so->color[1] = amb->color.y;
-            so->color[2] = amb->color.z;
-        }
-        Dark::PropFloat("Intensity", &amb->intensity, 0.01f, 0.0f, 8.0f);
+        undo.field(*amb, &AmbientLightComponent::enabled, "Ambient Enabled", [](bool& v) { return Dark::PropCheckbox("Enabled", &v); });
+        undo.field(*amb, &AmbientLightComponent::color, "Ambient Color", [&](Vector3f& v) {
+            const bool changed = Dark::PropColor3("Color", &v.x);
+            if (changed)
+                mirrorLightColor(world(), m_selected);
+            return changed;
+        }, &mirrorLightColor);
+        undo.field(*amb, &AmbientLightComponent::intensity, "Ambient Intensity", [](float& v) { return Dark::PropFloat("Intensity", &v, 0.01f, 0.0f, 8.0f); });
         ImGui::TextDisabled("Fills the whole scene. Position is only a handle.");
     }
     else if (auto* sun = world().get<DirectionalLightComponent>(m_selected))
     {
         ImGui::Separator();
         ImGui::TextUnformatted("Directional Light");
-        Dark::PropCheckbox("Enabled", &sun->enabled);
+        undo.field(*sun, &DirectionalLightComponent::enabled, "Sun Enabled", [](bool& v) { return Dark::PropCheckbox("Enabled", &v); });
         ImGui::BeginDisabled();
         Dark::PropColor3("Color", &sun->color.x);
         ImGui::EndDisabled();
-        Dark::PropFloat("Intensity", &sun->intensity, 0.01f, 0.0f, 8.0f);
+        undo.field(*sun, &DirectionalLightComponent::intensity, "Sun Intensity", [](float& v) { return Dark::PropFloat("Intensity", &v, 0.01f, 0.0f, 8.0f); });
         float pitch = 0.0f, yaw = 0.0f, roll = 0.0f;
         eulerXYZFromQuat(xf->rotation, pitch, yaw, roll);
         float eulerDeg[3] = {
@@ -839,38 +923,49 @@ void EditorApp::drawInspector3D()
         {
             ImGui::Separator();
             ImGui::TextUnformatted("Nearby illumination");
-            Dark::PropCheckbox("Enabled", &light->enabled);
-            if (Dark::PropColor3("Light color", &light->color.x))
-            {
-                so->color[0] = light->color.x;
-                so->color[1] = light->color.y;
-                so->color[2] = light->color.z;
-            }
-            Dark::PropFloat("Intensity (cd)", &light->intensity, 10.0f, 0.0f, 50000.0f);
-            Dark::PropSlider("Range (m)", &light->range, 0.25f, 80.0f);
-            Dark::PropCheckbox("Cast shadow", &light->castShadow);
+            undo.field(*light, &LocalLightComponent::enabled, "Light Enabled", [](bool& v) { return Dark::PropCheckbox("Enabled", &v); });
+            undo.field(*light, &LocalLightComponent::color, "Light Color", [&](Vector3f& v) {
+                const bool changed = Dark::PropColor3("Light color", &v.x);
+                if (changed)
+                    mirrorLightColor(world(), m_selected);
+                return changed;
+            }, &mirrorLightColor);
+            undo.field(*light, &LocalLightComponent::intensity, "Light Intensity", [](float& v) { return Dark::PropFloat("Intensity (cd)", &v, 10.0f, 0.0f, 50000.0f); });
+            undo.field(*light, &LocalLightComponent::range, "Light Range", [](float& v) { return Dark::PropSlider("Range (m)", &v, 0.25f, 80.0f); });
+            undo.field(*light, &LocalLightComponent::castShadow, "Light Shadow", [](bool& v) { return Dark::PropCheckbox("Cast shadow", &v); });
             ImGui::TextDisabled("Point light on this emitter. Lights the ground and nearby meshes.");
         }
     }
     else if (auto* light = world().get<LocalLightComponent>(m_selected))
     {
         ImGui::Separator();
-        Dark::PropCheckbox("Enabled", &light->enabled);
-        if (Dark::PropColor3("Color", &light->color.x))
-        {
-            so->color[0] = light->color.x;
-            so->color[1] = light->color.y;
-            so->color[2] = light->color.z;
-        }
-        Dark::PropFloat("Intensity (cd)", &light->intensity, 10.0f, 0.0f, 50000.0f);
-        Dark::PropSlider("Range (m)", &light->range, 0.25f, 80.0f);
-        Dark::PropCheckbox("Cast shadow", &light->castShadow);
+        undo.field(*light, &LocalLightComponent::enabled, "Light Enabled", [](bool& v) { return Dark::PropCheckbox("Enabled", &v); });
+        undo.field(*light, &LocalLightComponent::color, "Light Color", [&](Vector3f& v) {
+            const bool changed = Dark::PropColor3("Color", &v.x);
+            if (changed)
+                mirrorLightColor(world(), m_selected);
+            return changed;
+        }, &mirrorLightColor);
+        undo.field(*light, &LocalLightComponent::intensity, "Light Intensity", [](float& v) { return Dark::PropFloat("Intensity (cd)", &v, 10.0f, 0.0f, 50000.0f); });
+        undo.field(*light, &LocalLightComponent::range, "Light Range", [](float& v) { return Dark::PropSlider("Range (m)", &v, 0.25f, 80.0f); });
+        undo.field(*light, &LocalLightComponent::castShadow, "Light Shadow", [](bool& v) { return Dark::PropCheckbox("Cast shadow", &v); });
         if (light->type == LocalLightType::Spot)
         {
-            if (Dark::PropSlider("Inner (deg)", &light->innerConeDeg, 0.0f, 80.0f) && light->innerConeDeg > light->outerConeDeg)
-                light->outerConeDeg = light->innerConeDeg;
-            if (Dark::PropSlider("Outer (deg)", &light->outerConeDeg, 0.0f, 80.0f) && light->innerConeDeg > light->outerConeDeg)
-                light->innerConeDeg = light->outerConeDeg;
+            // The sliders clamp each other. Only the dragged angle is recorded: undo and redo keep inner <= outer.
+            const float innerBefore = light->innerConeDeg;
+            const float outerBefore = light->outerConeDeg;
+            if (Dark::PropSlider("Inner (deg)", &light->innerConeDeg, 0.0f, 80.0f))
+            {
+                if (light->innerConeDeg > light->outerConeDeg)
+                    light->outerConeDeg = light->innerConeDeg;
+                undo.note(&LocalLightComponent::innerConeDeg, innerBefore, light->innerConeDeg, "Spot Cone");
+            }
+            if (Dark::PropSlider("Outer (deg)", &light->outerConeDeg, 0.0f, 80.0f))
+            {
+                if (light->innerConeDeg > light->outerConeDeg)
+                    light->innerConeDeg = light->outerConeDeg;
+                undo.note(&LocalLightComponent::outerConeDeg, outerBefore, light->outerConeDeg, "Spot Cone");
+            }
             float pitch = 0.0f, yaw = 0.0f, roll = 0.0f;
             eulerXYZFromQuat(xf->rotation, pitch, yaw, roll);
             float eulerDeg[3] = {
@@ -878,12 +973,14 @@ void EditorApp::drawInspector3D()
                 RadiansToDegrees(yaw),
                 RadiansToDegrees(roll)
             };
+            const Quaternion rotationBefore = xf->rotation;
             if (Dark::PropFloat3("Euler (deg)", eulerDeg, 0.5f))
             {
                 xf->rotation = Quaternion::FromEulerXYZ(
                     DegreesToRadians(eulerDeg[0]),
                     DegreesToRadians(eulerDeg[1]),
                     DegreesToRadians(eulerDeg[2]));
+                undo.note(&TransformComponent::rotation, rotationBefore, xf->rotation, "Rotate");
             }
             bool searchlight = sceneSearchlight(so->source);
             if (Dark::PropCheckbox("Searchlight", &searchlight))
@@ -896,7 +993,11 @@ void EditorApp::drawInspector3D()
                 ImGui::TextDisabled("Swings around this aim in Play and sounds the alarm when it lights the player.");
             }
             if (ImGui::Button("Aim down"))
-                xf->rotation = defaultSpotRotation();
+            {
+                const Quaternion aimBefore = xf->rotation;
+                xf->rotation               = defaultSpotRotation();
+                undo.note(&TransformComponent::rotation, aimBefore, xf->rotation, "Aim");
+            }
             ImGui::SameLine();
             if (ImGui::Button("Aim at camera"))
             {
@@ -906,10 +1007,12 @@ void EditorApp::drawInspector3D()
                 else
                     dir.Normalize();
                 const Vector3f up = (fabsf(dir.y) > 0.9f) ? Vector3f(Vector3f::X_AXIS) : Vector3f(Vector3f::Y_AXIS);
+                const Quaternion aimBefore = xf->rotation;
                 xf->rotation      = Quaternion::FromLookRotation(dir, up);
+                undo.note(&TransformComponent::rotation, aimBefore, xf->rotation, "Aim");
             }
         }
-        Dark::PropFloat("Source radius", &light->sourceRadius, 0.005f, 0.0f, 2.0f);
+        undo.field(*light, &LocalLightComponent::sourceRadius, "Light Source Radius", [](float& v) { return Dark::PropFloat("Source radius", &v, 0.005f, 0.0f, 2.0f); });
     }
     else if (sceneHasComponent(so->source, "Spawner"))
     {
@@ -1068,12 +1171,19 @@ void EditorApp::drawInspector3D()
     {
         ImGui::Separator();
         ImGui::TextUnformatted("Water body");
+        const Vector3f waterScaleBefore = xf->scale;
         float width = xf->scale.x;
         float depth = xf->scale.z;
         if (Dark::PropFloat("Width (m)", &width, 0.5f, 4.0f, 1024.0f, "%.1f"))
+        {
             xf->scale.x = Max(4.0f, width);
+            undo.note(&TransformComponent::scale, waterScaleBefore, xf->scale, "Scale");
+        }
         if (Dark::PropFloat("Depth (m)", &depth, 0.5f, 4.0f, 1024.0f, "%.1f"))
+        {
             xf->scale.z = Max(4.0f, depth);
+            undo.note(&TransformComponent::scale, waterScaleBefore, xf->scale, "Scale");
+        }
         ImGui::TextDisabled("Y is this lake's surface. Each water object is its own body.");
     }
     else if (sceneHasComponent(so->source, "Stream"))
@@ -1115,12 +1225,14 @@ void EditorApp::drawInspector3D()
             const char* shapes[] = { "Box", "Ellipsoid" };
             if (Dark::PropCombo("Shape", &shape, shapes, 2))
                 d.shape = (shape == 0) ? CloudShape::Box : CloudShape::Ellipsoid;
+            const Vector3f sizeBefore = xf->scale;
             float size[3] = { xf->scale.x, xf->scale.y, xf->scale.z };
             if (Dark::PropFloat3("Size (m)", size, 0.5f, 4.0f, 2048.0f, "%.1f"))
             {
                 xf->scale.x = Max(4.0f, size[0]);
                 xf->scale.y = Max(4.0f, size[1]);
                 xf->scale.z = Max(4.0f, size[2]);
+                undo.note(&TransformComponent::scale, sizeBefore, xf->scale, "Scale");
             }
             ImGui::TextDisabled("Width, height, depth of the volume. Position is the center.");
             Dark::PropSlider("Density", &d.density, 0.0f, 4.0f, "%.2f");
@@ -1147,7 +1259,7 @@ void EditorApp::drawInspector3D()
                 mat->setBaseColor(so->color[0], so->color[1], so->color[2], mat->baseColor()[3]);
         }
         if (auto* mc = world().get<MeshComponent>(m_selected))
-            Dark::PropSlider("Emissive", &mc->emissive, 0.0f, 1.0f);
+            undo.field(*mc, &MeshComponent::emissive, "Emissive", [](float& v) { return Dark::PropSlider("Emissive", &v, 0.0f, 1.0f); });
         if (world().get<MeshComponent>(m_selected) && ImGui::Button("Open Material"))
             m_showMaterialEditor = true;
     }

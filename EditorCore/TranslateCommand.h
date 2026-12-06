@@ -18,6 +18,7 @@ namespace Dark
         bool redo() override;
         Entity entity() const override;
         bool dead() const override;
+        const char* label() const override { return "Move"; }
 
     private:
         bool write(const Math::Vector3f& position);
