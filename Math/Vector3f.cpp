@@ -146,15 +146,6 @@ namespace Dark
 			return std::isnan(x) || std::isnan(y) || std::isnan(z);
 		}
 
-		Vector3f& Vector3f::operator=(const Vect3f& Vector)
-		{
-			x = Vector.x;
-			y = Vector.y;
-			z = Vector.z;
-
-			return (*this);
-		}
-
 		float Vector3f::operator[](int iPos) const
 		{
 			if (iPos == 0) return (x);

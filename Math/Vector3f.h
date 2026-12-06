@@ -30,7 +30,8 @@ namespace Dark::Math
 		// assignment
 		Vector3f& operator=(const Vector3f& Vector) noexcept = default;
 		Vector3f& operator=(Vector3f&& Vector) noexcept = default;
-		Vector3f& operator=(const Vect3f& Vector);
+		// No operator=(const Vect3f&): with it, "v = {}" is ambiguous under clang and GCC. A Vect3f
+		// still assigns through the converting constructor.
 
 		// Array style access
 		float  operator[] (int iPos) const;

@@ -104,9 +104,16 @@ namespace Dark
 #define DE_LOG_ERROR(...) ::Dark::Log::log(::Dark::LogLevel::Error, __VA_ARGS__)
 #define DE_LOG_FATAL(...) ::Dark::Log::log(::Dark::LogLevel::Fatal, __VA_ARGS__)
 
+// __debugbreak is MSVC and clang-cl only; other compilers trap.
+#if defined(_MSC_VER)
+    #define DE_DEBUG_BREAK() __debugbreak()
+#else
+    #define DE_DEBUG_BREAK() __builtin_trap()
+#endif
+
 #if DE_ENABLE_ASSERTS
     #define DE_ASSERT(cond, ...) \
-        do { if(!(cond)) { if (::Dark::assertFailed(#cond, __FILE__, __LINE__)) __debugbreak(); } } while(0)
+        do { if(!(cond)) { if (::Dark::assertFailed(#cond, __FILE__, __LINE__)) DE_DEBUG_BREAK(); } } while(0)
 #else
     #define DE_ASSERT(cond, ...) ((void)(cond))
 #endif
