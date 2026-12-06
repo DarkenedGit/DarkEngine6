@@ -229,6 +229,19 @@ namespace Dark::Save
 
     struct SaveSystem::Impl
     {
+        // What checkEnvelope compares a file against, copied on the main thread so the worker
+        // can check a file without touching the package list or the identity setters.
+        struct EnvelopeContext
+        {
+            std::string              hostId;
+            std::string              scenePath;
+            std::string              sceneHash;
+            std::string              procedural;
+            std::vector<SceneIdRoot> roots;
+            bool                     anyPackages = false;
+            std::vector<std::string> enabledPackages;
+        };
+
         struct Job
         {
             enum class Op
@@ -242,6 +255,8 @@ namespace Dark::Save
             std::filesystem::path path;
             SaveKind              kind     = SaveKind::Manual;
             uint32_t              worldGen = 0;
+            EnvelopeContext       envelope;  // load: checked on the worker
+            nlohmann::ordered_json root;     // load: the parsed, checked document
         };
 
         struct Intent
@@ -312,7 +327,15 @@ namespace Dark::Save
                     next.bytes.shrink_to_fit();
                 }
                 else if (next.op == Job::Op::Load)
+                {
                     result = readCapped(next.path, next.bytes, kMaxFileBytes);
+                    if (result == SaveResult::Ok && !parseDocument(next.bytes, next.root, result))
+                        next.root = nullptr;
+                    else if (result == SaveResult::Ok)
+                        result = checkEnvelope(next.root, next.envelope, next.bytes);
+                    next.bytes.clear();
+                    next.bytes.shrink_to_fit();
+                }
                 {
                     std::lock_guard<std::mutex> lock(mu);
                     done       = std::move(next);
@@ -469,9 +492,6 @@ namespace Dark::Save
             }
             payload["entities"] = std::move(entities);
 
-            const std::string compact = dumpJson(payload, -1);
-            const uint64_t    hash    = fnv1a64(compact.data(), compact.size());
-
             nlohmann::ordered_json root = nlohmann::ordered_json::object();
             root["format"] = "DarkEngine6.Save";
             root["schema"] = kSchema;
@@ -508,14 +528,51 @@ namespace Dark::Save
             counts["sanitized"]  = sanitized;
             root["counts"] = std::move(counts);
             root["payload"] = std::move(payload);
+            // Placeholders in integrity are filled from the dumped payload span so the payload is
+            // serialized once and the hash covers exactly the bytes in the file.
             nlohmann::ordered_json integrity = nlohmann::ordered_json::object();
             integrity["algo"]    = "fnv1a64";
-            integrity["payload"] = toHex16(hash);
-            integrity["bytes"]   = static_cast<uint64_t>(compact.size());
+            integrity["payload"] = "0000000000000000";
+            integrity["bytes"]   = static_cast<uint64_t>(0);
             root["integrity"] = std::move(integrity);
 
             jsonOut = dumpJson(root, 2);
+            std::string_view raw;
+            if (!rootPayloadBytes(jsonOut, raw))
+                return SaveResult::BadFormat;
+            const std::string digest = toHex16(fnv1a64(raw.data(), raw.size()));
+            const size_t      integ  = jsonOut.rfind("\"integrity\"");
+            if (integ == std::string::npos)
+                return SaveResult::BadFormat;
+            const size_t hashAt = jsonOut.find("\"payload\": \"0000000000000000\"", integ);
+            if (hashAt == std::string::npos)
+                return SaveResult::BadFormat;
+            jsonOut.replace(hashAt + 12, 16, digest); // after `"payload": "`
+            const size_t bytesAt = jsonOut.find("\"bytes\": 0", integ);
+            if (bytesAt == std::string::npos)
+                return SaveResult::BadFormat;
+            const size_t after = bytesAt + 9; // after `"bytes": `
+            if (after >= jsonOut.size() || jsonOut[after] != '0' || (after + 1 < jsonOut.size() && jsonOut[after + 1] >= '0' && jsonOut[after + 1] <= '9'))
+                return SaveResult::BadFormat;
+            jsonOut.replace(after, 1, std::to_string(raw.size()));
             return SaveResult::Ok;
+        }
+
+        EnvelopeContext envelopeContext() const
+        {
+            EnvelopeContext ctx;
+            ctx.hostId      = host.id ? host.id : "";
+            ctx.scenePath   = scenePath;
+            ctx.sceneHash   = sceneHash;
+            ctx.procedural  = procedural;
+            ctx.roots       = currentSceneIdRoots();
+            ctx.anyPackages = !contentPackages().empty();
+            for (const ContentPackage& package : contentPackages())
+            {
+                if (package.enabled)
+                    ctx.enabledPackages.push_back(package.id);
+            }
+            return ctx;
         }
 
         static uint64_t fromHexOrZero(const std::string& hex)
@@ -525,7 +582,8 @@ namespace Dark::Save
             return value;
         }
 
-        SaveResult checkEnvelope(nlohmann::ordered_json& root)
+        // Runs on the worker for queued loads: reads only root and ctx.
+        static SaveResult checkEnvelope(nlohmann::ordered_json& root, const EnvelopeContext& ctx, std::string_view sourceText)
         {
             const auto* format = findChild(root, "format");
             const auto* formatText = format ? format->get_ptr<const std::string*>() : nullptr;
@@ -547,8 +605,7 @@ namespace Dark::Save
 
             std::string fileHost;
             readText(root, "host", fileHost);
-            const std::string ourHost = host.id ? host.id : "";
-            if (fileHost != ourHost)
+            if (fileHost != ctx.hostId)
                 return SaveResult::SceneMismatch;
 
             const auto* scene = findChild(root, "scene");
@@ -562,11 +619,11 @@ namespace Dark::Save
             readText(*scene, "procedural", fileProc);
             // Saves before the content-relative id carried "" (Sandbox) or an absolute
             // path. An absolute path normalizes to its id; "" is taken only by the default level.
-            if (!sceneIdAccepts(filePath, scenePath) || fileProc != procedural)
+            if (!sceneIdAcceptsResolved(filePath, ctx.scenePath, ctx.roots) || fileProc != ctx.procedural)
                 return SaveResult::SceneMismatch;
-            if (!fileHash.empty() && !sceneHash.empty() && fileHash != sceneHash)
+            if (!fileHash.empty() && !ctx.sceneHash.empty() && fileHash != ctx.sceneHash)
                 DE_LOG_WARN("Save: scene hash differs; continuing");
-            if (const auto* packages = findChild(root, "packages"); packages && packages->is_array() && !contentPackages().empty())
+            if (const auto* packages = findChild(root, "packages"); packages && packages->is_array() && ctx.anyPackages)
             {
                 for (auto it = packages->begin(); it != packages->end(); ++it)
                 {
@@ -576,12 +633,7 @@ namespace Dark::Save
                     readText(*it, "id", id);
                     if (id.empty())
                         continue;
-                    bool found = false;
-                    for (const ContentPackage& package : contentPackages())
-                    {
-                        if (package.enabled && package.id == id)
-                            found = true;
-                    }
+                    const bool found = std::find(ctx.enabledPackages.begin(), ctx.enabledPackages.end(), id) != ctx.enabledPackages.end();
                     if (!found)
                         DE_LOG_WARN("Save: package '{}' is not loaded; its entities stay as placeholders", id);
                 }
@@ -590,7 +642,6 @@ namespace Dark::Save
             const auto* payload = findChild(root, "payload");
             if (!payload || !payload->is_object())
                 return SaveResult::BadFormat;
-            const std::string compact = dumpJson(*payload, -1);
             const auto* integrity = findChild(root, "integrity");
             if (!integrity || !integrity->is_object())
                 return SaveResult::BadFormat;
@@ -606,10 +657,18 @@ namespace Dark::Save
                 || byteCount > static_cast<double>(kMaxFileBytes))
                 return SaveResult::ChecksumMismatch;
             const uint64_t declaredBytes = static_cast<uint64_t>(byteCount);
-            const uint64_t actual = fnv1a64(compact.data(), compact.size());
-            if (declaredBytes != compact.size() || expect != toHex16(actual))
-                return SaveResult::ChecksumMismatch;
-            return SaveResult::Ok;
+            auto matches = [&](std::string_view span) {
+                return declaredBytes == span.size() && expect == toHex16(fnv1a64(span.data(), span.size()));
+            };
+            // New files hash the exact payload bytes in the document. Older files hashed a compact
+            // re-dump of the parsed object (pretty-printed whole files, and compact one-line payloads).
+            std::string_view raw;
+            if (rootPayloadBytes(sourceText, raw) && matches(raw))
+                return SaveResult::Ok;
+            const std::string compact = dumpJson(*payload, -1);
+            if (matches(compact))
+                return SaveResult::Ok;
+            return SaveResult::ChecksumMismatch;
         }
 
         // Any failed respawn or rejected component fails the load, so applyText rolls back to its
@@ -800,9 +859,15 @@ namespace Dark::Save
             SaveResult             error = SaveResult::Ok;
             if (!parseDocument(text, root, error))
                 return error;
-            const SaveResult envelope = checkEnvelope(root);
+            const SaveResult envelope = checkEnvelope(root, envelopeContext(), text);
             if (envelope != SaveResult::Ok)
                 return envelope;
+            return applyChecked(world, root, rollback);
+        }
+
+        // root has passed checkEnvelope.
+        SaveResult applyChecked(World& world, const nlohmann::ordered_json& root, bool rollback)
+        {
             if (rollback)
                 return mutate(world, root);
 
@@ -838,13 +903,8 @@ namespace Dark::Save
 
         void finishSave(const Job& saved)
         {
-            if (saved.kind == SaveKind::Manual)
-            {
-                writeIndex();
-                return;
-            }
-            trimRing(saved.kind, saved.path);
-            writeIndex();
+            if (saved.kind != SaveKind::Manual)
+                trimRing(saved.kind, saved.path);
         }
 
         enum class UtcPeek
@@ -882,11 +942,13 @@ namespace Dark::Save
                 DE_LOG_ERROR("Save: could not move {} aside ({})", utf8, ec.message());
                 return;
             }
-            DE_LOG_WARN("Save: moved {} aside (corrupt)", path.filename().string());
+            DE_LOG_WARN("Save: moved {} aside (corrupt)", fileNameUtf8(path));
             trimCorruptSaves(kMaxCorruptSaves);
             quarantineNotice = "1 save was moved aside";
         }
 
+        // Names carry the UTC save time (prefix_YYYY-MM-DD_HH-MM-SS_xxxx.json), so name order is
+        // age order and no file has to be opened. listSaveFiles returns names sorted.
         void trimRing(SaveKind kind, const std::filesystem::path& keep)
         {
             const int cap = kind == SaveKind::Quick ? kQuickRing : kind == SaveKind::Auto ? kAutoRing : 0;
@@ -896,64 +958,24 @@ namespace Dark::Save
             std::vector<SaveFileInfo> files;
             if (listSaveFiles(files) != SaveResult::Ok)
                 return;
-            struct Row
-            {
-                std::string           utc;
-                std::filesystem::path path;
-            };
-            std::vector<Row> rows;
+            std::vector<std::filesystem::path> ring;
             for (const SaveFileInfo& info : files)
             {
-                if (!info.name.starts_with(prefix))
-                    continue;
-                Row row;
-                row.path = info.path;
-                const UtcPeek peek = peekUtc(info.path, row.utc);
-                if (peek == UtcPeek::Unreadable)
-                    continue;
-                if (peek == UtcPeek::Corrupt)
+                if (info.name.starts_with(prefix))
+                    ring.push_back(info.path);
+            }
+            size_t victim = 0;
+            while (ring.size() > static_cast<size_t>(cap) && victim < ring.size())
+            {
+                if (ring[victim] == keep)
                 {
-                    if (info.path != keep)
-                        quarantine(info.path);
+                    ++victim;
                     continue;
                 }
-                rows.push_back(std::move(row));
-            }
-            std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.utc < b.utc; });
-            while (static_cast<int>(rows.size()) > cap)
-            {
-                size_t victim = 0;
-                if (rows[victim].path == keep)
-                    victim = rows.size() > 1 ? 1 : 0;
-                if (rows[victim].path == keep)
-                    break;
                 std::error_code ec;
-                std::filesystem::remove(rows[victim].path, ec);
-                rows.erase(rows.begin() + static_cast<std::ptrdiff_t>(victim));
+                std::filesystem::remove(ring[victim], ec);
+                ring.erase(ring.begin() + static_cast<std::ptrdiff_t>(victim));
             }
-        }
-
-        void writeIndex()
-        {
-            std::vector<SaveFileInfo> files;
-            if (listSaveFiles(files) != SaveResult::Ok)
-                return;
-            nlohmann::ordered_json root = nlohmann::ordered_json::object();
-            nlohmann::ordered_json list = nlohmann::ordered_json::array();
-            for (const SaveFileInfo& info : files)
-            {
-                std::string utc;
-                if (peekUtc(info.path, utc) != UtcPeek::Ok)
-                    continue;
-                nlohmann::ordered_json row = nlohmann::ordered_json::object();
-                row["name"] = info.name;
-                row["savedAtUtc"] = utc;
-                list.push_back(std::move(row));
-            }
-            root["files"] = std::move(list);
-            const auto path = savesDirectory() / "index.json";
-            if (writeAtomic(path, dumpJson(root, 2)) != SaveResult::Ok)
-                DE_LOG_WARN("Save: index.json was not updated");
         }
 
         std::filesystem::path makeUniquePath(SaveKind kind, SaveResult& error)
@@ -1094,33 +1116,27 @@ namespace Dark::Save
         if (listed != SaveResult::Ok)
             return listed;
         const char* prefix = kind == SaveKind::Quick ? "quick_" : kind == SaveKind::Auto ? "auto_" : "save_";
+        // Newest name first (names carry the UTC save time). Only files newer than the first good
+        // one are opened: a corrupt one is moved aside, an unreadable one stops the search so an
+        // older save is not loaded in place of a newer one that is only locked.
         std::string bestName;
-        std::string bestUtc;
-        bool        sawUnreadable = false;
-        for (const SaveFileInfo& info : files)
+        for (auto it = files.rbegin(); it != files.rend(); ++it)
         {
+            const SaveFileInfo& info = *it;
             if (!info.name.starts_with(prefix))
                 continue;
             std::string utc;
             const Impl::UtcPeek peek = m->peekUtc(info.path, utc);
             if (peek == Impl::UtcPeek::Unreadable)
-            {
-                sawUnreadable = true;
-                continue;
-            }
+                return SaveResult::IoReadFailed;
             if (peek == Impl::UtcPeek::Corrupt)
             {
                 m->quarantine(info.path);
                 continue;
             }
-            if (utc >= bestUtc)
-            {
-                bestUtc  = utc;
-                bestName = info.name;
-            }
+            bestName = info.name;
+            break;
         }
-        if (sawUnreadable)
-            return SaveResult::IoReadFailed;
         if (bestName.empty())
             return SaveResult::PathInvalid;
         return requestLoadName(bestName);
@@ -1148,7 +1164,7 @@ namespace Dark::Save
             else if (finished.op == Impl::Job::Op::Load)
             {
                 if (m->last != SaveResult::Ok)
-                    DE_LOG_WARN("Save: read failed ({})", toString(m->last));
+                    DE_LOG_WARN("Save: load failed ({})", toString(m->last));
                 else if (world.generation() != finished.worldGen)
                 {
                     DE_LOG_WARN("Save: dropped load, the scene changed while it was reading");
@@ -1160,7 +1176,7 @@ namespace Dark::Save
                     if (gate != SaveResult::Ok)
                         m->last = gate;
                     else
-                        m->last = m->applyText(world, finished.bytes, false);
+                        m->last = m->applyChecked(world, finished.root, false);
                 }
             }
         }
@@ -1201,6 +1217,8 @@ namespace Dark::Save
                 m->job.path     = savesDirectory() / m->intent.fileName;
                 m->job.bytes.clear();
                 m->job.worldGen = world.generation();
+                m->job.envelope = m->envelopeContext();
+                m->job.root     = nullptr;
                 m->hasJob    = true;
                 m->inflight  = true;
             }
@@ -1280,7 +1298,7 @@ namespace Dark::Save
 
     SaveResult SaveSystem::saveNow(World& world, const std::filesystem::path& path, SaveKind kind, std::string_view displayName)
     {
-        const auto name = path.filename().string();
+        const auto name = fileNameUtf8(path);
         if (!validSaveFileName(name))
             return SaveResult::PathInvalid;
         SaveResult why = SaveResult::Ok;
@@ -1300,7 +1318,7 @@ namespace Dark::Save
     SaveResult SaveSystem::loadNow(World& world, const std::filesystem::path& path)
     {
         m->quarantineNotice.clear();
-        const auto name = path.filename().string();
+        const auto name = fileNameUtf8(path);
         if (!validSaveFileName(name))
             return SaveResult::PathInvalid;
         const SaveResult gate = m->allowLoad();
