@@ -20,6 +20,8 @@ namespace Dark
         DebugClient& operator=(const DebugClient&) = delete;
 
         void setStream(IByteStream* stream); // non-owning; tests inject FakeTcpStream
+        // The server's LAN token, sent in Hello. Empty for a loopback server.
+        void setToken(const char* token);
         bool connect(const Address& dest);
         void disconnect();
 
@@ -72,6 +74,7 @@ namespace Dark
         float    m_hbAcc     = 0.0f;
         uint32_t m_hbCounter = 0;
         char     m_hostTitle[kDebugNameBytes]{};
+        char     m_token[kDebugTokenBytes]{};
 
         std::vector<DebugLogEntry> m_logs;
         uint32_t                   m_logHead  = 0;

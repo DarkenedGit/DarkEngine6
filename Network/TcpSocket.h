@@ -84,17 +84,22 @@ namespace Dark
         TcpListener(const TcpListener&)            = delete;
         TcpListener& operator=(const TcpListener&) = delete;
 
+        // Binds 127.0.0.1 unless setBindAll(true) ran first. The socket is bound exclusively, so another
+        // local process cannot bind the same port.
         bool    listen(uint16_t port) override;
         bool    tryAccept(std::unique_ptr<IByteStream>& out) override;
         void    close() override;
         bool    isOpen() const override { return m_open; }
         Address localAddress() const override { return m_local; }
+        void    setBindAll(bool all) { m_bindAll = all; }
+        bool    bindAll() const { return m_bindAll; }
 
     private:
         uintptr_t m_socket  = static_cast<uintptr_t>(-1);
         Address   m_local{};
         bool      m_started = false;
         bool      m_open    = false;
+        bool      m_bindAll = false;
     };
 
 } // namespace Dark

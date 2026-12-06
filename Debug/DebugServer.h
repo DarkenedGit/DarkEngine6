@@ -26,6 +26,12 @@ namespace Dark
         void setListener(IByteListener* listener); // non-owning; tests inject FakeTcpListener
         void setAppTitle(const char* title);
 
+        // Listening is loopback-only unless setAllowLan(true) ran first. A LAN session requires the per-session
+        // token in Hello; listen() generates it and logs it (see token()). Set before listen().
+        void        setAllowLan(bool allow) { m_allowLan = allow; }
+        bool        allowLan() const { return m_allowLan; }
+        const char* token() const { return m_token; }
+
         bool listen(uint16_t port = kDebugDefaultPort);
         void shutdown();
         bool isListening() const;
@@ -74,6 +80,9 @@ namespace Dark
         float    m_perfAcc   = 0.0f;
         float    m_hbAcc     = 0.0f;
         float    m_recvAge   = 0.0f;
+        float    m_connectAge = 0.0f; // seconds since accept while no Hello has passed
+        bool     m_allowLan  = false;
+        char     m_token[kDebugTokenBytes]{};
         uint32_t m_hbCounter = 0;
 
         std::vector<DebugLogEntry> m_logRing;

@@ -5,6 +5,7 @@
 #include "Core/Log.h"
 #include "Core/MemoryTracker.h"
 #include "Debug/DebugClient.h"
+#include "Debug/DebugProtocol.h"
 #include "Debug/DebugServer.h"
 #include "Debug/PerfCounters.h"
 #include "ECS/Components.h"
@@ -225,4 +226,169 @@ TEST(DebugServerClient, LogFilterDropsTrace)
 
     server.shutdown();
     client.disconnect();
+}
+
+TEST(DebugServerClient, LoopbackSessionNeedsNoToken)
+{
+    FakeTcpHub      hub;
+    FakeTcpListener listener(hub);
+    DebugServer     server;
+    server.setListener(&listener);
+    ASSERT_TRUE(server.listen(26162));
+    EXPECT_FALSE(server.allowLan());
+    EXPECT_STREQ(server.token(), "");
+
+    FakeTcpStream clientStream;
+    ASSERT_TRUE(hub.connectClient(clientStream, 26162));
+    DebugClient client;
+    client.setStream(&clientStream);
+    pumpHandshake(server, client);
+    EXPECT_TRUE(client.handshakeOk());
+    server.shutdown();
+    client.disconnect();
+}
+
+TEST(DebugServerClient, LanSessionRequiresToken)
+{
+    FakeTcpHub      hub;
+    FakeTcpListener listener(hub);
+    DebugServer     server;
+    server.setAllowLan(true);
+    server.setListener(&listener);
+    ASSERT_TRUE(server.listen(26162));
+    ASSERT_NE(server.token()[0], 0);
+
+    {
+        FakeTcpStream noToken;
+        ASSERT_TRUE(hub.connectClient(noToken, 26162));
+        DebugClient client;
+        client.setStream(&noToken);
+        pumpHandshake(server, client);
+        EXPECT_FALSE(client.handshakeOk());
+        EXPECT_FALSE(server.hasClient());
+        client.disconnect();
+    }
+    {
+        FakeTcpStream wrong;
+        ASSERT_TRUE(hub.connectClient(wrong, 26162));
+        DebugClient client;
+        client.setToken("NOTTHETOKEN");
+        client.setStream(&wrong);
+        pumpHandshake(server, client);
+        EXPECT_FALSE(client.handshakeOk());
+        EXPECT_FALSE(server.hasClient());
+        client.disconnect();
+    }
+    {
+        FakeTcpStream good;
+        ASSERT_TRUE(hub.connectClient(good, 26162));
+        DebugClient client;
+        client.setToken(server.token());
+        client.setStream(&good);
+        pumpHandshake(server, client);
+        EXPECT_TRUE(client.handshakeOk());
+        EXPECT_TRUE(server.hasClient());
+        client.disconnect();
+    }
+    server.shutdown();
+}
+
+TEST(DebugServerClient, SilentConnectionIsDroppedWithoutHello)
+{
+    FakeTcpHub      hub;
+    FakeTcpListener listener(hub);
+    DebugServer     server;
+    server.setListener(&listener);
+    ASSERT_TRUE(server.listen(26162));
+
+    FakeTcpStream silent;
+    ASSERT_TRUE(hub.connectClient(silent, 26162));
+    server.poll(0.0f);
+    ASSERT_TRUE(server.hasClient());
+    server.poll(kDebugHelloTimeoutSec * 0.5f);
+    EXPECT_TRUE(server.hasClient());
+    server.poll(kDebugHelloTimeoutSec);
+    EXPECT_FALSE(server.hasClient());
+    server.shutdown();
+}
+
+namespace
+{
+    bool writeOpcode(FakeTcpStream& stream, DebugOpcode op, const uint8_t* payload, uint32_t n)
+    {
+        uint8_t  frame[128]{};
+        uint32_t size = 0;
+        if (!writeDebugFrame(frame, sizeof(frame), op, payload, n, size))
+            return false;
+        uint32_t written = 0;
+        return stream.write(frame, size, written) && written == size;
+    }
+} // namespace
+
+TEST(DebugServerClient, MessageBeforeHelloClosesAndDoesNotPoisonTheFilter)
+{
+    FakeTcpHub      hub;
+    FakeTcpListener listener(hub);
+    DebugServer     server;
+    server.setListener(&listener);
+    ASSERT_TRUE(server.listen(26162));
+
+    FakeTcpStream early;
+    ASSERT_TRUE(hub.connectClient(early, 26162));
+    server.poll(0.0f);
+    ASSERT_TRUE(server.hasClient());
+
+    uint8_t      payload[16]{};
+    PacketWriter w;
+    ASSERT_TRUE(w.begin(payload, sizeof(payload)));
+    ASSERT_TRUE(writeLogFilterPayload(w, LogLevel::Error, 0u));
+    ASSERT_TRUE(writeOpcode(early, DebugOpcode::SetLogFilter, payload, w.size()));
+    server.poll(0.0f);
+    EXPECT_FALSE(server.hasClient());
+
+    FakeTcpStream good;
+    ASSERT_TRUE(hub.connectClient(good, 26162));
+    DebugClient client;
+    client.setStream(&good);
+    pumpHandshake(server, client);
+    ASSERT_TRUE(client.handshakeOk());
+    client.clearLogs();
+
+    DE_LOG_TRACE(LogCategory::Core, "trace-after-poison-attempt");
+    DebugFrameStats fs{};
+    server.flush(nullptr, fs, 0, 0, 0.0f, 0.0f);
+    client.poll(0.0f);
+
+    bool found = false;
+    for (uint32_t i = 0; i < client.logCount(); ++i)
+    {
+        DebugLogEntry e{};
+        ASSERT_TRUE(client.logAt(i, e));
+        if (std::strstr(e.text, "trace-after-poison-attempt"))
+            found = true;
+    }
+    EXPECT_TRUE(found);
+
+    server.shutdown();
+    client.disconnect();
+}
+
+TEST(DebugServerClient, BadHelloPayloadClosesTheConnection)
+{
+    FakeTcpHub      hub;
+    FakeTcpListener listener(hub);
+    DebugServer     server;
+    server.setListener(&listener);
+    ASSERT_TRUE(server.listen(26162));
+
+    FakeTcpStream stream;
+    ASSERT_TRUE(hub.connectClient(stream, 26162));
+    server.poll(0.0f);
+    ASSERT_TRUE(server.hasClient());
+
+    const uint8_t truncated[] = {1, 2, 3, 4};
+    ASSERT_TRUE(writeOpcode(stream, DebugOpcode::Hello, truncated, sizeof(truncated)));
+    server.poll(0.0f);
+    EXPECT_FALSE(server.hasClient());
+    server.shutdown();
 }

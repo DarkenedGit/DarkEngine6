@@ -41,14 +41,15 @@ namespace Dark
 
     bool writeHelloPayload(PacketWriter& w, const DebugHello& p)
     {
-        return w.writeBytes(p.name, kDebugNameBytes) && w.writeU32(p.pid) && w.writeU32(p.channels);
+        return w.writeBytes(p.name, kDebugNameBytes) && w.writeU32(p.pid) && w.writeU32(p.channels) && w.writeBytes(p.token, kDebugTokenBytes);
     }
 
     bool readHelloPayload(PacketReader& r, DebugHello& p)
     {
-        if (!r.readBytes(p.name, kDebugNameBytes) || !r.readU32(p.pid) || !r.readU32(p.channels))
+        if (!r.readBytes(p.name, kDebugNameBytes) || !r.readU32(p.pid) || !r.readU32(p.channels) || !r.readBytes(p.token, kDebugTokenBytes))
             return false;
-        p.name[kDebugNameBytes - 1] = 0;
+        p.name[kDebugNameBytes - 1]   = 0;
+        p.token[kDebugTokenBytes - 1] = 0;
         return true;
     }
 

@@ -235,6 +235,18 @@ namespace Dark
                 continue;
             }
 
+            if (tokenEq(tok, "-debug-lan"))
+            {
+                cfg.debugListen     = true;
+                cfg.debugAllowLan   = true;
+                cfg.debugListenPort = kDebugDefaultPort;
+                const char* peek = p;
+                char        next[96];
+                if (nextToken(peek, next, sizeof(next)) && next[0] != 0 && parsePortDigits(next, cfg.debugListenPort))
+                    p = peek;
+                continue;
+            }
+
             if (tokenStartsWith(tok, "-debug:"))
             {
                 uint16_t port = 0;
@@ -456,6 +468,7 @@ namespace Dark
     void Application::applyDebugConfig()
     {
         m_debug.setAppTitle(m_config.title);
+        m_debug.setAllowLan(m_config.debugAllowLan);
         if (m_config.debugListen)
             m_debug.listen(m_config.debugListenPort);
     }

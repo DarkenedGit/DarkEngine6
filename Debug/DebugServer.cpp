@@ -1,4 +1,5 @@
 #include "Debug/DebugServer.h"
+#include "Debug/DebugAuth.h"
 #include "Core/MemoryTracker.h"
 #include "ECS/World.h"
 #include "Core/Log.h"
@@ -70,8 +71,20 @@ namespace Dark
 
     bool DebugServer::listen(uint16_t port)
     {
+        // Generate the token before shutdown() so a failed RNG does not tear down an existing listen.
+        char token[kDebugTokenBytes]{};
+        if (m_allowLan && !generateDebugToken(token))
+        {
+            DE_LOG_ERROR(LogCategory::Debug, "DebugServer: could not generate a LAN token");
+            return false;
+        }
+
         shutdown();
         m_port = port != 0 ? port : kDebugDefaultPort;
+        if (m_allowLan)
+            std::memcpy(m_token, token, kDebugTokenBytes);
+        else
+            m_token[0] = 0;
         if (m_title[0] == 0)
             copyDebugName(m_title, "DarkEngine6");
 
@@ -87,6 +100,7 @@ namespace Dark
         else
         {
             m_ownedListener = std::unique_ptr<TcpListener>(new TcpListener());
+            m_ownedListener->setBindAll(m_allowLan);
             if (!m_ownedListener->listen(m_port))
             {
                 m_ownedListener.reset();
@@ -103,7 +117,9 @@ namespace Dark
             std::lock_guard<std::mutex> lock(g_logMutex);
             g_logTarget = this;
         }
-        DE_LOG_INFO(LogCategory::Debug, "DebugServer: listening on TCP {}", m_bound.port);
+        DE_LOG_INFO(LogCategory::Debug, "DebugServer: listening on TCP {} ({})", m_bound.port, m_allowLan ? "LAN, token required" : "127.0.0.1 only");
+        if (m_allowLan)
+            DE_LOG_WARN(LogCategory::Debug, "DebugServer: LAN token {} (enter it in the Visual Debugger)", m_token);
         return true;
     }
 
@@ -188,8 +204,11 @@ namespace Dark
         m_sendPos   = 0;
         m_handshook = false;
         m_recvAge   = 0.0f;
-        m_hbAcc     = 0.0f;
-        m_subscribe = DebugChannelAll;
+        m_connectAge = 0.0f;
+        m_hbAcc        = 0.0f;
+        m_subscribe    = DebugChannelAll;
+        m_minLevel     = LogLevel::Trace;
+        m_categoryMask = 0xFFFFFFFFu;
     }
 
     bool DebugServer::queueOpcode(DebugOpcode op, const uint8_t* payload, uint32_t n)
@@ -238,13 +257,28 @@ namespace Dark
     void DebugServer::handleMessage(const DebugHeader& hdr, const uint8_t* payload, uint32_t size)
     {
         PacketReader r;
+        if (!m_handshook && hdr.opcode != DebugOpcode::Hello)
+        {
+            DE_LOG_WARN(LogCategory::Debug, "DebugServer: message before Hello, connection closed");
+            closeClient();
+            return;
+        }
+
         if (size > 0)
         {
             if (!payload || !r.begin(payload, size))
+            {
+                if (!m_handshook || hdr.opcode == DebugOpcode::Hello)
+                    closeClient();
                 return;
+            }
         }
         else if (!r.begin(reinterpret_cast<const uint8_t*>(""), 0))
+        {
+            if (!m_handshook || hdr.opcode == DebugOpcode::Hello)
+                closeClient();
             return;
+        }
 
         switch (hdr.opcode)
         {
@@ -252,7 +286,17 @@ namespace Dark
         {
             DebugHello hello{};
             if (!readHelloPayload(r, hello))
+            {
+                DE_LOG_WARN(LogCategory::Debug, "DebugServer: Hello rejected (bad payload)");
+                closeClient();
                 return;
+            }
+            if (m_allowLan && !debugTokenEquals(hello.token, m_token))
+            {
+                DE_LOG_WARN(LogCategory::Debug, "DebugServer: Hello rejected (wrong or missing token)");
+                closeClient();
+                return;
+            }
             m_handshook = true;
             m_subscribe = hello.channels != 0 ? hello.channels : DebugChannelAll;
             DebugHelloAck ack{};
@@ -264,7 +308,9 @@ namespace Dark
             if (!w.begin(pbuf, sizeof(pbuf)) || !writeHelloAckPayload(w, ack))
                 return;
             queueOpcode(DebugOpcode::HelloAck, pbuf, w.size());
-            DE_LOG_INFO(LogCategory::Debug, "DebugServer: debugger connected ({})", hello.name);
+            char safeName[kDebugNameBytes];
+            sanitizeDebugText(safeName, sizeof(safeName), hello.name);
+            DE_LOG_INFO(LogCategory::Debug, "DebugServer: debugger connected ({})", safeName);
             break;
         }
         case DebugOpcode::Subscribe:
@@ -322,7 +368,11 @@ namespace Dark
             DebugHeader          hdr{};
             std::vector<uint8_t> payload;
             while (m_framer.popMessage(hdr, payload))
+            {
                 handleMessage(hdr, payload.empty() ? nullptr : payload.data(), static_cast<uint32_t>(payload.size()));
+                if (!m_client) // handleMessage closed the connection (rejected Hello)
+                    return;
+            }
             if (!m_framer.ok())
             {
                 DE_LOG_WARN(LogCategory::Debug, "DebugServer: bad debug frame");
@@ -350,6 +400,7 @@ namespace Dark
                 m_sendPos   = 0;
                 m_handshook = false;
                 m_recvAge   = 0.0f;
+                m_connectAge = 0.0f;
                 m_hbAcc     = 0.0f;
             }
         }
@@ -374,6 +425,16 @@ namespace Dark
                 {
                     DE_LOG_WARN(LogCategory::Debug, "DebugServer: debugger timed out");
                     closeClient();
+                }
+                else if (!m_handshook)
+                {
+                    // Counted from accept, not from the last byte, so a trickle of bytes cannot hold the only slot.
+                    m_connectAge += dt;
+                    if (m_connectAge > kDebugHelloTimeoutSec)
+                    {
+                        DE_LOG_WARN(LogCategory::Debug, "DebugServer: no Hello within {} s, connection closed", kDebugHelloTimeoutSec);
+                        closeClient();
+                    }
                 }
             }
         }

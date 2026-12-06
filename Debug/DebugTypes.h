@@ -8,13 +8,14 @@ namespace Dark
 {
 
     constexpr uint32_t kDebugMagic           = 0x47424444u; // "DDBG"
-    constexpr uint8_t  kDebugProtocolVersion = 1;
+    constexpr uint8_t  kDebugProtocolVersion = 2;
     constexpr uint8_t  kDebugHeaderBytes     = 12;
     constexpr uint32_t kDebugMaxPayload      = 65536;
     constexpr uint16_t kDebugDefaultPort     = 26162;
     constexpr uint32_t kDebugMaxPools        = 64;
     constexpr uint32_t kDebugMaxLogText      = 512;
     constexpr uint32_t kDebugNameBytes       = 32;
+    constexpr uint32_t kDebugTokenBytes      = 24; // LAN token characters plus the terminator
     constexpr uint32_t kDebugPerfSlotCount   = 8;
     constexpr uint32_t kDebugLogRing         = 4096;
     constexpr uint32_t kDebugRecvBudget      = 32;
@@ -24,6 +25,7 @@ namespace Dark
     constexpr float    kDebugPerfHz          = 10.0f;
     constexpr float    kDebugHeartbeatSec    = 1.0f;
     constexpr float    kDebugTimeoutSec      = 2.0f;
+    constexpr float    kDebugHelloTimeoutSec = 2.0f; // a connection that has not sent Hello by then is closed
 
     enum class DebugOpcode : uint8_t
     {
@@ -72,6 +74,7 @@ namespace Dark
         char     name[kDebugNameBytes]{};
         uint32_t pid      = 0;
         uint32_t channels = DebugChannelAll;
+        char     token[kDebugTokenBytes]{}; // the server's LAN token; empty for a loopback session
     };
 
     struct DebugHelloAck
