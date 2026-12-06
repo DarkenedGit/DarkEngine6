@@ -26,7 +26,8 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR lpCmdLine, int)
     if (!join.ok)
         DE_LOG_ERROR(Dark::LogCategory::Debug, "VisualDebugger: invalid -join address or -token");
 
-    DebuggerApp app{cfg, join.address, join.token};
+    // A malformed -token after a valid -join must not auto-connect with an empty token.
+    DebuggerApp app{cfg, join.ok ? join.address : Dark::Address{}, join.ok ? join.token : ""};
     if (!app.initOk())
     {
         DE_LOG_FATAL("Failed to start");

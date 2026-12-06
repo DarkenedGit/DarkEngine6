@@ -76,3 +76,16 @@ TEST(DebugJoinArgs, OtherFlagsAreIgnored)
     EXPECT_STREQ(a.token, "ABCDEFGH23456789");
     EXPECT_EQ(a.address.port, 26162);
 }
+
+TEST(DebugJoinArgs, BadTokenAfterJoinDoesNotKeepTheAddress)
+{
+    const DebugJoinArgs a = parseDebugJoinArgs("-join 10.0.0.1 -token");
+    EXPECT_FALSE(a.ok);
+    EXPECT_EQ(a.address.ipv4, 0u);
+    EXPECT_STREQ(a.token, "");
+
+    const DebugJoinArgs b = parseDebugJoinArgs("-join 10.0.0.1 -token:0123456789ABCDEFGHIJ0123");
+    EXPECT_FALSE(b.ok);
+    EXPECT_EQ(b.address.ipv4, 0u);
+    EXPECT_STREQ(b.token, "");
+}

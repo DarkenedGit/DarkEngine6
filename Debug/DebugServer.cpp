@@ -71,10 +71,18 @@ namespace Dark
 
     bool DebugServer::listen(uint16_t port)
     {
+        // Generate the token before shutdown() so a failed RNG does not tear down an existing listen.
+        char token[kDebugTokenBytes]{};
+        if (m_allowLan && !generateDebugToken(token))
+        {
+            DE_LOG_ERROR(LogCategory::Debug, "DebugServer: could not generate a LAN token");
+            return false;
+        }
+
         shutdown();
         m_port = port != 0 ? port : kDebugDefaultPort;
         if (m_allowLan)
-            generateDebugToken(m_token);
+            std::memcpy(m_token, token, kDebugTokenBytes);
         else
             m_token[0] = 0;
         if (m_title[0] == 0)
@@ -197,8 +205,10 @@ namespace Dark
         m_handshook = false;
         m_recvAge   = 0.0f;
         m_connectAge = 0.0f;
-        m_hbAcc     = 0.0f;
-        m_subscribe = DebugChannelAll;
+        m_hbAcc        = 0.0f;
+        m_subscribe    = DebugChannelAll;
+        m_minLevel     = LogLevel::Trace;
+        m_categoryMask = 0xFFFFFFFFu;
     }
 
     bool DebugServer::queueOpcode(DebugOpcode op, const uint8_t* payload, uint32_t n)
@@ -247,13 +257,28 @@ namespace Dark
     void DebugServer::handleMessage(const DebugHeader& hdr, const uint8_t* payload, uint32_t size)
     {
         PacketReader r;
+        if (!m_handshook && hdr.opcode != DebugOpcode::Hello)
+        {
+            DE_LOG_WARN(LogCategory::Debug, "DebugServer: message before Hello, connection closed");
+            closeClient();
+            return;
+        }
+
         if (size > 0)
         {
             if (!payload || !r.begin(payload, size))
+            {
+                if (!m_handshook || hdr.opcode == DebugOpcode::Hello)
+                    closeClient();
                 return;
+            }
         }
         else if (!r.begin(reinterpret_cast<const uint8_t*>(""), 0))
+        {
+            if (!m_handshook || hdr.opcode == DebugOpcode::Hello)
+                closeClient();
             return;
+        }
 
         switch (hdr.opcode)
         {
@@ -261,7 +286,11 @@ namespace Dark
         {
             DebugHello hello{};
             if (!readHelloPayload(r, hello))
+            {
+                DE_LOG_WARN(LogCategory::Debug, "DebugServer: Hello rejected (bad payload)");
+                closeClient();
                 return;
+            }
             if (m_allowLan && !debugTokenEquals(hello.token, m_token))
             {
                 DE_LOG_WARN(LogCategory::Debug, "DebugServer: Hello rejected (wrong or missing token)");

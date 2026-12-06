@@ -10,8 +10,8 @@ TEST(DebugAuth, GeneratedTokenIsSixteenAlphabetCharacters)
 {
     char a[kDebugTokenBytes];
     char b[kDebugTokenBytes];
-    generateDebugToken(a);
-    generateDebugToken(b);
+    ASSERT_TRUE(generateDebugToken(a));
+    ASSERT_TRUE(generateDebugToken(b));
     ASSERT_EQ(std::strlen(a), 16u);
     for (size_t i = 0; i < 16; ++i)
         EXPECT_NE(std::strchr("ABCDEFGHJKMNPQRSTUVWXYZ23456789", a[i]), nullptr);

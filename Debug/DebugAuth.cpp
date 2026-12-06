@@ -1,8 +1,9 @@
 #include "Debug/DebugAuth.h"
 
+#include "Core/SecureRandom.h"
+
 #include <cstdint>
 #include <cstring>
-#include <random>
 
 namespace Dark
 {
@@ -11,17 +12,43 @@ namespace Dark
         constexpr char     kAlphabet[]    = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
         constexpr uint32_t kAlphabetSize  = sizeof(kAlphabet) - 1;
         constexpr uint32_t kTokenChars    = 16;
+        // Largest multiple of 31 that fits in a byte, so rejection sampling is unbiased.
+        constexpr uint32_t kRejectAbove   = (256u / kAlphabetSize) * kAlphabetSize;
         static_assert(kTokenChars < kDebugTokenBytes, "token plus terminator fits the wire field");
+        static_assert(kAlphabetSize == 31u, "rejection bound is computed for this alphabet");
+        static_assert(kRejectAbove == 248u, "31 * 8");
     } // namespace
 
-    void generateDebugToken(char out[kDebugTokenBytes])
+    bool generateDebugToken(char out[kDebugTokenBytes])
     {
-        std::random_device                      rd;
-        std::uniform_int_distribution<uint32_t> pick(0, kAlphabetSize - 1);
-        for (uint32_t i = 0; i < kTokenChars; ++i)
-            out[i] = kAlphabet[pick(rd)];
-        for (uint32_t i = kTokenChars; i < kDebugTokenBytes; ++i)
-            out[i] = 0;
+        if (!out)
+            return false;
+        std::memset(out, 0, kDebugTokenBytes);
+
+        uint32_t filled = 0;
+        for (uint32_t round = 0; filled < kTokenChars && round < 16u; ++round)
+        {
+            uint8_t buf[32]{};
+            if (!secureRandomBytes(buf, sizeof(buf)))
+            {
+                std::memset(out, 0, kDebugTokenBytes);
+                return false;
+            }
+            for (uint8_t b : buf)
+            {
+                if (b >= kRejectAbove)
+                    continue;
+                out[filled++] = kAlphabet[b % kAlphabetSize];
+                if (filled == kTokenChars)
+                    break;
+            }
+        }
+        if (filled != kTokenChars)
+        {
+            std::memset(out, 0, kDebugTokenBytes);
+            return false;
+        }
+        return true;
     }
 
     bool debugTokenEquals(const char* a, const char* b)

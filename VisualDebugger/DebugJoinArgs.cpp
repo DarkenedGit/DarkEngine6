@@ -96,6 +96,11 @@ namespace Dark
                 std::strncpy(result.token, tokenStr, kDebugTokenBytes - 1);
             }
         }
+        if (!result.ok)
+        {
+            result.address = {};
+            std::memset(result.token, 0, sizeof(result.token));
+        }
         return result;
     }
 } // namespace Dark
