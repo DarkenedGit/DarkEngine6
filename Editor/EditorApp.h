@@ -235,6 +235,7 @@ private:
     static void onPlayQuestNote(void* user, const Dark::QuestNoteEvent& note);
     static void onPlayDefenseText(void* user, bool parried);
     static void onPlayLoot(void* user, Dark::Entity loot);
+    static void onPlayPawnVital(void* user, Dark::Entity pawn, float hp);
     static void onPlayPrepare(void* user);
     static void onPlayStepPhysics(void* user, float dt);
     static Dark::Entity onPlaySpawnUnit(void* user, Dark::Entity spawner, const Dark::SpawnerRequest& req);

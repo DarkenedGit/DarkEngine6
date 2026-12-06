@@ -1,6 +1,7 @@
 #include "Play/PlaySession.h"
 #include "Play/SimTicks.h"
 #include "Play/ReplicatedActors.h"
+#include "Play/PlayPawnVital.h"
 
 #include "AI/AiComponents.h"
 #include "AI/Motive.h"
@@ -459,20 +460,6 @@ namespace Dark
         pull();
         return makePlayerWeaponQuery(m_host, m_rt, combatHooks());
     }
-
-    namespace
-    {
-        void reportLocalPawnVital(const PlayHost& host)
-        {
-            if (host.simAuthority || !host.onPawnVital || !host.world)
-                return;
-            const Entity             pawn = host.player;
-            const HealthComponent*   hc   = pawn.valid() ? host.world->get<HealthComponent>(pawn) : nullptr;
-            if (!hc)
-                return;
-            host.onPawnVital(playHookUser(host), pawn, hc->health.hp());
-        }
-    } // namespace
 
     void PlaySession::respawn()
     {
