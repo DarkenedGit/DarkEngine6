@@ -61,9 +61,10 @@ namespace Dark
         static constexpr const char* kTypeName = "PathAgent";
         AI::PathResult               path;
         int                          waypoint = 0;
-        float                        repathAt = 0.0f;
-        // A moving goal replans no sooner than this (AI clock seconds).
-        float                        repathMinAt = 0.0f;
+        // Deadlines in AI clock seconds. They compare against the double clock, so they stay double.
+        double                       repathAt = 0.0;
+        // A moving goal replans no sooner than this.
+        double                       repathMinAt = 0.0;
         float                        radius   = 0.8f;
     };
 

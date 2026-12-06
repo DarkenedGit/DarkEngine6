@@ -21,6 +21,7 @@
 #include "Terrain/TerrainGround.h"
 #include "Weapons/ThrowableFlight.h"
 
+#include <cmath>
 #include <vector>
 
 namespace Dark
@@ -36,6 +37,12 @@ namespace Dark
     }
 
     struct SkillComponent;
+    struct EntityCombat;
+
+    namespace Combat
+    {
+        class JumpAttack;
+    }
 
     class AiSystem
     {
@@ -98,8 +105,9 @@ namespace Dark
 
         Entity jumpAttackToken() const { return m_jumpAttackToken; }
         void   setJumpAttackToken(Entity e) { m_jumpAttackToken = e; }
-        float  simTime() const { return m_time; }
-        void   setSimTime(float seconds) { m_time = seconds; }
+        double simTime() const { return m_time; }
+        // A negative or non-finite clock would poison every deadline compare, so it becomes zero.
+        void   setSimTime(double seconds) { m_time = std::isfinite(seconds) && seconds > 0.0 ? seconds : 0.0; }
         float  packAttackGap() const { return m_packAttackGap; }
         void   setPackAttackGap(float seconds) { m_packAttackGap = seconds; }
         void   setJumpAttackHits(void (*fn)(void* user, const Combat::DamageEvent* events, int count), void* user);
@@ -169,6 +177,35 @@ namespace Dark
         void updateWolfApproach(World& world, View& v, AI::Leaf leaf, bool sees, bool playerAlive, bool standoff, const Math::Vector3f& playerPos, const Math::Vector3f& playerForward, float horiz, float dt);
         bool wolfApproachDest(const View& v, const Math::Vector3f& playerPos, const Math::Vector3f& playerForward, float& destX, float& destZ) const;
 
+        // tickHunters runs these in order for each hunter. A bool phase returns false when the hunter's step ends there.
+        struct HunterTick;
+        struct HunterStep;
+        void  releaseDeadJumpToken(World& world);
+        void  tickStatusEffects(World& world, float dt);
+        void  prepareHunterTick(HunterTick& t);
+        void  finishHunterTick(HunterTick& t);
+        void  tickHunter(HunterTick& t, Entity e);
+        void  bindHunterTarget(HunterTick& t, const AiPlayerTarget* target);
+        bool  beginJumpTelegraph(HunterTick& t, View& v, Combat::JumpAttack& jumpAttack);
+        float duelPauseSeconds(World& world, Entity e, const EntityCombat& agentCombat) const;
+        bool  beginHunterStep(HunterTick& t, HunterStep& s);
+        bool  tickJumpAttack(HunterTick& t, HunterStep& s);
+        void  tickHitReaction(HunterTick& t, HunterStep& s);
+        void  senseTarget(HunterTick& t, HunterStep& s);
+        void  tickGuardAwareness(HunterTick& t, HunterStep& s);
+        void  applySenses(HunterTick& t, HunterStep& s);
+        void  tickSearchTimers(HunterTick& t, HunterStep& s);
+        void  tickBrain(HunterTick& t, HunterStep& s);
+        bool  tickStun(HunterTick& t, HunterStep& s);
+        bool  tickMeleeWindup(HunterTick& t, HunterStep& s);
+        void  tickDuel(HunterTick& t, HunterStep& s);
+        bool  tickAttackChoice(HunterTick& t, HunterStep& s);
+        void  computeMoveSpeeds(HunterTick& t, HunterStep& s);
+        bool  tickRush(HunterTick& t, HunterStep& s);
+        bool  tickSpecialMoves(HunterTick& t, HunterStep& s);
+        bool  chooseDestination(HunterTick& t, HunterStep& s);
+        void  moveAndFace(HunterTick& t, HunterStep& s);
+
         struct JumpTargetScratch
         {
             Entity         e{};
@@ -183,7 +220,8 @@ namespace Dark
         AI::PackSettings    m_pack{};
         PreySense           m_prey{};
         HitReactionSettings m_hunterHit{};
-        float               m_time   = 0.0f;
+        // Seconds as double: a float stops resolving a 1/60 s step near 1e6 s.
+        double              m_time   = 0.0;
         float               m_agentR = 0.8f;
         float               m_waterY = -1.0e9f;
         Entity              m_jumpAttackToken{};

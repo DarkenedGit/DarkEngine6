@@ -36,7 +36,7 @@ TEST(AiClearLevel, DropsBakeAndQueuedLevelState)
     World world;
     ai.addNoise(Vector3f{ 1.0f, 0.0f, 1.0f }, 10.0f);
     ai.setJumpAttackToken(world.createEntity());
-    ai.setSimTime(12.0f);
+    ai.setSimTime(12.0);
     ASSERT_EQ(ai.noiseCount(), 1);
 
     ai.clearLevel();
@@ -45,7 +45,7 @@ TEST(AiClearLevel, DropsBakeAndQueuedLevelState)
     EXPECT_NE(ai.walkability().bakeSerial(), serial);
     EXPECT_EQ(ai.noiseCount(), 0);
     EXPECT_FALSE(ai.jumpAttackToken().valid());
-    EXPECT_FLOAT_EQ(ai.simTime(), 0.0f);
+    EXPECT_DOUBLE_EQ(ai.simTime(), 0.0);
 
     // The next level bakes as usual.
     ASSERT_TRUE(ai.bake(desc));
