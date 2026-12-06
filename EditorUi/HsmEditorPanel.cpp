@@ -5,6 +5,7 @@
 #include "EditorUi/HsmStatechart.h"
 #include "Assets/ImageCache.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Ui/Icons.h"
 
 #include <imgui.h>
@@ -111,13 +112,13 @@ bool HsmEditorPanel::save(AssetManager& assets)
     m_def.sourcePath = path.generic_string();
     if (!saveHsmGraphJsonFile(m_def, path))
     {
-        std::snprintf(m_status, sizeof(m_status), "Save failed: %s", path.string().c_str());
+        std::snprintf(m_status, sizeof(m_status), "Save failed: %s", pathUtf8(path).c_str());
         return false;
     }
     m_virtualPath        = path.generic_string();
     m_def.sourcePath     = m_virtualPath;
     assets.registerAsset(std::make_shared<HsmGraphDef>(m_def), ImageCache::normalizePath(path));
-    std::snprintf(m_status, sizeof(m_status), "Saved %s", path.string().c_str());
+    std::snprintf(m_status, sizeof(m_status), "Saved %s", pathUtf8(path).c_str());
     return true;
 }
 
@@ -165,7 +166,7 @@ void HsmEditorPanel::draw(AssetManager& assets, bool* open)
         {
             AssetRef<HsmGraphDef> graph = assets.loadHsmGraphFile(chosen);
             if (!graph)
-                std::snprintf(m_status, sizeof(m_status), "Failed to load %s", chosen.string().c_str());
+                std::snprintf(m_status, sizeof(m_status), "Failed to load %s", pathUtf8(chosen).c_str());
             else
             {
                 m_def                = *graph;
@@ -177,7 +178,7 @@ void HsmEditorPanel::draw(AssetManager& assets, bool* open)
                 m_previewDirty       = true;
                 m_chartFitNext       = true;
                 rebuildPreview();
-                std::snprintf(m_status, sizeof(m_status), "Loaded %s", chosen.string().c_str());
+                std::snprintf(m_status, sizeof(m_status), "Loaded %s", pathUtf8(chosen).c_str());
             }
         }
     }

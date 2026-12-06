@@ -15,6 +15,7 @@
 #include "Core/ConfinedPath.h"
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 
 #include <filesystem>
 #include <fstream>
@@ -117,19 +118,19 @@ namespace Dark
         const std::filesystem::path abs = std::filesystem::absolute(dir, ec);
         if (ec)
         {
-            DE_LOG_WARN("AssetManager: cannot resolve mount path '{}': {}", dir.string(), ec.message());
+            DE_LOG_WARN("AssetManager: cannot resolve mount path '{}': {}", pathUtf8(dir), ec.message());
             return false;
         }
 
         if (!std::filesystem::exists(abs, ec) || ec)
         {
-            DE_LOG_WARN("AssetManager: mount path does not exist: {} (cwd={})", abs.string(), std::filesystem::current_path().string());
+            DE_LOG_WARN("AssetManager: mount path does not exist: {} (cwd={})", pathUtf8(abs), pathUtf8(std::filesystem::current_path()));
             return false;
         }
 
         if (!std::filesystem::is_directory(abs, ec) || ec)
         {
-            DE_LOG_WARN("AssetManager: mount path is not a directory: {}", abs.string());
+            DE_LOG_WARN("AssetManager: mount path is not a directory: {}", pathUtf8(abs));
             return false;
         }
 
@@ -146,7 +147,7 @@ namespace Dark
         }
 
         m_mounts.push_back(mounted);
-        DE_LOG_INFO("AssetManager: mounted '{}'", m_mounts.back().string());
+        DE_LOG_INFO("AssetManager: mounted '{}'", pathUtf8(m_mounts.back()));
         return true;
     }
 

@@ -1,4 +1,5 @@
 #include "EditorUi/DialogueEditorPanel.h"
+#include "Core/PathText.h"
 
 #include "EditorUi/DialogueChart.h"
 #include "EditorUi/EditorFileDialog.h"
@@ -40,7 +41,7 @@ void DialogueEditorPanel::loadPath(const std::filesystem::path& path)
     std::ifstream in(path, std::ios::binary);
     if (!in)
     {
-        std::snprintf(m_status, sizeof(m_status), "Cannot open %s", path.string().c_str());
+        std::snprintf(m_status, sizeof(m_status), "Cannot open %s", Dark::pathUtf8(path).c_str());
         return;
     }
     std::ostringstream text;
@@ -58,7 +59,7 @@ void DialogueEditorPanel::loadPath(const std::filesystem::path& path)
     m_selectedNode = 0;
     m_selectedChoice = 0;
     m_selectedLine = 0;
-    std::snprintf(m_status, sizeof(m_status), "Loaded %s", path.string().c_str());
+    std::snprintf(m_status, sizeof(m_status), "Loaded %s", Dark::pathUtf8(path).c_str());
 }
 
 bool DialogueEditorPanel::validate(std::string& error) const
@@ -87,13 +88,13 @@ bool DialogueEditorPanel::save()
         return false;
     if (!Dark::saveDialogueGraphJsonFile(m_graph, path))
     {
-        std::snprintf(m_status, sizeof(m_status), "Save failed: %s", path.string().c_str());
+        std::snprintf(m_status, sizeof(m_status), "Save failed: %s", Dark::pathUtf8(path).c_str());
         return false;
     }
     // Only the chosen file is written. Later Saves and Loads start from it, so Save As never touches the file that was open.
     m_virtualPath      = path.generic_string();
     m_graph.sourcePath = m_virtualPath;
-    std::snprintf(m_status, sizeof(m_status), "Saved %s", path.string().c_str());
+    std::snprintf(m_status, sizeof(m_status), "Saved %s", Dark::pathUtf8(path).c_str());
     return true;
 }
 

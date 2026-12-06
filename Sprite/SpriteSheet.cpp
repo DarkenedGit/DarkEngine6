@@ -4,6 +4,7 @@
 #include "Render/Renderer.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 
 #include "third_party/nlohmann/json.hpp"
 
@@ -20,13 +21,6 @@ namespace Dark
     {
 
         constexpr std::uint64_t kMaxSheetJsonBytes = 1024u * 1024u;
-
-        // path::string() throws on MSVC when a component is not representable in the active code page.
-        std::string pathUtf8(const std::filesystem::path& path)
-        {
-            const std::u8string u8 = path.generic_u8string();
-            return std::string(u8.begin(), u8.end());
-        }
 
         uint32_t clampU32(uint32_t v, uint32_t lo, uint32_t hi)
         {

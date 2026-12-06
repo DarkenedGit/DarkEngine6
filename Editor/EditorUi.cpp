@@ -13,6 +13,7 @@
 #include "Network/Replication.h"
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Core/UiPalette.h"
 #include "Editor/EditorTypeIcon.h"
 #include "Ui/Icons.h"
@@ -526,7 +527,7 @@ void EditorApp::drawEditorUi()
     if (ImGui::Begin("Scene"))
     {
         ImGui::TextUnformatted("Mode: 3D");
-        ImGui::TextWrapped("%s", m_scenePath.string().c_str());
+        ImGui::TextWrapped("%s", pathUtf8(m_scenePath).c_str());
         ImGui::Separator();
         world().each<EditorObjectComponent>([&](Entity e, EditorObjectComponent& so) {
             const bool selected = m_selected.valid() && m_selected.id() == e.id();
@@ -779,7 +780,7 @@ void EditorApp::drawInspector3D()
         const auto model = assets().getAs<Model>(mc->modelAssetID);
         ImGui::TextUnformatted("Selected: glTF Model");
         if (model)
-            ImGui::TextWrapped("%s", model->sourcePath().string().c_str());
+            ImGui::TextWrapped("%s", pathUtf8(model->sourcePath()).c_str());
         if (xf)
         {
             ImGui::BeginDisabled(netClientLocked());
@@ -872,7 +873,7 @@ void EditorApp::drawInspector3D()
         if (const ModelComponent* mc = world().get<ModelComponent>(m_selected))
         {
             if (const auto model = assets().getAs<Model>(mc->modelAssetID))
-                ImGui::TextWrapped("%s", model->sourcePath().string().c_str());
+                ImGui::TextWrapped("%s", pathUtf8(model->sourcePath()).c_str());
         }
         if (ImGui::Button("Open Model Parts"))
         {

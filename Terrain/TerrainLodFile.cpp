@@ -3,6 +3,7 @@
 #include "Core/ContentRoots.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 
 #include "third_party/nlohmann/json.hpp"
 
@@ -18,13 +19,6 @@ namespace Dark::Terrain
         using json = nlohmann::json;
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
-
-        // path::string() throws on MSVC when a component is not representable in the active code page.
-        std::string pathUtf8(const std::filesystem::path& path)
-        {
-            const std::u8string u8 = path.generic_u8string();
-            return std::string(u8.begin(), u8.end());
-        }
 
         bool readFloat(const json& v, float& out)
         {

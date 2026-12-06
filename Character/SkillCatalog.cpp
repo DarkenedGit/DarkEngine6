@@ -3,6 +3,7 @@
 #include "Core/ContentRoots.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 
 #include "third_party/nlohmann/json.hpp"
 
@@ -23,12 +24,6 @@ namespace Dark
 
         constexpr std::uintmax_t kMaxJsonBytes     = 64u * 1024u;
 
-        // path::string() throws on MSVC when a component is not representable in the active code page.
-        std::string pathUtf8(const std::filesystem::path& path)
-        {
-            const std::u8string u8 = path.generic_u8string();
-            return std::string(u8.begin(), u8.end());
-        }
         constexpr int            kSkillFileVersion = 1;
         constexpr int            kProfileSlots     = 3;
         constexpr float          kXpBaseMin        = 25.0f;
@@ -816,7 +811,7 @@ namespace Dark
                     m_skills[i] = temp.m_skills[i];
                 for (int i = 0; i < kProfileSlots; ++i)
                     m_profiles[i] = temp.m_profiles[i];
-                DE_LOG_INFO(LogCategory::Core, "SkillCatalog: loaded '{}' and '{}'", skills.path.string(), profiles.path.string());
+                DE_LOG_INFO(LogCategory::Core, "SkillCatalog: loaded '{}' and '{}'", pathUtf8(skills.path), pathUtf8(profiles.path));
                 ok = true;
             }
         }

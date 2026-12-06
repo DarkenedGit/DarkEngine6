@@ -1,6 +1,7 @@
 #include "Gameplay/Upgrades.h"
 
 #include "Core/Json.h"
+#include "Core/PathText.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -12,13 +13,6 @@ namespace Dark
         using json = nlohmann::json;
 
         constexpr std::uint64_t kMaxUpgradesJsonBytes = 64u * 1024u;
-
-        // path::string() throws on MSVC when a component is not representable in the active code page.
-        std::string pathUtf8(const std::filesystem::path& path)
-        {
-            const std::u8string u8 = path.generic_u8string();
-            return std::string(u8.begin(), u8.end());
-        }
 
         bool fail(std::string* error, std::string message)
         {

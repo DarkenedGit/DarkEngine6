@@ -3,6 +3,7 @@
 #include "Core/ConfinedPath.h"
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Core/Version.h"
 
 #include "third_party/nlohmann/json.hpp"
@@ -150,26 +151,26 @@ namespace Dark
             const std::uintmax_t   sz = std::filesystem::file_size(path, ec);
             if (ec)
             {
-                DE_LOG_WARN(LogCategory::Render, "LoadingScreenConfig: cannot stat '{}'", path.string());
+                DE_LOG_WARN(LogCategory::Render, "LoadingScreenConfig: cannot stat '{}'", pathUtf8(path));
                 return false;
             }
             if (sz > kMaxJsonBytes)
             {
-                DE_LOG_WARN(LogCategory::Render, "LoadingScreenConfig: '{}' exceeds 1 MB ({} bytes)", path.string(), static_cast<unsigned long long>(sz));
+                DE_LOG_WARN(LogCategory::Render, "LoadingScreenConfig: '{}' exceeds 1 MB ({} bytes)", pathUtf8(path), static_cast<unsigned long long>(sz));
                 return false;
             }
 
             std::ifstream file(path, std::ios::binary);
             if (!file)
             {
-                DE_LOG_WARN(LogCategory::Render, "LoadingScreenConfig: cannot open '{}'", path.string());
+                DE_LOG_WARN(LogCategory::Render, "LoadingScreenConfig: cannot open '{}'", pathUtf8(path));
                 return false;
             }
 
             outText.resize(static_cast<size_t>(sz));
             if (sz > 0 && !file.read(outText.data(), static_cast<std::streamsize>(sz)))
             {
-                DE_LOG_WARN(LogCategory::Render, "LoadingScreenConfig: read failed for '{}'", path.string());
+                DE_LOG_WARN(LogCategory::Render, "LoadingScreenConfig: read failed for '{}'", pathUtf8(path));
                 outText.clear();
                 return false;
             }

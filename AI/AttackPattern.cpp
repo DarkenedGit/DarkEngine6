@@ -2,6 +2,7 @@
 #include "Core/ContentRoots.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 
 #include "third_party/nlohmann/json.hpp"
 
@@ -35,12 +36,6 @@ namespace Dark::AI
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
 
-        // path::string() throws on MSVC when a component is not representable in the active code page.
-        std::string pathUtf8(const std::filesystem::path& path)
-        {
-            const std::u8string u8 = path.generic_u8string();
-            return std::string(u8.begin(), u8.end());
-        }
         constexpr float          kMaxChainCount = 64.0f;
         // Every duration, range and speed in a pattern must stay below this (seconds, metres, m/s).
         constexpr float kMaxPatternValue = 1.0e4f;
@@ -228,7 +223,7 @@ namespace Dark::AI
             const std::filesystem::path path = root / rel;
             if (loadAttackPatternFile(path, pattern))
             {
-                DE_LOG_INFO(LogCategory::AI, "AttackPattern: loaded '{}'", path.string());
+                DE_LOG_INFO(LogCategory::AI, "AttackPattern: loaded '{}'", pathUtf8(path));
                 return pattern;
             }
         }

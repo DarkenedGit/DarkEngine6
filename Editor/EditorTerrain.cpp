@@ -5,6 +5,7 @@
 
 #include "Assets/Image.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "EditorUi/EditorFileDialog.h"
 #include "Editor/EditorInternals.h"
 #include "Math/MathHelper.h"
@@ -929,7 +930,7 @@ bool EditorApp::saveTerrainSidecars(const std::filesystem::path& scenePath) cons
     std::filesystem::create_directories(tileDirPath, ec);
     if (ec)
     {
-        DE_LOG_ERROR(LogCategory::Render, "Editor: failed to create tile dir '{}' ({})", tileDirPath.string(), ec.message());
+        DE_LOG_ERROR(LogCategory::Render, "Editor: failed to create tile dir '{}' ({})", pathUtf8(tileDirPath), ec.message());
         return false;
     }
 
@@ -1169,7 +1170,7 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
                 || splatImg.width() != working->width() || splatImg.height() != working->height()
                 || !splat.createFromRGBA(splatImg.width(), splatImg.height(), splatImg.pixels()))
             {
-                DE_LOG_ERROR(LogCategory::Render, "Editor: splat sidecar '{}' invalid — generateFromHeight", splatPath.string());
+                DE_LOG_ERROR(LogCategory::Render, "Editor: splat sidecar '{}' invalid — generateFromHeight", pathUtf8(splatPath));
                 if (!working || !splat.generateFromHeight(*working, SplatRules{}))
                 {
                     DE_LOG_ERROR(LogCategory::Render, "Editor: splat generate failed");
@@ -1328,7 +1329,7 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
             std::vector<FoliageRecord> loaded;
             if (!loadFoliageTile(foliagePath, tx, tz, loaded))
             {
-                DE_LOG_ERROR(LogCategory::Render, "Editor: foliage bin '{}' invalid", foliagePath.string());
+                DE_LOG_ERROR(LogCategory::Render, "Editor: foliage bin '{}' invalid", pathUtf8(foliagePath));
                 resetFoliageAuthoring();
                 removeEditorTerrain();
                 return false;
@@ -1937,7 +1938,7 @@ void EditorApp::drawTerrainPanel()
         {
             clearTrailAuthoring();
             if (!loadWorldEngineTerrain(dir, m_worldEngineSize, m_worldEngineHeight))
-                DE_LOG_ERROR(LogCategory::Render, "Editor: failed to load '{}'", dir.string());
+                DE_LOG_ERROR(LogCategory::Render, "Editor: failed to load '{}'", pathUtf8(dir));
         }
     }
 
