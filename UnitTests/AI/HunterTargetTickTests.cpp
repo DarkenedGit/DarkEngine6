@@ -159,3 +159,23 @@ TEST(HunterTargetTick, SinglePlayerOverloadTargetsLocalPlayer)
     sim.tick(0.05f);
     EXPECT_EQ(sim.agent(guard)->targetId, sim.player.id());
 }
+
+TEST(HunterTargetTick, RevivedRemoteIsTargetedAgain)
+{
+    TargetWorld sim;
+    ASSERT_TRUE(sim.setup());
+    const Entity guard  = sim.spawn(8.0f, 4.0f);
+    const Entity remote = addRemotePawn(sim.world, 8.0f, 12.0f);
+    sim.world.get<HealthComponent>(remote)->health.restore(0.0f, 0.0f);
+
+    Dark::AiPlayerTarget targets[2];
+    targets[0].e              = sim.player;
+    targets[0].useSystemSense = true;
+    targets[1].e              = remote;
+    sim.ai.tickHunters(sim.world, sim.terrain, 0.05f, targets, 2);
+    EXPECT_EQ(sim.agent(guard)->targetId, sim.player.id());
+
+    sim.world.get<HealthComponent>(remote)->health.revive(100.0f);
+    EXPECT_TRUE(noticedWithin(sim, guard, targets, 2, 80));
+    EXPECT_EQ(sim.agent(guard)->targetId, remote.id());
+}

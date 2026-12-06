@@ -7,6 +7,7 @@
 #include "Gameplay/Inventory.h"
 #include "Gameplay/PowerComponents.h"
 #include "Play/Carry.h"
+#include "Play/ReplicatedActors.h"
 #include "Scene/EntityCombat.h"
 #include "Weapons/Weapon.h"
 
@@ -122,19 +123,54 @@ namespace Dark
         return best;
     }
 
+    namespace
+    {
+        // Standing behind `guardPos` facing `guardForward`, within reach and height, with a clear line.
+        bool takedownGeometry(World& world, Entity player, const Math::Vector3f& guardPos, const Math::Vector3f& guardForward, float range, float maxAbsDy, float backDot,
+                              const Math::AABox3f* solids, int solidCount, const Math::Sphere3f* spheres, int sphereCount, float* outDistSq)
+        {
+            const TransformComponent* pxf = player.valid() ? world.get<TransformComponent>(player) : nullptr;
+            if (!pxf)
+                return false;
+            const float          reach = range > 0.0f ? range : kGuardTakedownRange;
+            const Math::Vector3f to{ pxf->position.x - guardPos.x, 0.0f, pxf->position.z - guardPos.z };
+            const float          d = to.MagnitudeSqrd();
+            Math::Vector3f       fwd{ guardForward.x, 0.0f, guardForward.z };
+            if (d > reach * reach || d < 1.0e-6f || std::fabs(pxf->position.y - guardPos.y) > maxAbsDy || fwd.MagnitudeSqrd() < 1.0e-6f)
+                return false;
+            fwd.Normalize();
+            if (fwd.Dot(to * (1.0f / std::sqrt(d))) > backDot)
+                return false;
+            const float          lift = entityCombatProfile(world, player).groundOffset;
+            const Math::Vector3f from{ pxf->position.x, pxf->position.y + lift, pxf->position.z };
+            const Math::Vector3f toPoint{ guardPos.x, guardPos.y + lift, guardPos.z };
+            if (weaponSegmentBlocked(solids, solidCount, spheres, sphereCount, from, toPoint))
+                return false;
+            if (outDistSq)
+                *outDistSq = d;
+            return true;
+        }
+    } // namespace
+
+    bool takedownAllowed(World& world, Entity player, Entity guard, float range, float maxAbsDy, float backDot, const Math::AABox3f* solids, int solidCount,
+                         const Math::Sphere3f* spheres, int sphereCount)
+    {
+        const InteractableComponent* mark = guard.valid() ? world.get<InteractableComponent>(guard) : nullptr;
+        const AiAgentComponent*      ai   = guard.valid() ? world.get<AiAgentComponent>(guard) : nullptr;
+        const TransformComponent*    gxf  = guard.valid() ? world.get<TransformComponent>(guard) : nullptr;
+        const HealthComponent*       hp   = guard.valid() ? world.get<HealthComponent>(guard) : nullptr;
+        if (!mark || mark->kind != InteractKind::Guard || !ai || !gxf || !hp || !hp->health.alive() || ai->aware.alertness == AI::Alertness::Alert)
+            return false;
+        return takedownGeometry(world, player, gxf->position, ai->forward, range, maxAbsDy, backDot, solids, solidCount, spheres, sphereCount, nullptr);
+    }
+
     Entity findTakedownTarget(World& world, Entity player, bool enabled, float range, float maxAbsDy, float backDot, const Math::AABox3f* solids, int solidCount,
                               const Math::Sphere3f* spheres, int sphereCount)
     {
         if (!enabled || carriedBody(world).valid())
             return {};
-        const TransformComponent* pxf = player.valid() ? world.get<TransformComponent>(player) : nullptr;
-        if (!pxf)
-            return {};
-        const float          reach = range > 0.0f ? range : kGuardTakedownRange;
-        const float          lift  = entityCombatProfile(world, player).groundOffset;
-        const Math::Vector3f from{ pxf->position.x, pxf->position.y + lift, pxf->position.z };
-        Entity               best{};
-        float                bestD = reach * reach;
+        Entity best{};
+        float  bestD = 0.0f;
         world.each<InteractableComponent>([&](Entity e, InteractableComponent& mark) {
             if (mark.kind != InteractKind::Guard)
                 return;
@@ -143,16 +179,33 @@ namespace Dark
             const HealthComponent*    hp  = world.get<HealthComponent>(e);
             if (!ai || !gxf || !hp || !hp->health.alive() || ai->aware.alertness == AI::Alertness::Alert)
                 return;
-            const Math::Vector3f to{ pxf->position.x - gxf->position.x, 0.0f, pxf->position.z - gxf->position.z };
-            const float          d = to.MagnitudeSqrd();
-            Math::Vector3f       fwd{ ai->forward.x, 0.0f, ai->forward.z };
-            if (d > bestD || d < 1.0e-6f || std::fabs(pxf->position.y - gxf->position.y) > maxAbsDy || fwd.MagnitudeSqrd() < 1.0e-6f)
+            float d = 0.0f;
+            if (!takedownGeometry(world, player, gxf->position, ai->forward, range, maxAbsDy, backDot, solids, solidCount, spheres, sphereCount, &d))
                 return;
-            fwd.Normalize();
-            if (fwd.Dot(to * (1.0f / std::sqrt(d))) > backDot)
+            if (best.valid() && d > bestD)
                 return;
-            const Math::Vector3f toPoint{ gxf->position.x, gxf->position.y + lift, gxf->position.z };
-            if (weaponSegmentBlocked(solids, solidCount, spheres, sphereCount, from, toPoint))
+            best  = e;
+            bestD = d;
+        });
+        return best;
+    }
+
+    Entity findReplicaTakedownTarget(World& world, Entity player, bool enabled, float range, float maxAbsDy, float backDot, const Math::AABox3f* solids, int solidCount,
+                                     const Math::Sphere3f* spheres, int sphereCount)
+    {
+        if (!enabled || carriedBody(world).valid())
+            return {};
+        Entity best{};
+        float  bestD = 0.0f;
+        world.each<ReplicaActorComponent>([&](Entity e, ReplicaActorComponent& replica) {
+            const TransformComponent* gxf = world.get<TransformComponent>(e);
+            if (replica.wolf || replica.dead || !gxf)
+                return;
+            const Math::Vector3f fwd = gxf->rotation.Rotate(Math::Vector3f{ 0.0f, 0.0f, 1.0f });
+            float                d   = 0.0f;
+            if (!takedownGeometry(world, player, gxf->position, fwd, range, maxAbsDy, backDot, solids, solidCount, spheres, sphereCount, &d))
+                return;
+            if (best.valid() && d > bestD)
                 return;
             best  = e;
             bestD = d;

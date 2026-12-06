@@ -57,3 +57,11 @@ TEST(HunterTarget, NoEligiblePlayerKeepsCurrentOrFirst)
     EXPECT_EQ(pickHunterTarget(Vector3f{ 0.0f, 0.0f, 0.0f }, 2, c, 2), 1);
     EXPECT_EQ(pickHunterTarget(Vector3f{ 0.0f, 0.0f, 0.0f }, 0, c, 2), 0);
 }
+
+TEST(HunterTarget, RevivedPlayerIsEligibleAgain)
+{
+    TargetCandidate c[] = { at(1, 2.0f, 0.0f, false), at(2, 20.0f, 0.0f) };
+    EXPECT_EQ(pickHunterTarget(Vector3f{ 0.0f, 0.0f, 0.0f }, 0, c, 2), 1);
+    c[0].alive = true;
+    EXPECT_EQ(pickHunterTarget(Vector3f{ 0.0f, 0.0f, 0.0f }, 0, c, 2), 0);
+}

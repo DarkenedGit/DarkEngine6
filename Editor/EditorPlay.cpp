@@ -505,6 +505,7 @@ void EditorApp::fillPlayHost(void* user, PlayHost& host)
     services.onQuestNote   = &EditorApp::onPlayQuestNote;
     services.onDefenseText = &EditorApp::onPlayDefenseText;
     services.onLoot        = &EditorApp::onPlayLoot;
+    services.onPawnVital   = &EditorApp::onPlayPawnVital;
     services.stepPhysics   = &EditorApp::onPlayStepPhysics;
     services.spawnUnit     = &EditorApp::onPlaySpawnUnit;
     services.heightAt      = &EditorApp::onPlayHeight;
@@ -573,6 +574,13 @@ void EditorApp::onPlayLoot(void* user, Entity loot)
 {
     if (auto* app = static_cast<EditorApp*>(user))
         app->m_lootTarget = loot;
+}
+
+void EditorApp::onPlayPawnVital(void* user, Entity pawn, float hp)
+{
+    auto* app = static_cast<EditorApp*>(user);
+    if (app)
+        app->network().reportPawnVital(app->world(), pawn, hp);
 }
 
 void EditorApp::onPlayPrepare(void* user)

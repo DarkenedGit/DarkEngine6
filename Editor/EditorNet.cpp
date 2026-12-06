@@ -67,6 +67,15 @@ bool EditorApp::canJoinSession()
     return network().role() == NetRole::Idle && editorObjectCount() == 0;
 }
 
+
+namespace
+{
+    void onEditorPawnVital(Dark::World& world, Dark::Entity pawn, float hp, void*)
+    {
+        Dark::applyPawnVital(world, pawn, hp);
+    }
+} // namespace
+
 void EditorApp::registerReplicatedProps()
 {
     uint32_t n = 0;
@@ -93,6 +102,7 @@ void EditorApp::hostNetworkSession()
     registerReplicatedProps();
     // Host-simulated NPCs stream health and animation inputs to clients.
     network().setActorCallbacks(&netReadReplicatedActor, nullptr, nullptr);
+    network().setPawnVitalCallback(&onEditorPawnVital, nullptr);
     if (!network().host(kNetDefaultPort))
         DE_LOG_ERROR(LogCategory::Networking, "Editor: host session failed");
 }
