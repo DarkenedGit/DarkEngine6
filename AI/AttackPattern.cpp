@@ -34,6 +34,13 @@ namespace Dark::AI
         }
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
+
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
         constexpr float          kMaxChainCount = 64.0f;
         // Every duration, range and speed in a pattern must stay below this (seconds, metres, m/s).
         constexpr float kMaxPatternValue = 1.0e4f;
@@ -194,9 +201,18 @@ namespace Dark::AI
     bool loadAttackPatternFile(const std::filesystem::path& path, AttackPattern& out)
     {
         std::string text;
-        if (readTextFileCapped(path, kMaxJsonBytes, text) != TextFileStatus::Ok)
+        switch (readTextFileCapped(path, kMaxJsonBytes, text))
+        {
+        case TextFileStatus::Ok:
+            return parseAttackPattern(text, out);
+        case TextFileStatus::NotAFile:
             return false;
-        return parseAttackPattern(text, out);
+        case TextFileStatus::TooLarge:
+        case TextFileStatus::ReadFailed:
+            break;
+        }
+        DE_LOG_ERROR(LogCategory::AI, "AttackPattern: unreadable or too large '{}'", pathUtf8(path));
+        return false;
     }
 
     AttackPattern loadAttackPattern(std::string_view virtualPath)

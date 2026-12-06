@@ -16,6 +16,13 @@ namespace Dark::Physics
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
 
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
+
         bool jsonToFloat(const json& v, float& out)
         {
             if (const auto* f = v.get_ptr<const json::number_float_t*>())
@@ -319,12 +326,12 @@ namespace Dark::Physics
             return false;
         case TextFileStatus::TooLarge:
         case TextFileStatus::ReadFailed:
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: unreadable or too large '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: unreadable or too large '{}'", pathUtf8(path));
             return false;
         }
         if (!parsePhysicsSettings(text, out))
         {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: parse failed '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: parse failed '{}'", pathUtf8(path));
             return false;
         }
         return true;

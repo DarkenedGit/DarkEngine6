@@ -25,6 +25,13 @@ namespace Dark::Physics
         using json = nlohmann::json;
 
         constexpr std::uintmax_t kMaxJsonBytes   = 256u * 1024u;
+
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
         constexpr uint32_t       kMaxHullPoints  = 4096;
         constexpr int            kMaxHullVerts   = 64;
         constexpr float          kPointEps       = 1.0e-5f;
@@ -554,7 +561,7 @@ namespace Dark::Physics
             case TextFileStatus::ReadFailed:
                 break;
             }
-            DE_LOG_ERROR(LogCategory::Collision, "CollisionCook: sidecar unreadable or too large '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Collision, "CollisionCook: sidecar unreadable or too large '{}'", pathUtf8(path));
             return false;
         }
 

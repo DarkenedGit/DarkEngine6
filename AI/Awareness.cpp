@@ -165,6 +165,13 @@ namespace Dark::AI
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
 
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
+
         struct Field
         {
             const char* key;
@@ -376,15 +383,15 @@ namespace Dark::AI
                 continue;
             if (status != TextFileStatus::Ok || text.empty())
             {
-                DE_LOG_ERROR(LogCategory::AI, "AwarenessSettings: unreadable '{}'", path.string());
+                DE_LOG_ERROR(LogCategory::AI, "AwarenessSettings: unreadable '{}'", pathUtf8(path));
                 break;
             }
             if (!readAwarenessSettings(text, inout, nullptr))
             {
-                DE_LOG_ERROR(LogCategory::AI, "AwarenessSettings: failed to parse '{}'", path.string());
+                DE_LOG_ERROR(LogCategory::AI, "AwarenessSettings: failed to parse '{}'", pathUtf8(path));
                 break;
             }
-            DE_LOG_INFO(LogCategory::AI, "AwarenessSettings: loaded '{}'", path.string());
+            DE_LOG_INFO(LogCategory::AI, "AwarenessSettings: loaded '{}'", pathUtf8(path));
             loaded = true;
             break;
         }

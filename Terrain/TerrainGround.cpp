@@ -16,6 +16,13 @@ namespace Dark::Terrain
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
 
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
+
         int layerIndex(std::string_view id)
         {
             if (id == "dirt")
@@ -188,15 +195,15 @@ namespace Dark::Terrain
                 continue;
             if (status != TextFileStatus::Ok)
             {
-                DE_LOG_ERROR(LogCategory::Core, "TerrainGround: unreadable '{}'", path.string());
+                DE_LOG_ERROR(LogCategory::Core, "TerrainGround: unreadable '{}'", pathUtf8(path));
                 return false;
             }
             if (!parse(text))
             {
-                DE_LOG_ERROR(LogCategory::Core, "TerrainGround: parse failed '{}'", path.string());
+                DE_LOG_ERROR(LogCategory::Core, "TerrainGround: parse failed '{}'", pathUtf8(path));
                 return false;
             }
-            DE_LOG_INFO(LogCategory::Core, "TerrainGround: loaded '{}'", path.string());
+            DE_LOG_INFO(LogCategory::Core, "TerrainGround: loaded '{}'", pathUtf8(path));
             return true;
         }
         DE_LOG_WARN(LogCategory::Core, "TerrainGround: terrain/ground.json not found; using built-in speeds");

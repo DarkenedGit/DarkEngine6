@@ -8,10 +8,12 @@
 #include "Physics/PhysicsFile.h"
 #include "Physics/PhysicsBodyComponent.h"
 #include "Physics/PhysicsWorld.h"
+#include "Core/Log.h"
 
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 using Dark::Entity;
 using Dark::PhysicsBodyMode;
@@ -614,6 +616,52 @@ TEST(PhysicsSettings, DestroyBodyByIdClearsComponent)
 
 
 // A settings file is read through one capped reader: a missing file, a directory and a file past 64 KiB all fail.
+
+namespace
+{
+    std::vector<std::string>* g_logs = nullptr;
+
+    void captureLog(Dark::LogLevel, Dark::LogCategory, const char* message)
+    {
+        if (g_logs != nullptr && message != nullptr)
+            g_logs->push_back(message);
+    }
+
+    class LogCapture
+    {
+    public:
+        explicit LogCapture(std::vector<std::string>& out) :
+            m_out(out)
+        {
+            m_out.clear();
+            g_logs = &m_out;
+            Dark::Log::setCapture(&captureLog);
+        }
+
+        ~LogCapture()
+        {
+            Dark::Log::setCapture(nullptr);
+            g_logs = nullptr;
+        }
+
+        LogCapture(const LogCapture&)            = delete;
+        LogCapture& operator=(const LogCapture&) = delete;
+
+    private:
+        std::vector<std::string>& m_out;
+    };
+
+    bool logContains(const std::vector<std::string>& logs, const char* needle)
+    {
+        for (const std::string& line : logs)
+        {
+            if (line.find(needle) != std::string::npos)
+                return true;
+        }
+        return false;
+    }
+} // namespace
+
 TEST(PhysicsSettings, LoadFileRejectsMissingDirectoryAndOversizeFiles)
 {
     std::error_code ec;
@@ -629,9 +677,16 @@ TEST(PhysicsSettings, LoadFileRejectsMissingDirectoryAndOversizeFiles)
         const std::filesystem::path path = dir / name;
         std::ofstream               f(path, std::ios::binary);
         f << "{}" << std::string(pad, ' ');
+        EXPECT_TRUE(f.good());
+        f.close();
+        EXPECT_TRUE(f.good());
         return path;
     };
     EXPECT_TRUE(loadPhysicsSettingsFile(write("at-cap.physics.json", 64u * 1024u - 2u), out));
+
+    std::vector<std::string> logs;
+    LogCapture               capture(logs);
     EXPECT_FALSE(loadPhysicsSettingsFile(write("past-cap.physics.json", 64u * 1024u - 1u), out));
+    EXPECT_TRUE(logContains(logs, "unreadable or too large"));
     std::filesystem::remove_all(dir, ec);
 }

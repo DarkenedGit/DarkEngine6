@@ -21,6 +21,13 @@ namespace Dark
 
         constexpr std::uint64_t kMaxSheetJsonBytes = 1024u * 1024u;
 
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
+
         uint32_t clampU32(uint32_t v, uint32_t lo, uint32_t hi)
         {
             if (v < lo)
@@ -376,12 +383,12 @@ namespace Dark
         std::string text;
         if (readTextFileCapped(path, kMaxSheetJsonBytes, text) != TextFileStatus::Ok)
         {
-            DE_LOG_ERROR("SpriteSheet: cannot read '{}'", path.string());
+            DE_LOG_ERROR("SpriteSheet: cannot read '{}'", pathUtf8(path));
             return false;
         }
         if (!parseSpriteSheetJson(text.c_str(), outDesc, outTexturePath, outClips))
         {
-            DE_LOG_ERROR("SpriteSheet: invalid json '{}'", path.string());
+            DE_LOG_ERROR("SpriteSheet: invalid json '{}'", pathUtf8(path));
             return false;
         }
         return true;

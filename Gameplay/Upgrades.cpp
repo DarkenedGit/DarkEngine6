@@ -13,6 +13,13 @@ namespace Dark
 
         constexpr std::uint64_t kMaxUpgradesJsonBytes = 64u * 1024u;
 
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
+
         bool fail(std::string* error, std::string message)
         {
             if (error)
@@ -80,13 +87,13 @@ namespace Dark
         case TextFileStatus::Ok:
             return parseUpgrades(text, out, error);
         case TextFileStatus::NotAFile:
-            return fail(error, "file not found: " + path.string());
+            return fail(error, "file not found: " + pathUtf8(path));
         case TextFileStatus::TooLarge:
-            return fail(error, "file too large: " + path.string());
+            return fail(error, "file too large: " + pathUtf8(path));
         case TextFileStatus::ReadFailed:
             break;
         }
-        return fail(error, "cannot open: " + path.string());
+        return fail(error, "cannot open: " + pathUtf8(path));
     }
 
     int heldCount(const InventoryComponent& inv, std::string_view itemId)

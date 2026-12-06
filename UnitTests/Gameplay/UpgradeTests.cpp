@@ -102,6 +102,9 @@ TEST(Upgrades, LoadFileReportsMissingAndOversizeFiles)
         const std::filesystem::path path = dir / name;
         std::ofstream               f(path, std::ios::binary);
         f << text;
+        EXPECT_TRUE(f.good());
+        f.close();
+        EXPECT_TRUE(f.good());
         return path;
     };
     const std::string       good = R"({ "upgrades": [ { "id": "a", "effect": "health", "value": 25 } ] })";

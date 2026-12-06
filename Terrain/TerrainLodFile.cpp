@@ -19,6 +19,13 @@ namespace Dark::Terrain
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
 
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
+
         bool readFloat(const json& v, float& out)
         {
             if (v.is_number_float())
@@ -118,15 +125,15 @@ namespace Dark::Terrain
                     continue;
                 if (status != TextFileStatus::Ok || text.empty())
                 {
-                    DE_LOG_ERROR(LogCategory::Render, "TerrainLod: unreadable '{}'", path.string());
+                    DE_LOG_ERROR(LogCategory::Render, "TerrainLod: unreadable '{}'", pathUtf8(path));
                     return false;
                 }
                 if (!parseTerrainLodSettings(text, out))
                 {
-                    DE_LOG_ERROR(LogCategory::Render, "TerrainLod: parse failed '{}'", path.string());
+                    DE_LOG_ERROR(LogCategory::Render, "TerrainLod: parse failed '{}'", pathUtf8(path));
                     return false;
                 }
-                DE_LOG_INFO(LogCategory::Render, "TerrainLod: loaded '{}'", path.string());
+                DE_LOG_INFO(LogCategory::Render, "TerrainLod: loaded '{}'", pathUtf8(path));
                 return true;
             }
             DE_LOG_WARN(LogCategory::Render, "TerrainLod: terrain/lod.json not found; using built-in distances");
