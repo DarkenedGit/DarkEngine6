@@ -75,10 +75,12 @@ namespace
     }
 } // namespace
 
-DebuggerApp::DebuggerApp(const AppConfig& cfg, Address autoJoin)
+DebuggerApp::DebuggerApp(const AppConfig& cfg, Address autoJoin, const char* token)
     : Application(cfg)
     , m_autoJoin(autoJoin)
 {
+    if (token && token[0])
+        std::strncpy(m_token, token, kDebugTokenBytes - 1);
     for (int i = 0; i < static_cast<int>(LogCategory::Count); ++i)
         m_catEnabled[i] = true;
 }
@@ -212,7 +214,7 @@ void DebuggerApp::drawConnectionPanel()
         ImGui::TextDisabled("Disconnected");
 
     ImGui::TextUnformatted("A game listens on 127.0.0.1 unless it runs with -debug-lan");
-    ImGui::TextDisabled("-debug-lan logs a session token in the game; enter it above. Not needed for 127.0.0.1.");
+    ImGui::TextDisabled("-debug-lan logs a session token in the game; enter it above or pass -token <value>. Not needed for 127.0.0.1.");
     ImGui::TextDisabled("Game listens with -debug, F10 in Sandbox2D, or the Debug menu in the Editor and Sandbox. Port 26162.");
     ImGui::End();
 }

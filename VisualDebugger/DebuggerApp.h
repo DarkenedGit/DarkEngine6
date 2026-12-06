@@ -7,7 +7,7 @@
 class DebuggerApp : public Dark::Application
 {
 public:
-    explicit DebuggerApp(const Dark::AppConfig& cfg, Dark::Address autoJoin = {});
+    explicit DebuggerApp(const Dark::AppConfig& cfg, Dark::Address autoJoin = {}, const char* token = nullptr);
 
     void onInit() override;
     void onUpdate(float dt) override;

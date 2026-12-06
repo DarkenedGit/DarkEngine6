@@ -248,7 +248,8 @@ Editor opens a blank 3D scene: the grid on Y=0 at the origin, with no terrain. F
 | `-join <ipv4>` / `-join:<ipv4>` | Sandbox, Sandbox2D, Editor | Join a session |
 | `-debug [port]` / `-debug:<port>` | Sandbox, Sandbox2D, Editor | Start the debug server on 127.0.0.1 (default TCP 26162) |
 | `-debug-lan [port]` | Sandbox, Sandbox2D, Editor | Start the debug server on every interface. Generates a per-session token, logs it as `DebugServer: LAN token ...` in the game log, and the VisualDebugger must send it (Token field). |
-| `-join <ipv4>` | VisualDebugger | Connect to a host's debug server (default port 26162). A `-debug-lan` host also needs the token typed into the Token field. |
+| `-join <ipv4>` | VisualDebugger | Connect to a host's debug server (default port 26162). |
+| `-token <value>` | VisualDebugger | LAN session token, the same value as the Token field. Use with `-join` against a `-debug-lan` host. |
 | `-scene:<file>` | Sandbox, Editor | Load `content/scenes/<file>` instead of `level.json` (colon form only). The Editor opens it on start. |
 | `-menu` / `-no-menu` | Sandbox, Sandbox2D | Force the main menu on or off. Env `DE_NO_MENU` also turns it off, and `-host` / `-join` skip it. |
 | `-debug-levels` / `-no-debug-levels` | Sandbox | Show or hide the right-side jump-to-level list. Sandbox defaults to on. Env `DE_NO_DEBUG_LEVELS` also hides it. |
