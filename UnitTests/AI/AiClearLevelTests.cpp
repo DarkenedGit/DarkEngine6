@@ -1,4 +1,5 @@
 #include "AI/AiSystem.h"
+#include "AI/PathClusters.h"
 #include "AI/Walkability.h"
 #include "ECS/World.h"
 #include "Math/Vector3f.h"
@@ -50,6 +51,22 @@ TEST(AiClearLevel, DropsBakeAndQueuedLevelState)
     // The next level bakes as usual.
     ASSERT_TRUE(ai.bake(desc));
     EXPECT_TRUE(ai.walkability().valid());
+}
+
+TEST(AiClearLevel, BakeBuildsTheClusterGraphAndClearLevelDropsIt)
+{
+    Terrain::HeightMap  hm = makeFlat(65);
+    AiSystem            ai;
+    AI::WalkabilityDesc desc;
+    desc.heightMap  = &hm;
+    desc.waterLevel = -10.0f;
+    ASSERT_TRUE(ai.bake(desc));
+    const AI::PathClusterGraph& graph = ai.pathfinder().clusters();
+    EXPECT_GT(graph.nodeCount(), 0);
+    EXPECT_EQ(graph.pendingEdgeClusters(), 0);
+
+    ai.clearLevel();
+    EXPECT_EQ(graph.nodeCount(), 0);
 }
 
 TEST(Walkability, FailedBakeInvalidatesOldBake)

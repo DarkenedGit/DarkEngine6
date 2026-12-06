@@ -77,7 +77,7 @@ SRC=( "${MATH_SRC[@]}" Collision/StaticCollision.cpp Collision/SweptCollision.cp
 for f in "${PHYS_SRC[@]}"; do
     [[ "$f" == *Foliage* ]] || SRC+=("$f")
 done
-SRC+=( AI/Pathfinder.cpp AI/Walkability.cpp AI/HsmGraph.cpp AI/HsmMachine.cpp AI/HsmState.cpp AI/AttackPattern.cpp
+SRC+=( AI/Pathfinder.cpp AI/PathClusters.cpp AI/Walkability.cpp AI/HsmGraph.cpp AI/HsmMachine.cpp AI/HsmState.cpp AI/AttackPattern.cpp
        AI/HsmGraphJson.cpp Animation/AnimPlayer.cpp Animation/AnimSampler.cpp Animation/AnimationSet.cpp Animation/Locomotion.cpp Character/Health.cpp
        Particles/ParticleEmitter.cpp Particles/ParticleRibbon.cpp Core/MemoryTracker.cpp Core/Json.cpp Debug/DebugProtocol.cpp Network/Packet.cpp Terrain/TerrainLodFile.cpp Save/SaveFileName.cpp Gameplay/Inventory.cpp )
 SRC+=( scripts/linux-tests/LogStub.cpp scripts/linux-tests/Stubs.cpp )
@@ -92,7 +92,7 @@ TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/Static
         UnitTests/Character/PlayerMotorTests.cpp UnitTests/Character/PlayerMotorFallTests.cpp
         UnitTests/Play/PlayBodyTests.cpp UnitTests/Play/PlayMotorSweepTests.cpp
         UnitTests/Play/ReplicatedPropsTests.cpp
-        UnitTests/AI/PathfinderTests.cpp UnitTests/AI/HsmCycleTests.cpp UnitTests/AI/AiRandomTests.cpp
+        UnitTests/AI/PathfinderTests.cpp UnitTests/AI/PathClusterTests.cpp UnitTests/AI/HsmCycleTests.cpp UnitTests/AI/AiRandomTests.cpp
         UnitTests/AI/AttackPatternTests.cpp UnitTests/AI/HsmGraphJsonSaveTests.cpp
         UnitTests/Character/HealthTests.cpp UnitTests/Particles/ParticleEmitterCapsTests.cpp
         UnitTests/Terrain/GrassBudgetTests.cpp UnitTests/Terrain/GrassRangeSetTests.cpp

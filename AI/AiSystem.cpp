@@ -246,7 +246,11 @@ namespace Dark
         m_waterY = desc.waterLevel;
         if (!m_walk.bake(desc))
             return false;
-        return m_finder.bind(&m_walk);
+        if (!m_finder.bind(&m_walk))
+            return false;
+        // Every level bakes here, so the first long trip finds the cluster graph already built.
+        m_finder.prepareClusters();
+        return true;
     }
 
     void AiSystem::clearLevel()
