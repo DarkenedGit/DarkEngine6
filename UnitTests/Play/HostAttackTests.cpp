@@ -302,19 +302,21 @@ TEST(HostLagComp, LineOfSightUsesTheRewoundPose)
     HostAttackGate late;
     record(late);
     EXPECT_EQ(late.check(swingAt(99, Vector3f{ 3.0f, 0.0f, 1.0f })), AttackVerdict::Blocked);
+}
+
 TEST(HostAttackGate, RangedLineOfSightAlwaysCrossesTheChests)
 {
-    // Slack balls of 2.5 m overlap when the chests are 4 m apart. A wall at mid-range can sit
-    // between the bodies while a collapsed client segment stays entirely on one side (and a
-    // segment under 5 cm is treated as clear).
+    // Aim slack 2.5 m plus hit slack 1.75 m still overlap when the chests are 3 m apart. A wall
+    // at mid-range can sit between the bodies while a collapsed client segment stays entirely
+    // on one side (and a segment under 5 cm is treated as clear).
     HostAttackGate      gate;
-    const Math::AABox3f wall = Math::AABox3f::FromCenterExtents(Vector3f{ 0.0f, 1.5f, 2.0f }, Vector3f{ 3.0f, 2.0f, 0.2f });
-    AttackCheck         shot = rangedAt(4.0f, 100);
+    const Math::AABox3f wall = Math::AABox3f::FromCenterExtents(Vector3f{ 0.0f, 1.5f, 1.5f }, Vector3f{ 3.0f, 2.0f, 0.15f });
+    AttackCheck         shot = rangedAt(3.0f, 100);
     shot.solids              = &wall;
     shot.solidCount          = 1;
-    // Aim and hit sit in the overlap of the two 2.5 m slack balls, still on the near side of the wall (z=1.8..2.2).
-    shot.request.aimOrigin   = Vector3f{ 0.0f, 1.4f, 1.60f };
-    shot.request.hitPoint    = Vector3f{ 0.0f, 1.4f, 1.65f };
+    // Both ends sit in the slack overlap, still on the near side of the wall (z=1.35..1.65).
+    shot.request.aimOrigin   = Vector3f{ 0.0f, 1.4f, 1.28f };
+    shot.request.hitPoint    = Vector3f{ 0.0f, 1.4f, 1.32f };
     EXPECT_EQ(gate.check(shot), AttackVerdict::Blocked);
 
     // The same collapsed segment with no wall is still accepted: the chests see each other.
@@ -364,6 +366,37 @@ TEST(HostAttackGate, TakedownCooldownStartsOnlyOnceAccepted)
     gate.noteAccepted(kPawn, NetAttackKind::Takedown, 100, 102);
     EXPECT_EQ(gate.check(take(101, 103)), AttackVerdict::Cooldown);
     EXPECT_EQ(gate.check(take(100 + gate.rules().takedownCooldownTicks, 102 + gate.rules().takedownCooldownTicks)), AttackVerdict::Accepted);
+}
+
+TEST(HostLagComp, TakedownReachAndLosUseTheArrivalPose)
+{
+    // A guard who was 4 m away (outside takedownReach 3 m) at the view tick, and is now at 2 m.
+    auto record = [](HostAttackGate& g, float thenZ, float nowZ) {
+        for (uint32_t t = 95; t <= 99; ++t)
+            g.recordPose(kGuard, t, Vector3f{ 0.0f, 0.0f, thenZ });
+        g.recordPose(kGuard, 100, Vector3f{ 0.0f, 0.0f, nowZ });
+    };
+    auto take = [](float nowZ, uint32_t viewTick) {
+        AttackCheck c      = meleeAt(nowZ, viewTick);
+        c.request.kind     = NetAttackKind::Takedown;
+        c.hostTick         = 100;
+        c.request.hitPoint = Vector3f{ 0.0f, 1.4f, nowZ };
+        return c;
+    };
+
+    HostAttackGate inRangeNow;
+    record(inRangeNow, 4.0f, 2.0f);
+    EXPECT_EQ(inRangeNow.check(take(2.0f, 96)), AttackVerdict::Accepted);
+
+    // The reverse: was in reach, has since stepped out. Refuse, and do not start the cooldown.
+    HostAttackGate outNow;
+    record(outNow, 2.0f, 4.0f);
+    EXPECT_EQ(outNow.check(take(4.0f, 96)), AttackVerdict::TooFar);
+    AttackCheck nowIn = take(2.0f, 100);
+    nowIn.targetPos   = Vector3f{ 0.0f, 0.0f, 2.0f };
+    EXPECT_EQ(outNow.check(nowIn), AttackVerdict::Accepted);
+    outNow.noteAccepted(kPawn, NetAttackKind::Takedown, 100, 100);
+    EXPECT_EQ(outNow.check(take(2.0f, 101)), AttackVerdict::Cooldown);
 }
 
 TEST(HostTakedown, AllowedOnlyFromBehindAnUnalertedGuard)

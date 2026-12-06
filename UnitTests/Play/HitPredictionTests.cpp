@@ -115,3 +115,23 @@ TEST(HitPrediction, RequestNumbersWrapAndSkipZero)
     EXPECT_EQ(p.pendingCount(), 0);
     EXPECT_EQ(p.begin(kGuard, NetAttackKind::Melee, 0), 1);
 }
+
+TEST(HitPrediction, RejectReturnsTheHitStopStampOnlyForThatPrediction)
+{
+    HitPredictor p;
+    const uint8_t seq = p.begin(kGuard, NetAttackKind::Melee, predictedHitCues(NetAttackKind::Melee));
+    p.noteHitStop(seq, 7);
+    // A stamp on a different request, or after reject, is ignored.
+    p.noteHitStop(0, 99);
+
+    uint8_t  cues  = 0;
+    float    age   = 0.0f;
+    uint32_t stamp = 0;
+    ASSERT_TRUE(p.reject(seq, cues, age, &stamp));
+    EXPECT_EQ(stamp, 7u);
+    // Once dropped, a later block/parry stamp must not be attributed to this request.
+    p.noteHitStop(seq, 8);
+    stamp = 99;
+    EXPECT_FALSE(p.reject(seq, cues, age, &stamp));
+    EXPECT_EQ(stamp, 0u);
+}

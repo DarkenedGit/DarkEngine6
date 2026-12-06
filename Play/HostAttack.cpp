@@ -85,7 +85,9 @@ namespace Dark
         if (!c.targetAlive)
             return AttackVerdict::TargetDead;
         Math::Vector3f targetPos = c.targetPos;
-        poseAt(c.target, rewindTick(c.request.tick, c.hostTick), targetPos);
+        // Takedowns use the arrival pose: awareness and facing are current, so reach and LOS must be too.
+        if (kind != NetAttackKind::Takedown)
+            poseAt(c.target, rewindTick(c.request.tick, c.hostTick), targetPos);
         if (distance(c.attackerPos, targetPos) > reachFor(m_rules, kind))
             return AttackVerdict::TooFar;
         const Math::Vector3f lift{ 0.0f, m_rules.eyeHeight, 0.0f };

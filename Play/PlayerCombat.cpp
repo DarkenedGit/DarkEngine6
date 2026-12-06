@@ -352,7 +352,7 @@ namespace Dark
         const EntityCombat& combat = host.player.valid() ? entityCombatProfile(*world, host.player) : combatProfileForId("core:player");
         faceTarget(host, runtime, attacker);
         runtime.shieldBump = 0.2f;
-        runtime.hitStop    = parried ? combat.hitStopParry : combat.hitStopBlock;
+        runtime.startHitStop(parried ? combat.hitStopParry : combat.hitStopBlock);
         runtime.shake      = parried ? combat.shakeParry : combat.shakeBlock;
         if (host.onDefenseText)
             host.onDefenseText(host.user, parried);
@@ -397,7 +397,7 @@ namespace Dark
         if ((cues & HitCue::HitStop) && mine)
         {
             faceTarget(host, runtime, target);
-            runtime.hitStop = blocked ? profile.hitStopBlock : (hit.result & NetHitResult::Killed) ? profile.hitStopHeavy : profile.hitStopLight;
+            runtime.startHitStop(blocked ? profile.hitStopBlock : (hit.result & NetHitResult::Killed) ? profile.hitStopHeavy : profile.hitStopLight);
         }
         if (cues & HitCue::Block)
         {
@@ -498,7 +498,7 @@ namespace Dark
                 if (local)
                 {
                     faceTarget(host, runtime, victim);
-                    runtime.hitStop     = playerCombat.hitStopBlock;
+                    runtime.startHitStop(playerCombat.hitStopBlock);
                     runtime.shake       = playerCombat.shakeBlock;
                     runtime.blockRecoil = playerCombat.blockRecoil;
                 }
@@ -548,7 +548,7 @@ namespace Dark
                     vag->graph.setTrigger("hit");
                 const bool heavy = charged || (wasAlive && hp && !hp->health.alive());
                 if (local)
-                    runtime.hitStop = heavy ? playerCombat.hitStopHeavy : playerCombat.hitStopLight;
+                    runtime.startHitStop(heavy ? playerCombat.hitStopHeavy : playerCombat.hitStopLight);
                 playSoundCueAt(*world, *host.audio, *host.assets, victim, "impact", hit.point);
             }
             noteGuardHitBark(*world, victim, hit.part);
@@ -625,6 +625,8 @@ namespace Dark
             predicted.hitPoint = hit.point;
             predicted.hitDir   = req.aimDir;
             playHitCues(host, runtime, victim, host.player, predicted, cues);
+            if (cues & HitCue::HitStop)
+                runtime.predictor.noteHitStop(req.seq, runtime.hitStopStamp);
             return;
         }
         const WeaponHitOutcome out = applyWeaponHitFrom(host, runtime, combat, host.player, victim, hit, runtime.swingCharged);

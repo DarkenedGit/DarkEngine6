@@ -116,7 +116,13 @@ namespace Dark
         float hurtTimer     = 0.0f;
         float shake         = 0.0f;
         float shakeTime     = 0.0f;
-        float hitStop       = 0.0f;
+        float    hitStop      = 0.0f;
+        uint32_t hitStopStamp = 0; // increments each time startHitStop runs; a refusal clears hitStop only if this still matches
+        void     startHitStop(float seconds)
+        {
+            hitStop = seconds;
+            ++hitStopStamp;
+        }
         float underAmount   = 0.0f;
         float groundProbeY  = 0.0f;
 

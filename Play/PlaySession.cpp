@@ -248,6 +248,7 @@ namespace Dark
         r.shake             = 0.0f;
         r.shakeTime         = 0.0f;
         r.hitStop           = 0.0f;
+        r.hitStopStamp      = 0;
         r.predictor.clear();
         r.underAmount       = 0.0f;
         r.groundProbeY      = 0.0f;
@@ -615,8 +616,6 @@ namespace Dark
         // Host: a client's takedown is checked a little wider than the client's own pick, for latency.
         // Takedowns check the guard's current pose: its awareness and facing must be current too.
         constexpr float kRemoteTakedownSlack = 0.75f;
-        // A refused prediction stops its hit stop only if the refusal arrives while it could still be running.
-        constexpr float kPredictedHitStopCut = 0.25f;
 
         void reportTakedown(PlayHost& host, Entity target, Entity source, uint8_t seq)
         {
@@ -775,12 +774,14 @@ namespace Dark
 
     bool PlaySession::rejectPrediction(uint8_t seq)
     {
-        uint8_t cues = 0;
-        float   age  = 0.0f;
-        if (!m_rt.predictor.reject(seq, cues, age))
+        uint8_t  cues  = 0;
+        float    age   = 0.0f;
+        uint32_t stamp = 0;
+        if (!m_rt.predictor.reject(seq, cues, age, &stamp))
             return false;
-        // Sounds and sparks already played; a hit stop still running is cut short.
-        if ((cues & HitCue::HitStop) && age < kPredictedHitStopCut)
+        // Sounds already played; cut hit stop only if this prediction still owns it (a later
+        // block or parry will have advanced hitStopStamp).
+        if ((cues & HitCue::HitStop) && stamp != 0 && stamp == m_rt.hitStopStamp)
             m_rt.hitStop = 0.0f;
         return true;
     }

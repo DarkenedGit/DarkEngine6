@@ -29,9 +29,16 @@ namespace Dark
         slot.state  = State::Pending;
         slot.cues   = cues;
         slot.kind   = kind;
-        slot.target = target;
-        slot.age    = 0.0f;
+        slot.target       = target;
+        slot.age          = 0.0f;
+        slot.hitStopStamp = 0;
         return m_last;
+    }
+
+    void HitPredictor::noteHitStop(uint8_t seq, uint32_t stamp)
+    {
+        if (seq != 0 && m_slots[seq].state == State::Pending)
+            m_slots[seq].hitStopStamp = stamp;
     }
 
     HitReconcile HitPredictor::confirm(uint8_t seq, uint8_t& cues)
@@ -59,16 +66,20 @@ namespace Dark
         return HitReconcile::Unpredicted;
     }
 
-    bool HitPredictor::reject(uint8_t seq, uint8_t& cues, float& age)
+    bool HitPredictor::reject(uint8_t seq, uint8_t& cues, float& age, uint32_t* hitStopStamp)
     {
         cues = 0;
         age  = 0.0f;
+        if (hitStopStamp)
+            *hitStopStamp = 0;
         if (seq == 0 || m_slots[seq].state != State::Pending)
             return false;
         Slot& slot = m_slots[seq];
         slot.state = State::Dropped;
         cues       = slot.cues;
         age        = slot.age;
+        if (hitStopStamp)
+            *hitStopStamp = slot.hitStopStamp;
         return true;
     }
 

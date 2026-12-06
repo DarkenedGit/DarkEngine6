@@ -41,10 +41,14 @@ namespace Dark
         static constexpr float kTimeout = 1.0f;
 
         uint8_t begin(EntityID target, NetAttackKind kind, uint8_t cues);
+        // Records the PlayRuntime hit-stop stamp this prediction set, so a later refusal can tell
+        // whether that stop is still the one running.
+        void noteHitStop(uint8_t seq, uint32_t stamp);
         // A HitEvent answering `seq` arrived. `cues` receives what the prediction already played.
         HitReconcile confirm(uint8_t seq, uint8_t& cues);
         // The host refused `seq`. False when nothing was pending under it. `age` is seconds since begin().
-        bool reject(uint8_t seq, uint8_t& cues, float& age);
+        // `hitStopStamp`, when not null, receives the stamp from noteHitStop (0 if none).
+        bool reject(uint8_t seq, uint8_t& cues, float& age, uint32_t* hitStopStamp = nullptr);
         // Ages predictions; returns how many timed out.
         int  tick(float dt);
         bool pending(uint8_t seq) const { return seq != 0 && m_slots[seq].state == State::Pending; }
@@ -64,8 +68,9 @@ namespace Dark
             State         state  = State::Free;
             uint8_t       cues   = 0;
             NetAttackKind kind   = NetAttackKind::None;
-            EntityID      target = 0;
-            float         age    = 0.0f;
+            EntityID      target        = 0;
+            float         age           = 0.0f;
+            uint32_t      hitStopStamp  = 0;
         };
 
         Slot    m_slots[256]{};
