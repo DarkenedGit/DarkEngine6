@@ -94,7 +94,7 @@ TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/Static
         UnitTests/Play/ReplicatedPropsTests.cpp
         UnitTests/AI/PathfinderTests.cpp UnitTests/AI/HsmCycleTests.cpp UnitTests/AI/AiRandomTests.cpp
         UnitTests/AI/AttackPatternTests.cpp UnitTests/AI/HsmGraphJsonSaveTests.cpp
-        UnitTests/Character/HealthTests.cpp UnitTests/Particles/ParticleEmitterCapsTests.cpp
+        UnitTests/Character/HealthTests.cpp UnitTests/Particles/ParticleEmitterCapsTests.cpp UnitTests/Particles/FenceSlotRetireTests.cpp
         UnitTests/Terrain/GrassBudgetTests.cpp UnitTests/Terrain/GrassRangeSetTests.cpp
         UnitTests/Animation/AnimNotifyTests.cpp UnitTests/Animation/AnimRootMotionTests.cpp
         UnitTests/Save/SaveNameOrderTests.cpp UnitTests/Gameplay/InventoryCountTests.cpp )
