@@ -1,5 +1,6 @@
 #include "Terrain/TerrainGen.h"
 #include "Render/EnhancedBarrierEmitter.h"
+#include "Render/FenceWait.h"
 #include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
@@ -490,13 +491,7 @@ namespace Dark::Terrain
             ++value;
             if (FailedHr(queue->Signal(fence, value), "Signal (terrain bake fence)"))
                 return false;
-            if (fence->GetCompletedValue() < value)
-            {
-                if (FailedHr(fence->SetEventOnCompletion(value, event), "SetEventOnCompletion (terrain bake)"))
-                    return false;
-                WaitForSingleObject(event, INFINITE);
-            }
-            return true;
+            return waitFenceBounded(fence, value, event, "Terrain bake") == FenceWaitStatus::Complete;
         }
 
         bool FlushBake(TerrainErosionPipeline& pipeline, ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Fence* fence, UINT64& value, HANDLE event)
