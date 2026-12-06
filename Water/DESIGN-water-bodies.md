@@ -241,7 +241,7 @@ The detail normal is added after the displacement normal and renormalized. GGX r
 
 Pick the height field. Per vertex, `uv.y` is already the bed, but on a 4 m LOD it stair-steps. The pixel shader samples `gHeightMap` (`t1`, `R32_FLOAT`) with `gHeightSamp` (`s0`) and the origin / cell / world size already in the CBV (`FogSampleTerrainY`). The vertex shader uses the same `SampleLevel(..., 0)`. It does not use `Sample`.
 
-That sample does not compile against today's root signature. `kRootHeightSrv` and static sampler `s0` are `D3D12_SHADER_VISIBILITY_PIXEL` in `Render/WaterPipeline.cpp`. A VS reference fails PSO creation. PR 2 sets both to `D3D12_SHADER_VISIBILITY_ALL`. The DWORD count does not change. Shadow and SSR stay pixel-only. If `heightCellSize <= 0` (no map), shore weight is 0 and the rectangle fade behaves as it does today.
+That sample does not compile against today's root signature. `kRootHeightSrv` and static sampler `s0` are `D3D12_SHADER_VISIBILITY_PIXEL` in `Water/WaterPipeline.cpp`. A VS reference fails PSO creation. PR 2 sets both to `D3D12_SHADER_VISIBILITY_ALL`. The DWORD count does not change. Shadow and SSR stay pixel-only. If `heightCellSize <= 0` (no map), shore weight is 0 and the rectangle fade behaves as it does today.
 
 Gradient, two extra taps. `h` is `heightCellSize` (1 m on this map):
 
@@ -417,7 +417,7 @@ Y is derived at build: `heightAtWorld + 0.45 * terrainNormal`, not `+ 0.12` on Y
 Two separate fixes, ribbon only:
 
 - Geometric: offset 0.45 m along the terrain normal sampled at the centerline (central difference, same taps as the shore slope). That is the floor for one skipped post (a 2 m chord). It does not cover an 8 m chord at terrain LOD 3.
-- Depth: a second PSO cloned from the water color PSO in `Render/WaterPipeline.cpp` (same root signature, alpha blend, `DepthWriteMask = ZERO`, `sceneDepthFuncGreaterEqual()`, `D32_FLOAT`, one color target). Streams only. `DepthBias = 4`, `SlopeScaledDepthBias = 3`, clamp 0. The lake color PSO stays at bias 0. The sheet still draws first.
+- Depth: a second PSO cloned from the water color PSO in `Water/WaterPipeline.cpp` (same root signature, alpha blend, `DepthWriteMask = ZERO`, `sceneDepthFuncGreaterEqual()`, `D32_FLOAT`, one color target). Streams only. `DepthBias = 4`, `SlopeScaledDepthBias = 3`, clamp 0. The lake color PSO stays at bias 0. The sheet still draws first.
 
 Scene depth is reverse-Z: `kDepthClear` is 0, near is 1, and the test is `GREATER_EQUAL` (`Render/DepthState.h`). D3D adds `DepthBias * r + SlopeScaledDepthBias * MaxDepthSlope` to the interpolated depth before that test. A positive bias raises the tested value, toward the camera, so a ribbon under a geomipmap chord still passes. A negative bias lowers it, toward clear 0, and the same ribbon fails more often. Water does not write depth, so the bias never stores a new value. It only changes the test.
 
@@ -752,7 +752,7 @@ Editor play bakes walkability at `waterLevel = -1.0e9f`. This design does not tu
 - `Water/WaterWaves.cpp` — `defaultWaterParams`, `waveDirection` pull `t * 0.65`.
 - `Water/Water.cpp` — wet chunks, LOD weld, `uv.y` terrain height.
 - `Water/WaterBody.cpp` — `kWaterCellMeters` 2, `kWaterMaxCells` 64, `kWaterEdgeFadeMeters` 4.
-- `Render/WaterPipeline.h` — `WaterFrameConstants`, 768-byte CBV, `kMaxWaterDrawsPerFrame` 32.
+- `Water/WaterPipeline.h` — `WaterFrameConstants`, 768-byte CBV, `kMaxWaterDrawsPerFrame` 32.
 - `content/shaders/Fog.hlsli` — `FogSampleTerrainY` on `gHeightMap`.
 - `content/scenes/level.json` — `water.level` 100.4 and the legacy quartet.
 - `Sandbox/DevToolsPanel.cpp` — the paused fly-cam overlay in the screenshot.
@@ -761,7 +761,7 @@ Editor play bakes walkability at `waterLevel = -1.0e9f`. This design does not tu
 - `Render/DESIGN-reflections.md` — v1 water SSR, miss to `EvaluateSky`. Do not extend it here.
 - `Render/DESIGN-cloud-layer.md` — `SkyEvalParams` tail. Water already consumes it. Do not redesign it.
 - `UnitTests/Water/WaterTests.cpp` — existing wave, body, and weld tests.
-- `UnitTests/Render/WaterLightPickTests.cpp` — CBV offsets and 768-byte alignment.
+- `UnitTests/Water/WaterLightPickTests.cpp` — CBV offsets and 768-byte alignment.
 - `docs` habit on the reflections and status-effect RFCs: the design file lands in the last PR, not the first.
 
 ---
@@ -772,13 +772,13 @@ This file is the approved contract. PRs 1–5 do not edit it. PR 6 updates it on
 
 ### PR 1 — Incommensurate swell and a detail normal
 
-- **Files / components:** `Water/WaterWaves.h`, `Water/WaterWaves.cpp`, `content/shaders/Water.hlsl`, `Render/WaterPipeline.h`, `Render/WaterPipeline.cpp`, `Water/WaterBody.h`, `Water/WaterBody.cpp` (`draw` takes `const Sky::Environment*` and passes it to `fillConstants` and `fillSsr`), `Editor/EditorTerrain.cpp` (`drawPlacedWater` passes `m_env`), `Scene/SceneFile.cpp` (`sceneWaterParams` legacy replace only), `content/scenes/level.json` (wave numbers only, file stays version 2), `Sandbox/DevToolsPanel.cpp` (detail slider, Drift slider, legacy checkbox), `UnitTests/Water/WaterTests.cpp`, `UnitTests/Render/WaterLightPickTests.cpp`.
+- **Files / components:** `Water/WaterWaves.h`, `Water/WaterWaves.cpp`, `content/shaders/Water.hlsl`, `Water/WaterPipeline.h`, `Water/WaterPipeline.cpp`, `Water/WaterBody.h`, `Water/WaterBody.cpp` (`draw` takes `const Sky::Environment*` and passes it to `fillConstants` and `fillSsr`), `Editor/EditorTerrain.cpp` (`drawPlacedWater` passes `m_env`), `Scene/SceneFile.cpp` (`sceneWaterParams` legacy replace only), `content/scenes/level.json` (wave numbers only, file stays version 2), `Sandbox/DevToolsPanel.cpp` (detail slider, Drift slider, legacy checkbox), `UnitTests/Water/WaterTests.cpp`, `UnitTests/Water/WaterLightPickTests.cpp`.
 - **Dependencies:** none.
 - **Description:** New four-wave preset, lake pull `* 0.25` baked into `waves[i].xy`, legacy detector including speed, pixel detail normal whose phase is `dot(dir, xz - flow * flowSpeed * time) * k + time * speed` with `flowDir` normalized. Four CBV floats after `skyEval`. 768-byte CBV preserved. No foam, no TANGENT input, no scene version bump. The tangent zero-write waits for PR 5, which is the first shader that reads `w`.
 
 ### PR 2 — Shore foam and bank chop
 
-- **Files / components:** `Water/WaterWaves.*` (`evaluateShore`, `evaluateShoreChop`, `valueNoise`), `content/shaders/Water.hlsl` (height taps, foam, alpha, same chop in VS and PS), `Render/WaterPipeline.cpp` (host foam defaults, and `kRootHeightSrv` plus sampler `s0` set to `D3D12_SHADER_VISIBILITY_ALL`), `Water/WaterBody.cpp` (replace the fade stand-in when PR 3 has already written it), `Scene/SceneTypes.h`, `Scene/SceneFile.cpp` (optional keys), `Editor/EditorTerrain.cpp` Water Waves window, `Sandbox/DevToolsPanel.cpp`, `UnitTests/Water/WaterTests.cpp` (including the scale-2 bounds expectation).
+- **Files / components:** `Water/WaterWaves.*` (`evaluateShore`, `evaluateShoreChop`, `valueNoise`), `content/shaders/Water.hlsl` (height taps, foam, alpha, same chop in VS and PS), `Water/WaterPipeline.cpp` (host foam defaults, and `kRootHeightSrv` plus sampler `s0` set to `D3D12_SHADER_VISIBILITY_ALL`), `Water/WaterBody.cpp` (replace the fade stand-in when PR 3 has already written it), `Scene/SceneTypes.h`, `Scene/SceneFile.cpp` (optional keys), `Editor/EditorTerrain.cpp` Water Waves window, `Sandbox/DevToolsPanel.cpp`, `UnitTests/Water/WaterTests.cpp` (including the scale-2 bounds expectation).
 - **Dependencies:** PR 1.
 - **Description:** Height-field shore band and broken foam. `SampleLevel` lod 0 from the vertex shader after the visibility change. Chop is `evaluateShoreChop`, added in both stages, not a new `evaluateWaves` argument. `maxWaveAmplitude` adds 0.18 m unscaled. Foam albedo before `ApplyLitFog`. Alpha uses `max(bodyAlpha, foam * 0.85)` and drops the `fres * edge` cut. Placed-body fade becomes `uv.x = (shoreWeight > 0) ? 1 : rectFade`. If PR 3 has not landed, PR 3 writes that formula directly instead of the `verticalDepth > 2.4` stand-in. Keys stay on version 2. Streams are not in it. Walkability untouched.
 
@@ -796,7 +796,7 @@ This file is the approved contract. PRs 1–5 do not edit it. PR 6 updates it on
 
 ### PR 5 — Mountain streams
 
-- **Files / components:** `Water/WaterStream.h`, `Water/WaterStream.cpp`, `Water/Water.cpp` and `Water/WaterBody.cpp` (explicit tangent `(0,0,0,0)` on every lake vertex), `content/shaders/Water.hlsl` (shader lerp of baked `waves[i].xy` by `tangent.w`, tangent fallback when the lerp is shorter than `1e-4`, pixel-only 1.3 m / 0.6 m flow, ribbon `edge = 1`, rim from `uv.x * width * 0.5`), `Render/WaterPipeline.cpp` (TANGENT element at byte 32, stream PSO cloned from the water color PSO with `DepthBias +4` and `SlopeScaledDepthBias +3`, lake PSO bias unchanged), `Scene/SceneTypes.h`, `Scene/SceneFile.cpp`, `Scene/SceneFile.h`, `Editor/EditorSceneFile.cpp` (`data.version = 3`), `Editor/EditorSpawn.cpp`, `Editor/EditorUi.cpp`, `Editor/EditorAssetBrowser.cpp`, `Editor/EditorTerrain.cpp`, `Sandbox/SandboxApp.cpp` and `Editor/EditorRender3D.cpp` (one Water scope around sheet plus streams), `UnitTests/Water/WaterTests.cpp`, `UnitTests/Scene/SceneFileTests.cpp`.
+- **Files / components:** `Water/WaterStream.h`, `Water/WaterStream.cpp`, `Water/Water.cpp` and `Water/WaterBody.cpp` (explicit tangent `(0,0,0,0)` on every lake vertex), `content/shaders/Water.hlsl` (shader lerp of baked `waves[i].xy` by `tangent.w`, tangent fallback when the lerp is shorter than `1e-4`, pixel-only 1.3 m / 0.6 m flow, ribbon `edge = 1`, rim from `uv.x * width * 0.5`), `Water/WaterPipeline.cpp` (TANGENT element at byte 32, stream PSO cloned from the water color PSO with `DepthBias +4` and `SlopeScaledDepthBias +3`, lake PSO bias unchanged), `Scene/SceneTypes.h`, `Scene/SceneFile.cpp`, `Scene/SceneFile.h`, `Editor/EditorSceneFile.cpp` (`data.version = 3`), `Editor/EditorSpawn.cpp`, `Editor/EditorUi.cpp`, `Editor/EditorAssetBrowser.cpp`, `Editor/EditorTerrain.cpp`, `Sandbox/SandboxApp.cpp` and `Editor/EditorRender3D.cpp` (one Water scope around sheet plus streams), `UnitTests/Water/WaterTests.cpp`, `UnitTests/Scene/SceneFileTests.cpp`.
 - **Dependencies:** PR 1 and PR 2. PR 3 for CBV slots. PR 4 not required.
 - **Description:** `stream` objects, absolute XZ points, gizmo delta, 0.45 m normal clearance, downhill walk, ribbon, shared shader, mouth overlap, caps. The stream PSO is the water color state plus bias `+4 / +3`. `EditorApp::saveScene` writes version 3. Lake meshes write `tangent.w = 0` in this PR, before the shader reads it. `FlowBlendIsContinuous` covers `w` of 0, 1, 0.5, and the opposing-heading case. `Walkability` and `PlayerMotor` not edited. Readers of version 1 and 2 still load. An older binary skips `stream` objects with the existing warning.
 

@@ -1161,7 +1161,7 @@ Earlier decisions (still in force):
 - `Core/Window.cpp` — `WS_VISIBLE`, DPI, `pollEvents`, `getTime` (`steady_clock`), `SIZE_MINIMIZED` (no flag today), message hook; PR 5 adds `isMinimized` / `isFocused`
 - `Render/Renderer.cpp` — `initD3D12`, `Present(1,0)`, `ThrowIfFailed` (`FAILED` only), `beginFrame` binds RTV+DSV and is the only `ClearRenderTargetView`, resize; no public RTV
 - `Render/DebugOverlay.cpp` / `content/shaders/DebugOverlay.hlsli` — fullscreen `SV_VertexID` triangle, heap copy; DSV UNKNOWN hazard
-- `Render/SpritePipeline.cpp` / `content/shaders/Sprite.hlsl` — textured quad (not used for splash)
+- `Sprite/SpritePipeline.cpp` / `content/shaders/Sprite.hlsl` — textured quad (not used for splash)
 - `Render/Texture2D.cpp` — WIC decode (no PeekMessage), UNORM upload, per-texture SRV heap, `waitForGpu`
 - `Render/ShaderCompile.cpp` — `resolveContentPath` (absolute allowed), `D3DCompile`
 - `Assets/TextureCache.h` — GPU upload mutex; do not intern splash

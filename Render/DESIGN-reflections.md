@@ -803,7 +803,7 @@ Independently reviewable. Do **not** commit `DESIGN-*.md` in PRs 1–5. Plain-gi
 
 **Title:** `SSR: Water.hlsl march against scene-color snapshot`
 
-**Files:** `content/shaders/Water.hlsl` (`SsrMarch.hlsli` + `SkyEval.hlsli`; `lerp(EvaluateSky, hit, conf)` on hit; SSR off → `SkyColor`), `Render/WaterPipeline.h/.cpp` (heap 2→4, `kRootSsrSrv`, `WaterFrameConstants` +64 floats, `cbBytes` 512→768), `Water/Water.h/.cpp` (`WaterWorld::draw` optional SSR args **at the end with defaults**), `Sandbox/SandboxApp.cpp` (pass snapshot + depth after `bindHdrDepthRead`; fill SkyEval from `m_env`), `UnitTests/Render/WaterLightPickTests.cpp` (aligned size 768, new `offsetof`), `ShaderCompile.Water`.
+**Files:** `content/shaders/Water.hlsl` (`SsrMarch.hlsli` + `SkyEval.hlsli`; `lerp(EvaluateSky, hit, conf)` on hit; SSR off → `SkyColor`), `Water/WaterPipeline.h/.cpp` (heap 2→4, `kRootSsrSrv`, `WaterFrameConstants` +64 floats, `cbBytes` 512→768), `Water/Water.h/.cpp` (`WaterWorld::draw` optional SSR args **at the end with defaults**), `Sandbox/SandboxApp.cpp` (pass snapshot + depth after `bindHdrDepthRead`; fill SkyEval from `m_env`), `UnitTests/Water/WaterLightPickTests.cpp` (aligned size 768, new `offsetof`), `ShaderCompile.Water`.
 
 **Depends on:** PR3 (`SkyEval.hlsli`, snapshot exists).
 

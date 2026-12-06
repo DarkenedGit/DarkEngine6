@@ -1127,7 +1127,7 @@ Sequencing stays **GGX → ECS/JSON → volumes → water → bloom → Editor �
 - **Files:**
   - `content/shaders/PbrLighting.hlsli`, `content/shaders/DeferredLighting.hlsl`, `content/shaders/GBuffer.hlsli` (move `ReconstructWorldPos` here), `content/shaders/BasicMeshGBuffer.hlsl`, `content/shaders/TerrainGBuffer.hlsl`
   - `Render/PbrLighting.h` (+ `.cpp` if needed), `Render/DeferredLightingPipeline.h` (`emissiveGain` in former `_pad0`)
-  - `Render/Material.cpp` (`applySurface` RGB only; a=0)
+  - `Assets/Material.cpp` (`applySurface` RGB only; a=0)
   - `Render/SceneBuffers.h` (`kAlbedoClear[3] = 0`)
   - `ECS/Components.h` (`MeshComponent::emissive`)
   - `Sandbox/SandboxApp.cpp` (G-buffer cube `color[3]`; **`unpackRgba8` must not copy alpha into `MeshGBufferConstants.color[3]`**)
@@ -1176,7 +1176,7 @@ Sequencing stays **GGX → ECS/JSON → volumes → water → bloom → Editor �
 ### PR 7 — Sandbox flashlight, muzzle, demo lanterns, F2 restore
 
 - **Title:** Sandbox flashlight / muzzle / lanterns + debug toggles
-- **Files:** `Sandbox/SandboxApp.*` (**delete `m_soakLights` from PR 3**), `Sandbox/DevToolsPanel.cpp`, `Render/DebugRenderStateTests.cpp`
+- **Files:** `Sandbox/SandboxApp.*` (**delete `m_soakLights` from PR 3**), `Sandbox/DevToolsPanel.cpp`, `UnitTests/Render/DebugRenderStateTests.cpp`
 - **Depends on:** PR 3, PR 4 (flashlight on water), PR 5 (muzzle bloom)
 - **Changes:** L toggles flashlight parented to camera (`FromLookRotation`). Attack pulses a point light. Demo lanterns + emissive fixtures. Restore F2 → `debugState.lighting`. DevTools local lights + bloom. Document in the existing input log line.
 
