@@ -29,7 +29,7 @@ namespace Dark
         if (m_cooldown > 0.0f || m_pendingLeft >= 0.0f)
             return false;
 
-        m_cooldown = m_desc.cooldown > 0.0f ? m_desc.cooldown : 0.0f;
+        startCooldown(m_desc.cooldown);
         if (m_desc.hitDelay > 0.0f)
         {
             m_pending     = req;
@@ -168,15 +168,24 @@ namespace Dark
 
     void MeleeWeapon::tick(float dt, const WeaponWorldQuery& world)
     {
-        if (m_cooldown > 0.0f)
-            m_cooldown -= dt;
+        tickCooldown(dt);
         if (m_pendingLeft < 0.0f)
             return;
         m_pendingLeft -= dt;
         if (m_pendingLeft <= 0.0f)
         {
             m_pendingLeft = -1.0f;
-            strike(m_pending, world);
+            WeaponFireRequest req = m_pending;
+            Vector3f          pos{};
+            Vector3f          dir{};
+            if (world.ownerAim && world.ownerAim(world.ownerUser, pos, dir) && std::isfinite(pos.x) && std::isfinite(pos.y) &&
+                std::isfinite(pos.z) && std::isfinite(dir.x) && std::isfinite(dir.y) && std::isfinite(dir.z))
+            {
+                req.origin += pos - req.ownerPos;
+                req.ownerPos  = pos;
+                req.direction = dir;
+            }
+            strike(req, world);
         }
     }
 

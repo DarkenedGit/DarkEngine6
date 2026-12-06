@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string_view>
+
 #include "Combat/DamageTypes.h"
 #include "Combat/StatusId.h"
 
@@ -55,5 +57,8 @@ namespace Dark::Combat
     const StatusDef* statusDef(StatusId id);
     // Overlays content/combat/statuses.json onto the compiled catalog. Safe to call more than once.
     void             reloadStatusCatalog();
+    // Applies one statuses.json document over the current catalog. Out-of-range fields keep their
+    // current value. False when the text is not a statuses list.
+    bool             overlayStatusCatalogJson(std::string_view text);
 
 } // namespace Dark::Combat
