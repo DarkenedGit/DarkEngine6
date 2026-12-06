@@ -1,5 +1,8 @@
 #include "Terrain/HeightMap.h"
+#include "Core/AtomicFile.h"
+#include "Core/ByteWriter.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Math/MathHelper.h"
 #include "Math/MathDefines.h"
 
@@ -816,32 +819,27 @@ bool HeightMap::saveBinary(const std::filesystem::path& path) const
         std::filesystem::create_directories(path.parent_path(), ec);
         if (ec)
         {
-            DE_LOG_ERROR("HeightMap: failed to create directory for '{}' ({})", path.string(), ec.message());
+            DE_LOG_ERROR("HeightMap: failed to create directory for '{}' ({})", pathUtf8(path), ec.message());
             return false;
         }
     }
 
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out)
+    ByteWriter out;
+    out.reserve(static_cast<size_t>(kHeightHeaderBytes + sampleBytes));
+    out.u32(kHeightMagic);
+    out.u32(kHeightVersion);
+    out.u32(m_width);
+    out.u32(m_height);
+    out.f32(m_cellSize);
+    out.f32(m_heightScale);
+    out.f32(m_origin.x);
+    out.f32(m_origin.y);
+    out.f32(m_origin.z);
+    out.podArray(m_samples.data(), m_samples.size());
+    std::string reason;
+    if (writeFileAtomic(path, out.data(), &reason) != AtomicWriteResult::Ok)
     {
-        DE_LOG_ERROR("HeightMap: failed to open '{}' for write", path.string());
-        return false;
-    }
-
-    const uint32_t magic   = kHeightMagic;
-    const uint32_t version = kHeightVersion;
-    const float    origin[3]{ m_origin.x, m_origin.y, m_origin.z };
-    out.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
-    out.write(reinterpret_cast<const char*>(&version), sizeof(version));
-    out.write(reinterpret_cast<const char*>(&m_width), sizeof(m_width));
-    out.write(reinterpret_cast<const char*>(&m_height), sizeof(m_height));
-    out.write(reinterpret_cast<const char*>(&m_cellSize), sizeof(m_cellSize));
-    out.write(reinterpret_cast<const char*>(&m_heightScale), sizeof(m_heightScale));
-    out.write(reinterpret_cast<const char*>(origin), sizeof(origin));
-    out.write(reinterpret_cast<const char*>(m_samples.data()), static_cast<std::streamsize>(sampleBytes));
-    if (!out)
-    {
-        DE_LOG_ERROR("HeightMap: failed while writing '{}'", path.string());
+        DE_LOG_ERROR("HeightMap: failed while writing '{}' ({})", pathUtf8(path), reason);
         return false;
     }
     return true;
@@ -852,25 +850,25 @@ bool HeightMap::loadBinary(const std::filesystem::path& path)
     std::error_code ec;
     if (!std::filesystem::exists(path, ec) || ec)
     {
-        DE_LOG_ERROR("HeightMap: missing '{}'", path.string());
+        DE_LOG_ERROR("HeightMap: missing '{}'", pathUtf8(path));
         return false;
     }
     const uintmax_t fileBytes = std::filesystem::file_size(path, ec);
     if (ec || fileBytes > kMaxHeightSidecarBytes)
     {
-        DE_LOG_ERROR("HeightMap: '{}' oversize or unreadable", path.string());
+        DE_LOG_ERROR("HeightMap: '{}' oversize or unreadable", pathUtf8(path));
         return false;
     }
     if (fileBytes < kHeightHeaderBytes)
     {
-        DE_LOG_ERROR("HeightMap: '{}' truncated", path.string());
+        DE_LOG_ERROR("HeightMap: '{}' truncated", pathUtf8(path));
         return false;
     }
 
     std::ifstream in(path, std::ios::binary);
     if (!in)
     {
-        DE_LOG_ERROR("HeightMap: failed to open '{}' for read", path.string());
+        DE_LOG_ERROR("HeightMap: failed to open '{}' for read", pathUtf8(path));
         return false;
     }
 
@@ -890,29 +888,29 @@ bool HeightMap::loadBinary(const std::filesystem::path& path)
     in.read(reinterpret_cast<char*>(origin), sizeof(origin));
     if (!in)
     {
-        DE_LOG_ERROR("HeightMap: '{}' header read failed", path.string());
+        DE_LOG_ERROR("HeightMap: '{}' header read failed", pathUtf8(path));
         return false;
     }
     if (magic != kHeightMagic || version != kHeightVersion)
     {
-        DE_LOG_ERROR("HeightMap: '{}' magic/version mismatch", path.string());
+        DE_LOG_ERROR("HeightMap: '{}' magic/version mismatch", pathUtf8(path));
         return false;
     }
     if (width < 2 || height < 2 || width > kMaxHeightMapSize || height > kMaxHeightMapSize)
     {
-        DE_LOG_ERROR("HeightMap: '{}' size {}x{} out of range", path.string(), width, height);
+        DE_LOG_ERROR("HeightMap: '{}' size {}x{} out of range", pathUtf8(path), width, height);
         return false;
     }
     if (!std::isfinite(origin[0]) || !std::isfinite(origin[1]) || !std::isfinite(origin[2]))
     {
-        DE_LOG_ERROR("HeightMap: '{}' origin is not finite", path.string());
+        DE_LOG_ERROR("HeightMap: '{}' origin is not finite", pathUtf8(path));
         return false;
     }
 
     const uint64_t sampleBytes = static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * sizeof(float);
     if (kHeightHeaderBytes + sampleBytes > kMaxHeightSidecarBytes || fileBytes < kHeightHeaderBytes + sampleBytes)
     {
-        DE_LOG_ERROR("HeightMap: '{}' sample payload invalid", path.string());
+        DE_LOG_ERROR("HeightMap: '{}' sample payload invalid", pathUtf8(path));
         return false;
     }
 
@@ -920,7 +918,7 @@ bool HeightMap::loadBinary(const std::filesystem::path& path)
     in.read(reinterpret_cast<char*>(samples.data()), static_cast<std::streamsize>(sampleBytes));
     if (!in)
     {
-        DE_LOG_ERROR("HeightMap: '{}' sample read failed", path.string());
+        DE_LOG_ERROR("HeightMap: '{}' sample read failed", pathUtf8(path));
         return false;
     }
     // Rendering, queries and the physics height field all take min/max over the samples, so a
@@ -936,7 +934,7 @@ bool HeightMap::loadBinary(const std::filesystem::path& path)
     }
     if (finiteCount == 0)
     {
-        DE_LOG_ERROR("HeightMap: '{}' has no finite samples", path.string());
+        DE_LOG_ERROR("HeightMap: '{}' has no finite samples", pathUtf8(path));
         return false;
     }
     if (finiteCount < samples.size())
@@ -946,7 +944,7 @@ bool HeightMap::loadBinary(const std::filesystem::path& path)
             if (!std::isfinite(h))
                 h = lowest;
         }
-        DE_LOG_WARN("HeightMap: '{}' replaced {} non-finite samples with {}", path.string(), samples.size() - finiteCount, lowest);
+        DE_LOG_WARN("HeightMap: '{}' replaced {} non-finite samples with {}", pathUtf8(path), samples.size() - finiteCount, lowest);
     }
     if (!createFrom(width, height, samples.data(), cellSize, heightScale))
         return false;
