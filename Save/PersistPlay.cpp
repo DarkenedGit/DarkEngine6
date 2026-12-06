@@ -215,14 +215,18 @@ namespace Dark
     {
         switch (kind)
         {
+        case InteractKind::Item:
+            return "Item";
         case InteractKind::Loot:
             return "Loot";
         case InteractKind::Power:
             return "Power";
         case InteractKind::Guard:
             return "Guard";
-        case InteractKind::Item:
-            break;
+        case InteractKind::Hide:
+            return "Hide";
+        case InteractKind::Door:
+            return "Door";
         }
         return "Item";
     }
@@ -237,6 +241,10 @@ namespace Dark
             out = InteractKind::Power;
         else if (name == "Guard")
             out = InteractKind::Guard;
+        else if (name == "Hide")
+            out = InteractKind::Hide;
+        else if (name == "Door")
+            out = InteractKind::Door;
         else
             return false;
         return true;
@@ -264,6 +272,10 @@ namespace Dark
             DE_LOG_WARN("Save: unknown interact kind '{}'", kind);
             return;
         }
+        // Saves written before Hide and Door had names stored both as "Item". Nothing turns a door or a
+        // hiding spot into an item at run time, so an "Item" over a level-built Hide or Door keeps the live kind.
+        if (parsed == InteractKind::Item && (mark.kind == InteractKind::Hide || mark.kind == InteractKind::Door))
+            parsed = mark.kind;
         mark.kind  = parsed;
         mark.range = range;
     }
