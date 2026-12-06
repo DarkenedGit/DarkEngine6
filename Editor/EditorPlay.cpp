@@ -259,8 +259,10 @@ void EditorApp::resetPlayCombat()
 
 void EditorApp::captureAuthoredPoses()
 {
+    // Every non-generated object whose transform buildSceneData would write. Pawns are not enough:
+    // Play also steps dynamic props, and a leftover pose after Stop looks like an unsaved edit.
     world().each<EditorObjectComponent>([&](Entity e, EditorObjectComponent& so) {
-        if (!editorPawn(so.source))
+        if (so.generated)
             return;
         TransformComponent* xf = world().get<TransformComponent>(e);
         if (!xf)
