@@ -231,6 +231,9 @@ namespace Dark
         bool (*onRemoteAttack)(void* user, Entity target, const NetAttackRequest& request) = nullptr;
         // Host: a hit on an actor happened here. Peers play its feedback.
         void (*onActorHit)(void* user, Entity target, Entity source, const NetHitEvent& hit) = nullptr;
+        // Client: the local pawn's current hp, so the host can target from it. Called after health
+        // changes and on respawn. The receiver should send a PawnVital.
+        void (*onPawnVital)(void* user, Entity pawn, float hp) = nullptr;
         Entity (*spawnUnit)(void* user, Entity spawner, const SpawnerRequest& req) = nullptr;
         float (*heightAt)(void* user, float x, float z)                    = nullptr;
         Terrain::GroundContact (*groundContact)(void* user, float x, float z) = nullptr;

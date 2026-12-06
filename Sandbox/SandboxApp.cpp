@@ -420,6 +420,7 @@ void SandboxApp::fillPlayHost(void* user, PlayHost& host)
     services.onDefenseText = &SandboxApp::onPlayDefenseText;
     services.onRemoteAttack = &SandboxApp::onPlayRemoteAttack;
     services.onActorHit     = &SandboxApp::onPlayActorHit;
+    services.onPawnVital    = &SandboxApp::onPlayPawnVital;
     services.onLoot        = &SandboxApp::onPlayLoot;
     services.spawnUnit     = &SandboxApp::onPlaySpawnUnit;
     services.heightAt      = &SandboxApp::onPlayHeight;
@@ -1728,6 +1729,18 @@ void SandboxApp::onNetHostTick(World&, uint32_t hostTick, void* user)
     auto* app = static_cast<SandboxApp*>(user);
     if (app)
         app->m_play.recordActorPoses(hostTick);
+}
+
+void SandboxApp::onNetPawnVital(World& world, Entity pawn, float hp, void*)
+{
+    applyPawnVital(world, pawn, hp);
+}
+
+void SandboxApp::onPlayPawnVital(void* user, Entity pawn, float hp)
+{
+    auto* app = static_cast<SandboxApp*>(user);
+    if (app)
+        app->network().reportPawnVital(app->world(), pawn, hp);
 }
 
 void SandboxApp::onNetHitEvent(World&, Entity target, Entity source, const NetHitEvent& hit, void* user)

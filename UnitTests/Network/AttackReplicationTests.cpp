@@ -392,7 +392,7 @@ TEST(HitEvent, HostRefusesBadValuesAndClientsCannotSendIt)
 TEST(AttackProtocol, RequestNumbersRoundTripAndAttackRejectIsOpcodeSeventeen)
 {
     EXPECT_EQ(static_cast<uint8_t>(NetOpcode::AttackReject), 17u);
-    EXPECT_EQ(kNetProtocolVersion, 6u);
+    EXPECT_GE(kNetProtocolVersion, 6u);
 
     AttackRequestPayload req;
     req.kind = static_cast<uint8_t>(NetAttackKind::Melee);

@@ -28,7 +28,8 @@ namespace Dark
         PawnDamage       = 14, // host to the owning client: a hit the host landed on that client's pawn, resolved by the owner
         AttackRequest    = 15, // client to host: a melee, ranged, takedown or parry the client wants applied to a host actor
         HitEvent         = 16, // host to every client: the outcome of a hit on a host actor, for feedback
-        AttackReject     = 17  // host to the requesting client: an AttackRequest was refused
+        AttackReject     = 17, // host to the requesting client: an AttackRequest was refused
+        PawnVital        = 18  // client to host: the owning client's current pawn hp, for targeting
     };
 
     constexpr uint32_t kConnectRequestBytes   = 60;
@@ -438,6 +439,26 @@ namespace Dark
     {
         uint8_t pad = 0;
         return r.readU8(p.seq) && r.readU8(p.verdict) && r.readU8(pad) && r.readU8(pad);
+    }
+
+    constexpr uint32_t kPawnVitalBytes = 8;
+
+    // The owner's current pawn hp. 0 is dead. The host writes this onto the remote pawn for
+    // targeting; it does not apply damage.
+    struct PawnVitalPayload
+    {
+        uint32_t netId = 0;
+        float    hp    = 0.f;
+    };
+
+    inline bool writePawnVital(PacketWriter& w, const PawnVitalPayload& p)
+    {
+        return w.writeU32(p.netId) && w.writeF32(p.hp);
+    }
+
+    inline bool readPawnVital(PacketReader& r, PawnVitalPayload& p)
+    {
+        return r.readU32(p.netId) && r.readF32(p.hp);
     }
 
 } // namespace Dark

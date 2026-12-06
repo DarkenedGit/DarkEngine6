@@ -42,14 +42,17 @@ namespace Dark
                 applyPawnDamage(world, payload.data(), static_cast<uint32_t>(payload.size()));
             return;
         }
-        if (op == static_cast<uint8_t>(NetOpcode::AttackRequest))
+        if (op == static_cast<uint8_t>(NetOpcode::AttackRequest) || op == static_cast<uint8_t>(NetOpcode::PawnVital))
         {
             if (m_role != NetRole::Host)
             {
                 warnDrop("client-only opcode");
                 return;
             }
-            applyAttackRequest(world, peer, payload.data(), static_cast<uint32_t>(payload.size()));
+            if (op == static_cast<uint8_t>(NetOpcode::AttackRequest))
+                applyAttackRequest(world, peer, payload.data(), static_cast<uint32_t>(payload.size()));
+            else
+                applyPawnVital(world, peer, payload.data(), static_cast<uint32_t>(payload.size()));
             return;
         }
         if (op == static_cast<uint8_t>(NetOpcode::HitEvent) || op == static_cast<uint8_t>(NetOpcode::AttackReject))
@@ -130,11 +133,13 @@ namespace Dark
             return;
         }
         if (op == static_cast<uint8_t>(NetOpcode::PawnDamage) || op == static_cast<uint8_t>(NetOpcode::AttackRequest) || op == static_cast<uint8_t>(NetOpcode::HitEvent) ||
-            op == static_cast<uint8_t>(NetOpcode::AttackReject))
+            op == static_cast<uint8_t>(NetOpcode::AttackReject) || op == static_cast<uint8_t>(NetOpcode::PawnVital))
         {
             // Reliable only: a dropped hit must not vanish, and a duplicate must not land twice.
             if (op == static_cast<uint8_t>(NetOpcode::AttackRequest))
                 ++m_attacksDropped;
+            if (op == static_cast<uint8_t>(NetOpcode::PawnVital))
+                ++m_vitalsDropped;
             warnDrop("unreliable hit message");
             return;
         }

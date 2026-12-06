@@ -187,4 +187,15 @@ namespace Dark
         ev.knockbackSeconds = d.knockbackSeconds;
         return ev;
     }
+    bool applyPawnVital(World& world, Entity pawn, float hp)
+    {
+        if (!pawn.valid() || !world.alive(pawn) || !std::isfinite(hp))
+            return false;
+        HealthComponent* hc = world.get<HealthComponent>(pawn);
+        if (!hc)
+            return false;
+        hc->health.restore(hp, hc->health.timeSinceDamage());
+        return true;
+    }
+
 } // namespace Dark

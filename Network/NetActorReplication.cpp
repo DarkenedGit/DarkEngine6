@@ -251,4 +251,87 @@ namespace Dark
             m_pawnDamageFn(world, pawn, fromWire(p), m_pawnDamageUser);
     }
 
+
+    bool NetworkSystem::sendPawnVital(World& world, Entity pawn, float hp)
+    {
+        if (m_role != NetRole::Client || !pawn.valid() || !world.alive(pawn) || !std::isfinite(hp) || hp < 0.0f)
+            return false;
+        const NetworkedComponent* nc = world.get<NetworkedComponent>(pawn);
+        if (!nc || nc->netId == NULL_NET_ID || !isPawnPrefab(nc->prefab))
+            return false;
+        Peer* server = nullptr;
+        for (auto& p : m_peers)
+        {
+            if (p && p->tokenSeen)
+            {
+                server = p.get();
+                break;
+            }
+        }
+        if (!server)
+            return false;
+        const float clamped = std::min(hp, kNetMaxPawnVitalHp);
+        PawnVitalPayload payload;
+        payload.netId = nc->netId;
+        payload.hp    = clamped;
+        uint8_t      buf[kPawnVitalBytes];
+        PacketWriter w;
+        if (!w.begin(buf, sizeof(buf)) || !writePawnVital(w, payload))
+            return false;
+        if (!server->channel.queueReliable(static_cast<uint8_t>(NetOpcode::PawnVital), buf, w.size()))
+            return false;
+        m_pawnVitalSent = true;
+        m_pawnVitalHp   = clamped;
+        return true;
+    }
+
+    bool NetworkSystem::reportPawnVital(World& world, Entity pawn, float hp)
+    {
+        if (!std::isfinite(hp) || hp < 0.0f)
+            return false;
+        const float clamped = std::min(hp, kNetMaxPawnVitalHp);
+        const bool  dead    = clamped <= 0.0f;
+        const bool  wasDead = m_pawnVitalSent && m_pawnVitalHp <= 0.0f;
+        const bool  first   = !m_pawnVitalSent;
+        const bool  life    = m_pawnVitalSent && dead != wasDead;
+        const bool  amount  = m_pawnVitalSent && !dead && !wasDead && std::fabs(clamped - m_pawnVitalHp) >= kNetPawnVitalEpsilon;
+        if (!first && !life && !amount)
+            return false;
+        return sendPawnVital(world, pawn, clamped);
+    }
+
+    void NetworkSystem::applyPawnVital(World& world, Peer& peer, const uint8_t* payload, uint32_t size)
+    {
+        PacketReader     r;
+        PawnVitalPayload p;
+        auto drop = [&](const char* why) {
+            ++m_vitalsDropped;
+            warnDrop(why);
+        };
+        if (!payload || !r.begin(payload, size) || !readPawnVital(r, p))
+        {
+            drop("pawn vital size");
+            return;
+        }
+        if (!peer.tokenSeen || p.netId == NULL_NET_ID || !std::isfinite(p.hp) || p.hp < 0.0f || p.hp > kNetMaxPawnVitalHp)
+        {
+            drop("pawn vital values");
+            return;
+        }
+        const Entity pawn = entityFor(p.netId);
+        if (!pawn.valid() || !world.alive(pawn))
+        {
+            drop("pawn vital target");
+            return;
+        }
+        const NetworkedComponent* nc = world.get<NetworkedComponent>(pawn);
+        if (!nc || nc->owner != peer.id || !isPawnPrefab(nc->prefab))
+        {
+            drop("pawn vital owner");
+            return;
+        }
+        if (m_vitalFn)
+            m_vitalFn(world, pawn, p.hp, m_vitalUser);
+    }
+
 } // namespace Dark

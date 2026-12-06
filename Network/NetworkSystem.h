@@ -55,6 +55,17 @@ namespace Dark
         bool broadcastHitEvent(World& world, Entity target, Entity source, const NetHitEvent& hit);
         // Host only. Tells client `to` that its request `seq` was refused (reliable AttackReject).
         bool sendAttackReject(ClientId to, uint8_t seq, uint8_t verdict);
+        // Client: queues a reliable PawnVital for `pawn` with `hp` clamped to [0, kNetMaxPawnVitalHp].
+        // The host accepts it only from that pawn's owner. False when not a client, `pawn` has no
+        // net id, or `hp` is not finite.
+        bool sendPawnVital(World& world, Entity pawn, float hp);
+        // Client: sends only when the pawn has just died or been revived, or living hp changed by
+        // at least kNetPawnVitalEpsilon, or this is the first report for the pawn.
+        bool reportPawnVital(World& world, Entity pawn, float hp);
+        // Host: receives an owner's PawnVital and writes it through this callback.
+        void setPawnVitalCallback(NetPawnVitalFn fn, void* user);
+        // Host: vitals dropped by the network checks since host().
+        uint32_t pawnVitalsDropped() const { return m_vitalsDropped; }
         // Client: receives refusals of its own requests.
         void setAttackRejectCallback(NetAttackRejectFn fn, void* user);
         // Host: told of each new host tick, in order, so gameplay can keep per-tick history.
@@ -218,6 +229,7 @@ namespace Dark
         void applyAttackRequest(World& world, Peer& peer, const uint8_t* payload, uint32_t size);
         void applyHitEvent(World& world, const uint8_t* payload, uint32_t size);
         void applyAttackReject(World& world, const uint8_t* payload, uint32_t size);
+        void applyPawnVital(World& world, Peer& peer, const uint8_t* payload, uint32_t size);
 
         void bindWorld(World& world);
         void assignIdleNetIds(World& world);
@@ -302,6 +314,11 @@ namespace Dark
         void*              m_rejectUser      = nullptr;
         NetHostTickFn      m_hostTickFn      = nullptr;
         void*              m_hostTickUser    = nullptr;
+        NetPawnVitalFn     m_vitalFn         = nullptr;
+        void*              m_vitalUser       = nullptr;
+        bool               m_pawnVitalSent   = false;
+        float              m_pawnVitalHp     = 0.f;
+        uint32_t           m_vitalsDropped   = 0;
         uint64_t           m_attacksDropped  = 0;
         void*        m_peerUser   = nullptr;
 

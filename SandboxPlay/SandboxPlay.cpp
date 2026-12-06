@@ -199,6 +199,7 @@ namespace Dark
         host.onDefenseText = services.onDefenseText;
         host.onRemoteAttack = services.onRemoteAttack;
         host.onActorHit     = services.onActorHit;
+        host.onPawnVital    = services.onPawnVital;
         host.onLoot        = services.onLoot;
         host.spawnUnit     = services.spawnUnit;
         host.heightAt      = services.heightAt;

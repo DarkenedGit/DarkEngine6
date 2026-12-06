@@ -114,7 +114,7 @@ namespace Dark
     using NetPeerFn = void (*)(const NetPeerInfo& info, NetPeerEvent event, void* user);
 
     constexpr uint32_t kNetMagic            = 0x314E4544u;
-    constexpr uint8_t  kNetProtocolVersion  = 6; // 6: request numbers in AttackRequest and HitEvent, AttackReject
+    constexpr uint8_t  kNetProtocolVersion  = 7; // 7: owner-reported pawn hp for host targeting (PawnVital)
     constexpr uint8_t  kNetHeaderSize       = 24;
     constexpr uint16_t kNetDefaultPort      = 26160;
     constexpr uint16_t kNetBeaconPort       = 26161;
@@ -142,6 +142,10 @@ namespace Dark
     // AttackRequest: largest damage a client may ask for, and how many host ticks old its view may be.
     constexpr float    kNetMaxAttackDamage   = 1000.0f;
     constexpr uint32_t kNetMaxAttackAgeTicks = 20;
+    // Upper bound on a PawnVital hp. The host also clamps to that pawn's HealthSettings::maxHp.
+    constexpr float    kNetMaxPawnVitalHp   = 10000.0f;
+    // Living hp changes smaller than this are not resent. Death and revive always are.
+    constexpr float    kNetPawnVitalEpsilon = 1.0f;
     constexpr uint32_t kNetInterpDelayTicks  = 2;
     // Snap the client render clock when it is more than this many ticks behind
     // latestRecvTick - kNetInterpDelayTicks (a burst or hitch). A clock that is

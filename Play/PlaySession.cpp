@@ -460,6 +460,20 @@ namespace Dark
         return makePlayerWeaponQuery(m_host, m_rt, combatHooks());
     }
 
+    namespace
+    {
+        void reportLocalPawnVital(const PlayHost& host)
+        {
+            if (host.simAuthority || !host.onPawnVital || !host.world)
+                return;
+            const Entity             pawn = host.player;
+            const HealthComponent*   hc   = pawn.valid() ? host.world->get<HealthComponent>(pawn) : nullptr;
+            if (!hc)
+                return;
+            host.onPawnVital(playHookUser(host), pawn, hc->health.hp());
+        }
+    } // namespace
+
     void PlaySession::respawn()
     {
         World*       world = m_host.world;
@@ -522,6 +536,7 @@ namespace Dark
         }
         if (m_host.onRespawn)
             m_host.onRespawn(playHookUser(m_host));
+        reportLocalPawnVital(m_host);
         DE_LOG_INFO("Player: respawned");
     }
 
@@ -1549,6 +1564,7 @@ namespace Dark
         Health*          hpTick = hc ? &hc->health : nullptr;
         if (hpTick)
             hpTick->tick(dt);
+        reportLocalPawnVital(m_host);
         if (Combat::StatusEffectComponent* st = body.valid() ? world->get<Combat::StatusEffectComponent>(body) : nullptr)
             st->tick(dt);
         tickPlayerLoadout(m_host, m_rt, dt, hooks);

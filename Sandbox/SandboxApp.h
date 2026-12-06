@@ -211,6 +211,8 @@ private:
     static void onNetHitEvent(Dark::World& world, Dark::Entity target, Dark::Entity source, const Dark::NetHitEvent& hit, void* user);
     static void onNetAttackReject(Dark::World& world, uint8_t seq, uint8_t verdict, void* user);
     static void onNetHostTick(Dark::World& world, uint32_t hostTick, void* user);
+    static void onNetPawnVital(Dark::World& world, Dark::Entity pawn, float hp, void* user);
+    static void onPlayPawnVital(void* user, Dark::Entity pawn, float hp);
     void        registerSceneReplica(Dark::Entity entity, std::string_view archetypeId, const float color[4]);
 
     SandboxDemo  m_demo;

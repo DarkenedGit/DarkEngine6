@@ -135,6 +135,7 @@ namespace Dark
         void (*onDefenseText)(void* user, bool parried)                            = nullptr;
         bool (*onRemoteAttack)(void* user, Entity target, const NetAttackRequest& request) = nullptr;
         void (*onActorHit)(void* user, Entity target, Entity source, const NetHitEvent& hit) = nullptr;
+        void (*onPawnVital)(void* user, Entity pawn, float hp) = nullptr;
         void (*onLoot)(void* user, Entity loot)                                    = nullptr;
         bool (*onUse)(void* user, const PlayInteractPick& pick)                    = nullptr; // Not copied onto PlayHost.
         Entity (*spawnUnit)(void* user, Entity spawner, const SpawnerRequest& req) = nullptr;

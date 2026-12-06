@@ -178,6 +178,9 @@ namespace Dark
     using NetHitEventFn = void (*)(World& world, Entity target, Entity source, const NetHitEvent& hit, void* user);
     // Host: a new host tick began; called before that tick's snapshot is collected.
     using NetHostTickFn = void (*)(World& world, uint32_t hostTick, void* user);
+    // Host: the owner of `pawn` reported hp `hp` (already validated and clamped). Write it onto
+    // that pawn's HealthComponent for targeting; do not apply damage.
+    using NetPawnVitalFn = void (*)(World& world, Entity pawn, float hp, void* user);
     // Client: the host refused request `seq` (`verdict` as in AttackReject).
     using NetAttackRejectFn = void (*)(World& world, uint8_t seq, uint8_t verdict, void* user);
 
