@@ -72,15 +72,15 @@ jobs:
       - uses: actions/checkout@v4          # pin to a commit SHA
         with:
           persist-credentials: false
-      - name: Install g++ 13 and GoogleTest
-        run: sudo apt-get update && sudo apt-get install -y g++-13 libgtest-dev
+      - name: Install GoogleTest
+        run: sudo apt-get update && sudo apt-get install -y libgtest-dev
       - name: Linux unit tests
-        run: CXX=g++-13 ./scripts/linux-tests/run.sh
+        run: ./scripts/linux-tests/run.sh
 ```
 
 ## Open points
 
-- `run.sh` calls `g++`, not `g++-13`. On the Ubuntu image either `update-alternatives` selects 13 or the script needs a `CXX` override; check the first run.
+- `run.sh` calls plain `g++` and needs 13 or newer. `ubuntu-latest` (24.04) ships g++ 13 as the default, so no install step is needed; if the image changes, the script needs a compiler override. Check that `libgtest-dev` provides `libgtest.a` and `libgtest_main.a` on the image.
 - Neither job builds the other executables (`Sandbox`, `Sandbox2D`, `SandboxEditor`, `Sandbox2DEditor`, `VisualDebugger`). The nightly script does; adding them here roughly doubles the Windows job time.
 - Nothing runs the clang-tidy or analyzer passes; they stay in the nightly script.
 - Release-mode shader baking (`de_shaders`) is not exercised.
