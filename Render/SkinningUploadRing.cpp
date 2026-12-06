@@ -69,7 +69,7 @@ namespace Dark
 
 		std::memset(m_mapped, 0, static_cast<size_t>(kStride * kMaxInstances * kFrameCount));
 		auto* dummyCb = reinterpret_cast<BonePaletteCB*>(dummyMap);
-		for (uint32_t i = 0; i < 64; ++i)
+		for (uint32_t i = 0; i < AnimPose::kMaxBones; ++i)
 		{
 			fillIdentity(dummyCb->curr[i]);
 			fillIdentity(dummyCb->prev[i]);
@@ -115,8 +115,8 @@ namespace Dark
 
 		m_pose[m_used] = &pose;
 		auto* cb = reinterpret_cast<BonePaletteCB*>(m_mapped + (static_cast<size_t>(m_frameSlot) * kMaxInstances + m_used) * kStride);
-		const uint32_t n = pose.boneCount > 64 ? 64 : pose.boneCount;
-		for (uint32_t i = 0; i < 64; ++i)
+		const uint32_t n = pose.boneCount > AnimPose::kMaxBones ? AnimPose::kMaxBones : pose.boneCount;
+		for (uint32_t i = 0; i < AnimPose::kMaxBones; ++i)
 		{
 			if (i < n)
 			{

@@ -468,4 +468,112 @@ namespace Dark::Save
         return true;
     }
 
+
+    namespace
+    {
+        bool skipJsonString(std::string_view text, size_t& i)
+        {
+            if (i >= text.size() || text[i] != '"')
+                return false;
+            ++i;
+            while (i < text.size())
+            {
+                if (text[i] == '\\')
+                {
+                    if (i + 1 >= text.size())
+                        return false;
+                    i += 2;
+                    continue;
+                }
+                if (text[i] == '"')
+                {
+                    ++i;
+                    return true;
+                }
+                ++i;
+            }
+            return false;
+        }
+
+        bool isJsonSpace(char c)
+        {
+            return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+        }
+
+        bool skipJsonValue(std::string_view text, size_t& i)
+        {
+            while (i < text.size() && isJsonSpace(text[i]))
+                ++i;
+            if (i >= text.size())
+                return false;
+            if (text[i] == '"')
+                return skipJsonString(text, i);
+            if (text[i] == '{' || text[i] == '[')
+            {
+                const char open  = text[i];
+                const char close = open == '{' ? '}' : ']';
+                int        depth = 1;
+                ++i;
+                while (i < text.size() && depth > 0)
+                {
+                    if (text[i] == '"')
+                    {
+                        if (!skipJsonString(text, i))
+                            return false;
+                        continue;
+                    }
+                    if (text[i] == open)
+                        ++depth;
+                    else if (text[i] == close)
+                        --depth;
+                    ++i;
+                }
+                return depth == 0;
+            }
+            while (i < text.size() && text[i] != ',' && text[i] != '}' && text[i] != ']' && !isJsonSpace(text[i]))
+                ++i;
+            return true;
+        }
+    } // namespace
+
+    bool rootPayloadBytes(std::string_view document, std::string_view& out)
+    {
+        out      = {};
+        size_t i = 0;
+        while (i < document.size() && document[i] != '{')
+            ++i;
+        if (i >= document.size())
+            return false;
+        ++i;
+        while (i < document.size())
+        {
+            while (i < document.size() && (isJsonSpace(document[i]) || document[i] == ','))
+                ++i;
+            if (i >= document.size() || document[i] == '}')
+                return false;
+            if (document[i] != '"')
+                return false;
+            const size_t keyStart = i;
+            if (!skipJsonString(document, i))
+                return false;
+            const std::string_view key(document.data() + keyStart + 1, i - keyStart - 2);
+            while (i < document.size() && isJsonSpace(document[i]))
+                ++i;
+            if (i >= document.size() || document[i] != ':')
+                return false;
+            ++i;
+            while (i < document.size() && isJsonSpace(document[i]))
+                ++i;
+            const size_t valueStart = i;
+            if (!skipJsonValue(document, i))
+                return false;
+            if (key == "payload" && valueStart < i && document[valueStart] == '{')
+            {
+                out = document.substr(valueStart, i - valueStart);
+                return true;
+            }
+        }
+        return false;
+    }
+
 } // namespace Dark::Save

@@ -11,6 +11,7 @@
 #include "Math/Matrix4f.h"
 #include "Math/Vector2f.h"
 
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -39,7 +40,7 @@ using namespace Terrain;
         m_chunksX    = 0;
         m_chunksZ    = 0;
         m_heightMap  = nullptr;
-        m_time       = 0.0f;
+        m_time       = 0.0;
 
         if (!heightMap.valid())
         {
@@ -164,9 +165,25 @@ using namespace Terrain;
         return n;
     }
 
+    double WaterWorld::wrapWaterTime(double t)
+    {
+        constexpr double period = kWaterTimePeriodSec;
+        if (!std::isfinite(t))
+            return 0.0;
+        if (t >= 0.0 && t < period)
+            return t;
+        double wrapped = std::fmod(t, period);
+        if (wrapped < 0.0)
+            wrapped += period;
+        // fmod of a value just below zero can round up to the period itself.
+        return wrapped < period ? wrapped : 0.0;
+    }
+
     void WaterWorld::tick(float dt)
     {
-        m_time += dt;
+        if (!std::isfinite(dt))
+            return;
+        m_time = wrapWaterTime(m_time + static_cast<double>(dt));
     }
 
     void WaterWorld::syncWaveBounds()
@@ -444,7 +461,7 @@ using namespace Terrain;
         const Vector3f cam = camera.GetPosition();
         const float    camPos[3] = { cam.x, cam.y, cam.z };
         const float    light[3]  = { 0.35f, 0.85f, -0.35f };
-        WaterPipeline::fillConstants(cb, cb.worldViewProj, camPos, m_time, light, m_params, env, lighting);
+        WaterPipeline::fillConstants(cb, cb.worldViewProj, camPos, time(), light, m_params, env, lighting);
         if (lighting && lightsVa && waterIndex && lightCount > 0)
         {
             cb.lightCount = lightCount > kWaterLocalLightMax ? kWaterLocalLightMax : lightCount;
@@ -500,7 +517,7 @@ using namespace Terrain;
 
     float WaterWorld::heightAtWorld(float x, float z) const
     {
-        const float y = waveHeight(m_params, x, z, m_time);
+        const float y = waveHeight(m_params, x, z, time());
         if (!m_heightMap || !m_heightMap->containsXZ(x, z))
             return y;
         const float land  = m_heightMap->heightAtWorld(x, z);
@@ -515,7 +532,7 @@ using namespace Terrain;
         if (!m_heightMap || !m_heightMap->containsXZ(x, z))
             return false;
         const float land  = m_heightMap->heightAtWorld(x, z);
-        const float full  = waveHeight(m_params, x, z, m_time);
+        const float full  = waveHeight(m_params, x, z, time());
         const float shoal = lakeShoalScale(m_params.waterLevel - land);
         const float y     = m_params.waterLevel + (full - m_params.waterLevel) * shoal;
         if (land >= y)

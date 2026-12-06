@@ -67,4 +67,52 @@ namespace Dark
     // (the network layer then stops writing snapshot poses to it); false leaves the snapshot path.
     using NetPhysicsApplyFn = bool (*)(World& world, Entity e, NetId id, const NetPhysicsState& state, void* user);
 
+    // Host-simulated actors (NPCs). Only the host runs their AI and damage; clients see the result.
+    struct NetActorSample
+    {
+        float health    = 0.f;
+        float maxHealth = 0.f;
+        Math::Vector3f planarVelocity{ 0.0f, 0.0f, 0.0f };
+        float windup    = 0.f;
+        bool  dead      = false;
+        bool  jumping   = false;
+        bool  staggered = false;
+    };
+
+    struct NetActorState
+    {
+        NetActorSample sample;
+        uint32_t       tick = 0; // host tick the sample was taken on
+    };
+
+    // Host: fill `out` and return true for an entity whose state the host decides and clients mirror.
+    using NetActorReadFn = bool (*)(World& world, Entity e, NetActorSample& out, void* user);
+    // Client: mirror `state` onto the replica.
+    using NetActorApplyFn = void (*)(World& world, Entity e, NetId id, const NetActorState& state, void* user);
+
+    // A hit the host landed on a client's pawn. The owner resolves it against its own block, parry
+    // and armor state. Entities are NetIds; NULL_NET_ID is none. Values are finite and bounded.
+    struct NetPawnDamage
+    {
+        NetId          source = NULL_NET_ID;
+        uint8_t        type   = 0;
+        uint8_t        part   = 0;
+        uint8_t        statusId   = 0;
+        uint8_t        teamSource = 0;
+        uint32_t       flags  = 0;
+        bool           skipHitReaction = false;
+        float          amount      = 0.f;
+        float          poiseDamage = 0.f;
+        float          armorPen    = 0.f;
+        Math::Vector3f hitPoint{ 0.0f, 0.0f, 0.0f };
+        Math::Vector3f hitDir{ 0.0f, 0.0f, 0.0f };
+        float          statusMagnitude  = 0.f;
+        float          statusDuration   = 0.f;
+        float          knockbackMetres  = 0.f;
+        float          knockbackSeconds = 0.f;
+    };
+
+    // Client: apply a host-landed hit to the local pawn `pawn`.
+    using NetPawnDamageFn = void (*)(World& world, Entity pawn, const NetPawnDamage& damage, void* user);
+
 } // namespace Dark

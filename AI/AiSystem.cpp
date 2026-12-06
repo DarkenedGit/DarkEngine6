@@ -1,4 +1,5 @@
 #include "AI/AiSystem.h"
+#include "AI/AiRandom.h"
 #include "AI/HunterJump.h"
 #include "AI/Motive.h"
 #include "AI/MotiveSample.h"
@@ -49,6 +50,8 @@ namespace Dark
 
     namespace
     {
+        // Shortest gap between replans while chasing a goal that keeps moving.
+        constexpr float kMovingGoalRepathSec = 0.2f;
         constexpr float kPeerShown = 0.6f;
 
         float terrainHeightAt(void* user, float x, float z)
@@ -772,8 +775,7 @@ namespace Dark
             v.ai->forward    = Vector3f{ std::sin(yaw + step), 0.0f, std::cos(yaw + step) };
         };
         auto hash = [&](float salt) {
-            const float x = std::sin(static_cast<float>(v.e.id()) * 12.9898f + salt * 78.233f) * 43758.5453f;
-            return x - std::floor(x);
+            return AI::aiUnit(v.e.id(), salt);
         };
         auto lookAround = [&]() {
             v.ai->glanceLeft -= dt;
@@ -810,7 +812,8 @@ namespace Dark
             const float gx = goal.x - v.ai->wanderDest.x;
             const float gz = goal.z - v.ai->wanderDest.z;
             const bool  done = v.path->path.points.empty() || v.path->waypoint >= static_cast<int>(v.path->path.points.size());
-            if (done || m_time >= v.path->repathAt || gx * gx + gz * gz > 0.25f)
+            const bool goalMoved = gx * gx + gz * gz > 0.25f && m_time >= v.path->repathMinAt;
+            if (done || m_time >= v.path->repathAt || goalMoved)
             {
                 v.ai->wanderDest = Vector3f{ goal.x, 0.0f, goal.z };
                 repath(world, v, goal.x, goal.z);
@@ -1125,6 +1128,7 @@ namespace Dark
         req.others     = stamps;
         req.otherCount = n;
         AI::PathResult next;
+        v.path->repathMinAt = m_time + kMovingGoalRepathSec;
         if (!m_finder.find(req, next) || next.points.empty())
         {
             v.ai->givenUp = true;
@@ -1142,7 +1146,7 @@ namespace Dark
     bool AiSystem::pickWanderDest(World& world, View& v)
     {
         const EntityCombat&                   combat = entityCombatProfile(world, v.e);
-        std::mt19937                          rng{ static_cast<unsigned>(m_time * 1000.0f) + 17u };
+        std::mt19937                          rng{ AI::aiAgentSeed(v.e.id(), m_time) };
         std::uniform_real_distribution<float> off(-combat.wanderRadius, combat.wanderRadius);
         const int                             island = m_walk.islandWorld(v.xf->position.x, v.xf->position.z);
         for (int tries = 0; tries < 48; ++tries)
@@ -1582,6 +1586,15 @@ namespace Dark
 
     void AiSystem::tickHunters(World& world, Terrain::TerrainGrid& terrain, bool playerInWater, float dt, Entity player, const Math::AABox3f* cubes, int cubeCount, const Math::Sphere3f* spheres, int sphereCount)
     {
+        AiPlayerTarget only;
+        only.e              = player;
+        only.inWater        = playerInWater;
+        only.useSystemSense = true;
+        tickHunters(world, terrain, dt, &only, 1, cubes, cubeCount, spheres, sphereCount);
+    }
+
+    void AiSystem::tickHunters(World& world, Terrain::TerrainGrid& terrain, float dt, const AiPlayerTarget* targets, int targetCount, const Math::AABox3f* cubes, int cubeCount, const Math::Sphere3f* spheres, int sphereCount)
+    {
         ensureAwarenessSettings();
         m_time += dt;
         if (m_jumpAttackToken.valid())
@@ -1604,16 +1617,53 @@ namespace Dark
         }
         tickHealthAndRespawn(world, dt);
 
+        if (!targets || targetCount < 0)
+            targetCount = 0;
+        // Each guard rebinds these to its own target before it thinks. The sense members are the
+        // local player's; other players bring their own and the local values come back at the end.
+        Entity   player{};
+        bool     playerInWater = false;
         Vector3f playerPos{};
         Vector3f playerForward{ 0.0f, 0.0f, 1.0f };
         bool     playerAlive = false;
-        if (const TransformComponent* px = player.valid() ? world.get<TransformComponent>(player) : nullptr)
+        const float sysExposure = m_playerExposure;
+        const float sysMotion   = m_playerMotion;
+        const float sysDepth    = m_playerDepth;
+        const bool  sysSwimming = m_playerSwimming;
+        auto bindTarget = [&](const AiPlayerTarget* t) {
+            player        = t ? t->e : Entity{};
+            playerInWater = t && t->inWater;
+            playerPos     = Vector3f{};
+            playerForward = Vector3f{ 0.0f, 0.0f, 1.0f };
+            playerAlive   = false;
+            if (const TransformComponent* px = player.valid() ? world.get<TransformComponent>(player) : nullptr)
+            {
+                playerPos     = px->position;
+                playerForward = AI::wolfPlanarForward(px->rotation.Rotate(Vector3f::Z_AXIS));
+                const HealthComponent* php = world.get<HealthComponent>(player);
+                playerAlive = php && php->health.alive();
+            }
+            const bool own   = !t || t->useSystemSense;
+            m_playerExposure = own ? sysExposure : t->exposure;
+            m_playerMotion   = own ? sysMotion : t->motion;
+            m_playerDepth    = own ? sysDepth : t->depth;
+            m_playerSwimming = own ? sysSwimming : t->swimming;
+        };
+        std::vector<AI::TargetCandidate> candidates(static_cast<size_t>(targetCount));
+        for (int i = 0; i < targetCount; ++i)
         {
-            playerPos     = px->position;
-            playerForward = AI::wolfPlanarForward(px->rotation.Rotate(Vector3f::Z_AXIS));
-            const HealthComponent* php = world.get<HealthComponent>(player);
-            playerAlive = php && php->health.alive();
+            AI::TargetCandidate& c = candidates[static_cast<size_t>(i)];
+            const Entity         te = targets[i].e;
+            c.id      = te.valid() ? te.id() : 0u;
+            c.inWater = targets[i].inWater;
+            if (const TransformComponent* txf = te.valid() ? world.get<TransformComponent>(te) : nullptr)
+            {
+                c.position = txf->position;
+                const HealthComponent* thp = world.get<HealthComponent>(te);
+                c.alive = thp && thp->health.alive();
+            }
         }
+        bindTarget(targetCount > 0 ? &targets[0] : nullptr);
 
         struct HeightCtx
         {
@@ -1701,6 +1751,10 @@ namespace Dark
                     fallDeadAgent(world, v, dt, terrain, cubes, cubeCount, spheres, sphereCount);
                 continue;
             }
+
+            const int targetIndex = AI::pickHunterTarget(v.xf->position, v.ai->targetId, candidates.data(), targetCount);
+            bindTarget(targetIndex >= 0 ? &targets[targetIndex] : nullptr);
+            v.ai->targetId = player.valid() ? player.id() : 0u;
 
             const Vector3f planarOrigin = v.xf->position;
             auto           stampPlanarVelocity = [&]() 
@@ -2753,6 +2807,10 @@ namespace Dark
                 v.ai->footstepAcc = 0.0f;
             stampPlanarVelocity();
         }
+        m_playerExposure = sysExposure;
+        m_playerMotion   = sysMotion;
+        m_playerDepth    = sysDepth;
+        m_playerSwimming = sysSwimming;
         dispatchSpotRadios(world, dt);
         noticeMissing(world);
         m_noises.clear();

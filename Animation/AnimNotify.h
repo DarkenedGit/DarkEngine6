@@ -25,7 +25,7 @@ namespace Dark
 
 	struct AnimNotifyQueue
 	{
-		static constexpr uint32_t kCapacity = 16;
+		static constexpr uint32_t kCapacity = 64;
 
 		AnimNotify items[kCapacity]{};
 		uint32_t   count = 0;
@@ -36,6 +36,21 @@ namespace Dark
 				return false;
 			items[count++] = n;
 			return true;
+		}
+
+		// Drops the oldest entry when full, so the newest events (the window a step lands in) survive.
+		// Returns false when an entry was dropped.
+		bool pushNewest(const AnimNotify& n)
+		{
+			const bool dropped = count >= kCapacity;
+			if (dropped)
+			{
+				for (uint32_t i = 1; i < kCapacity; ++i)
+					items[i - 1] = items[i];
+				count = kCapacity - 1;
+			}
+			items[count++] = n;
+			return !dropped;
 		}
 
 		void clear() { count = 0; }

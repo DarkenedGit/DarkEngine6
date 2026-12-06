@@ -40,7 +40,8 @@ struct SkinnedPartSubmit
 };
 
 // Palette upload and skinned instance upload. Two frame slots.
-// One pose is 8192 bytes. The shader reads it as four 2048-byte structured elements (SM 5.0 limit).
+// One pose is a BonePaletteCB. The shader reads it as 2048-byte structured elements of 32 bones
+// (SM 5.0 limit): kMaxBones / 32 current chunks, then the same number of previous chunks.
 // G-buffer root is 47 DWORDs. Depth root is 26. The immediate skinned signature is not extended.
 // A failed cull leaves DrawIndexedInstanced. The cull owns its arguments, indices, and counters.
 // DrawIndexedInstanced and ExecuteIndirect keep StartInstanceLocation at 0.

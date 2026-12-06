@@ -212,13 +212,14 @@ namespace Dark
 		AnimPose& pose)
 	{
 		const uint32_t n = static_cast<uint32_t>(skeleton.joints.size());
-		pose.boneCount = n;
+		// Only kMaxBones palette entries exist, so the pose never claims more.
+		const uint32_t count = (n > AnimPose::kMaxBones) ? AnimPose::kMaxBones : n;
+		pose.boneCount = count;
 		if (n == 0)
 			return;
 
 		Matrix4f worlds[AnimPose::kMaxBones];
 		localToJointWorlds(skeleton, T, R, S, worlds);
-		const uint32_t count = (n > AnimPose::kMaxBones) ? AnimPose::kMaxBones : n;
 		const Matrix4f invMesh = skeleton.meshWorld.Inverse();
 		for (uint32_t j = 0; j < count; ++j)
 		{

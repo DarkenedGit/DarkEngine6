@@ -115,6 +115,9 @@ namespace Dark
         bool                     uiMouse           = false;
         bool                     allowMouseButtons = false;
         bool                     chaseReady        = false;
+        bool                     simAuthority      = true;
+        const Entity*            otherPlayers      = nullptr;
+        int                      otherPlayerCount  = 0;
 
         const Math::AABox3f*  cubes       = nullptr;
         int                   cubeCount   = 0;

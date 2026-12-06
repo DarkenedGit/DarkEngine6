@@ -85,15 +85,11 @@ bool PathChase::bake(Terrain::TerrainGrid& terrain, WaterWorld& water)
     m_spheres.clear();
     if (m_world)
     {
-        std::vector<Math::AABox3f> cubes;
-        collectWalkObstacles(*m_world, cubes, m_spheres);
+        // Scene spheres join the bake; blocking boxes come from m_cubes (level cubes).
+        std::vector<Math::AABox3f> sceneCubes;
+        collectWalkObstacles(*m_world, sceneCubes, m_spheres);
     }
-    AI::WalkabilityDesc d;
-    d.heightMap   = &terrain.coarse();
-    d.waterLevel  = water.params().waterLevel;
-    d.agentRadius = m_agentR;
-    setHunterBakeObstacles(d, m_cubes.data(), static_cast<int>(m_cubes.size()), m_spheres.data(), static_cast<int>(m_spheres.size()));
-    return m_ai.bake(d);
+    return bakeHunterWalk(m_ai, &terrain.coarse(), water.params().waterLevel, m_agentR, m_cubes, m_spheres);
 }
 
 bool PathChase::init(Renderer& renderer, Terrain::TerrainGrid& terrain, WaterWorld& water, World& world, AssetPinTable& pins, AssetManager& assets)

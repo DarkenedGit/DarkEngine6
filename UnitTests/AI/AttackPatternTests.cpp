@@ -2,6 +2,8 @@
 
 #include "AI/AttackPattern.h"
 
+#include <string>
+
 using namespace Dark::AI;
 
 TEST(AttackPattern, ChainThenPause)
@@ -114,4 +116,34 @@ TEST(AttackPattern, CloseChanceIsAFractionOrAPercent)
     })";
     AttackPattern rejected;
     EXPECT_FALSE(parseAttackPattern(bad, rejected));
+}
+
+namespace
+{
+    std::string patternWith(const std::string& rootExtra, const std::string& moveExtra)
+    {
+        return std::string(R"({ "version": 1, "id": "p", )") + rootExtra +
+               R"( "attacks": [ { "id": "swipe", "kind": "melee", "minRange": 0, "maxRange": 2 )" + moveExtra + " } ] }";
+    }
+} // namespace
+
+TEST(AttackPattern, HugeChainCountIsRejected)
+{
+    AttackPattern pattern;
+    EXPECT_FALSE(parseAttackPattern(patternWith(R"("chainCount": 1e30,)", ""), pattern));
+    EXPECT_FALSE(parseAttackPattern(patternWith(R"("chainCount": 65,)", ""), pattern));
+    EXPECT_TRUE(parseAttackPattern(patternWith(R"("chainCount": 64,)", ""), pattern));
+    EXPECT_EQ(pattern.chainCount, 64);
+}
+
+TEST(AttackPattern, NonFiniteOrHugeNumbersAreRejected)
+{
+    AttackPattern pattern;
+    EXPECT_FALSE(parseAttackPattern(patternWith(R"("gapSeconds": 1e300,)", ""), pattern));
+    EXPECT_FALSE(parseAttackPattern(patternWith("", R"(, "windup": 1e300)"), pattern));
+    EXPECT_FALSE(parseAttackPattern(patternWith("", R"(, "maxRange": 1e39)"), pattern));
+    EXPECT_FALSE(parseAttackPattern(patternWith("", R"(, "damage": 1e9)"), pattern));
+    EXPECT_FALSE(parseAttackPattern(R"({ "version": 1e30, "attacks": [ { "id": "a", "maxRange": 1 } ] })", pattern));
+    EXPECT_FALSE(parseAttackPattern(R"({ "version": 1.5, "attacks": [ { "id": "a", "maxRange": 1 } ] })", pattern));
+    EXPECT_TRUE(parseAttackPattern(patternWith(R"("gapSeconds": 0.5,)", R"(, "windup": 0.3, "damage": 20)"), pattern));
 }

@@ -1,12 +1,11 @@
 #include "Combat/StatusDef.h"
 
+#include "Core/Json.h"
 #include "Core/Log.h"
 #include "Scene/EntityMaster.h"
 
 #include "third_party/nlohmann/json.hpp"
 
-#include <fstream>
-#include <sstream>
 #include <string>
 
 namespace Dark::Combat
@@ -275,50 +274,83 @@ namespace Dark::Combat
             return StatusId::None;
         }
 
+        constexpr uint64_t kMaxStatusJsonBytes = 256u * 1024u;
+
+        // Reads key into out when it is a number in [lo, hi]; otherwise out keeps its value.
+        void statusFloatIn(const nlohmann::json& item, const char* key, float lo, float hi, float& out, const std::string& id)
+        {
+            if (!item.contains(key))
+                return;
+            float v = out;
+            if (!jsonFloatOr(item, key, v, out, "Status: combat/statuses.json"))
+                return;
+            if (v < lo || v > hi)
+            {
+                DE_LOG_WARN(LogCategory::Core, "Status: '{}' {} {} is outside [{}, {}]", id, key, v, lo, hi);
+                return;
+            }
+            out = v;
+        }
+
         void overlayStatusFile()
         {
             const std::filesystem::path path = resolveContentFile("combat/statuses.json");
             if (path.empty())
                 return;
-            std::ifstream in(path, std::ios::binary);
-            if (!in)
-                return;
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            const nlohmann::json root = nlohmann::json::parse(ss.str(), nullptr, false);
-            if (root.is_discarded() || !root.is_object() || !root.contains("statuses") || !root["statuses"].is_array())
+            std::string text;
+            const TextFileStatus status = readTextFileCapped(path, kMaxStatusJsonBytes, text);
+            if (status == TextFileStatus::TooLarge)
             {
-                DE_LOG_WARN(LogCategory::Core, "Status: combat/statuses.json is not a statuses list");
+                DE_LOG_WARN(LogCategory::Core, "Status: combat/statuses.json is over {} bytes", kMaxStatusJsonBytes);
                 return;
             }
-            for (const nlohmann::json& item : root["statuses"])
-            {
-                if (!item.is_object())
-                    continue;
-                const std::string id = item.contains("id") && item["id"].is_string() ? item["id"].get<std::string>() : std::string();
-                const StatusId status = statusIdFromName(id);
-                if (status == StatusId::None)
-                {
-                    DE_LOG_WARN(LogCategory::Core, "Status: '{}' is not a registered status mechanic", id);
-                    continue;
-                }
-                MutableStatus& row = gRuntime[static_cast<int>(status) - 1];
-                if (item.contains("name") && item["name"].is_string())
-                    row.name = item["name"].get<std::string>();
-                if (item.contains("duration") && item["duration"].is_number())
-                    row.def.defaultDuration = item["duration"].get<float>();
-                if (item.contains("magnitude") && item["magnitude"].is_number())
-                    row.def.defaultMagnitude = item["magnitude"].get<float>();
-                if (item.contains("tickDamage") && item["tickDamage"].is_number())
-                    row.def.tickDamage = item["tickDamage"].get<float>();
-                if (item.contains("tickInterval") && item["tickInterval"].is_number())
-                    row.def.tickInterval = item["tickInterval"].get<float>();
-                if (item.contains("maxStacks") && item["maxStacks"].is_number())
-                    row.def.maxStacks = static_cast<uint8_t>(item["maxStacks"].get<int>());
-                bindStatusStrings(row);
-            }
+            if (status != TextFileStatus::Ok)
+                return;
+            overlayStatusCatalogJson(text);
         }
     } // namespace
+
+    bool overlayStatusCatalogJson(std::string_view text)
+    {
+        const nlohmann::json root = nlohmann::json::parse(text.begin(), text.end(), nullptr, false);
+        if (root.is_discarded() || !root.is_object() || !root.contains("statuses") || !root["statuses"].is_array())
+        {
+            DE_LOG_WARN(LogCategory::Core, "Status: combat/statuses.json is not a statuses list");
+            return false;
+        }
+        for (const nlohmann::json& item : root["statuses"])
+        {
+            if (!item.is_object())
+                continue;
+            const std::string id = item.contains("id") && item["id"].is_string() ? item["id"].get<std::string>() : std::string();
+            const StatusId status = statusIdFromName(id);
+            if (status == StatusId::None)
+            {
+                DE_LOG_WARN(LogCategory::Core, "Status: '{}' is not a registered status mechanic", id);
+                continue;
+            }
+            MutableStatus& row = gRuntime[static_cast<int>(status) - 1];
+            if (item.contains("name") && item["name"].is_string())
+                row.name = item["name"].get<std::string>();
+            statusFloatIn(item, "duration", 0.0f, 3600.0f, row.def.defaultDuration, id);
+            statusFloatIn(item, "magnitude", -10000.0f, 10000.0f, row.def.defaultMagnitude, id);
+            statusFloatIn(item, "tickDamage", 0.0f, 100000.0f, row.def.tickDamage, id);
+            statusFloatIn(item, "tickInterval", 0.01f, 3600.0f, row.def.tickInterval, id);
+            if (item.contains("maxStacks"))
+            {
+                int stacks = row.def.maxStacks;
+                if (jsonIntOr(item, "maxStacks", stacks, row.def.maxStacks, "Status: combat/statuses.json"))
+                {
+                    if (stacks >= 1 && stacks <= 255)
+                        row.def.maxStacks = static_cast<uint8_t>(stacks);
+                    else
+                        DE_LOG_WARN(LogCategory::Core, "Status: '{}' maxStacks {} is outside [1, 255]", id, stacks);
+                }
+            }
+            bindStatusStrings(row);
+        }
+        return true;
+    }
 
     void reloadStatusCatalog()
     {

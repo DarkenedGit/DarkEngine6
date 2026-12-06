@@ -190,6 +190,12 @@ namespace Dark
         bool uiMouse           = false;
         bool allowMouseButtons = false;
         bool chaseReady        = false;
+        // False on a network client. The host alone runs AI, spawners and NPC health; the client
+        // mirrors them from ActorState and its own damage to replicas is dropped.
+        bool simAuthority      = true;
+        // Other players' pawns the AI may target besides `player`. Non-owning; filled by a network host.
+        const Entity*         otherPlayers     = nullptr;
+        int                   otherPlayerCount = 0;
 
         const Math::AABox3f*  cubes            = nullptr;
         int                   cubeCount        = 0;
@@ -317,6 +323,9 @@ namespace Dark
         PlayInteractPick pickInteract();
         Entity           takedownTarget();
         WeaponWorldQuery weaponQuery();
+        // Client: a hit the host landed on the local player. Resolved here against block, parry and
+        // armor, with the same feedback as a hit from a local AI.
+        void applyHostHit(const Combat::DamageEvent& ev);
 
     private:
         void pull();

@@ -176,7 +176,7 @@ namespace Dark
             dir                = deflectAimDirection(dir, std::cos(around) * radius, std::sin(around) * radius);
         }
         const float    cool = clampSkill(req.cooldownScale, kCooldownScaleMin, kCooldownScaleMax);
-        m_cooldown          = (m_desc.cooldown > 0.0f ? m_desc.cooldown : 0.0f) * cool;
+        startCooldown((m_desc.cooldown > 0.0f ? m_desc.cooldown : 0.0f) * cool);
         playFire(req.origin, dir);
         punchRecoil(req.recoilScale);
         const float scale = req.damageScale > 0.0f ? req.damageScale : 1.0f;
@@ -243,8 +243,7 @@ namespace Dark
 
     void ProjectileWeapon::tick(float dt, const WeaponWorldQuery& world)
     {
-        if (m_cooldown > 0.0f)
-            m_cooldown -= dt;
+        tickCooldown(dt);
         for (LiveProjectile& s : m_shots)
         {
             if (s.alive)

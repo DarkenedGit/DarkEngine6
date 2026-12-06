@@ -36,6 +36,13 @@ namespace Dark
         void setPeerCallback(NetPeerFn fn, void* user);
         // Either may be null. The host needs `read`; a client needs `apply`.
         void setPhysicsCallbacks(NetPhysicsReadFn read, NetPhysicsApplyFn apply, void* user);
+        // Either may be null. The host needs `read`; a client needs `apply`.
+        void setActorCallbacks(NetActorReadFn read, NetActorApplyFn apply, void* user);
+        // Client: receives host-landed hits on the local pawn.
+        void setPawnDamageCallback(NetPawnDamageFn fn, void* user);
+        // Host only. Queues a reliable PawnDamage to the client that owns `pawn`. False when not
+        // hosting, when `pawn` is not a client-owned replica, or when a value is not finite and bounded.
+        bool sendPawnDamage(World& world, Entity pawn, const NetPawnDamage& damage);
         void setSceneMode(uint8_t mode);
         void setWantsPawn(bool wants);
         void setPlayerName(const char* name);
@@ -184,6 +191,10 @@ namespace Dark
         void sendPhysicsStates(Peer& peer);
         void applyPhysicsState(World& world, const uint8_t* payload, uint32_t size);
         bool physicsDriven(NetId id) const;
+        void collectActorStates(World& world);
+        void sendActorStates(Peer& peer);
+        void applyActorState(World& world, const uint8_t* payload, uint32_t size);
+        void applyPawnDamage(World& world, const uint8_t* payload, uint32_t size);
 
         void bindWorld(World& world);
         void assignIdleNetIds(World& world);
@@ -255,6 +266,11 @@ namespace Dark
         NetPhysicsReadFn  m_physReadFn  = nullptr;
         NetPhysicsApplyFn m_physApplyFn = nullptr;
         void*             m_physUser    = nullptr;
+        NetActorReadFn    m_actorReadFn      = nullptr;
+        NetActorApplyFn   m_actorApplyFn     = nullptr;
+        void*             m_actorUser        = nullptr;
+        NetPawnDamageFn   m_pawnDamageFn     = nullptr;
+        void*             m_pawnDamageUser   = nullptr;
         void*        m_peerUser   = nullptr;
 
         uint32_t m_sessionToken = 0; // Client only; the host keeps one token per Peer channel.
@@ -286,6 +302,12 @@ namespace Dark
             bool     driven = false;
         };
         std::unordered_map<NetId, PhysicsApplied> m_physIn;
+        // Host: actor entries for the current net tick, and which actors were dead at the last one
+        // (so a death goes out once more, reliably).
+        std::vector<ActorStateEntry>         m_actorOut;
+        std::unordered_map<NetId, bool>      m_actorDead;
+        // Client: newest host tick applied per actor.
+        std::unordered_map<NetId, uint32_t>  m_actorIn;
         std::vector<EntityID>               m_idScratch;
         uint32_t                             m_latestRecvTick = 0;
         bool                                 m_hasRecvTick    = false;

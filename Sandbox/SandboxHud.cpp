@@ -1772,7 +1772,7 @@ void SandboxHud::drawDevTools()
             app().m_sceneWorld.grassField.setParams(grass);
         uint32_t bladeCount = 0;
         for (int lod = 0; lod < Terrain::kGrassLodCount; ++lod)
-            bladeCount += app().m_sceneWorld.grassField.blades(lod).count;
+            bladeCount += app().m_sceneWorld.grassField.liveBlades(lod);
         ImGui::Text("Blades %u   tiles %u", bladeCount, app().m_sceneWorld.grassField.residentTileCount());
     }
 

@@ -12,6 +12,11 @@ namespace Dark::AI
     {
         if (m_parent == parent)
             return *this;
+        if (parent == this || (parent && isAncestorOf(parent)))
+        {
+            DE_LOG_ERROR(LogCategory::AI, "HsmState '{}': parent '{}' would make a cycle", m_name, parent->m_name);
+            return *this;
+        }
 
         if (m_parent)
         {
@@ -57,11 +62,13 @@ namespace Dark::AI
 
     HsmState& HsmState::setBase(HsmState* base)
     {
-        // Prevent trivial cycles (base == this).
-        if (base == this)
+        for (const HsmState* b = base; b; b = b->m_base)
         {
-            DE_LOG_ERROR(LogCategory::AI, "HsmState '{}': cannot set base to self", m_name);
-            return *this;
+            if (b == this)
+            {
+                DE_LOG_ERROR(LogCategory::AI, "HsmState '{}': base '{}' would make a cycle", m_name, base->m_name);
+                return *this;
+            }
         }
         m_base = base;
         return *this;

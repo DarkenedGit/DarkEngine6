@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Assets/AssetHandle.h"
+#include "Audio/AudioMatrix.h"
 #include "Audio/SoundClip.h"
 #include "Audio/SoundStimulus.h"
 #include "Math/Vector3f.h"
@@ -159,6 +160,11 @@ namespace Dark::Audio
         struct VoiceSlot;
 
         bool createDevice();
+        // Tears the device down and builds it on the current default output. Main thread only.
+        void recoverDevice();
+        // Destroys voices and the engine under m_streamMutex and releases COM.
+        void teardownDevice();
+        void releaseCom();
         void apply3D(VoiceSlot& slot) const;
         void applyMix(VoiceSlot& slot) const;
         int  allocSlot(bool allowSteal);
@@ -199,6 +205,12 @@ namespace Dark::Audio
         bool           m_comInited      = false;
         VoiceId        m_musicId        = 0;
         bool           m_worldHeld      = false;
+        // A lost device that could not be rebuilt yet; tick() retries when m_rebuildGate allows.
+        bool                     m_deviceLost = false;
+        Audio::DeviceRebuildGate m_rebuildGate{};
+        // The looping music clip, replayed after a device rebuild.
+        ::Dark::AssetRef<SoundClip> m_musicClip{};
+        float                       m_musicVolume = 0.18f;
     };
 
 } // namespace Dark::Audio

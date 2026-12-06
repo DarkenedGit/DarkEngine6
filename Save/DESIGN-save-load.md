@@ -58,7 +58,7 @@ Adding `Coin` progress later is a `kPersist` on `CoinComponent` and a `.cpp` nex
 ## Goals (v1)
 
 1. Walk the live world. For each pool whose type opted in, write the fields that type asked to keep. Apply them back onto a freshly built starting world.
-2. One JSON file per save under `<exeDir>/Saves/`, from `executableDirectory()`, never the process CWD. Each save has its own file name. Manual saves are not deleted automatically.
+2. One JSON file per save under the saves folder (see File layout), never the process CWD. Each save has its own file name. Manual saves are not deleted automatically.
 3. Join entities by persistent id. Entity references in components are persistent ids in the file and `Entity` handles again after load.
 4. Every call returns `SaveResult`. JSON readers never throw. Writers dump with `error_handler_t::replace`, so invalid UTF-8 becomes U+FFFD instead of aborting. Writes are atomic (`Core/AtomicFile`: temp file, flush, `MoveFileExW`); Editor scene saves use the same helper.
 5. Capture on the main thread at a sim boundary. Encode and I/O run on one worker thread.
@@ -288,18 +288,17 @@ struct SaveHost
 ## File layout
 
 ```
-<exeDir>/Saves/
+%LOCALAPPDATA%/DarkEngine6/Saves/   (or <exeDir>/Saves/, see below)
     save_2026-10-03_18-01-05_ab12.json     manual, never auto-deleted
     quick_2026-10-03_18-04-40_9f03.json    quicksave ring, 3 files
     auto_2026-10-03_18-10-00_51c7.json     autosave ring, 5 files
-    index.json                             cache for the menu, rebuilt when stale, never authoritative
     *.json.tmp                             in-flight; startup deletes these if older than 1 minute
 ```
 
-- Name = `<kind>_<YYYY-MM-DD>_<HH-MM-SS>_<4 hex>.json`. Kind is `save`, `quick`, or `auto`. The suffix is the low 16 bits of a new `UUID`. Create with `CREATE_NEW`. On `ERROR_FILE_EXISTS`, roll a new suffix, at most 8 times. Sort by `savedAtUtc` in the envelope, not by the file name.
-- Directory = `executableDirectory() / "Saves"`, created on first save. If the directory cannot be created or a probe write fails, fall back to `%LOCALAPPDATA%\DarkEngine6\Saves` and log once.
+- Name = `<kind>_<YYYY-MM-DD>_<HH-MM-SS>_<4 hex>.json`. Kind is `save`, `quick`, or `auto`. The suffix is the low 16 bits of a new `UUID`. Create with `CREATE_NEW`. On `ERROR_FILE_EXISTS`, roll a new suffix, at most 8 times. The time in the name is UTC (`GetSystemTime`), so name order within a kind is age order: rings trim and Continue picks the newest by name without opening files. Continue opens files newest first only until one parses; a corrupt one is moved aside, an unreadable one stops the search.
+- Directory (`pickSavesDirectory`): `<exeDir>/Saves` when `<exeDir>/portable.txt` exists (portable mode); `<exeDir>/Saves` when it already holds saves, so older installs keep seeing them; otherwise `%LOCALAPPDATA%\DarkEngine6\Saves`; `<exeDir>/Saves` only when the profile folder is unavailable. Unit tests point it at a scratch folder with `setSavesDirectoryOverride`.
 - `.gitignore` gains `Saves/`. `cmake/CopyContent.cmake` does not copy it.
-- The menu lists by scanning names that match the pattern, size under the cap, and peeking the envelope. `index.json` is an atomic cache of that scan.
+- The menu lists by scanning names that match the pattern and size under the cap; it opens a file only to show its display name. There is no index file.
 
 ### Envelope
 
@@ -312,14 +311,14 @@ struct SaveHost
 | `kind` | `manual`, `quick`, or `auto` |
 | `saveId` | UUID of this save |
 | `displayName` | ≤ 64 UTF-8 bytes. Never used as a path |
-| `savedAtUtc` | Sort key |
+| `savedAtUtc` | Shown in the menu; order comes from the file name |
 | `playTimeSec` | From `WorldClockComponent` when that component is present |
 | `scene` | `{ "path", "hash", "procedural" }`. `path` is a content-relative virtual path, empty when the host is fully procedural. `hash` is FNV-1a 64 of the scene bytes, or empty. `procedural` is a host layout tag such as `"sandbox.pathchase.v1"`, or empty when the world came only from the scene |
 | `packages` | Enabled content packages at save time: `{ "id", "version" }` each. Load warns when a listed id is not loaded. A spawned entity whose archetype is not in the loaded set is skipped and logged. The integrity hash does not cover this list |
 | `thumbnail` | `null` until a later sidecar exists |
 | `counts` | `{ "entities", "components" }` for the UI and a sanity check |
 | `payload` | The progress document below |
-| `integrity` | Last. `{ "algo": "fnv1a64", "payload": "<16 hex>", "bytes" }` over the compact `ordered_json` dump of `payload` |
+| `integrity` | Last. `{ "algo": "fnv1a64", "payload": "<16 hex>", "bytes" }` over the exact `payload` value bytes in the file (the pretty-printed object). The document is dumped once; the hash is taken from that span. A hash that matches a compact dump of the parsed payload is also accepted, so older files load. |
 
 A scene `hash` mismatch logs and continues: the level was edited after the save, and ids still line up for objects that were not reordered. A `path` or `procedural` tag that is not the one the host just built is `SceneMismatch`. v1 does not unload and switch levels inside the load.
 
@@ -399,7 +398,7 @@ MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
 on failure: DeleteFileW(tmp), log GetLastError, return the Io* code
 ```
 
-Unique save names mean `REPLACE_EXISTING` matters for `index.json`, not for the save itself. Quick ring size is 3, auto ring size is 5. Delete the oldest ring file only after the new file has been renamed into place. The UI delete command deletes one validated file name.
+Unique save names mean `REPLACE_EXISTING` does not matter for the save itself. Quick ring size is 3, auto ring size is 5. Delete the oldest ring file only after the new file has been renamed into place. The UI delete command deletes one validated file name.
 
 If the newest file of a kind fails to parse, the UI offers the next newest of that kind and renames the bad file to `*.corrupt`.
 
@@ -407,7 +406,7 @@ Startup removes `*.json.tmp` older than one minute.
 
 ## Load flow
 
-1. **Worker.** Check the file name, size ≤ 16 MiB, read, parse, check `format`, `host`, `schema`, integrity, run envelope migrations. Return a DOM or a `SaveResult`.
+1. **Worker.** Check the file name, size ≤ 16 MiB, read, parse, check `format`, `host`, `schema`, scene, integrity, run envelope migrations, against an `EnvelopeContext` (host id, scene identity, content roots, enabled packages) copied on the main thread when the load was queued. Return a DOM or a `SaveResult`.
 2. **Main thread gate.** Role is `Idle`, or `Host` with `peerCount() == 0`. Not already saving.
 3. **Snapshot.** Capture an in-memory progress DOM of the current world with the same walk. It was written by this build, so applying it back does not depend on older versions.
 4. **`beginLoad`.** Pause, `audio().stopAll()`, `clearAllStatusFx`, clear one-shot blood and weapon transients, clear input edges.
@@ -491,7 +490,7 @@ Manual check, Sandbox: F5 with the player hurt and crouched, a wolf mid-stalk, a
 | **P5** | `PlayerMotor`, `LookComponent` (look yaw/pitch moved off the app), crouch latch, offhand light field |
 | **P6** | `AiAgent`, `Brain` restore-by-name, `AiClockComponent` moved out of `AiSystem` members, wolf salt uses the persistent id. `AnimGraph` restore, zero-dt warm, `syncPlayerHsm` |
 | **P7** | `removed` / `respawn` / rollback snapshot, `PhysicsBody` velocity, net gate |
-| **P8** | Manual name, autosave, rings, `index.json`, `*.corrupt`, local-appdata fallback, main-menu Continue / Load, toasts |
+| **P8** | Manual name, autosave, rings, `*.corrupt`, local-appdata fallback, main-menu Continue / Load, toasts |
 | **P9** | Editor play host, Shift+F5 / Shift+F9, Play menu, `!m_playMode` guard on scene save |
 
 Each PR stays inside `scripts/check-no-exceptions.ps1` and the JSON-access grep. A PR that adds an opt-in does not edit a central table.
@@ -507,7 +506,7 @@ Each PR stays inside `scripts/check-no-exceptions.ps1` and the JSON-access grep.
 
 - **Binary codec.** `capture` already writes through `SaveWriter`. A second writer can emit CBOR or msgpack from the same calls. Golden tests stay on JSON.
 - **Thumbnails.** Readback at capture, sidecar PNG, fill `thumbnail`.
-- **Steam Auto-Cloud** on the install directory, pattern `Saves/*.json`, excluding `*.tmp`, `*.corrupt`, and `index.json`. Unique names avoid cross-machine clobber.
+- **Steam Auto-Cloud** rooted at `WinAppDataLocal`, path `DarkEngine6/Saves`, pattern `*.json`, excluding `*.tmp` and `*.corrupt`. Unique names avoid cross-machine clobber.
 - **Level switch on load.** When `scene.path` differs, unload, `loadSceneFromJson`, stamp ids, then run the same overlay.
 - **Editor-authored object ids** inside `level.json`, as an editor feature, so reordering objects does not change identity. The save format already stores opaque ids. The scene loader would stamp the authored id instead of the index hash. The save system still would not write the scene.
 

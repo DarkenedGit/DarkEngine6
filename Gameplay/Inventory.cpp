@@ -142,9 +142,15 @@ namespace Dark
     bool unequipItem(InventoryComponent& inv, EquipSlot slot)
     {
         ItemStack& s = inv.equipped[static_cast<int>(slot)];
-        if (s.empty() || addItem(inv, *s.def, s.count) == 0)
+        if (s.empty())
             return false;
-        s = {};
+        const int moved = addItem(inv, *s.def, s.count);
+        if (moved <= 0)
+            return false;
+        // A partial move keeps the rest equipped.
+        s.count -= moved;
+        if (s.count <= 0)
+            s = {};
         return true;
     }
 

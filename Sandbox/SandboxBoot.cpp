@@ -31,6 +31,7 @@
 #include "Play/AttachedLights.h"
 #include "Play/Carry.h"
 #include "Play/CharacterAttach.h"
+#include "Play/ReplicatedActors.h"
 #include "Play/HunterTick.h"
 #include "Play/Interaction.h"
 #include "Render/AutoExposure.h"
@@ -1404,6 +1405,8 @@ bool SandboxApp::advanceSpawnBatch()
             network().setSpawnCallback(&SandboxApp::onNetSpawn, this);
             network().setDespawnCallback(&SandboxApp::onNetDespawn, this);
             network().setPhysicsCallbacks(&SandboxApp::onNetPhysicsRead, &SandboxApp::onNetPhysicsApply, this);
+            network().setActorCallbacks(&netReadReplicatedActor, &netApplyReplicatedActor, nullptr);
+            network().setPawnDamageCallback(&SandboxApp::onNetPawnDamage, this);
             network().setPeerCallback(&SandboxApp::onNetPeer, this);
             if (!network().registerEntity(world(), m_demo.cube(), NetPrefab::Cube))
             {

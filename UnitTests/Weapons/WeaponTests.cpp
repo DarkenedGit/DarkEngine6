@@ -1104,3 +1104,113 @@ TEST(WeaponTargetList, RayUsesGatheredCapsules)
     EXPECT_EQ(hit.targetEntity, e);
     expectOnCapsule(hit.point, volumes.segment[hitPartIndex(HitPart::Head)]);
 }
+
+namespace
+{
+    struct OwnerAim
+    {
+        Vector3f pos{};
+        Vector3f dir{ 0.0f, 0.0f, 1.0f };
+        static bool read(void* user, Vector3f& outPos, Vector3f& outDir)
+        {
+            const auto* a = static_cast<const OwnerAim*>(user);
+            outPos        = a->pos;
+            outDir        = a->dir;
+            return true;
+        }
+    };
+
+    template <class W>
+    int shotsOver(W& w, const WeaponWorldQuery& q, const WeaponFireRequest& req, float seconds, float dt)
+    {
+        int shots = 0;
+        for (float t = 0.0f; t < seconds - 1.0e-4f; t += dt)
+        {
+            if (w.canFire() && w.fire(req, q))
+                ++shots;
+            w.tick(dt, q);
+        }
+        return shots;
+    }
+} // namespace
+
+TEST(MeleeWeapon, DelayedStrikeUsesOwnersCurrentAim)
+{
+    // Swing starts facing +z with nothing there; by the time it lands the owner has turned to +x.
+    FakeWorld world;
+    world.targets.push_back(Vector3f{ 2.0f, 1.0f, 0.0f });
+    world.alive.push_back(1);
+    MeleeWeaponDesc d{};
+    d.hitDelay = 0.12f;
+    MeleeWeapon w{ d };
+    HitLog log;
+    w.setHitListener(&HitLog::onHit, &log);
+    OwnerAim owner;
+    WeaponWorldQuery q = world.query();
+    q.ownerAim  = &OwnerAim::read;
+    q.ownerUser = &owner;
+    ASSERT_TRUE(w.fire(aim(Vector3f{ 0, 1, 0 }, Vector3f{ 0, 0, 1 }, Vector3f{ 0, 0.5f, 0 }), q));
+    owner.pos = Vector3f{ 0.0f, 0.5f, 0.0f };
+    owner.dir = Vector3f{ 1.0f, 0.0f, 0.0f };
+    w.tick(0.2f, q);
+    ASSERT_EQ(log.hits.size(), 1u);
+    EXPECT_NEAR(log.hits[0].direction.x, 1.0f, 1.0e-4f);
+}
+
+TEST(MeleeWeapon, DelayedStrikeFollowsOwnerOutOfReach)
+{
+    FakeWorld world;
+    world.targets.push_back(Vector3f{ 0.0f, 1.0f, 2.0f });
+    world.alive.push_back(1);
+    MeleeWeaponDesc d{};
+    d.hitDelay = 0.12f;
+    MeleeWeapon w{ d };
+    HitLog log;
+    w.setHitListener(&HitLog::onHit, &log);
+    OwnerAim owner;
+    owner.pos = Vector3f{ 0.0f, 0.5f, 0.0f };
+    WeaponWorldQuery q = world.query();
+    q.ownerAim  = &OwnerAim::read;
+    q.ownerUser = &owner;
+    ASSERT_TRUE(w.fire(aim(Vector3f{ 0, 1, 0 }, Vector3f{ 0, 0, 1 }, owner.pos), q));
+    owner.pos = Vector3f{ 0.0f, 0.5f, -6.0f };
+    w.tick(0.2f, q);
+    EXPECT_TRUE(log.hits.empty());
+}
+
+TEST(WeaponCooldown, FireRateDoesNotDependOnFrameRate)
+{
+    FakeWorld world;
+    const WeaponWorldQuery q   = world.query();
+    const auto             req = aim(Vector3f{ 0, 5, 0 }, Vector3f{ 0, -1, 0 }, Vector3f{ 0, 0.5f, 0 });
+    ProjectileWeaponDesc pd{};
+    pd.instant  = true;
+    pd.cooldown = 0.1f;
+    ProjectileWeapon slow{ pd };
+    ProjectileWeapon fast{ pd };
+    // 3 s at 0.1 s per shot: about 30 shots at both 33 Hz and 144 Hz.
+    EXPECT_NEAR(shotsOver(slow, q, req, 3.0f, 0.03f), 30, 1);
+    EXPECT_NEAR(shotsOver(fast, q, req, 3.0f, 1.0f / 144.0f), 30, 1);
+
+    MeleeWeaponDesc md{};
+    md.cooldown = 0.1f;
+    MeleeWeapon melee{ md };
+    EXPECT_NEAR(shotsOver(melee, q, req, 3.0f, 0.03f), 30, 1);
+}
+
+TEST(WeaponCooldown, IdleTimeIsNotBanked)
+{
+    FakeWorld world;
+    const WeaponWorldQuery q   = world.query();
+    const auto             req = aim(Vector3f{ 0, 5, 0 }, Vector3f{ 0, -1, 0 }, Vector3f{ 0, 0.5f, 0 });
+    ProjectileWeaponDesc pd{};
+    pd.instant  = true;
+    pd.cooldown = 0.1f;
+    ProjectileWeapon w{ pd };
+    ASSERT_TRUE(w.fire(req, q));
+    for (int i = 0; i < 100; ++i)
+        w.tick(0.03f, q);
+    ASSERT_TRUE(w.fire(req, q));
+    EXPECT_NEAR(w.cooldownLeft(), 0.1f, 1.0e-5f);
+    EXPECT_FALSE(w.fire(req, q));
+}

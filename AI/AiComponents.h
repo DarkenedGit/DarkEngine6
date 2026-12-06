@@ -2,6 +2,7 @@
 
 #include "AI/Awareness.h"
 #include "AI/Brain.h"
+#include "ECS/Entity.h"
 #include "ECS/Persist.h"
 #include "AI/Pathfinder.h"
 #include "AI/WolfApproach.h"
@@ -61,6 +62,8 @@ namespace Dark
         AI::PathResult               path;
         int                          waypoint = 0;
         float                        repathAt = 0.0f;
+        // A moving goal replans no sooner than this (AI clock seconds).
+        float                        repathMinAt = 0.0f;
         float                        radius   = 0.8f;
     };
 
@@ -93,6 +96,8 @@ namespace Dark
         float                        rushWindup    = 0.0f;
         float                        rushLeft      = 0.0f;
         bool                         givenUp     = false;
+        // The player this agent pursues (DE6-112: any player's pawn). Not saved; re-picked each tick.
+        EntityID                     targetId    = 0;
         Math::Vector3f               repositionDest{};
         bool                         hasLastSeen = false;
         // Set on a wolf's notice and kept through Memory so a brief lose does not re-roll the side.

@@ -34,6 +34,8 @@ namespace Dark::Combat
         bool     killed       = false;
         bool     iframe       = false;
         bool     filtered     = false;
+        // The target's body belongs to another peer; the event went to its RemoteAuthorityComponent.
+        bool     forwarded    = false;
         float    finalDamage  = 0.f;
         Severity severity     = Severity::Tick;
         bool     poiseBroke   = false;

@@ -474,21 +474,19 @@ One LOD0 create is 4,096 candidates. Each candidate is two `hash21` calls, one h
 
 Regions are fixed. A tile’s blade count changes with LOD (4096 / 2048 / 1024 / 640). One transition:
 
-1. Allocate the destination span in the destination region. If it does not fit, keep the current LOD (or skip the create) and do not drop the tile.
+1. Allocate the destination span in the destination region: first fit into a hole, else at the end of the extent. If the live blades plus the new span exceed the region, keep the current LOD (or skip the create) and do not drop the tile. If they fit but the extent is full, compact the region first.
 2. Write the new subset. A promotion writes the blades it kept plus the newly sampled predicate bits. A demotion writes only the kept subset of blades that already exist.
-3. Swap-remove the source span inside the source region.
-4. Append both byte ranges to the blade dirty log.
+3. Free the source span. It becomes a hole; a hole at the end shrinks the extent. Other tiles do not move.
+4. Add the destination span to the region's dirty ranges (`GrassField::dirtyRanges`). Compaction adds every span it moves. Freed slots are not dirty: no tile draws them.
 5. Keep `tileSlot` stable so the wind row does not move.
 
-Swap-remove of a dead tile **inside one region** is the same tail-fill, and it is not a LOD change. Eviction uses it and then drops the tile record. Eviction does not destroy the GPU buffer.
+Eviction frees the span the same way and then drops the tile record. Eviction does not destroy the GPU buffer.
 
 #### Upload
 
-Upload happens in `GrassPipeline::draw`, after `Renderer::beginFrame`, into the slice `renderer.frameIndex() % 2` only. `beginFrame` has already waited that slot’s fence. The CPU shadow is updated in `GrassField::update` immediately. After the copies below, the slice about to be bound is **current**. Do not describe it as stale, and do not write `(frameIndex() % 2) ^ 1` on that frame. The previous command list still reads the other slice.
+Blades live once, in a DEFAULT-heap buffer bound as a root SRV. The CPU-visible memory is a staging ring of `GrassPipeline::kUploadBytesPerFrame` per frame slot, plus the wind table and constants. `GrassPipeline::draw` runs once per frame, after `Renderer::beginFrame`, which has already waited the fence of the staging slice `renderer.frameIndex() % 2`.
 
-Three copies into that slice, in this order:
-
-1. **Blade dirty catch-up.** `GrassPipeline` keeps a dirty log of `(byteOffset, byteCount)` per slice and memcpys every record that slice has not seen. A steady generate dirties one tile. LOD0 is `4096 × 32 = 128 KiB`. That is the blade copy. Do not memcpy the whole 32 MiB instance buffer.
+1. **Blade dirty ranges.** `draw` merges the field's dirty ranges into its own pending ranges, and the caller clears the field's ranges when `draw` returns true. Pending ranges are copied, near LODs first, through the staging slice with `CopyBufferRegion`, inside a COPY_DEST transition. A steady generate dirties one tile (LOD0 is `4096 × 32 = 128 KiB`). Ranges past the per-frame budget wait for the next frame, and a tile that overlaps a pending range is not drawn until it has been copied. A newly created pipeline treats every slot as pending.
 2. **The full wind table.** `2048 × 16 = 32,768` bytes, every draw, not only the rows whose blades were regenerated. `tileSlot` indexes the whole table. A blade-range dirty log does not move wind, and wind is resampled for every resident tile every update.
 3. **The whole constant buffer** for this frame (768-byte aligned view; the struct is 528 bytes). Previous-frame interactors are already inside it.
 

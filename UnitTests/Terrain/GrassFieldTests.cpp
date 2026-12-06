@@ -11,6 +11,7 @@
 #include "Terrain/GrassWind.h"
 #include "Terrain/TerrainGrid.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -24,7 +25,7 @@ namespace
     {
         uint32_t n = 0;
         for (int lod = 0; lod < kGrassLodCount; ++lod)
-            n += field.blades(lod).count;
+            n += field.liveBlades(lod);
         return n;
     }
 
@@ -288,7 +289,7 @@ TEST(GrassField, NominalLodAndHysteresis)
         enable(field, 1337u);
         field.update(grid, center + band.distance, center, 0.0, -1000.0f);
         EXPECT_EQ(field.residentLod(0, 0), band.lod) << band.distance;
-        EXPECT_EQ(field.blades(band.lod).count, band.count) << band.distance;
+        EXPECT_EQ(field.liveBlades(band.lod), band.count) << band.distance;
         EXPECT_EQ(bladeTotal(field), band.count) << band.distance;
     }
 
@@ -856,69 +857,60 @@ TEST(GrassField, MovingPlayer_BiasesShoveTowardVelocity)
     EXPECT_NEAR(previous.z, 1.0f, 1e-3f);
 }
 
-TEST(GrassField, LodStaleBothSlotsOnStreamingOnly)
+TEST(GrassField, DirtyRangesOnStreamingOnly)
 {
     TerrainGrid grid;
     ASSERT_TRUE(makeGrid(grid, 9, Vector3f(0.0f, 0.0f, 0.0f), 0.0f, 0, 255, 0, 0, true));
     GrassField field;
     enable(field, 1337u);
     for (int lod = 0; lod < kGrassLodCount; ++lod)
-        EXPECT_EQ(field.lodStaleMask(lod), 0u);
-    EXPECT_EQ(field.lodStaleMask(-1), 0u);
-    EXPECT_EQ(field.lodStaleMask(kGrassLodCount), 0u);
+        EXPECT_TRUE(field.dirtyRanges(lod).empty());
+    EXPECT_TRUE(field.dirtyRanges(-1).empty());
+    EXPECT_TRUE(field.dirtyRanges(kGrassLodCount).empty());
 
     field.update(grid, 4.0f, 4.0f, 0.0, -1000.0f);
     ASSERT_EQ(field.blades(0).count, kGrassLod0PerTile);
-    EXPECT_EQ(field.lodStaleMask(0), 0x3u);
+    ASSERT_EQ(field.dirtyRanges(0).size(), 1u);
+    EXPECT_EQ(field.dirtyRanges(0).data()[0].begin, 0u);
+    EXPECT_EQ(field.dirtyRanges(0).data()[0].count, kGrassLod0PerTile);
     for (int lod = 1; lod < kGrassLodCount; ++lod)
     {
         EXPECT_EQ(field.blades(lod).count, 0u);
-        EXPECT_EQ(field.lodStaleMask(lod), 0u);
+        EXPECT_TRUE(field.dirtyRanges(lod).empty());
     }
 
-    field.clearLodStale(0, 0);
-    EXPECT_EQ(field.lodStaleMask(0), 0x2u);
-    field.clearLodStale(0, kGrassFrameSlots);
-    field.clearLodStale(-1, 0);
-    field.clearLodStale(kGrassLodCount, 1);
-    EXPECT_EQ(field.lodStaleMask(0), 0x2u);
+    field.clearDirty(0);
+    field.clearDirty(-1);
+    field.clearDirty(kGrassLodCount);
+    EXPECT_TRUE(field.dirtyRanges(0).empty());
 
+    // A warm frame writes nothing.
     field.update(grid, 4.0f, 4.0f, 1.0, -1000.0f);
     EXPECT_EQ(field.blades(0).count, kGrassLod0PerTile);
-    EXPECT_EQ(field.lodStaleMask(0), 0x2u);
-    for (int lod = 1; lod < kGrassLodCount; ++lod)
-        EXPECT_EQ(field.lodStaleMask(lod), 0u);
-
-    field.clearLodStale(0, 1);
-    EXPECT_EQ(field.lodStaleMask(0), 0u);
-    field.update(grid, 4.0f, 4.0f, 2.0, -1000.0f);
-    EXPECT_EQ(field.blades(0).count, kGrassLod0PerTile);
-    EXPECT_EQ(field.lodStaleMask(0), 0u);
+    EXPECT_TRUE(field.dirtyRanges(0).empty());
 
     GrassParams thinner = field.params();
     thinner.densityScale = 0.5f;
     field.setParams(thinner);
-    EXPECT_EQ(field.lodStaleMask(0), 0u);
+    EXPECT_TRUE(field.dirtyRanges(0).empty());
     field.update(grid, 4.0f, 4.0f, 3.0, -1000.0f);
     EXPECT_EQ(field.blades(0).count, 2048u);
-    EXPECT_EQ(field.lodStaleMask(0), 0x3u);
+    EXPECT_EQ(field.liveBlades(0), 2048u);
+    EXPECT_EQ(field.dirtyRanges(0).blades(), 2048u);
     for (int lod = 1; lod < kGrassLodCount; ++lod)
-        EXPECT_EQ(field.lodStaleMask(lod), 0u);
+        EXPECT_TRUE(field.dirtyRanges(lod).empty());
 
-    for (int lod = 0; lod < kGrassLodCount; ++lod)
-    {
-        field.clearLodStale(lod, 0);
-        field.clearLodStale(lod, 1);
-    }
+    field.clearDirty(0);
+    // Evicting leaves nothing to draw, so nothing to upload.
     field.update(grid, 10000.0f, 10000.0f, 4.0, -1000.0f);
     EXPECT_EQ(field.blades(0).count, 0u);
+    EXPECT_EQ(field.liveBlades(0), 0u);
     EXPECT_EQ(field.residentTileCount(), 0u);
-    EXPECT_EQ(field.lodStaleMask(0), 0x3u);
-    for (int lod = 1; lod < kGrassLodCount; ++lod)
-        EXPECT_EQ(field.lodStaleMask(lod), 0u);
+    for (int lod = 0; lod < kGrassLodCount; ++lod)
+        EXPECT_TRUE(field.dirtyRanges(lod).empty());
 }
 
-TEST(GrassField, ResetMarksLodThatHadBlades)
+TEST(GrassField, ResetClearsBladesAndDirty)
 {
     TerrainGrid grid;
     ASSERT_TRUE(makeGrid(grid, 9, Vector3f(0.0f, 0.0f, 0.0f), 0.0f, 0, 255, 0, 0, true));
@@ -926,24 +918,161 @@ TEST(GrassField, ResetMarksLodThatHadBlades)
     enable(field, 1337u);
     field.update(grid, 4.0f, 4.0f, 0.0, -1000.0f);
     ASSERT_GT(field.blades(0).count, 0u);
-    for (int lod = 0; lod < kGrassLodCount; ++lod)
-    {
-        field.clearLodStale(lod, 0);
-        field.clearLodStale(lod, 1);
-    }
+    ASSERT_FALSE(field.dirtyRanges(0).empty());
 
     GrassParams off = field.params();
     off.enabled     = false;
     field.setParams(off);
-    EXPECT_EQ(field.lodStaleMask(0), 0u);
     field.update(grid, 4.0f, 4.0f, 1.0, -1000.0f);
     EXPECT_EQ(field.blades(0).count, 0u);
-    EXPECT_EQ(field.lodStaleMask(0), 0x3u);
-    for (int lod = 1; lod < kGrassLodCount; ++lod)
-        EXPECT_EQ(field.lodStaleMask(lod), 0u);
+    EXPECT_EQ(field.liveBlades(0), 0u);
+    EXPECT_TRUE(field.dirtyRanges(0).empty());
+}
 
-    field.update(grid, 4.0f, 4.0f, 2.0, -1000.0f);
-    EXPECT_EQ(field.lodStaleMask(0), 0x3u);
+namespace
+{
+    struct TileSlots
+    {
+        int      lod   = -1;
+        uint32_t begin = 0;
+        uint32_t count = 0;
+    };
+
+    TileSlots tileSlots(const GrassField& field, int tx, int tz)
+    {
+        TileSlots out;
+        out.lod = field.residentLod(tx, tz);
+        if (out.lod < 0)
+            return out;
+        const GrassField::BladeSpan tile = field.tileBlades(tx, tz);
+        const GrassField::BladeSpan lod  = field.blades(out.lod);
+        if (!tile.data)
+            return out;
+        out.begin = static_cast<uint32_t>(tile.data - lod.data);
+        out.count = tile.count;
+        return out;
+    }
+
+    // Every resident tile lies inside its LOD's extent, no two overlap, and the live count adds up.
+    void expectSlotsConsistent(const GrassField& field, int tilesPerSide)
+    {
+        uint32_t                             live[kGrassLodCount]{};
+        std::vector<std::vector<TileSlots>> perLod(kGrassLodCount);
+        for (int tz = 0; tz < tilesPerSide; ++tz)
+        {
+            for (int tx = 0; tx < tilesPerSide; ++tx)
+            {
+                const TileSlots slots = tileSlots(field, tx, tz);
+                if (slots.lod < 0 || slots.count == 0)
+                    continue;
+                EXPECT_LE(slots.begin + slots.count, field.blades(slots.lod).count);
+                live[slots.lod] += slots.count;
+                perLod[slots.lod].push_back(slots);
+            }
+        }
+        for (int lod = 0; lod < kGrassLodCount; ++lod)
+        {
+            EXPECT_EQ(live[lod], field.liveBlades(lod)) << lod;
+            std::vector<TileSlots>& list = perLod[lod];
+            std::sort(list.begin(), list.end(), [](const TileSlots& a, const TileSlots& b) { return a.begin < b.begin; });
+            for (size_t i = 1; i < list.size(); ++i)
+                EXPECT_LE(list[i - 1].begin + list[i - 1].count, list[i].begin) << lod;
+        }
+    }
+} // namespace
+
+TEST(GrassField, ChangedTileDirtiesOnlyItsOwnSlots)
+{
+    TerrainGrid grid;
+    ASSERT_TRUE(makeGrid(grid, 129, Vector3f(0.0f, 0.0f, 0.0f), 0.0f, 0, 255, 0, 0, true));
+    GrassField field;
+    enable(field, 1337u);
+    field.update(grid, 64.0f, 64.0f, 0.0, -1000.0f);
+    ASSERT_GT(field.residentTileCount(), 4u);
+    expectSlotsConsistent(field, 16);
+    for (int lod = 0; lod < kGrassLodCount; ++lod)
+        field.clearDirty(lod);
+
+    // A one-tile step changes the LOD of tiles near the band edges while the rest stay put.
+    std::vector<TileSlots> before;
+    for (int tz = 0; tz < 16; ++tz)
+        for (int tx = 0; tx < 16; ++tx)
+            before.push_back(tileSlots(field, tx, tz));
+
+    field.update(grid, 72.0f, 64.0f, 1.0, -1000.0f);
+    expectSlotsConsistent(field, 16);
+
+    uint32_t changedTiles = 0;
+    uint32_t keptTiles    = 0;
+    for (int tz = 0; tz < 16; ++tz)
+    {
+        for (int tx = 0; tx < 16; ++tx)
+        {
+            const TileSlots& old = before[static_cast<size_t>(tz * 16 + tx)];
+            const TileSlots  now = tileSlots(field, tx, tz);
+            if (now.lod < 0 || now.count == 0)
+                continue;
+            const bool moved = now.lod != old.lod || now.begin != old.begin || now.count != old.count;
+            if (moved)
+            {
+                ++changedTiles;
+                EXPECT_TRUE(field.dirtyRanges(now.lod).overlaps(now.begin, now.count)) << tx << "," << tz;
+            }
+            else
+            {
+                // An unchanged tile keeps its slots and is not re-uploaded.
+                ++keptTiles;
+                EXPECT_FALSE(field.dirtyRanges(now.lod).overlaps(now.begin, now.count)) << tx << "," << tz;
+            }
+        }
+    }
+    EXPECT_GT(changedTiles, 0u);
+    EXPECT_GT(keptTiles, 0u);
+    for (int lod = 0; lod < kGrassLodCount; ++lod)
+        EXPECT_LE(field.dirtyRanges(lod).blades(), field.blades(lod).count) << lod;
+}
+
+TEST(GrassField, WalkingKeepsSlotsConsistentAndMatchesFreshField)
+{
+    TerrainGrid grid;
+    ASSERT_TRUE(makeGrid(grid, 65, Vector3f(0.0f, 0.0f, 0.0f), 0.0f, 0, 255, 0, 0, true));
+    GrassField walker;
+    enable(walker, 99u);
+    double t = 0.0;
+    for (int step = 0; step < 64; ++step)
+    {
+        const float x = 4.0f + static_cast<float>((step * 37) % 61);
+        const float z = 4.0f + static_cast<float>((step * 23) % 59);
+        walker.update(grid, x, z, t, -1000.0f);
+        t += 1.0;
+        expectSlotsConsistent(walker, 8);
+    }
+
+    // Hole reuse must not change what a tile holds.
+    const float x = 4.0f + static_cast<float>((63 * 37) % 61);
+    const float z = 4.0f + static_cast<float>((63 * 23) % 59);
+    for (int tz = 0; tz < 8; ++tz)
+    {
+        for (int tx = 0; tx < 8; ++tx)
+        {
+            const int lod = walker.residentLod(tx, tz);
+            if (lod < 0)
+                continue;
+            GrassField fresh;
+            enable(fresh, 99u);
+            fresh.update(grid, x, z, 0.0, -1000.0f);
+            if (fresh.residentLod(tx, tz) != lod)
+                continue;
+            const GrassField::BladeSpan a = walker.tileBlades(tx, tz);
+            const GrassField::BladeSpan b = fresh.tileBlades(tx, tz);
+            ASSERT_EQ(a.count, b.count) << tx << "," << tz;
+            for (uint32_t i = 0; i < a.count; ++i)
+            {
+                EXPECT_EQ(a.data[i].x, b.data[i].x);
+                EXPECT_EQ(a.data[i].z, b.data[i].z);
+            }
+        }
+    }
 }
 
 TEST(GrassField, TileCullKeepsWholeSpan)
