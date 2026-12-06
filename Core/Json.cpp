@@ -2,13 +2,26 @@
 
 #include "Core/Log.h"
 
-#include <cfloat>
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 
 namespace Dark
 {
+    [[noreturn]] void jsonThrow(const std::exception& ex, const char* file, int line)
+    {
+        const char* what  = ex.what() ? ex.what() : "(no message)";
+        const char* where = (file && file[0]) ? file : "?";
+        DE_LOG_FATAL("nlohmann json throw: {} ({}:{})", what, where, line);
+        // stderr too: Log may be quiet in tests, and the process is about to end.
+        std::fprintf(stderr, "nlohmann json throw: %s (%s:%d)\n", what, where, line);
+        std::fflush(stderr);
+        std::abort();
+    }
+
     namespace
     {
         bool rejectType(const char* where, const char* key, const nlohmann::json& value, const char* expected, std::string* error)

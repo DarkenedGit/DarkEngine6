@@ -1,5 +1,23 @@
 #pragma once
 
+#include <exception>
+
+namespace Dark
+{
+    // Logs ex.what() (parse errors include the document line and column) and the json.hpp
+    // location, then ends the process. Never returns and never throws.
+    [[noreturn]] void jsonThrow(const std::exception& ex, const char* file, int line);
+} // namespace Dark
+
+// Constraint: translation units include this header, never json.hpp directly, so
+// JSON_THROW_USER is in place before the first include of the library. A throw
+// logs and aborts instead of escaping uncaught (the compiler may still have
+// exceptions on; MSVC /EHsc does). JSON_NOEXCEPTION is left unset until an MSVC
+// build is confirmed clean.
+#ifndef JSON_THROW_USER
+#define JSON_THROW_USER(exception) ::Dark::jsonThrow((exception), __FILE__, __LINE__)
+#endif
+
 #include "third_party/nlohmann/json.hpp"
 
 #include <cstdint>
@@ -9,7 +27,7 @@
 namespace Dark
 {
 
-    // nlohmann value()/get<T>() aborts on a type mismatch when exceptions are disabled.
+    // nlohmann value()/get<T>() hits JSON_THROW_USER (log and abort) on a type mismatch.
     // A missing key writes fallback and returns true. A wrong type logs
     // `{where}: "{key}" is a {type}, expected ...`, writes fallback, stores that detail
     // in `error` when it is non-null, and returns false.

@@ -2,8 +2,6 @@
 
 #include "Core/Json.h"
 
-#include "third_party/nlohmann/json.hpp"
-
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -159,4 +157,15 @@ TEST(Json, ReadTextFileCappedNamesMissingEmptyAndDirectoryPaths)
     EXPECT_EQ(readTextFileCapped(std::filesystem::path(), 16, text), TextFileStatus::NotAFile);
     EXPECT_TRUE(text.empty());
     EXPECT_EQ(readTextFileCapped(dir.path, 16, text), TextFileStatus::NotAFile);
+}
+
+TEST(JsonThrow, ForcedParseErrorLogsAndAborts)
+{
+    // parse() throws by default; JSON_THROW_USER must log and abort instead of throwing.
+    EXPECT_DEATH(
+        {
+            const nlohmann::json parsed = nlohmann::json::parse("{");
+            (void)parsed;
+        },
+        "nlohmann json throw");
 }
