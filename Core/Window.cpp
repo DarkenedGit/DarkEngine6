@@ -449,11 +449,11 @@ namespace Dark
             m_input->warpMouse(cx, cy);
     }
 
-    float Window::getTime() const
+    double Window::getTime() const
     {
         using namespace std::chrono;
         auto elapsed = steady_clock::now() - g_startTime;
-        return duration<float>(elapsed).count();
+        return duration<double>(elapsed).count();
     }
 
     void* Window::nativeHandle() const
