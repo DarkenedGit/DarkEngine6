@@ -87,7 +87,7 @@ TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/Static
         UnitTests/Collision/SweptBasicTests.cpp
         UnitTests/Physics/PhysicsWorldTests.cpp UnitTests/Physics/PhysicsSettingsTests.cpp
         UnitTests/Physics/PhysicsFiniteTests.cpp UnitTests/Physics/PhysicsRangeTests.cpp
-        UnitTests/Physics/PhysicsMeshTests.cpp UnitTests/Physics/TerrainCollisionTests.cpp
+        UnitTests/Physics/PhysicsMeshTests.cpp UnitTests/Physics/PhysicsSurfaceTests.cpp UnitTests/Physics/TerrainCollisionTests.cpp
         UnitTests/Physics/CollisionHullTests.cpp UnitTests/Terrain/HeightMapLoadTests.cpp
         UnitTests/Character/PlayerMotorTests.cpp UnitTests/Character/PlayerMotorFallTests.cpp
         UnitTests/Play/PlayBodyTests.cpp UnitTests/Play/PlayMotorSweepTests.cpp

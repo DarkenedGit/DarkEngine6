@@ -1,13 +1,12 @@
 #include "Physics/PhysicsFile.h"
 #include "Core/AtomicFile.h"
 #include "Core/ContentRoots.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 #include "Physics/PhysicsLimits.h"
 
 #include "third_party/nlohmann/json.hpp"
 
-#include <fstream>
-#include <sstream>
 
 namespace Dark::Physics
 {
@@ -16,6 +15,13 @@ namespace Dark::Physics
         using json = nlohmann::json;
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
+
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
 
         bool jsonToFloat(const json& v, float& out)
         {
@@ -311,27 +317,21 @@ namespace Dark::Physics
 
     bool loadPhysicsSettingsFile(const std::filesystem::path& path, PhysicsComponent& out)
     {
-        std::error_code ec;
-        if (path.empty() || !std::filesystem::is_regular_file(path, ec) || ec)
-            return false;
-        const auto sz = std::filesystem::file_size(path, ec);
-        if (ec || sz > kMaxJsonBytes)
+        std::string text;
+        switch (readTextFileCapped(path, kMaxJsonBytes, text))
         {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: unreadable or too large '{}'", path.string());
+        case TextFileStatus::Ok:
+            break;
+        case TextFileStatus::NotAFile:
             return false;
-        }
-
-        std::ifstream in(path, std::ios::binary);
-        if (!in)
-        {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: failed to open '{}'", path.string());
+        case TextFileStatus::TooLarge:
+        case TextFileStatus::ReadFailed:
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: unreadable or too large '{}'", pathUtf8(path));
             return false;
         }
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        if (!parsePhysicsSettings(ss.str(), out))
+        if (!parsePhysicsSettings(text, out))
         {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: parse failed '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsFile: parse failed '{}'", pathUtf8(path));
             return false;
         }
         return true;

@@ -3,6 +3,12 @@
 #include "Physics/PhysicsComponent.h"
 #include "Physics/PhysicsLimits.h"
 #include "Physics/PhysicsSurface.h"
+#include "Core/Log.h"
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
 
 using namespace Dark::Math;
 using namespace Dark::Physics;
@@ -24,6 +30,51 @@ namespace
       "tags": ["damage"], "damagePerSecond": 10 }
   ]
 })";
+} // namespace
+
+namespace
+{
+    std::vector<std::string>* g_logs = nullptr;
+
+    void captureLog(Dark::LogLevel, Dark::LogCategory, const char* message)
+    {
+        if (g_logs != nullptr && message != nullptr)
+            g_logs->push_back(message);
+    }
+
+    class LogCapture
+    {
+    public:
+        explicit LogCapture(std::vector<std::string>& out) :
+            m_out(out)
+        {
+            m_out.clear();
+            g_logs = &m_out;
+            Dark::Log::setCapture(&captureLog);
+        }
+
+        ~LogCapture()
+        {
+            Dark::Log::setCapture(nullptr);
+            g_logs = nullptr;
+        }
+
+        LogCapture(const LogCapture&)            = delete;
+        LogCapture& operator=(const LogCapture&) = delete;
+
+    private:
+        std::vector<std::string>& m_out;
+    };
+
+    bool logContains(const std::vector<std::string>& logs, const char* needle)
+    {
+        for (const std::string& line : logs)
+        {
+            if (line.find(needle) != std::string::npos)
+                return true;
+        }
+        return false;
+    }
 } // namespace
 
 TEST(PhysicsSurface, ParseCatalog)
@@ -243,4 +294,36 @@ TEST(PhysicsSurface, ClampMaterialAfterCatalog)
     EXPECT_NEAR(density, kMinDensity, 1.0e-6f);
     EXPECT_NEAR(friction, kMaxFriction, 1.0e-6f);
     EXPECT_NEAR(restitution, 1.0f, 1.0e-6f);
+}
+
+// A catalog file is read through one capped reader: a missing file and a file past 256 KiB fail.
+TEST(PhysicsSurface, LoadFileReadsAFileAndRejectsMissingAndOversizeFiles)
+{
+    std::error_code ec;
+    const std::filesystem::path dir = std::filesystem::temp_directory_path(ec) / "darkengine-surface-cap";
+    std::filesystem::remove_all(dir, ec);
+    ASSERT_TRUE(std::filesystem::create_directories(dir, ec));
+
+    auto write = [&](const char* name, const std::string& text) {
+        const std::filesystem::path path = dir / name;
+        std::ofstream               f(path, std::ios::binary);
+        f << text;
+        EXPECT_TRUE(f.good());
+        f.close();
+        EXPECT_TRUE(f.good());
+        return path;
+    };
+    PhysicsSurfaceCatalog cat;
+    EXPECT_TRUE(cat.loadFile(write("ok.json", kCatalogJson)));
+    EXPECT_NE(cat.find("metal"), nullptr);
+
+    PhysicsSurfaceCatalog missing;
+    EXPECT_FALSE(missing.loadFile(dir / "missing.json"));
+
+    std::vector<std::string> logs;
+    LogCapture               capture(logs);
+    PhysicsSurfaceCatalog    big;
+    EXPECT_FALSE(big.loadFile(write("big.json", std::string(kCatalogJson) + std::string(256u * 1024u, ' '))));
+    EXPECT_TRUE(logContains(logs, "unreadable or too large"));
+    std::filesystem::remove_all(dir, ec);
 }

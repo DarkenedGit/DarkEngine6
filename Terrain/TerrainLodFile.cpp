@@ -1,6 +1,7 @@
 #include "Terrain/TerrainLodFile.h"
 
 #include "Core/ContentRoots.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 
 #include "third_party/nlohmann/json.hpp"
@@ -9,8 +10,6 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 
 namespace Dark::Terrain
 {
@@ -19,6 +18,13 @@ namespace Dark::Terrain
         using json = nlohmann::json;
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
+
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
 
         bool readFloat(const json& v, float& out)
         {
@@ -113,26 +119,21 @@ namespace Dark::Terrain
                 if (root.empty())
                     continue;
                 const std::filesystem::path path = root / "terrain" / "lod.json";
-                std::error_code             ec;
-                if (!std::filesystem::is_regular_file(path, ec) || ec)
+                std::string          text;
+                const TextFileStatus status = readTextFileCapped(path, kMaxJsonBytes, text);
+                if (status == TextFileStatus::NotAFile)
                     continue;
-                const auto sz = std::filesystem::file_size(path, ec);
-                if (ec || sz == 0 || sz > kMaxJsonBytes)
+                if (status != TextFileStatus::Ok || text.empty())
                 {
-                    DE_LOG_ERROR(LogCategory::Render, "TerrainLod: unreadable '{}'", path.string());
+                    DE_LOG_ERROR(LogCategory::Render, "TerrainLod: unreadable '{}'", pathUtf8(path));
                     return false;
                 }
-                std::ifstream in(path, std::ios::binary);
-                if (!in)
-                    return false;
-                std::ostringstream ss;
-                ss << in.rdbuf();
-                if (!parseTerrainLodSettings(ss.str(), out))
+                if (!parseTerrainLodSettings(text, out))
                 {
-                    DE_LOG_ERROR(LogCategory::Render, "TerrainLod: parse failed '{}'", path.string());
+                    DE_LOG_ERROR(LogCategory::Render, "TerrainLod: parse failed '{}'", pathUtf8(path));
                     return false;
                 }
-                DE_LOG_INFO(LogCategory::Render, "TerrainLod: loaded '{}'", path.string());
+                DE_LOG_INFO(LogCategory::Render, "TerrainLod: loaded '{}'", pathUtf8(path));
                 return true;
             }
             DE_LOG_WARN(LogCategory::Render, "TerrainLod: terrain/lod.json not found; using built-in distances");

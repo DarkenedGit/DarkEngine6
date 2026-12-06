@@ -1,13 +1,12 @@
 #include "Terrain/TerrainGround.h"
 #include "Terrain/TerrainGrid.h"
 #include "Core/ContentRoots.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
 
 #include "third_party/nlohmann/json.hpp"
 
-#include <fstream>
-#include <sstream>
 
 namespace Dark::Terrain
 {
@@ -16,6 +15,13 @@ namespace Dark::Terrain
         using json = nlohmann::json;
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
+
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
 
         int layerIndex(std::string_view id)
         {
@@ -183,26 +189,21 @@ namespace Dark::Terrain
             if (root.empty())
                 continue;
             const std::filesystem::path path = root / "terrain" / "ground.json";
-            std::error_code             ec;
-            if (!std::filesystem::is_regular_file(path, ec) || ec)
+            std::string          text;
+            const TextFileStatus status = readTextFileCapped(path, kMaxJsonBytes, text);
+            if (status == TextFileStatus::NotAFile)
                 continue;
-            const auto sz = std::filesystem::file_size(path, ec);
-            if (ec || sz > kMaxJsonBytes)
+            if (status != TextFileStatus::Ok)
             {
-                DE_LOG_ERROR(LogCategory::Core, "TerrainGround: unreadable '{}'", path.string());
+                DE_LOG_ERROR(LogCategory::Core, "TerrainGround: unreadable '{}'", pathUtf8(path));
                 return false;
             }
-            std::ifstream in(path, std::ios::binary);
-            if (!in)
-                return false;
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            if (!parse(ss.str()))
+            if (!parse(text))
             {
-                DE_LOG_ERROR(LogCategory::Core, "TerrainGround: parse failed '{}'", path.string());
+                DE_LOG_ERROR(LogCategory::Core, "TerrainGround: parse failed '{}'", pathUtf8(path));
                 return false;
             }
-            DE_LOG_INFO(LogCategory::Core, "TerrainGround: loaded '{}'", path.string());
+            DE_LOG_INFO(LogCategory::Core, "TerrainGround: loaded '{}'", pathUtf8(path));
             return true;
         }
         DE_LOG_WARN(LogCategory::Core, "TerrainGround: terrain/ground.json not found; using built-in speeds");

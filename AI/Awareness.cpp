@@ -1,6 +1,7 @@
 #include "AI/Awareness.h"
 
 #include "Core/ContentRoots.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
 
@@ -8,8 +9,6 @@
 
 #include <cmath>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 
 namespace Dark::AI
 {
@@ -165,6 +164,13 @@ namespace Dark::AI
         using json = nlohmann::json;
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
+
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
 
         struct Field
         {
@@ -371,29 +377,21 @@ namespace Dark::AI
             if (root.empty())
                 continue;
             const std::filesystem::path path = root / "ai/awareness.json";
-            std::error_code ec;
-            if (!std::filesystem::is_regular_file(path, ec) || ec)
+            std::string          text;
+            const TextFileStatus status = readTextFileCapped(path, kMaxJsonBytes, text);
+            if (status == TextFileStatus::NotAFile)
                 continue;
-            const auto sz = std::filesystem::file_size(path, ec);
-            if (ec || sz == 0 || sz > kMaxJsonBytes)
+            if (status != TextFileStatus::Ok || text.empty())
             {
-                DE_LOG_ERROR(LogCategory::AI, "AwarenessSettings: unreadable '{}'", path.string());
+                DE_LOG_ERROR(LogCategory::AI, "AwarenessSettings: unreadable '{}'", pathUtf8(path));
                 break;
             }
-            std::ifstream in(path, std::ios::binary);
-            if (!in)
+            if (!readAwarenessSettings(text, inout, nullptr))
             {
-                DE_LOG_ERROR(LogCategory::AI, "AwarenessSettings: failed to open '{}'", path.string());
+                DE_LOG_ERROR(LogCategory::AI, "AwarenessSettings: failed to parse '{}'", pathUtf8(path));
                 break;
             }
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            if (!readAwarenessSettings(ss.str(), inout, nullptr))
-            {
-                DE_LOG_ERROR(LogCategory::AI, "AwarenessSettings: failed to parse '{}'", path.string());
-                break;
-            }
-            DE_LOG_INFO(LogCategory::AI, "AwarenessSettings: loaded '{}'", path.string());
+            DE_LOG_INFO(LogCategory::AI, "AwarenessSettings: loaded '{}'", pathUtf8(path));
             loaded = true;
             break;
         }

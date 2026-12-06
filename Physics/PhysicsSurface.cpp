@@ -2,12 +2,11 @@
 #include "Physics/PhysicsComponent.h"
 #include "Physics/PhysicsLimits.h"
 #include "Core/ContentRoots.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 
 #include "third_party/nlohmann/json.hpp"
 
-#include <fstream>
-#include <sstream>
 
 namespace Dark::Physics
 {
@@ -16,6 +15,13 @@ namespace Dark::Physics
         using json = nlohmann::json;
 
         constexpr std::uintmax_t kMaxJsonBytes = 256u * 1024u;
+
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
         constexpr uint32_t       kMaxSurfaces  = 1024;
 
         PhysicsSurface makeBuiltinDefault(uint32_t internId)
@@ -308,28 +314,20 @@ namespace Dark::Physics
 
     bool PhysicsSurfaceCatalog::loadFile(const std::filesystem::path& path)
     {
-        std::error_code ec;
-        if (!std::filesystem::is_regular_file(path, ec) || ec)
+        std::string text;
+        switch (readTextFileCapped(path, kMaxJsonBytes, text))
         {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsSurface: not a file '{}'", path.string());
+        case TextFileStatus::Ok:
+            return parse(text);
+        case TextFileStatus::NotAFile:
+            DE_LOG_ERROR(LogCategory::Collision, "PhysicsSurface: not a file '{}'", pathUtf8(path));
             return false;
+        case TextFileStatus::TooLarge:
+        case TextFileStatus::ReadFailed:
+            break;
         }
-        const auto sz = std::filesystem::file_size(path, ec);
-        if (ec || sz > kMaxJsonBytes)
-        {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsSurface: unreadable or too large '{}'", path.string());
-            return false;
-        }
-
-        std::ifstream in(path, std::ios::binary);
-        if (!in)
-        {
-            DE_LOG_ERROR(LogCategory::Collision, "PhysicsSurface: failed to open '{}'", path.string());
-            return false;
-        }
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        return parse(ss.str());
+        DE_LOG_ERROR(LogCategory::Collision, "PhysicsSurface: unreadable or too large '{}'", pathUtf8(path));
+        return false;
     }
 
     bool PhysicsSurfaceCatalog::loadFromContent()

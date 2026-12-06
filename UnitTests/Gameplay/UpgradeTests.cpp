@@ -4,6 +4,10 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
+#include <string>
+
 using namespace Dark;
 
 TEST(Upgrades, PayTakesTheCostOnlyWhenAffordable)
@@ -84,4 +88,34 @@ TEST(Upgrades, WrongTypeFailsAndShippedFileLoads)
     for (const UpgradeDef& up : defs)
         for (const UpgradeCost& c : up.cost)
             EXPECT_NE(findItemDef(c.item), nullptr) << c.item;
+}
+
+// An upgrades file is read through one capped reader: missing, oversize (past 64 KiB) and valid files.
+TEST(Upgrades, LoadFileReportsMissingAndOversizeFiles)
+{
+    std::error_code ec;
+    const std::filesystem::path dir = std::filesystem::temp_directory_path(ec) / "darkengine-upgrades-cap";
+    std::filesystem::remove_all(dir, ec);
+    ASSERT_TRUE(std::filesystem::create_directories(dir, ec));
+
+    auto write = [&](const char* name, const std::string& text) {
+        const std::filesystem::path path = dir / name;
+        std::ofstream               f(path, std::ios::binary);
+        f << text;
+        EXPECT_TRUE(f.good());
+        f.close();
+        EXPECT_TRUE(f.good());
+        return path;
+    };
+    const std::string       good = R"({ "upgrades": [ { "id": "a", "effect": "health", "value": 25 } ] })";
+    std::vector<UpgradeDef> defs;
+    std::string             error;
+    EXPECT_TRUE(loadUpgrades(write("ok.json", good), defs, &error)) << error;
+    EXPECT_EQ(defs.size(), 1u);
+
+    EXPECT_FALSE(loadUpgrades(dir / "missing.json", defs, &error));
+    EXPECT_NE(error.find("not found"), std::string::npos);
+    EXPECT_FALSE(loadUpgrades(write("big.json", good + std::string(64u * 1024u, ' ')), defs, &error));
+    EXPECT_NE(error.find("too large"), std::string::npos);
+    std::filesystem::remove_all(dir, ec);
 }

@@ -3,14 +3,22 @@
 #include "Core/Json.h"
 
 #include <algorithm>
-#include <fstream>
-#include <sstream>
+#include <cstdint>
 
 namespace Dark
 {
     namespace
     {
         using json = nlohmann::json;
+
+        constexpr std::uint64_t kMaxUpgradesJsonBytes = 64u * 1024u;
+
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
 
         bool fail(std::string* error, std::string message)
         {
@@ -73,15 +81,19 @@ namespace Dark
 
     bool loadUpgrades(const std::filesystem::path& path, std::vector<UpgradeDef>& out, std::string* error)
     {
-        std::error_code ec;
-        if (path.empty() || !std::filesystem::is_regular_file(path, ec) || ec)
-            return fail(error, "file not found: " + path.string());
-        std::ifstream in(path, std::ios::binary);
-        if (!in)
-            return fail(error, "cannot open: " + path.string());
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        return parseUpgrades(ss.str(), out, error);
+        std::string text;
+        switch (readTextFileCapped(path, kMaxUpgradesJsonBytes, text))
+        {
+        case TextFileStatus::Ok:
+            return parseUpgrades(text, out, error);
+        case TextFileStatus::NotAFile:
+            return fail(error, "file not found: " + pathUtf8(path));
+        case TextFileStatus::TooLarge:
+            return fail(error, "file too large: " + pathUtf8(path));
+        case TextFileStatus::ReadFailed:
+            break;
+        }
+        return fail(error, "cannot open: " + pathUtf8(path));
     }
 
     int heldCount(const InventoryComponent& inv, std::string_view itemId)

@@ -1,10 +1,60 @@
 #include <gtest/gtest.h>
 
 #include "AI/AttackPattern.h"
+#include "Core/Log.h"
 
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <vector>
 
 using namespace Dark::AI;
+
+
+namespace
+{
+    std::vector<std::string>* g_logs = nullptr;
+
+    void captureLog(Dark::LogLevel, Dark::LogCategory, const char* message)
+    {
+        if (g_logs != nullptr && message != nullptr)
+            g_logs->push_back(message);
+    }
+
+    class LogCapture
+    {
+    public:
+        explicit LogCapture(std::vector<std::string>& out) :
+            m_out(out)
+        {
+            m_out.clear();
+            g_logs = &m_out;
+            Dark::Log::setCapture(&captureLog);
+        }
+
+        ~LogCapture()
+        {
+            Dark::Log::setCapture(nullptr);
+            g_logs = nullptr;
+        }
+
+        LogCapture(const LogCapture&)            = delete;
+        LogCapture& operator=(const LogCapture&) = delete;
+
+    private:
+        std::vector<std::string>& m_out;
+    };
+
+    bool logContains(const std::vector<std::string>& logs, const char* needle)
+    {
+        for (const std::string& line : logs)
+        {
+            if (line.find(needle) != std::string::npos)
+                return true;
+        }
+        return false;
+    }
+} // namespace
 
 TEST(AttackPattern, ChainThenPause)
 {
@@ -146,4 +196,33 @@ TEST(AttackPattern, NonFiniteOrHugeNumbersAreRejected)
     EXPECT_FALSE(parseAttackPattern(R"({ "version": 1e30, "attacks": [ { "id": "a", "maxRange": 1 } ] })", pattern));
     EXPECT_FALSE(parseAttackPattern(R"({ "version": 1.5, "attacks": [ { "id": "a", "maxRange": 1 } ] })", pattern));
     EXPECT_TRUE(parseAttackPattern(patternWith(R"("gapSeconds": 0.5,)", R"(, "windup": 0.3, "damage": 20)"), pattern));
+}
+
+// A pattern file is read through one capped reader: a missing file and a file past 64 KiB fail.
+TEST(AttackPattern, LoadFileReadsAFileAndRejectsMissingAndOversizeFiles)
+{
+    std::error_code ec;
+    const std::filesystem::path dir = std::filesystem::temp_directory_path(ec) / "darkengine-pattern-cap";
+    std::filesystem::remove_all(dir, ec);
+    ASSERT_TRUE(std::filesystem::create_directories(dir, ec));
+
+    auto write = [&](const char* name, const std::string& text) {
+        const std::filesystem::path path = dir / name;
+        std::ofstream               f(path, std::ios::binary);
+        f << text;
+        EXPECT_TRUE(f.good());
+        f.close();
+        EXPECT_TRUE(f.good());
+        return path;
+    };
+    AttackPattern pattern;
+    EXPECT_TRUE(loadAttackPatternFile(write("ok.json", patternWith("", "")), pattern));
+    EXPECT_EQ(pattern.id, "p");
+    EXPECT_FALSE(loadAttackPatternFile(dir / "missing.json", pattern));
+
+    std::vector<std::string> logs;
+    LogCapture               capture(logs);
+    EXPECT_FALSE(loadAttackPatternFile(write("big.json", patternWith("", "") + std::string(64u * 1024u, ' ')), pattern));
+    EXPECT_TRUE(logContains(logs, "unreadable or too large"));
+    std::filesystem::remove_all(dir, ec);
 }

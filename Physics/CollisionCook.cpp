@@ -1,6 +1,7 @@
 #include "Physics/CollisionCook.h"
 #include "Assets/AssetManager.h"
 #include "Assets/Model.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
 #include "Math/Vector4f.h"
@@ -16,8 +17,6 @@
 #include <climits>
 #include <cstdint>
 #include <cmath>
-#include <fstream>
-#include <sstream>
 
 namespace Dark::Physics
 {
@@ -26,6 +25,13 @@ namespace Dark::Physics
         using json = nlohmann::json;
 
         constexpr std::uintmax_t kMaxJsonBytes   = 256u * 1024u;
+
+        // path::string() throws on MSVC when a component is not representable in the active code page.
+        std::string pathUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.generic_u8string();
+            return std::string(u8.begin(), u8.end());
+        }
         constexpr uint32_t       kMaxHullPoints  = 4096;
         constexpr int            kMaxHullVerts   = 64;
         constexpr float          kPointEps       = 1.0e-5f;
@@ -544,21 +550,19 @@ namespace Dark::Physics
 
         bool loadSidecarFile(const std::filesystem::path& path, CollisionSidecar& out)
         {
-            std::error_code ec;
-            if (!std::filesystem::is_regular_file(path, ec) || ec)
-                return false;
-            const auto sz = std::filesystem::file_size(path, ec);
-            if (ec || sz > kMaxJsonBytes)
+            std::string text;
+            switch (readTextFileCapped(path, kMaxJsonBytes, text))
             {
-                DE_LOG_ERROR(LogCategory::Collision, "CollisionCook: sidecar unreadable or too large '{}'", path.string());
+            case TextFileStatus::Ok:
+                return parseCollisionSidecar(text, out);
+            case TextFileStatus::NotAFile:
                 return false;
+            case TextFileStatus::TooLarge:
+            case TextFileStatus::ReadFailed:
+                break;
             }
-            std::ifstream in(path, std::ios::binary);
-            if (!in)
-                return false;
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            return parseCollisionSidecar(ss.str(), out);
+            DE_LOG_ERROR(LogCategory::Collision, "CollisionCook: sidecar unreadable or too large '{}'", pathUtf8(path));
+            return false;
         }
 
         bool cookFromSidecar(const CollisionCookDesc& desc, const CollisionSidecar& sidecar, CollisionShape& out)
