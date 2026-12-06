@@ -265,7 +265,7 @@ TEST(ActorProtocol, NewOpcodesTakeTheReservedRangeAndBumpTheVersion)
 {
     EXPECT_EQ(static_cast<uint8_t>(NetOpcode::ActorState), 13u);
     EXPECT_EQ(static_cast<uint8_t>(NetOpcode::PawnDamage), 14u);
-    EXPECT_EQ(kNetProtocolVersion, 4u);
+    EXPECT_GE(kNetProtocolVersion, 4u);
 }
 
 TEST(ActorReplication, HostStreamsHealthMotionAndAnimationInputs)

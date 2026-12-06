@@ -43,6 +43,35 @@ namespace Dark
         // Host only. Queues a reliable PawnDamage to the client that owns `pawn`. False when not
         // hosting, when `pawn` is not a client-owned replica, or when a value is not finite and bounded.
         bool sendPawnDamage(World& world, Entity pawn, const NetPawnDamage& damage);
+        // Host: receives client attack requests that passed the network checks.
+        void setAttackRequestCallback(NetAttackRequestFn fn, void* user);
+        // Client only. Queues a reliable AttackRequest against `target`, a replicated host actor.
+        // Stamps `request.tick` with the host tick being shown. False when not joined, when the
+        // target is not replicated or is a pawn, or when a value is not finite and bounded.
+        bool sendAttackRequest(World& world, Entity target, const NetAttackRequest& request);
+        // Client: receives hits the host applied to replicated actors.
+        void setHitEventCallback(NetHitEventFn fn, void* user);
+        // Host only. Queues a reliable HitEvent to every verified client. `source` may be {}.
+        bool broadcastHitEvent(World& world, Entity target, Entity source, const NetHitEvent& hit);
+        // Host only. Tells client `to` that its request `seq` was refused (reliable AttackReject).
+        bool sendAttackReject(ClientId to, uint8_t seq, uint8_t verdict);
+        // Client: queues a reliable PawnVital for `pawn` with `hp` clamped to [0, kNetMaxPawnVitalHp].
+        // The host accepts it only from that pawn's owner. False when not a client, `pawn` has no
+        // net id, or `hp` is not finite.
+        bool sendPawnVital(World& world, Entity pawn, float hp);
+        // Client: sends only when the pawn has just died or been revived, or living hp changed by
+        // at least kNetPawnVitalEpsilon, or this is the first report for the pawn.
+        bool reportPawnVital(World& world, Entity pawn, float hp);
+        // Host: receives an owner's PawnVital and writes it through this callback.
+        void setPawnVitalCallback(NetPawnVitalFn fn, void* user);
+        // Host: vitals dropped by the network checks since host().
+        uint32_t pawnVitalsDropped() const { return m_vitalsDropped; }
+        // Client: receives refusals of its own requests.
+        void setAttackRejectCallback(NetAttackRejectFn fn, void* user);
+        // Host: told of each new host tick, in order, so gameplay can keep per-tick history.
+        void setHostTickCallback(NetHostTickFn fn, void* user);
+        // Host: attack requests dropped by the network checks since host().
+        uint64_t attackRequestsDropped() const { return m_attacksDropped; }
         void setSceneMode(uint8_t mode);
         void setWantsPawn(bool wants);
         void setPlayerName(const char* name);
@@ -65,6 +94,8 @@ namespace Dark
 
         NetRole  role() const { return m_role; }
         ClientId localClientId() const { return m_localId; }
+        // Host: the current net tick. Client: 0.
+        uint32_t serverTick() const { return m_role == NetRole::Host ? m_serverTick : 0u; }
         uint32_t peerCount() const;
         bool     isConnected(ClientId id) const;
         bool     isValid() const;
@@ -195,6 +226,10 @@ namespace Dark
         void sendActorStates(Peer& peer);
         void applyActorState(World& world, const uint8_t* payload, uint32_t size);
         void applyPawnDamage(World& world, const uint8_t* payload, uint32_t size);
+        void applyAttackRequest(World& world, Peer& peer, const uint8_t* payload, uint32_t size);
+        void applyHitEvent(World& world, const uint8_t* payload, uint32_t size);
+        void applyAttackReject(World& world, const uint8_t* payload, uint32_t size);
+        void applyPawnVital(World& world, Peer& peer, const uint8_t* payload, uint32_t size);
 
         void bindWorld(World& world);
         void assignIdleNetIds(World& world);
@@ -271,6 +306,20 @@ namespace Dark
         void*             m_actorUser        = nullptr;
         NetPawnDamageFn   m_pawnDamageFn     = nullptr;
         void*             m_pawnDamageUser   = nullptr;
+        NetAttackRequestFn m_attackFn        = nullptr;
+        void*              m_attackUser      = nullptr;
+        NetHitEventFn      m_hitFn           = nullptr;
+        void*              m_hitUser         = nullptr;
+        NetAttackRejectFn  m_rejectFn        = nullptr;
+        void*              m_rejectUser      = nullptr;
+        NetHostTickFn      m_hostTickFn      = nullptr;
+        void*              m_hostTickUser    = nullptr;
+        NetPawnVitalFn     m_vitalFn         = nullptr;
+        void*              m_vitalUser       = nullptr;
+        bool               m_pawnVitalSent   = false;
+        float              m_pawnVitalHp     = 0.f;
+        uint32_t           m_vitalsDropped   = 0;
+        uint64_t           m_attacksDropped  = 0;
         void*        m_peerUser   = nullptr;
 
         uint32_t m_sessionToken = 0; // Client only; the host keeps one token per Peer channel.

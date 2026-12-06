@@ -68,6 +68,36 @@ namespace Dark
         m_pawnDamageUser = user;
     }
 
+    void NetworkSystem::setAttackRequestCallback(NetAttackRequestFn fn, void* user)
+    {
+        m_attackFn   = fn;
+        m_attackUser = user;
+    }
+
+    void NetworkSystem::setHitEventCallback(NetHitEventFn fn, void* user)
+    {
+        m_hitFn   = fn;
+        m_hitUser = user;
+    }
+
+    void NetworkSystem::setHostTickCallback(NetHostTickFn fn, void* user)
+    {
+        m_hostTickFn   = fn;
+        m_hostTickUser = user;
+    }
+
+    void NetworkSystem::setPawnVitalCallback(NetPawnVitalFn fn, void* user)
+    {
+        m_vitalFn   = fn;
+        m_vitalUser = user;
+    }
+
+    void NetworkSystem::setAttackRejectCallback(NetAttackRejectFn fn, void* user)
+    {
+        m_rejectFn   = fn;
+        m_rejectUser = user;
+    }
+
     void NetworkSystem::setPeerCallback(NetPeerFn fn, void* user)
     {
         m_peerFn   = fn;
@@ -185,6 +215,9 @@ namespace Dark
         m_playerId         = UUID{ 0ull };
         m_latestRecvTick   = 0;
         m_hasRecvTick      = false;
+        m_pawnVitalSent    = false;
+        m_pawnVitalHp      = 0.f;
+        m_vitalsDropped    = 0;
         resetRenderClock();
         if (previous == NetRole::Client)
             destroyRemoteReplicas();

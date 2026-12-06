@@ -66,4 +66,8 @@ namespace Dark
     NetPawnDamage toNetPawnDamage(const Combat::DamageEvent& ev, NetId source);
     // The owner's DamageEvent for a PawnDamage. Enum fields outside their range fall back to defaults.
     Combat::DamageEvent fromNetPawnDamage(const NetPawnDamage& d, Entity target, Entity source);
+    // Host: write an owner's reported hp onto `pawn` for targeting. Clamps to [0, maxHp].
+    // Does not apply damage. False when `pawn` has no HealthComponent or `hp` is not finite.
+    bool applyPawnVital(World& world, Entity pawn, float hp);
+
 } // namespace Dark

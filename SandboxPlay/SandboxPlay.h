@@ -3,6 +3,7 @@
 #include "ECS/Entity.h"
 #include "Math/Matrix4f.h"
 #include "Math/Vector3f.h"
+#include "Network/Replication.h"
 #include "Physics/PhysicsIds.h"
 #include "Terrain/FoliageFile.h"
 #include "Terrain/TerrainGround.h"
@@ -132,6 +133,9 @@ namespace Dark
         void (*stepPhysics)(void* user, float dt)                                  = nullptr;
         void (*onQuestNote)(void* user, const QuestNoteEvent& note)                = nullptr;
         void (*onDefenseText)(void* user, bool parried)                            = nullptr;
+        bool (*onRemoteAttack)(void* user, Entity target, const NetAttackRequest& request) = nullptr;
+        void (*onActorHit)(void* user, Entity target, Entity source, const NetHitEvent& hit) = nullptr;
+        void (*onPawnVital)(void* user, Entity pawn, float hp) = nullptr;
         void (*onLoot)(void* user, Entity loot)                                    = nullptr;
         bool (*onUse)(void* user, const PlayInteractPick& pick)                    = nullptr; // Not copied onto PlayHost.
         Entity (*spawnUnit)(void* user, Entity spawner, const SpawnerRequest& req) = nullptr;
