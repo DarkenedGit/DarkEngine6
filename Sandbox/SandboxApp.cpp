@@ -79,6 +79,8 @@
 #include "Combat/CombatSystem.h"
 #include "Combat/Shield.h"
 #include "Combat/PlayerMode.h"
+#include "Combat/RemoteAuthority.h"
+#include "Play/ReplicatedActors.h"
 #include "Combat/HitVolumes.h"
 #include "Combat/JumpAttackResolve.h"
 #include "Combat/StatusDot.h"
@@ -393,6 +395,18 @@ void SandboxApp::fillPlayHost(void* user, PlayHost& host)
     services.allowMouseButtons = !ui && !dialogueUi && !rml;
     services.uiMouse           = (ui && imgui && app->m_hud.m_imgui.wantCaptureMouse()) || rml;
     services.chaseReady        = app->m_chaseOk;
+    services.simAuthority      = app->network().role() != NetRole::Client;
+    app->m_aiOtherPlayers.clear();
+    if (app->network().role() == NetRole::Host)
+    {
+        const ClientId local = app->network().localClientId();
+        app->world().each<NetworkedComponent>([&](Entity e, NetworkedComponent& nc) {
+            if (nc.prefab == NetPrefab::PlayerPawn && nc.owner != local)
+                app->m_aiOtherPlayers.push_back(e);
+        });
+    }
+    services.otherPlayers     = app->m_aiOtherPlayers.empty() ? nullptr : app->m_aiOtherPlayers.data();
+    services.otherPlayerCount = static_cast<int>(app->m_aiOtherPlayers.size());
 
     const std::vector<AABox3f>&  cubes   = app->m_chase.cubes();
     const std::vector<Sphere3f>& spheres = app->m_chase.spheres();
@@ -1161,6 +1175,14 @@ void SandboxApp::attachReplicaCombat(Entity e)
     if (!e.valid() || !world().alive(e))
         return;
     ensureHumanoidBody(world(), e, archetypeHealthSettings("core:player"), Vector3f{ 0.35f, 0.7f, 0.35f });
+    // Another player's body: its owner resolves hits on it. A host forwards them; a client drops them.
+    Combat::RemoteAuthorityComponent remote;
+    if (network().role() == NetRole::Host)
+    {
+        remote.forward = &SandboxApp::onForwardPawnDamage;
+        remote.user    = this;
+    }
+    world().emplace<Combat::RemoteAuthorityComponent>(e, remote);
     const std::string playerGltf = archetypeModelPath("core:player");
     if (playerGltf.empty())
         DE_LOG_WARN(LogCategory::Core, "Play: 'core:player' has no Model path");
@@ -1168,9 +1190,34 @@ void SandboxApp::attachReplicaCombat(Entity e)
         attachAnimatedCharacter(e, playerGltf.c_str());
 }
 
+bool SandboxApp::attachReplicaActor(Entity e, const Archetype& archetype)
+{
+    bool npc  = false;
+    bool wolf = false;
+    for (const ArchetypeBehavior& behavior : archetype.behaviors)
+    {
+        if (behavior.name == "ai.hunter")
+            npc = true;
+        else if (behavior.name == "ai.wolf")
+            npc = wolf = true;
+    }
+    if (!npc || !e.valid() || !world().alive(e))
+        return false;
+    ensureHumanoidBody(world(), e, archetypeHealthSettings(archetype.name), Vector3f{ 0.35f, 0.7f, 0.35f });
+    markReplicaActor(world(), e, wolf);
+    const std::string gltf = archetypeModelPath(archetype.name);
+    if (gltf.empty() || !attachAnimatedCharacter(e, gltf.c_str()))
+    {
+        DE_LOG_WARN(LogCategory::Networking, "Sandbox: replica '{}' #{} has no animated model; showing a cube", archetype.name, e.id());
+        return false;
+    }
+    return true;
+}
+
 void SandboxApp::attachLocalPlayer(Entity e)
 {
     attachReplicaCombat(e);
+    world().remove<Combat::RemoteAuthorityComponent>(e);
     m_play.stockPlayer(e);
     if (!world().has<HudTagComponent>(e))
     {
@@ -1541,7 +1588,8 @@ bool SandboxApp::onNetSpawn(World& world, Entity e, NetPrefab wirePrefab, uint16
     if (spawn.kind == NetSpawnArchetype::Refused)
         return false;
     const NetPrefab prefab = spawn.prefab;
-    if (!world.has<ModelComponent>(e))
+    const bool      actorModel = spawn.archetype && app->attachReplicaActor(e, *spawn.archetype);
+    if (!actorModel && !world.has<ModelComponent>(e))
         attachSandboxCubeModel(world, app->pins(), app->assets(), e, app->m_demo.cubeModelId());
     if (spawn.archetype)
         app->bindReplicaPropBody(e, *spawn.archetype);
@@ -1613,6 +1661,25 @@ bool SandboxApp::onNetPhysicsApply(World& world, Entity e, NetId, const NetPhysi
 {
     auto* app = static_cast<SandboxApp*>(user);
     return app && app->m_propDriver.setTarget(app->m_sceneWorld.physics, world, e, state);
+}
+
+void SandboxApp::onNetPawnDamage(World& world, Entity pawn, const NetPawnDamage& damage, void* user)
+{
+    auto* app = static_cast<SandboxApp*>(user);
+    if (!app || pawn != app->possessedBody())
+        return;
+    const Entity source = app->network().entityFor(damage.source);
+    app->m_play.applyHostHit(fromNetPawnDamage(damage, pawn, world.alive(source) ? source : Entity{}));
+}
+
+void SandboxApp::onForwardPawnDamage(World& world, const Combat::DamageEvent& ev, void* user)
+{
+    auto* app = static_cast<SandboxApp*>(user);
+    if (!app)
+        return;
+    const NetId source = ev.source.valid() ? app->network().netIdFor(ev.source) : NULL_NET_ID;
+    if (!app->network().sendPawnDamage(world, ev.target, toNetPawnDamage(ev, source)))
+        DE_LOG_WARN(LogCategory::Networking, "Sandbox: hit on remote pawn #{} not sent", ev.target.id());
 }
 
 void SandboxApp::onNetPeer(const NetPeerInfo& info, NetPeerEvent event, void* user)

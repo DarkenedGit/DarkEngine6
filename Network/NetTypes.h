@@ -114,7 +114,7 @@ namespace Dark
     using NetPeerFn = void (*)(const NetPeerInfo& info, NetPeerEvent event, void* user);
 
     constexpr uint32_t kNetMagic            = 0x314E4544u;
-    constexpr uint8_t  kNetProtocolVersion  = 3; // 3: ConnectChallenge cookie before any host state
+    constexpr uint8_t  kNetProtocolVersion  = 4; // 4: host-authoritative actors (ActorState, PawnDamage)
     constexpr uint8_t  kNetHeaderSize       = 24;
     constexpr uint16_t kNetDefaultPort      = 26160;
     constexpr uint16_t kNetBeaconPort       = 26161;
@@ -135,6 +135,10 @@ namespace Dark
     // One PhysicsState datagram carries at most this many props (8 + 20 * 48 bytes, well under
     // kNetMaxPayload). More awake props than that go out in further datagrams the same tick.
     constexpr uint32_t kNetPhysicsPerPacket  = 20;
+    // One ActorState datagram carries at most this many actors (8 + 32 * 28 bytes, under kNetMaxPayload).
+    constexpr uint32_t kNetActorsPerPacket   = 32;
+    // Largest damage a PawnDamage may carry. Anything above is a corrupt or hostile datagram.
+    constexpr float    kNetMaxPawnDamage     = 10000.0f;
     constexpr uint32_t kNetInterpDelayTicks  = 2;
     // Snap the client render clock when it is more than this many ticks behind
     // latestRecvTick - kNetInterpDelayTicks (a burst or hitch). A clock that is

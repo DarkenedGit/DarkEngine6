@@ -452,6 +452,8 @@ void EditorApp::fillPlayHost(void* user, PlayHost& host)
     services.renderer = &app->renderer();
     services.scene    = &app->m_scene;
     services.assets   = &app->assets();
+    // A joined client mirrors the host's AI and damage instead of running its own.
+    services.simAuthority = app->network().role() != NetRole::Client;
     services.pins     = &app->pins();
     services.audio    = &app->audio();
     services.physics  = app->m_sceneWorld.physics.valid() ? &app->m_sceneWorld.physics : nullptr;

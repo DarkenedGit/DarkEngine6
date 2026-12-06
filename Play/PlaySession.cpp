@@ -1,5 +1,6 @@
 #include "Play/PlaySession.h"
 #include "Play/SimTicks.h"
+#include "Play/ReplicatedActors.h"
 
 #include "AI/AiComponents.h"
 #include "AI/Motive.h"
@@ -429,6 +430,14 @@ namespace Dark
     {
         if (auto* self = static_cast<PlaySession*>(user))
             resolvePlayerJumpHits(self->m_host, self->m_rt, self->m_combat, events, count);
+    }
+
+    void PlaySession::applyHostHit(const Combat::DamageEvent& ev)
+    {
+        pull();
+        if (!m_host.world || !ev.target.valid() || ev.target != m_host.player)
+            return;
+        resolvePlayerJumpHits(m_host, m_rt, m_combat, &ev, 1);
     }
 
     void PlaySession::onHunterCue(void* user, Entity hunter, const char* cue)
@@ -1645,7 +1654,6 @@ namespace Dark
                 return;
             const HealthComponent* hp = world->get<HealthComponent>(e);
             const bool alive = hp && hp->health.alive();
-            ag->graph.setBool("dead", !alive);
             TransformComponent* xf = world->get<TransformComponent>(e);
             if (alive && xf)
             {
@@ -1657,28 +1665,14 @@ namespace Dark
                     xf->rotation = Math::Quaternion::FromLookRotation(fwd, Math::Vector3f::Y_AXIS);
                 }
             }
-            LocomotionSample loco{};
-            if (alive && xf)
-                loco = locomotionSample(ai.planarVelocity, xf->rotation);
-            ag->graph.setFloat("speed", loco.speed);
-            ag->graph.setFloat("strafe", loco.strafe);
-            const bool  wolf = !isInteractGuard(*world, e);
-            const char* clip = ag->graph.player().clipName();
-            if (!wolf)
-                ag->graph.setPlaybackScale(locomotionPlaybackScale(clip ? clip : "", loco.speed));
-            if (alive && ai.meleeWindup > 0.0f)
-            {
-                if (wolf || ai.meleeWindup < 0.12f)
-                {
-                    if (!clip
-                        || (std::strcmp(clip, "SwingSword") != 0 && std::strcmp(clip, "Bite") != 0 && std::strcmp(clip, "Die") != 0
-                            && std::strcmp(clip, "Jump") != 0))
-                        ag->graph.setTrigger("swing");
-                }
-                else if (!clip || (std::strcmp(clip, "SwingWindup") != 0 && std::strcmp(clip, "SwingSword") != 0))
-                    ag->graph.setTrigger("windup");
-            }
+            NpcAnimInputs in;
+            in.alive          = alive;
+            in.planarVelocity = xf ? ai.planarVelocity : Math::Vector3f::ZERO;
+            in.windup         = ai.meleeWindup;
+            in.wolf           = !isInteractGuard(*world, e);
+            applyNpcAnimInputs(*ag, xf ? xf->rotation : Math::Quaternion{}, in);
         });
+        driveReplicaActorAnims(*world);
     }
 
     namespace
@@ -1715,6 +1709,42 @@ namespace Dark
         };
     }
 
+    namespace
+    {
+        // The local player senses through the AiSystem's own exposure and motor state. Other pawns have
+        // no light sample or motor on this peer: they count as fully exposed and still, and their water
+        // depth is read against the level water surface.
+        std::vector<AiPlayerTarget> gatherAiTargets(World& world, Entity local, bool localSubmerged, const Entity* others, int otherCount, float waterLevel)
+        {
+            std::vector<AiPlayerTarget> out;
+            AiPlayerTarget self;
+            self.e              = local;
+            self.inWater        = localSubmerged;
+            self.useSystemSense = true;
+            out.push_back(self);
+            if (!others || otherCount <= 0)
+                return out;
+            const PlayerMotorSettings motor{};
+            for (int i = 0; i < otherCount; ++i)
+            {
+                const Entity e = others[i];
+                if (!e.valid() || !world.alive(e) || e == local)
+                    continue;
+                const TransformComponent* xf = world.get<TransformComponent>(e);
+                if (!xf)
+                    continue;
+                AiPlayerTarget t;
+                t.e              = e;
+                const float depth = waterLevel - xf->position.y;
+                t.depth          = depth > 0.0f ? depth : 0.0f;
+                t.swimming       = depth >= motor.swimDepth;
+                t.inWater        = depth >= motor.submergeDepth;
+                out.push_back(t);
+            }
+            return out;
+        }
+    } // namespace
+
     void PlaySession::tickWorld(float dt)
     {
         pull();
@@ -1734,14 +1764,14 @@ namespace Dark
         lightAndExposure(dt, blocks, blockCount);
         if (m_host.audio)
             m_host.audio->updateOcclusion(dt, &PlaySession::audioOcclusion, this);
-        if (m_host.chaseReady && m_host.spawnUnit)
+        if (m_host.chaseReady && m_host.simAuthority && m_host.spawnUnit)
             tickSpawnerJobs(*world, dt, m_host.spawnUnit, m_host.user);
         if (m_host.chaseReady && m_host.crows && m_host.assets && m_host.pins && m_host.audio)
         {
             const Terrain::TerrainGrid* grid = (m_host.terrain && m_host.terrain->valid()) ? m_host.terrain : nullptr;
             simulateCrows(*world, grid, m_host.crows, m_host.assets, m_host.pins, m_host.audio, dt);
         }
-        if (m_host.chaseReady && m_host.ai && m_host.terrain)
+        if (m_host.chaseReady && m_host.simAuthority && m_host.ai && m_host.terrain)
         {
             bindHunterGround(*m_host.ai, m_host.ground, m_host.terrain);
             m_host.ai->setJumpAttackHits(&PlaySession::onJumpHits, this);
@@ -1750,7 +1780,9 @@ namespace Dark
             const PlayerMotorComponent* swimmer = m_host.player.valid() ? world->get<PlayerMotorComponent>(m_host.player) : nullptr;
             m_host.ai->setPlayerDepth(swimmer ? swimmer->motor.depth() : 0.0f);
             m_host.ai->setPlayerSwimming(swimmer && swimmer->motor.state() == PlayerMoveState::Swimming);
-            m_host.ai->tickHunters(*world, *m_host.terrain, m_rt.submerged, dt, m_host.player, blockCount > 0 ? blocks : nullptr, blockCount,
+            const std::vector<AiPlayerTarget> targets =
+                gatherAiTargets(*world, m_host.player, m_rt.submerged, m_host.otherPlayers, m_host.otherPlayerCount, m_host.waterLevel);
+            m_host.ai->tickHunters(*world, *m_host.terrain, dt, targets.data(), static_cast<int>(targets.size()), blockCount > 0 ? blocks : nullptr, blockCount,
                                    m_host.sphereCount > 0 ? m_host.spheres : nullptr, m_host.sphereCount);
         }
         m_rt.weaponBlocks     = blockCount > 0 ? blocks : nullptr;

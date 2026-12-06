@@ -11,6 +11,7 @@
 #include "Combat/JumpAttackComponent.h"
 #include "Combat/PlayerMode.h"
 #include "Combat/PoiseComponent.h"
+#include "Combat/RemoteAuthority.h"
 #include "Combat/StatusDef.h"
 #include "Combat/StatusEffectComponent.h"
 #include "Combat/StatusId.h"
@@ -62,6 +63,16 @@ namespace Dark::Combat
         if (ev.source.valid() && ev.source.id() == ev.target.id() && !dot)
         {
             r.filtered = true;
+            return r;
+        }
+
+        // Another peer resolves this body against its own block, parry and armor state.
+        if (const RemoteAuthorityComponent* remote = world.get<RemoteAuthorityComponent>(ev.target))
+        {
+            if (remote->forward)
+                remote->forward(world, ev, remote->user);
+            r.filtered  = true;
+            r.forwarded = remote->forward != nullptr;
             return r;
         }
 

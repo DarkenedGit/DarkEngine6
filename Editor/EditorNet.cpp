@@ -6,6 +6,7 @@
 #include "ECS/Components.h"
 #include "Network/ArchetypeNet.h"
 #include "Network/Replication.h"
+#include "Play/ReplicatedActors.h"
 #include "Core/ContentRoots.h"
 #include "Core/EntityPins.h"
 #include "Core/Log.h"
@@ -90,6 +91,8 @@ void EditorApp::hostNetworkSession()
     network().setSceneMode(0);
     network().setPlayerName("Editor");
     registerReplicatedProps();
+    // Host-simulated NPCs stream health and animation inputs to clients.
+    network().setActorCallbacks(&netReadReplicatedActor, nullptr, nullptr);
     if (!network().host(kNetDefaultPort))
         DE_LOG_ERROR(LogCategory::Networking, "Editor: host session failed");
 }
