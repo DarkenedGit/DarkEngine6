@@ -461,26 +461,17 @@ namespace Dark
             freeDescSlot(slot);
             return;
         }
-        // Same delay as Renderer::deferRelease. The in-flight clear still reads this UAV.
-        RetiredDescSlot retired;
-        retired.slot       = slot;
-        retired.framesLeft = static_cast<int>(kFrameCount) + 1;
-        m_retiredDescSlots.push_back(retired);
+        // Same fence as Renderer::deferRelease. The in-flight clear still reads this UAV.
+        m_retiredDescSlots.retire(slot, m_renderer->nextGraphicsSignal());
     }
 
     void GpuParticleSystem::pumpRetiredDescSlots()
     {
-        for (size_t i = 0; i < m_retiredDescSlots.size();)
-        {
-            if (--m_retiredDescSlots[i].framesLeft <= 0)
-            {
-                freeDescSlot(m_retiredDescSlots[i].slot);
-                m_retiredDescSlots[i] = m_retiredDescSlots.back();
-                m_retiredDescSlots.pop_back();
-            }
-            else
-                ++i;
-        }
+        if (m_retiredDescSlots.size() == 0)
+            return;
+        // No renderer or no fence: nothing can be in flight, so every slot is free.
+        const uint64_t completed = m_renderer ? m_renderer->completedGraphicsFence() : UINT64_MAX;
+        m_retiredDescSlots.collect(completed, [this](int slot) { freeDescSlot(slot); });
     }
 
     D3D12_CPU_DESCRIPTOR_HANDLE GpuParticleSystem::viewCpu(uint32_t index) const

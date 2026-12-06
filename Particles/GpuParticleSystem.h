@@ -5,6 +5,7 @@
 #include "ECS/Entity.h"
 #include "Math/Quaternion.h"
 #include "Math/Vector3f.h"
+#include "Particles/FenceSlotRetire.h"
 #include "Particles/ParticleGpuPipeline.h"
 #include "Particles/ParticleInputs.h"
 
@@ -250,14 +251,6 @@ namespace Dark
             bool     cpuAlready = false;
         };
 
-        // Descriptor slots stay reserved until the in-flight UAV clear has finished.
-        // framesLeft matches Renderer::deferRelease (kFrameCount + 1 prepares).
-        struct RetiredDescSlot
-        {
-            int slot       = -1;
-            int framesLeft = 0;
-        };
-
         Pool* findPool(EntityID id);
         void  applyFallback(World& world, std::vector<FallbackRow>& accepted, std::vector<EntityID>& seen);
         bool  createBuffers(ID3D12Device* device, Pool& pool, const struct ParticleEmitterDesc& desc, uint32_t generation);
@@ -305,7 +298,9 @@ namespace Dark
         UINT                         m_viewInc = 0;
         bool                         m_loggedNoPass                 = false;
         bool                         m_descUsed[kMaxSecondaryPools] = {};
-        std::vector<RetiredDescSlot> m_retiredDescSlots;
+        // Descriptor slots stay reserved until the graphics fence passes the frame that retired them,
+        // the same rule as Renderer::deferRelease; an in-flight UAV clear still reads them.
+        FenceSlotRetire              m_retiredDescSlots;
         // The async path (planFrame .. simulateAndDraw of one frame).
         ParticleSimFrame             m_simFrame;
         std::vector<Pool*>           m_simPools;                    // the planned pools, in import order
