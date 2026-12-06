@@ -6,7 +6,18 @@ namespace Dark
 {
     namespace
     {
-        constexpr int kCap = 64;
+        using CommandList = std::vector<std::unique_ptr<EditorCommand>>;
+
+        void dropDeadTop(CommandList& commands)
+        {
+            while (!commands.empty() && commands.back() && commands.back()->dead())
+                commands.pop_back();
+        }
+    } // namespace
+
+    UndoStack::UndoStack(int capacity) :
+        m_capacity(capacity < 1 ? 1 : capacity)
+    {
     }
 
     void UndoStack::push(std::unique_ptr<EditorCommand> command)
@@ -16,12 +27,13 @@ namespace Dark
 
         m_redo.clear();
         m_undo.push_back(std::move(command));
-        if (static_cast<int>(m_undo.size()) > kCap)
+        if (static_cast<int>(m_undo.size()) > m_capacity)
             m_undo.erase(m_undo.begin());
     }
 
     bool UndoStack::undo()
     {
+        dropDeadTop(m_undo);
         if (m_undo.empty())
             return false;
 
@@ -39,6 +51,7 @@ namespace Dark
 
     bool UndoStack::redo()
     {
+        dropDeadTop(m_redo);
         if (m_redo.empty())
             return false;
 
@@ -74,6 +87,31 @@ namespace Dark
     int UndoStack::depth() const
     {
         return static_cast<int>(m_undo.size());
+    }
+
+    int UndoStack::redoDepth() const
+    {
+        return static_cast<int>(m_redo.size());
+    }
+
+    bool UndoStack::canUndo() const
+    {
+        for (auto it = m_undo.rbegin(); it != m_undo.rend(); ++it)
+        {
+            if (*it && !(*it)->dead())
+                return true;
+        }
+        return false;
+    }
+
+    bool UndoStack::canRedo() const
+    {
+        for (auto it = m_redo.rbegin(); it != m_redo.rend(); ++it)
+        {
+            if (*it && !(*it)->dead())
+                return true;
+        }
+        return false;
     }
 
     EditorCommand* UndoStack::undoTop() const

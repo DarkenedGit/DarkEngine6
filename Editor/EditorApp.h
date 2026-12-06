@@ -36,6 +36,7 @@
 #include "EditorUi/EditorImGui.h"
 #include "Ui/RmlUiHost.h"
 #include "Editor/TranslateGizmo.h"
+#include "EditorCore/PropertyGesture.h"
 #include "EditorCore/UndoStack.h"
 #include "EditorCore/EditorRegistry.h"
 #include "EditorUi/ParticleEditorPanel.h"
@@ -253,6 +254,10 @@ private:
     void   equipPlayArmor();
     void   clearPlayArmor();
     void   drawInspector3D();
+    // Edit menu and Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z. False when nothing was applied.
+    bool   undoEdit();
+    bool   redoEdit();
+    void   syncEditedEntity(EditorCommand* applied);
     void   drawPhysicsInspector(Entity e);
     void   ensurePhysicsWorld();
     void   rebuildPhysicsGround();
@@ -597,6 +602,7 @@ private:
     Math::Vector3f                         m_gizmoDragStart{ 0.0f, 0.0f, 0.0f };
     Math::Vector3f                         m_gizmoGrabPoint{ 0.0f, 0.0f, 0.0f };
     UndoStack                              m_undo;
+    PropertyGesture                        m_propGesture{ m_undo };
 
     char m_joinAddress[64]{"127.0.0.1"};
 
