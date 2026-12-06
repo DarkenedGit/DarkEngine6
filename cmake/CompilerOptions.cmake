@@ -7,6 +7,8 @@ function(de_set_compiler_options target)
             /W4 /WX /MP /permissive- /Zc:__cplusplus
             /wd4100   # unreferenced formal parameter
             /wd4505   # unreferenced local function removed
+            /w14062   # enumerator not handled in a switch with no default (level 1)
+            /w14189   # local variable initialized but not referenced (level 1)
         >
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:
             -Wall -Wextra -Wpedantic -Werror

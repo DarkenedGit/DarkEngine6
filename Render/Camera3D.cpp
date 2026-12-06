@@ -10,9 +10,6 @@ namespace Dark
 
     Camera3D::Camera3D() :
         m_Position(Vector3f::ZERO),
-        m_Right(Vector3f::X_AXIS),
-        m_Up(Vector3f::Y_AXIS),
-        m_Look(Vector3f::Z_AXIS),
         m_NearZ(0.1f),
         m_FarZ(1000.0f),
         m_Aspect(1.0f),
@@ -23,6 +20,9 @@ namespace Dark
         m_OrthoWidth(10.0f),
         m_OrthoHeight(10.0f),
         m_ViewDirty(true),
+        m_Right(Vector3f::X_AXIS),
+        m_Up(Vector3f::Y_AXIS),
+        m_Look(Vector3f::Z_AXIS),
         m_View(Mat4f::IDENTITY),
         m_Proj(Mat4f::IDENTITY),
         m_ProjUnjittered(Mat4f::IDENTITY),

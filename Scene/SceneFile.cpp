@@ -371,30 +371,11 @@ float jsonAt(const json& value)
     return out;
 }
 
-int jsonAtInt(const json& value)
-{
-    if (const auto* number = value.get_ptr<const json::number_integer_t*>())
-        return static_cast<int>(*number);
-    if (const auto* number = value.get_ptr<const json::number_unsigned_t*>())
-        return static_cast<int>(*number);
-    float out = 0.0f;
-    if (jsonElemFloat(value, out))
-        return static_cast<int>(out);
-    return 0;
-}
-
 bool jsonAtBool(const json& value)
 {
     if (const auto* flag = value.get_ptr<const json::boolean_t*>())
         return *flag;
     return false;
-}
-
-std::string jsonAtString(const json& value)
-{
-    if (const auto* text = value.get_ptr<const json::string_t*>())
-        return *text;
-    return {};
 }
 
 float jsonF(const json& object, const char* key, float fallback)

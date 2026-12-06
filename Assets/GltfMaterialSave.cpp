@@ -24,7 +24,6 @@ using json = nlohmann::json;
 
 constexpr uint32_t kGlbMagic     = 0x46546C67u; // glTF
 constexpr uint32_t kGlbJsonChunk = 0x4E4F534Au; // JSON
-constexpr uint32_t kGlbBinChunk  = 0x004E4942u; // BIN
 
 uint32_t readU32(const uint8_t* p)
 {

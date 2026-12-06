@@ -37,11 +37,6 @@ namespace Dark
             return def;
         }
 
-        Combat::JumpAttackDef hunterJumpBase()
-        {
-            return jumpDefFromCombat(combatProfileForId("core:hunter"));
-        }
-
         const AI::AttackMove* jumpMove(const AI::AttackPattern* pattern)
         {
             if (!pattern || !pattern->loaded)
