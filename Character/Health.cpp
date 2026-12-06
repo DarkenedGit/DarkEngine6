@@ -2,16 +2,19 @@
 
 #include "Math/MathHelper.h"
 
+#include <cmath>
+
 namespace Dark
 {
     Health::Health(HealthSettings settings)
         : m_settings(settings)
     {
-        if (m_settings.maxHp < 1.0f)
+        // Non-finite settings fall back to the same floors as negative ones.
+        if (!(m_settings.maxHp >= 1.0f) || !std::isfinite(m_settings.maxHp))
             m_settings.maxHp = 1.0f;
-        if (m_settings.regenPerSec < 0.0f)
+        if (!(m_settings.regenPerSec >= 0.0f) || !std::isfinite(m_settings.regenPerSec))
             m_settings.regenPerSec = 0.0f;
-        if (m_settings.regenDelay < 0.0f)
+        if (!(m_settings.regenDelay >= 0.0f) || !std::isfinite(m_settings.regenDelay))
             m_settings.regenDelay = 0.0f;
         m_hp          = m_settings.maxHp;
         m_sinceDamage = m_settings.regenDelay;
@@ -25,7 +28,7 @@ namespace Dark
 
     void Health::revive(float hp)
     {
-        if (hp < 0.0f)
+        if (!std::isfinite(hp) || hp < 0.0f)
             hp = m_settings.maxHp;
         m_hp          = Math::Clamp(hp, 0.0f, m_settings.maxHp);
         m_sinceDamage = m_settings.regenDelay;
@@ -33,7 +36,9 @@ namespace Dark
 
     void Health::restore(float hp, float sinceDamage)
     {
-        if (sinceDamage < 0.0f)
+        if (!std::isfinite(hp))
+            return;
+        if (!std::isfinite(sinceDamage) || sinceDamage < 0.0f)
             sinceDamage = 0.0f;
         m_hp          = Math::Clamp(hp, 0.0f, m_settings.maxHp);
         m_sinceDamage = sinceDamage;
@@ -41,7 +46,7 @@ namespace Dark
 
     bool Health::applyDamage(float amount)
     {
-        if (amount <= 0.0f || m_hp <= 0.0f)
+        if (!std::isfinite(amount) || amount <= 0.0f || m_hp <= 0.0f)
             return false;
         m_hp -= amount;
         m_sinceDamage = 0.0f;
@@ -53,7 +58,7 @@ namespace Dark
 
     void Health::heal(float amount)
     {
-        if (amount <= 0.0f || m_hp <= 0.0f)
+        if (!std::isfinite(amount) || amount <= 0.0f || m_hp <= 0.0f)
             return;
         m_hp += amount;
         if (m_hp > m_settings.maxHp)
@@ -62,7 +67,7 @@ namespace Dark
 
     void Health::tick(float dt)
     {
-        if (dt < 0.0f)
+        if (!std::isfinite(dt) || dt < 0.0f)
             dt = 0.0f;
         if (m_hp <= 0.0f)
             return;

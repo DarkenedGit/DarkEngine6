@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "Animation/Pose.h"
 #include "Assets/GltfLoader.h"
 #include "Math/MathHelper.h"
 
@@ -7,10 +8,12 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <fstream>
 #include <string>
 #include <vector>
 
+using Dark::AnimPose;
 using Dark::GltfCpuModel;
 using Dark::parseGltfFile;
 
@@ -455,6 +458,50 @@ TEST(GltfLoader, ParsesSkinAndClip)
     EXPECT_NEAR(model.skeleton.meshWorld.GetTranslation().x, 3.0f, 1.0e-3f);
 }
 
+namespace
+{
+    void overwriteF32(std::vector<uint8_t>& b, size_t offset, float v)
+    {
+        std::memcpy(b.data() + offset, &v, sizeof(v));
+    }
+
+    size_t clipChannelCount(const std::vector<uint8_t>& buf, const char* name)
+    {
+        const auto   path = writeTempGltf(name, makeSkinnedGltfJson(buf, false));
+        GltfCpuModel model;
+        if (!parseGltfFile(path, model) || model.clips.empty())
+            return 0;
+        return model.clips[0].channels.size();
+    }
+} // namespace
+
+TEST(GltfLoader, ClipChannelRejectsBadKeyTimesAndValues)
+{
+    // Key times sit at byte 232 (0, 1); translation values at 240.
+    EXPECT_EQ(clipChannelCount(makeSkinnedBuffer(), "keys_ok.gltf"), 1u);
+
+    std::vector<uint8_t> backwards = makeSkinnedBuffer();
+    overwriteF32(backwards, 232, 1.0f);
+    overwriteF32(backwards, 236, 0.0f);
+    EXPECT_EQ(clipChannelCount(backwards, "keys_backwards.gltf"), 0u);
+
+    std::vector<uint8_t> repeated = makeSkinnedBuffer();
+    overwriteF32(repeated, 236, 0.0f);
+    EXPECT_EQ(clipChannelCount(repeated, "keys_repeated.gltf"), 0u);
+
+    std::vector<uint8_t> nanTime = makeSkinnedBuffer();
+    overwriteF32(nanTime, 236, std::nanf(""));
+    EXPECT_EQ(clipChannelCount(nanTime, "keys_nan.gltf"), 0u);
+
+    std::vector<uint8_t> negative = makeSkinnedBuffer();
+    overwriteF32(negative, 232, -1.0f);
+    EXPECT_EQ(clipChannelCount(negative, "keys_negative.gltf"), 0u);
+
+    std::vector<uint8_t> infValue = makeSkinnedBuffer();
+    overwriteF32(infValue, 244, std::numeric_limits<float>::infinity());
+    EXPECT_EQ(clipChannelCount(infValue, "value_inf.gltf"), 0u);
+}
+
 TEST(GltfLoader, ChildFirstJointsKeepAccessorOrder)
 {
     const auto path = writeTempGltf("childfirst.gltf", makeSkinnedGltfJson(makeSkinnedBuffer(), true));
@@ -469,27 +516,30 @@ TEST(GltfLoader, ChildFirstJointsKeepAccessorOrder)
     EXPECT_EQ(model.skeleton.fkOrder[1], 0u);
 }
 
-TEST(GltfLoader, TooManyJointsFails)
+namespace
 {
-    std::string nodes = "[";
-    std::string joints = "[";
-    for (int i = 0; i < 65; ++i)
+    // A cube whose skin lists `jointCount` empty joint nodes, followed by the mesh node.
+    std::string makeManyJointsGltfJson(int jointCount)
     {
-        if (i)
+        std::string nodes  = "[";
+        std::string joints = "[";
+        for (int i = 0; i < jointCount; ++i)
         {
-            nodes += ",";
-            joints += ",";
+            if (i)
+            {
+                nodes += ",";
+                joints += ",";
+            }
+            nodes += "{}";
+            joints += std::to_string(i);
         }
-        nodes += "{}";
-        joints += std::to_string(i);
-    }
-    nodes += ",{\"mesh\":0}]";
-    joints += "]";
-    const std::string json = std::string(R"({
+        nodes += ",{\"mesh\":0}]";
+        joints += "]";
+        return std::string(R"({
   "asset": { "version": "2.0" },
   "scene": 0,
-  "scenes": [{ "nodes": [65] }],
-  "nodes": )") + nodes + R"(,
+  "scenes": [{ "nodes": [)") + std::to_string(jointCount) + R"(] }],
+  "nodes": )" + nodes + R"(,
   "skins": [{ "joints": )" + joints + R"( }],
   "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 }, "indices": 1 }] }],
   "accessors": [
@@ -502,9 +552,26 @@ TEST(GltfLoader, TooManyJointsFails)
   ],
   "buffers": [{ "byteLength": 168, "uri": "data:application/octet-stream;base64,AAAAvwAAAL8AAAC/AAAAPwAAAL8AAAC/AAAAPwAAAD8AAAC/AAAAvwAAAD8AAAC/AAAAvwAAAL8AAAA/AAAAPwAAAL8AAAA/AAAAPwAAAD8AAAA/AAAAvwAAAD8AAAA/AAABAAIAAAACAAMAAQAFAAYAAQAGAAIABQAEAAcABQAHAAYABAAAAAMABAADAAcAAwACAAYAAwAGAAcABAAFAAEABAABAAAA" }]
 })";
-    const auto path = writeTempGltf("toomany.gltf", json);
+    }
+} // namespace
+
+TEST(GltfLoader, TooManyJointsFails)
+{
+    const auto path = writeTempGltf("toomany.gltf", makeManyJointsGltfJson(static_cast<int>(AnimPose::kMaxBones) + 1));
     GltfCpuModel model;
     EXPECT_FALSE(parseGltfFile(path, model));
+}
+
+TEST(GltfLoader, RigWithFingersLoads)
+{
+    // Mixamo and UE rigs with fingers have 65 or more joints.
+    const auto path = writeTempGltf("fingers.gltf", makeManyJointsGltfJson(100));
+    GltfCpuModel model;
+    ASSERT_TRUE(parseGltfFile(path, model));
+    EXPECT_EQ(model.skeleton.joints.size(), 100u);
+    const auto maxPath = writeTempGltf("maxjoints.gltf", makeManyJointsGltfJson(static_cast<int>(AnimPose::kMaxBones)));
+    GltfCpuModel maxModel;
+    EXPECT_TRUE(parseGltfFile(maxPath, maxModel));
 }
 
 TEST(GltfLoader, HasMatrixJointDecomposesTranslation)

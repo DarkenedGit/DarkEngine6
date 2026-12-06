@@ -277,9 +277,9 @@ TEST(SkinnedInstance, WarpKeepsTheOtherFrameSlot)
     EXPECT_FLOAT_EQ(slot0[0].curr[0][12], 4.0f);
     EXPECT_FLOAT_EQ(slot0[0].curr[0][13], 5.0f);
     EXPECT_FLOAT_EQ(slot0[0].prev[0][12], 7.0f);
-    EXPECT_FLOAT_EQ(slot0[0].curr[63][0], 1.0f);
-    EXPECT_FLOAT_EQ(slot0[0].curr[63][1], 0.0f);
-    EXPECT_FLOAT_EQ(slot0[0].curr[63][15], 1.0f);
+    EXPECT_FLOAT_EQ(slot0[0].curr[AnimPose::kMaxBones - 1][0], 1.0f);
+    EXPECT_FLOAT_EQ(slot0[0].curr[AnimPose::kMaxBones - 1][1], 0.0f);
+    EXPECT_FLOAT_EQ(slot0[0].curr[AnimPose::kMaxBones - 1][15], 1.0f);
 
     const SkinnedInstanceGpu* inst0 = buffer.uploadedInstances(0);
     ASSERT_NE(inst0, nullptr);
@@ -306,7 +306,7 @@ TEST(SkinnedInstance, WarpKeepsTheOtherFrameSlot)
 TEST(SkinnedInstance, ShadersKeepPaletteAndBatchLayout)
 {
     EXPECT_EQ(sizeof(SkinnedInstanceGpu), 160u);
-    EXPECT_EQ(sizeof(BonePaletteCB), 8192u);
+    EXPECT_EQ(sizeof(BonePaletteCB), static_cast<size_t>(AnimPose::kMaxBones) * 128u);
     EXPECT_EQ(sizeof(MeshBatchConstants), 160u);
     EXPECT_EQ(sizeof(MeshDepthBatchConstants), 80u);
 

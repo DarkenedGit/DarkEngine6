@@ -2,6 +2,9 @@
 
 #include "Character/Health.h"
 
+#include <cmath>
+#include <limits>
+
 using namespace Dark;
 
 TEST(Health, StartsFullAndAlive)
@@ -69,4 +72,34 @@ TEST(Health, ExtraDamageOnCorpseDoesNothing)
     EXPECT_TRUE(h.applyDamage(h.maxHp()));
     EXPECT_FALSE(h.applyDamage(5.0f));
     EXPECT_FLOAT_EQ(h.hp(), 0.0f);
+}
+
+TEST(HealthNonFinite, NaNAndInfinityAreIgnored)
+{
+	Dark::HealthSettings settings;
+	settings.maxHp = 100.0f;
+	Dark::Health h(settings);
+	EXPECT_FALSE(h.applyDamage(std::nanf("")));
+	EXPECT_FALSE(h.applyDamage(std::numeric_limits<float>::infinity()));
+	EXPECT_FLOAT_EQ(h.hp(), 100.0f);
+	h.applyDamage(10.0f);
+	h.heal(std::nanf(""));
+	EXPECT_FLOAT_EQ(h.hp(), 90.0f);
+	h.tick(std::nanf(""));
+	h.tick(100.0f);
+	EXPECT_TRUE(std::isfinite(h.hp()));
+	h.restore(std::nanf(""), 0.0f);
+	EXPECT_TRUE(std::isfinite(h.hp()));
+	h.revive(std::nanf(""));
+	EXPECT_FLOAT_EQ(h.hp(), 100.0f);
+
+	Dark::HealthSettings bad;
+	bad.maxHp       = std::nanf("");
+	bad.regenPerSec = std::nanf("");
+	bad.regenDelay  = std::numeric_limits<float>::infinity();
+	Dark::Health b(bad);
+	EXPECT_TRUE(std::isfinite(b.hp()));
+	b.applyDamage(0.5f);
+	b.tick(1.0f);
+	EXPECT_TRUE(std::isfinite(b.hp()));
 }

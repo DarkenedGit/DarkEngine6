@@ -125,7 +125,7 @@ TEST(AnimNotify, LoopWrapFiresEndThenZero)
 	EXPECT_EQ(fires[1].name, "zero");
 }
 
-TEST(AnimNotify, ZeroDoesNotFireOnPlay)
+TEST(AnimNotify, MarkerAtZeroFiresOnFirstPlay)
 {
 	Skeleton sk = oneBone();
 	AnimationSet set = makeSet({ makeClip("Idle", 1.0f, { { "spawn", 0.0f } }) });
@@ -136,7 +136,15 @@ TEST(AnimNotify, ZeroDoesNotFireOnPlay)
 	p.play("Idle", 0.0f);
 	AnimNotifyQueue q;
 	p.update(0.1f, q);
-	EXPECT_TRUE(fires.empty());
+	ASSERT_EQ(fires.size(), 1u);
+	EXPECT_EQ(fires[0].name, "spawn");
+	EXPECT_NEAR(fires[0].time, 0.0f, 1.0e-4f);
+	p.update(0.1f, q);
+	EXPECT_EQ(fires.size(), 1u);
+	ASSERT_TRUE(p.play("Idle", 0.0f, true));
+	p.update(0.1f, q);
+	ASSERT_EQ(fires.size(), 2u);
+	EXPECT_EQ(fires[1].name, "spawn");
 }
 
 TEST(AnimNotify, BlendSuppressesOutgoing)
@@ -201,4 +209,54 @@ TEST(AnimNotify, OverlayAppendsDistinct)
 	ASSERT_EQ(fires.size(), 2u);
 	EXPECT_EQ(fires[0].name, "footstep");
 	EXPECT_EQ(fires[1].name, "whoosh");
+}
+
+TEST(AnimNotify, EveryLapInOneStepFires)
+{
+	Skeleton sk = oneBone();
+	AnimationSet set = makeSet({ makeClip("Walk", 1.0f, { { "footstep", 0.5f } }) });
+	AnimPlayer p;
+	p.bind(&sk, &set);
+	std::vector<Fire> fires;
+	p.addListener(recordNotify, &fires);
+	ASSERT_TRUE(p.play("Walk", 0.0f));
+	AnimNotifyQueue q;
+	p.update(0.25f, q);
+	EXPECT_TRUE(fires.empty());
+	// 0.25 -> 3.75 passes 0.5 four times.
+	p.update(3.5f, q);
+	EXPECT_EQ(fires.size(), 4u);
+}
+
+TEST(AnimNotify, MultiLapStepKeepsEveryFireWithTwoMarkers)
+{
+	Skeleton sk = oneBone();
+	AnimationSet set = makeSet({ makeClip("Walk", 1.0f, { { "left", 0.25f }, { "right", 0.75f } }) });
+	AnimPlayer p;
+	p.bind(&sk, &set);
+	std::vector<Fire> fires;
+	p.addListener(recordNotify, &fires);
+	ASSERT_TRUE(p.play("Walk", 0.0f));
+	AnimNotifyQueue q;
+	p.update(0.1f, q);
+	fires.clear();
+	// 0.1 -> 8.9 passes each marker 9 times.
+	p.update(8.8f, q);
+	EXPECT_EQ(fires.size(), 18u);
+	ASSERT_FALSE(fires.empty());
+	EXPECT_EQ(fires.back().name, "right");
+}
+
+TEST(AnimNotify, OverflowKeepsTheNewestEvents)
+{
+	AnimNotifyQueue q;
+	for (uint32_t i = 0; i < AnimNotifyQueue::kCapacity + 3; ++i)
+	{
+		AnimNotify n;
+		n.intPayload = static_cast<int32_t>(i);
+		q.pushNewest(n);
+	}
+	ASSERT_EQ(q.count, AnimNotifyQueue::kCapacity);
+	EXPECT_EQ(q.items[0].intPayload, 3);
+	EXPECT_EQ(q.items[q.count - 1].intPayload, static_cast<int32_t>(AnimNotifyQueue::kCapacity + 2));
 }

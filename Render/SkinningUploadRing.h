@@ -12,10 +12,12 @@ namespace Dark
 
 	struct BonePaletteCB
 	{
-		float curr[64][16];
-		float prev[64][16];
+		float curr[AnimPose::kMaxBones][16];
+		float prev[AnimPose::kMaxBones][16];
 	};
-	static_assert(sizeof(BonePaletteCB) == 8192, "bone CBV size");
+	static_assert(sizeof(BonePaletteCB) == AnimPose::kMaxBones * 2u * 64u, "bone CBV size");
+	static_assert(sizeof(BonePaletteCB) <= 65536u, "a CBV is at most 4096 float4");
+	static_assert(sizeof(BonePaletteCB) % 256u == 0u, "CBV offsets are 256-byte aligned");
 
 	class SkinningUploadRing
 	{
