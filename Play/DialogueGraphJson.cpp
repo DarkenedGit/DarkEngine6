@@ -453,6 +453,25 @@ namespace Dark
         }
     }
 
+    std::vector<std::string> usedDialogueIds(const DialogueGraphDef& graph)
+    {
+        std::vector<std::string> used;
+        auto addLines = [&](const std::vector<DialogueLine>& bank) {
+            for (const DialogueLine& line : bank)
+                used.push_back(line.id);
+        };
+        addLines(graph.refusal);
+        addLines(graph.resume);
+        for (const DialogueNode& node : graph.nodes)
+        {
+            used.push_back(node.id);
+            addLines(node.lines);
+            for (const DialogueChoice& choice : node.choices)
+                used.push_back(choice.id);
+        }
+        return used;
+    }
+
     bool saveDialogueGraphJsonFile(const DialogueGraphDef& graph, const std::filesystem::path& path)
     {
         std::string text;

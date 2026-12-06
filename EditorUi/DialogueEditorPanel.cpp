@@ -103,10 +103,7 @@ void DialogueEditorPanel::drawBank(const char* label, std::vector<Dark::Dialogue
     if (ImGui::Button((std::string("Add ") + label).c_str()))
     {
         Dark::DialogueLine line;
-        std::vector<std::string> used;
-        for (const Dark::DialogueLine& existing : bank)
-            used.push_back(existing.id);
-        line.id = Dark::nextFreeDialogueId(label, used);
+        line.id = Dark::nextFreeDialogueId(label, Dark::usedDialogueIds(m_graph));
         line.text = "Line";
         bank.push_back(std::move(line));
     }
@@ -165,10 +162,7 @@ void DialogueEditorPanel::drawNode()
     if (ImGui::Button("Add choice") && node.choices.size() < 8)
     {
         Dark::DialogueChoice choice;
-        std::vector<std::string> used;
-        for (const Dark::DialogueChoice& existing : node.choices)
-            used.push_back(existing.id);
-        choice.id = Dark::nextFreeDialogueId(node.id + "_c", used);
+        choice.id = Dark::nextFreeDialogueId(node.id + "_c", Dark::usedDialogueIds(m_graph));
         choice.text = "Continue";
         node.choices.push_back(std::move(choice));
         m_selectedChoice = static_cast<int>(node.choices.size()) - 1;
@@ -386,10 +380,15 @@ void DialogueEditorPanel::draw(bool* open)
     if (ImGui::Button("Add node"))
     {
         Dark::DialogueNode node;
-        node.id = "node" + std::to_string(m_graph.nodes.size() + 1);
+        std::vector<std::string> used = Dark::usedDialogueIds(m_graph);
+        node.id = Dark::nextFreeDialogueId("node", used);
+        used.push_back(node.id);
         node.x = 40.0f + static_cast<float>(m_graph.nodes.size()) * 30.0f;
         node.y = 40.0f;
-        node.lines.push_back(Dark::DialogueLine{ node.id + "_line", "...", false, {} });
+        Dark::DialogueLine line;
+        line.id = Dark::nextFreeDialogueId(node.id + "_line", used);
+        line.text = "...";
+        node.lines.push_back(std::move(line));
         m_graph.nodes.push_back(std::move(node));
         m_selectedNode = static_cast<int>(m_graph.nodes.size()) - 1;
     }
