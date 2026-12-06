@@ -10,7 +10,7 @@ namespace Dark::AI
 {
     // Side of a square cluster of nav cells.
     inline constexpr int kPathClusterCells = 16;
-    // Trips longer than this many cells (octile) try the cluster search before the fine search.
+    // Auto uses this as the octile length above which a failed fine search may fall back to the cluster graph.
     inline constexpr int kPathClusterFromCells = 384;
 
     // Coarse graph over the nav grid. Nodes are the cells on either side of an open cluster border; an edge joins
