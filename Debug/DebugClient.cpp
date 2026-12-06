@@ -16,6 +16,14 @@ namespace Dark
         disconnect();
     }
 
+    void DebugClient::setToken(const char* token)
+    {
+        std::memset(m_token, 0, sizeof(m_token));
+        if (!token)
+            return;
+        std::strncpy(m_token, token, kDebugTokenBytes - 1);
+    }
+
     void DebugClient::setStream(IByteStream* stream)
     {
         disconnect();
@@ -106,6 +114,7 @@ namespace Dark
         copyDebugName(hello.name, "VisualDebugger");
         hello.pid      = 0;
         hello.channels = m_subscribe;
+        std::memcpy(hello.token, m_token, kDebugTokenBytes);
         uint8_t      pbuf[64]{};
         PacketWriter w;
         if (!w.begin(pbuf, sizeof(pbuf)) || !writeHelloPayload(w, hello))

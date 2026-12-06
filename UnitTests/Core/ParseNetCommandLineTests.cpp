@@ -137,6 +137,29 @@ TEST(ParseNetCommandLine, DebugDefaultPort)
     EXPECT_EQ(cfg.debugListenPort, kDebugDefaultPort);
 }
 
+TEST(ParseNetCommandLine, DebugIsLoopbackOnlyByDefault)
+{
+    AppConfig cfg{};
+    ASSERT_TRUE(parseNetCommandLine("-debug", cfg));
+    EXPECT_FALSE(cfg.debugAllowLan);
+    ASSERT_TRUE(parseNetCommandLine("-debug:27000", cfg));
+    EXPECT_FALSE(cfg.debugAllowLan);
+}
+
+TEST(ParseNetCommandLine, DebugLanOptIn)
+{
+    AppConfig cfg{};
+    ASSERT_TRUE(parseNetCommandLine("-debug-lan", cfg));
+    EXPECT_TRUE(cfg.debugListen);
+    EXPECT_TRUE(cfg.debugAllowLan);
+    EXPECT_EQ(cfg.debugListenPort, kDebugDefaultPort);
+
+    AppConfig withPort{};
+    ASSERT_TRUE(parseNetCommandLine("-debug-lan 27001", withPort));
+    EXPECT_TRUE(withPort.debugAllowLan);
+    EXPECT_EQ(withPort.debugListenPort, 27001);
+}
+
 TEST(ParseNetCommandLine, DebugSpacePort)
 {
     AppConfig cfg{};

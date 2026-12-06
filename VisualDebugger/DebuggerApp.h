@@ -30,6 +30,7 @@ private:
     Dark::Address     m_autoJoin{};
 
     char m_joinAddress[64] = "127.0.0.1:26162";
+    char m_token[Dark::kDebugTokenBytes]{};
     bool m_showLog         = true;
     bool m_showMemory      = true;
     bool m_showPerf        = true;

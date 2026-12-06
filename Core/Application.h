@@ -33,6 +33,7 @@ namespace Dark
         uint8_t  netSceneMode = 0;   // 0 = 3D, 1 = 2D; apps may override
 
         bool     debugListen     = false;
+        bool     debugAllowLan   = false; // -debug-lan: listen on every interface, token required
         uint16_t debugListenPort = kDebugDefaultPort;
 
         bool        showSplash    = false;

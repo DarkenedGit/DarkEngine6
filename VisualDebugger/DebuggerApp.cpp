@@ -119,6 +119,7 @@ void DebuggerApp::tryConnect()
     if (addr.port == 0)
         addr.port = kDebugDefaultPort;
     applySubscribeFromPanels();
+    m_client.setToken(m_token);
     if (!m_client.connect(addr))
         DE_LOG_ERROR(LogCategory::Debug, "VisualDebugger: connect failed");
 }
@@ -192,6 +193,7 @@ void DebuggerApp::drawConnectionPanel()
         return;
     }
     ImGui::InputText("Host", m_joinAddress, sizeof(m_joinAddress));
+    ImGui::InputText("Token", m_token, sizeof(m_token), ImGuiInputTextFlags_Password);
     const bool connected = m_client.isConnected();
     if (!connected)
     {
@@ -209,8 +211,9 @@ void DebuggerApp::drawConnectionPanel()
     else
         ImGui::TextDisabled("Disconnected");
 
-    ImGui::TextUnformatted("LAN only — no authentication");
-    ImGui::TextDisabled("Game listens with -debug or F10 (Editor: Debug menu). Port 26162.");
+    ImGui::TextUnformatted("A game listens on 127.0.0.1 unless it runs with -debug-lan");
+    ImGui::TextDisabled("-debug-lan logs a session token in the game; enter it above. Not needed for 127.0.0.1.");
+    ImGui::TextDisabled("Game listens with -debug, F10 in Sandbox2D, or the Debug menu in the Editor and Sandbox. Port 26162.");
     ImGui::End();
 }
 

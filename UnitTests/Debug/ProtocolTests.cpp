@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <cstring>
+
 #include "Debug/DebugProtocol.h"
 #include "Network/FakeTcp.h"
 
@@ -87,8 +89,9 @@ TEST(DebugProtocol, HelloPayload)
     copyDebugName(in.name, "VisualDebugger");
     in.pid      = 42;
     in.channels = DebugChannelAll;
+    std::strcpy(in.token, "ABCDEFGH23456789");
 
-    uint8_t payload[64]{};
+    uint8_t payload[128]{};
     PacketWriter w;
     ASSERT_TRUE(w.begin(payload, sizeof(payload)));
     ASSERT_TRUE(writeHelloPayload(w, in));
@@ -100,6 +103,7 @@ TEST(DebugProtocol, HelloPayload)
     EXPECT_STREQ(out.name, "VisualDebugger");
     EXPECT_EQ(out.pid, 42u);
     EXPECT_EQ(out.channels, DebugChannelAll);
+    EXPECT_STREQ(out.token, "ABCDEFGH23456789");
 }
 
 TEST(DebugProtocol, LogLinePayload)

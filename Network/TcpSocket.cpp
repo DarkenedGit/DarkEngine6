@@ -299,14 +299,14 @@ namespace Dark
             return false;
         }
 
-        BOOL reuse = TRUE;
-        if (::setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse)) != 0)
-            DE_LOG_WARN(LogCategory::Networking, "TcpListener: SO_REUSEADDR failed ({})", WSAGetLastError());
+        BOOL exclusive = TRUE;
+        if (::setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive), sizeof(exclusive)) != 0)
+            DE_LOG_WARN(LogCategory::Networking, "TcpListener: SO_EXCLUSIVEADDRUSE failed ({})", WSAGetLastError());
 
         sockaddr_in addr{};
         addr.sin_family      = AF_INET;
         addr.sin_port        = htons(port);
-        addr.sin_addr.s_addr = htonl(INADDR_ANY);
+        addr.sin_addr.s_addr = htonl(m_bindAll ? INADDR_ANY : INADDR_LOOPBACK);
         if (::bind(s, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0)
         {
             DE_LOG_ERROR(LogCategory::Networking, "TcpListener: bind({}) failed ({})", port, WSAGetLastError());
@@ -328,7 +328,7 @@ namespace Dark
             m_local.port = port;
 
         m_open = true;
-        DE_LOG_INFO(LogCategory::Networking, "TcpListener: listening port {}", m_local.port);
+        DE_LOG_INFO(LogCategory::Networking, "TcpListener: listening on {} port {}", m_bindAll ? "all interfaces" : "127.0.0.1", m_local.port);
         return true;
     }
 

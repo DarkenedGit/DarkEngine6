@@ -226,3 +226,87 @@ TEST(DebugServerClient, LogFilterDropsTrace)
     server.shutdown();
     client.disconnect();
 }
+
+TEST(DebugServerClient, LoopbackSessionNeedsNoToken)
+{
+    FakeTcpHub      hub;
+    FakeTcpListener listener(hub);
+    DebugServer     server;
+    server.setListener(&listener);
+    ASSERT_TRUE(server.listen(26162));
+    EXPECT_FALSE(server.allowLan());
+    EXPECT_STREQ(server.token(), "");
+
+    FakeTcpStream clientStream;
+    ASSERT_TRUE(hub.connectClient(clientStream, 26162));
+    DebugClient client;
+    client.setStream(&clientStream);
+    pumpHandshake(server, client);
+    EXPECT_TRUE(client.handshakeOk());
+    server.shutdown();
+    client.disconnect();
+}
+
+TEST(DebugServerClient, LanSessionRequiresToken)
+{
+    FakeTcpHub      hub;
+    FakeTcpListener listener(hub);
+    DebugServer     server;
+    server.setAllowLan(true);
+    server.setListener(&listener);
+    ASSERT_TRUE(server.listen(26162));
+    ASSERT_NE(server.token()[0], 0);
+
+    {
+        FakeTcpStream noToken;
+        ASSERT_TRUE(hub.connectClient(noToken, 26162));
+        DebugClient client;
+        client.setStream(&noToken);
+        pumpHandshake(server, client);
+        EXPECT_FALSE(client.handshakeOk());
+        EXPECT_FALSE(server.hasClient());
+        client.disconnect();
+    }
+    {
+        FakeTcpStream wrong;
+        ASSERT_TRUE(hub.connectClient(wrong, 26162));
+        DebugClient client;
+        client.setToken("NOTTHETOKEN");
+        client.setStream(&wrong);
+        pumpHandshake(server, client);
+        EXPECT_FALSE(client.handshakeOk());
+        EXPECT_FALSE(server.hasClient());
+        client.disconnect();
+    }
+    {
+        FakeTcpStream good;
+        ASSERT_TRUE(hub.connectClient(good, 26162));
+        DebugClient client;
+        client.setToken(server.token());
+        client.setStream(&good);
+        pumpHandshake(server, client);
+        EXPECT_TRUE(client.handshakeOk());
+        EXPECT_TRUE(server.hasClient());
+        client.disconnect();
+    }
+    server.shutdown();
+}
+
+TEST(DebugServerClient, SilentConnectionIsDroppedWithoutHello)
+{
+    FakeTcpHub      hub;
+    FakeTcpListener listener(hub);
+    DebugServer     server;
+    server.setListener(&listener);
+    ASSERT_TRUE(server.listen(26162));
+
+    FakeTcpStream silent;
+    ASSERT_TRUE(hub.connectClient(silent, 26162));
+    server.poll(0.0f);
+    ASSERT_TRUE(server.hasClient());
+    server.poll(kDebugHelloTimeoutSec * 0.5f);
+    EXPECT_TRUE(server.hasClient());
+    server.poll(kDebugHelloTimeoutSec);
+    EXPECT_FALSE(server.hasClient());
+    server.shutdown();
+}
