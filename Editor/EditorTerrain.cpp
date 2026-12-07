@@ -28,7 +28,6 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-#include <commdlg.h>
 #include <shlobj.h>
 
 #include <cmath>
@@ -43,8 +42,6 @@ using namespace Terrain;
 
 namespace
 {
-
-const char* kLayerNames[Terrain::kMaxTerrainLayers] = { "Dirt", "Grass", "Rock", "Snow" };
 
 bool pickFolder(HWND owner, std::filesystem::path& out)
 {
@@ -63,36 +60,6 @@ bool pickFolder(HWND owner, std::filesystem::path& out)
         return false;
     out = std::filesystem::path(path);
     return true;
-}
-
-bool pickImagePath(HWND owner, std::filesystem::path& out)
-{
-    wchar_t file[MAX_PATH];
-    file[0] = 0;
-
-    OPENFILENAMEW ofn{};
-    ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner   = owner;
-    ofn.lpstrFilter = L"Images (*.png;*.jpg;*.jpeg;*.bmp)\0*.png;*.jpg;*.jpeg;*.bmp\0PNG (*.png)\0*.png\0JPEG (*.jpg;*.jpeg)\0*.jpg;*.jpeg\0All files (*.*)\0*.*\0";
-    ofn.lpstrFile   = file;
-    ofn.nMaxFile    = MAX_PATH;
-    ofn.lpstrDefExt = L"png";
-    ofn.Flags       = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_HIDEREADONLY | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-    ofn.lpstrTitle  = L"Load Terrain Map";
-
-    if (!GetOpenFileNameW(&ofn))
-        return false;
-    out = std::filesystem::path(file);
-    return true;
-}
-
-AssetRef<Image> loadTerrainMapImage(AssetManager& assets, const std::filesystem::path& path)
-{
-    const std::string virt = assets.virtualPathFromAbsolute(path);
-    AssetRef<Image>   img  = virt.empty() ? assets.loadImageFile(path) : assets.loadImage(virt);
-    if (!img || !img->valid())
-        return {};
-    return img;
 }
 
 std::string terrainMapKey(AssetManager& assets, const std::filesystem::path& path)
@@ -135,8 +102,6 @@ void defaultGridSidecarNames(const std::string& sceneName, std::string& coarseFi
         tileDir = stem + ".tiles";
     defaultSidecarNames(stem, heightFile, splatFile);
 }
-
-constexpr int kGenTileCounts[] = { 1, 2, 4, 8 };
 
 } // namespace
 

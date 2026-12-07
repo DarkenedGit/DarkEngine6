@@ -29,6 +29,8 @@ namespace Dark
         // abort() shows a CRT dialog in Windows debug builds; DE_NO_ASSERT_DIALOG does not cover it.
 #if defined(_WIN32)
         TerminateProcess(GetCurrentProcess(), 0xDE06u);
+        // TerminateProcess on the current process does not return. _Exit keeps [[noreturn]] true without abort's dialog.
+        std::_Exit(0xDE06);
 #else
         std::abort();
 #endif
