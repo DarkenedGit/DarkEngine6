@@ -21,10 +21,6 @@ const Vect4f Vect4f::GREEN	= { 0.0f, 1.0f, 0.0f, 1.0f };
 const Vect4f Vect4f::BLUE	= { 0.0f, 0.0f, 1.0f, 1.0f };
 const Vect4f Vect4f::WHITE	= { 1.0f, 1.0f, 1.0f, 1.0f };
 
-Vector4f::Vector4f( )
-{
-}
-
 Vector4f::Vector4f( float X, float Y, float Z, float W )
 {
 	x = X;
@@ -47,16 +43,6 @@ Vector4f::Vector4f(const Vect4f& Vector)
 	y = Vector.y;
 	z = Vector.z;
 	w = Vector.w;
-}
-
-Vector4f& Vector4f::operator= (const Vect4f& Vector)
-{
-	x = Vector.x;
-	y = Vector.y;
-	z = Vector.z;
-	w = Vector.w;
-
-	return *this;
 }
 
 void Vector4f::Normalize()
