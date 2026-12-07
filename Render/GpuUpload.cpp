@@ -33,6 +33,16 @@ namespace Dark
         return model;
     }
 
+    AssetRef<Model> loadAndUploadModelOrFallback(Renderer& renderer, AssetManager& assets, const std::string& virtualPath)
+    {
+        AssetRef<Model> model = assets.loadModelOrFallback(virtualPath);
+        if (!model || !model->valid())
+            return {};
+        if (!renderer.gpuResources().ensureModel(model))
+            return {};
+        return model;
+    }
+
     AssetRef<Model> loadAndUploadModelFile(Renderer& renderer, AssetManager& assets, const std::filesystem::path& absPath)
     {
         AssetRef<Model> model = assets.loadModelFile(absPath);

@@ -142,6 +142,17 @@ namespace Dark
         // Already interned clip for this key, or empty. Does not synthesize.
         AssetRef<class Audio::SoundClip> findAudio(const std::string& cacheKey);
 
+        // Engine placeholders (Assets/MissingContent.h): a magenta checker, a magenta unit cube and
+        // a short silence. Created on first use and kept interned, so the same asset comes back.
+        AssetRef<class Image>            missingImage();
+        AssetRef<class Model>            missingModel();
+        AssetRef<class Audio::SoundClip> silentClip();
+        // The asset at virtualPath, or the placeholder when the file is missing or does not load.
+        // Each missing path is logged once.
+        AssetRef<class Image>            loadImageOrFallback(const std::string& virtualPath);
+        AssetRef<class Model>            loadModelOrFallback(const std::string& virtualPath);
+        AssetRef<class Audio::SoundClip> loadAudioOrFallback(const std::string& virtualPath);
+
     private:
         mutable std::mutex                                      m_mutex;
         std::vector<std::filesystem::path>                      m_mounts;

@@ -3,12 +3,14 @@
 #include "Assets/GltfLoader.h"
 #include "Assets/Image.h"
 #include "Assets/ImageCache.h"
+#include "Assets/MissingContent.h"
 #include "Core/Log.h"
 #include "Core/PathText.h"
 #include "Math/Color.h"
 #include "Math/Vector4f.h"
 
 #include <cctype>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -62,12 +64,23 @@ namespace Dark
             return img;
         }
 
-        AssetRef<Image> internGltfBlob(AssetManager& assets, const GltfImageBlob& blob, const std::string& pathKey, Color::ColorSpace space)
+        // missingAsPlaceholder is only for the base-color slot. GpuResourceCache stores one GPU
+        // texture per image id and keeps the first TextureUsage; a missing normal, ORM or
+        // emissive file must not intern missingImage() under that usage, or a later primitive
+        // whose albedo is the same image fails ensureMaterial and the model is dropped. Those
+        // slots stay empty so resolveMapOrDefault binds the existing default maps.
+        AssetRef<Image> internGltfBlob(AssetManager& assets, const GltfImageBlob& blob, const std::string& pathKey, Color::ColorSpace space, bool missingAsPlaceholder = false)
         {
             AssetRef<Image> img;
             std::string     key;
             if (!blob.file.empty())
             {
+                std::error_code ec;
+                if (!std::filesystem::is_regular_file(blob.file, ec))
+                {
+                    reportMissingContent(MissingContentKind::Texture, pathUtf8(blob.file));
+                    return missingAsPlaceholder ? assets.missingImage() : AssetRef<Image>{};
+                }
                 key = ImageCache::fileKey(blob.file);
                 img = assets.loadImageFile(blob.file);
             }
@@ -210,7 +223,7 @@ namespace Dark
             else
                 part.name = "Part " + std::to_string(i);
 
-            AssetRef<Image> albedo = internGltfBlob(assets, src.albedo, pathKey, Color::ColorSpace::sRGB);
+            AssetRef<Image> albedo = internGltfBlob(assets, src.albedo, pathKey, Color::ColorSpace::sRGB, true);
             if (!albedo || !albedo->valid())
             {
                 const std::string solidKey = ImageCache::solidKey(255, 255, 255, 255);

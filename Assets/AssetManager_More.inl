@@ -36,7 +36,7 @@
         const std::filesystem::path path = resolve(virtualPath);
         if (path.empty())
         {
-            DE_LOG_ERROR("AssetManager: model not found '{}'", virtualPath);
+            reportMissingContent(MissingContentKind::Model, virtualPath);
             return {};
         }
         return loadModelFile(path);
@@ -306,4 +306,79 @@
         AssetRef<DialogueGraphDef> interned = internLoadedLocked<DialogueGraphDef>(key, graph);
         DE_LOG_INFO(LogCategory::AI, "AssetManager: cached DialogueGraph '{}' id={}", pathUtf8(path), static_cast<const Asset&>(*interned).id);
         return interned;
+    }
+
+    AssetRef<Image> AssetManager::missingImage()
+    {
+        static constexpr const char* kKey = "missing:image";
+        if (AssetRef<Image> existing = tryGetInterned<Image>(kKey, InternLookup::KeepStale))
+            return existing;
+        AssetRef<Image> decoded = m_images.decodeOnce(kKey,
+                                                      []() -> AssetRef<Image> {
+                                                          const std::vector<uint8_t> rgba = makeMissingTexturePixels();
+                                                          auto img = std::make_shared<Image>();
+                                                          if (!img->createFromRGBA(rgba.data(), kMissingTextureSize, kMissingTextureSize, kMissingTextureSize * 4))
+                                                              return {};
+                                                          return img;
+                                                      });
+        return internDecodedImage(kKey, decoded);
+    }
+
+    AssetRef<Model> AssetManager::missingModel()
+    {
+        static constexpr const char* kKey = "missing:model";
+        if (AssetRef<Model> existing = tryGetInterned<Model>(kKey))
+            return existing;
+        GltfCpuModel cpu;
+        makeMissingModelCpu(cpu);
+        auto model = std::make_shared<Model>();
+        if (!model->createFromParsed(*this, cpu, std::filesystem::path(kKey)))
+            return {};
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return internLoadedLocked<Model>(kKey, model);
+    }
+
+    AssetRef<Audio::SoundClip> AssetManager::silentClip()
+    {
+        static constexpr const char* kKey = "missing:audio";
+        if (AssetRef<Audio::SoundClip> existing = findAudio(kKey))
+            return existing;
+        auto clip = std::make_shared<Audio::SoundClip>();
+        if (!clip->createTone(440.0f, kMissingAudioSeconds, 0.0f))
+            return {};
+        clip->setKey(kKey);
+        return internSoundClip(std::move(clip), kKey);
+    }
+
+    AssetRef<Image> AssetManager::loadImageOrFallback(const std::string& virtualPath)
+    {
+        if (!resolve(virtualPath).empty())
+        {
+            if (AssetRef<Image> img = loadImage(virtualPath); img && img->valid())
+                return img;
+        }
+        reportMissingContent(MissingContentKind::Texture, virtualPath);
+        return missingImage();
+    }
+
+    AssetRef<Model> AssetManager::loadModelOrFallback(const std::string& virtualPath)
+    {
+        if (!resolve(virtualPath).empty())
+        {
+            if (AssetRef<Model> model = loadModel(virtualPath); model && model->valid())
+                return model;
+        }
+        reportMissingContent(MissingContentKind::Model, virtualPath);
+        return missingModel();
+    }
+
+    AssetRef<Audio::SoundClip> AssetManager::loadAudioOrFallback(const std::string& virtualPath)
+    {
+        if (!resolve(virtualPath).empty())
+        {
+            if (AssetRef<Audio::SoundClip> clip = loadAudio(virtualPath); clip && clip->valid())
+                return clip;
+        }
+        reportMissingContent(MissingContentKind::Audio, virtualPath);
+        return silentClip();
     }

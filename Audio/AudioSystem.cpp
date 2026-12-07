@@ -572,7 +572,8 @@ namespace Dark::Audio
         if (!virtualPath || virtualPath[0] == '\0')
             return {};
         ::Dark::AssetRef<SoundClip> clip = assets.loadAudio(virtualPath);
-        if (!clip)
+        // A missing file is already reported once by AssetManager.
+        if (!clip && !assets.resolve(virtualPath).empty())
             DE_LOG_WARN(LogCategory::Audio, "Audio: could not load '{}'", virtualPath);
         return clip;
     }
