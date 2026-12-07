@@ -12,6 +12,7 @@
 #include "Assets/ImageCache.h"
 #include "Assets/Model.h"
 #include "Assets/Material.h"
+#include "Assets/MissingContent.h"
 #include "Core/ConfinedPath.h"
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
@@ -368,7 +369,7 @@ namespace Dark
         const std::filesystem::path path = resolve(virtualPath);
         if (path.empty())
         {
-            DE_LOG_ERROR("AssetManager: audio not found '{}'", virtualPath);
+            reportMissingContent(MissingContentKind::Audio, virtualPath);
             return {};
         }
         const std::string key = std::string("a:") + ImageCache::normalizePath(path);
@@ -480,7 +481,7 @@ namespace Dark
         const std::filesystem::path path = resolve(virtualPath);
         if (path.empty())
         {
-            DE_LOG_ERROR("AssetManager: image not found '{}'", virtualPath);
+            reportMissingContent(MissingContentKind::Texture, virtualPath);
             return {};
         }
         return loadImageFile(path);

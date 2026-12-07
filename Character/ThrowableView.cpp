@@ -239,7 +239,7 @@ namespace Dark
             return false;
         }
 
-        AssetRef<Model> model = loadAndUploadModel(renderer, assets, std::string(modelPath));
+        AssetRef<Model> model = loadAndUploadModelOrFallback(renderer, assets, std::string(modelPath));
         if (!model || !model->valid())
         {
             warnSkippedThrowableMesh(modelPath);

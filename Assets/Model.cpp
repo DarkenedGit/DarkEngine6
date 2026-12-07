@@ -3,12 +3,14 @@
 #include "Assets/GltfLoader.h"
 #include "Assets/Image.h"
 #include "Assets/ImageCache.h"
+#include "Assets/MissingContent.h"
 #include "Core/Log.h"
 #include "Core/PathText.h"
 #include "Math/Color.h"
 #include "Math/Vector4f.h"
 
 #include <cctype>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -68,6 +70,13 @@ namespace Dark
             std::string     key;
             if (!blob.file.empty())
             {
+                std::error_code ec;
+                if (!std::filesystem::is_regular_file(blob.file, ec))
+                {
+                    // A texture file the glTF names but the checkout lacks: show the checker.
+                    reportMissingContent(MissingContentKind::Texture, pathUtf8(blob.file));
+                    return assets.missingImage();
+                }
                 key = ImageCache::fileKey(blob.file);
                 img = assets.loadImageFile(blob.file);
             }

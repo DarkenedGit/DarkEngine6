@@ -1,4 +1,5 @@
 #include "Assets/Material.h"
+#include "Assets/MissingContent.h"
 #include "Assets/AssetManager.h"
 #include "Core/Log.h"
 #include "Math/Color.h"
@@ -60,6 +61,12 @@ namespace Dark
     bool Material::createFromAlbedoPath(AssetManager& assets, const std::string& virtualAlbedoPath, uint8_t fallbackR, uint8_t fallbackG, uint8_t fallbackB, uint8_t fallbackA)
     {
         type             = AssetType::Material;
+        if (assets.resolve(virtualAlbedoPath).empty())
+        {
+            // Missing file: the checker shows the gap; the solid color covers files that fail to decode.
+            reportMissingContent(MissingContentKind::Texture, virtualAlbedoPath);
+            return createFromAlbedoImage(assets.missingImage(), 1.0f, 1.0f, 1.0f, 1.0f);
+        }
         AssetRef<Image> img = assets.loadImage(virtualAlbedoPath);
         if (img && img->valid())
         {
