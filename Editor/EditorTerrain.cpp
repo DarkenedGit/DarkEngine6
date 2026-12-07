@@ -649,7 +649,7 @@ void EditorApp::tickLeaves(float dt)
         pond.level                     = slot.body.params().waterLevel;
     }
 
-    const AssetRef<Model>& treeModel = m_foliagePrototypes.model(Terrain::FoliageKind::Tree);
+    const AssetRef<Model>& treeModel = m_foliagePrototypes.spawnExtentModel(Terrain::FoliageKind::Tree);
     FallingLeafTick        tick;
     tick.field      = &m_sceneWorld.leafField;
     tick.rustle     = &m_sceneWorld.leafRustle;
