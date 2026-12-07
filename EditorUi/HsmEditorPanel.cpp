@@ -100,7 +100,7 @@ bool HsmEditorPanel::save(AssetManager& assets)
     if (!m_virtualPath.empty())
         suggested = assets.resolve(m_virtualPath);
     if (suggested.empty() && !m_def.sourcePath.empty())
-        suggested = std::filesystem::path(m_def.sourcePath);
+        suggested = Dark::pathFromText(m_def.sourcePath);
     if (suggested.empty())
         suggested = std::filesystem::path("graph.hsm.json");
     std::filesystem::path path;
@@ -109,13 +109,13 @@ bool HsmEditorPanel::save(AssetManager& assets)
         return false;
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
-    m_def.sourcePath = path.generic_string();
+    m_def.sourcePath = Dark::pathUtf8(path);
     if (!saveHsmGraphJsonFile(m_def, path))
     {
         std::snprintf(m_status, sizeof(m_status), "Save failed: %s", pathUtf8(path).c_str());
         return false;
     }
-    m_virtualPath        = path.generic_string();
+    m_virtualPath        = Dark::pathUtf8(path);
     m_def.sourcePath     = m_virtualPath;
     assets.registerAsset(std::make_shared<HsmGraphDef>(m_def), ImageCache::normalizePath(path));
     std::snprintf(m_status, sizeof(m_status), "Saved %s", pathUtf8(path).c_str());
@@ -170,7 +170,7 @@ void HsmEditorPanel::draw(AssetManager& assets, bool* open)
             else
             {
                 m_def                = *graph;
-                m_virtualPath        = chosen.generic_string();
+                m_virtualPath        = Dark::pathUtf8(chosen);
                 m_def.sourcePath     = m_virtualPath;
                 m_selectedState      = 0;
                 m_selectedTransition = -1;

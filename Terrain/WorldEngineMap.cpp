@@ -234,7 +234,7 @@ std::filesystem::path resolveWorldEngineDirectory(const std::string& source)
     if (source.empty())
         return {};
     std::error_code ec;
-    const std::filesystem::path raw(source);
+    const std::filesystem::path raw = pathFromText(source);
     if (raw.is_absolute() && std::filesystem::is_directory(raw, ec) && !ec)
         return raw;
     for (const std::filesystem::path& root : contentRootCandidates())
@@ -256,15 +256,15 @@ std::string worldEngineSourceKey(const std::filesystem::path& directory)
     {
         const std::filesystem::path rel = std::filesystem::relative(directory, authoring, ec);
         if (!ec && !relativeEscapes(rel))
-            return rel.generic_string();
+            return pathUtf8(rel);
     }
     for (const std::filesystem::path& root : contentRootCandidates())
     {
         const std::filesystem::path rel = std::filesystem::relative(directory, root, ec);
         if (!ec && !relativeEscapes(rel))
-            return rel.generic_string();
+            return pathUtf8(rel);
     }
-    return directory.generic_string();
+    return pathUtf8(directory);
 }
 
 bool loadWorldEngineDirectory(const std::filesystem::path& directory, const WorldEngineLoadDesc& desc, WorldEngineMaps& out)
@@ -295,10 +295,10 @@ bool loadWorldEngineDirectory(const std::filesystem::path& directory, const Worl
         if (!it->is_regular_file(fileEc) || fileEc)
             continue;
         const std::filesystem::path file = it->path();
-        const std::string ext = lowerCopy(file.extension().string());
+        const std::string ext = lowerCopy(pathUtf8(file.extension()));
         if (ext != ".png" && ext != ".tif" && ext != ".tiff" && ext != ".tga" && ext != ".bmp" && ext != ".jpg" && ext != ".jpeg")
             continue;
-        const std::string name = lowerCopy(file.filename().string());
+        const std::string name = lowerCopy(pathUtf8(file.filename()));
         if (nameHas(name, "height") && !nameHas(name, "disp"))
             heightPath = file;
         else if (nameHas(name, "splat"))
@@ -493,7 +493,7 @@ bool uploadWorldEngineMaterial(
         Image ormImage;
         if (!buildWorldEngineOrmImage(maps.roughness, maps.mask, ormImage))
             return false;
-        const std::string ormKey = std::string("worldengine-orm:") + maps.roughness.generic_string();
+        const std::string ormKey = std::string("worldengine-orm:") + pathUtf8(maps.roughness);
         orm = assets.internImage(std::make_shared<Image>(std::move(ormImage)), ormKey);
         if (!orm || !orm->valid())
         {

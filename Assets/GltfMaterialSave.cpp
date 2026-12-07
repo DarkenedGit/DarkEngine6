@@ -211,7 +211,7 @@ bool writeAllBytes(const std::filesystem::path& path, const uint8_t* data, size_
 
 bool iequalsExt(const std::filesystem::path& path, const char* ext)
 {
-    std::string e = path.extension().string();
+    std::string e = pathUtf8(path.extension());
     for (char& c : e)
     {
         if (c >= 'A' && c <= 'Z')

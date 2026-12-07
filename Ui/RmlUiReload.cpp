@@ -1,6 +1,7 @@
 // Hot reload: polls the authoring content/ui tree and reloads changed RML and RCSS.
 
 #include "Ui/RmlUiHostImpl.h"
+#include "Core/PathText.h"
 
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
@@ -58,7 +59,7 @@ namespace
         std::string out;
         for (const std::filesystem::path& part : rel)
         {
-            const std::string piece = part.string();
+            const std::string piece = Dark::pathUtf8(part);
             if (piece.empty() || piece == ".")
                 continue;
             if (!out.empty())
@@ -118,7 +119,7 @@ void RmlUiHost::pollUiFiles(bool emit, std::vector<std::string>& rml, std::vecto
             if (!it->is_regular_file(fec) || fec)
                 continue;
             const fs::path path = it->path();
-            const std::string ext = path.extension().string();
+            const std::string ext = Dark::pathUtf8(path.extension());
             const bool isRml = endsWithIgnoreCase(ext, ".rml");
             const bool isRcss = endsWithIgnoreCase(ext, ".rcss");
             if (!isRml && !isRcss)
@@ -236,7 +237,7 @@ void RmlUiHost::startUiWatch()
         return;
     }
     m_impl->watchRoot = root;
-    DE_LOG_INFO("RmlUi watch: {}", (root / "ui").string());
+    DE_LOG_INFO("RmlUi watch: {}", Dark::pathUtf8(root / "ui"));
     std::vector<std::string> ignoredRml;
     std::vector<std::string> ignoredRcss;
     pollUiFiles(false, ignoredRml, ignoredRcss);

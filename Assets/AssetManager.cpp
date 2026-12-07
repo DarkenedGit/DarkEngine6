@@ -198,7 +198,7 @@ namespace Dark
         // Virtual paths come from content data. Rooted, drive, ':' and ".." paths are refused, and
         // a hit whose links lead outside its mount is skipped. The file system is not touched
         // under m_mutex.
-        const std::filesystem::path relative(vpath);
+        const std::filesystem::path relative = pathFromText(vpath);
         if (!isPlainRelativePath(relative))
             return {};
         std::vector<std::filesystem::path> mounts;
@@ -239,7 +239,7 @@ namespace Dark
         std::filesystem::path absolute = path;
         if (!absolute.is_absolute())
         {
-            absolute = assets.resolve(path.generic_string());
+            absolute = assets.resolve(pathUtf8(path));
             if (absolute.empty())
                 return false;
         }

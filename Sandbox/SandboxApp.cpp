@@ -1,4 +1,5 @@
 #include "SandboxApp.h"
+#include "Core/PathText.h"
 #include "SandboxInternal.h"
 
 #include "Audio/MasterVolumePref.h"
@@ -594,7 +595,7 @@ void SandboxApp::populateMainMenu()
     bool jumped = false;
     if (sceneArg != "level.json")
     {
-        jumped = m_hud.m_menu.selectById(sceneArg) || m_hud.m_menu.selectById(std::filesystem::path(sceneArg).filename().string());
+        jumped = m_hud.m_menu.selectById(sceneArg) || m_hud.m_menu.selectById(pathUtf8(pathFromText(sceneArg).filename()));
         if (jumped && m_hud.m_menu.selected() && m_hud.m_menu.selected()->role != MainMenuRole::Level)
             jumped = false;
     }

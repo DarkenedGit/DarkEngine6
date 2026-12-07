@@ -1,4 +1,5 @@
 #include "Media/MoviePath.h"
+#include "Core/PathText.h"
 
 #include "Assets/AssetManager.h"
 #include "Core/ConfinedPath.h"
@@ -32,7 +33,7 @@ namespace Dark
 
         bool extensionIs(const std::filesystem::path& path, const char* ext)
         {
-            std::string got = asciiLowerGeneric(path.extension().string());
+            std::string got = asciiLowerGeneric(pathUtf8(path.extension()));
             return got == ext;
         }
 

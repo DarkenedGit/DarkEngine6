@@ -1,4 +1,5 @@
 #include "Save/SavePaths.h"
+#include "Core/PathText.h"
 
 #include <algorithm>
 #include <string_view>
@@ -35,7 +36,7 @@ namespace Dark::Save
             std::error_code itemEc;
             if (!it->is_regular_file(itemEc))
                 continue;
-            const auto name = it->path().filename().string();
+            const auto name = pathUtf8(it->path().filename());
             if (!corruptSaveFileName(name))
                 continue;
             const auto size = it->file_size(itemEc);

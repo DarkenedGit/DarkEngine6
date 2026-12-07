@@ -252,9 +252,9 @@ bool AnimEditorPanel::saveGraph(AnimGraphComponent& ag, AssetManager& assets)
     std::filesystem::path suggested = ag.model ? sidecarPathForModel(*ag.model) : std::filesystem::path{};
     if (suggested.empty() && !ag.graphDef->modelPath.empty())
     {
-        std::filesystem::path modelVirt(ag.graphDef->modelPath);
+        std::filesystem::path modelVirt = Dark::pathFromText(ag.graphDef->modelPath);
         modelVirt.replace_extension(".anim.json");
-        suggested = assets.resolve(modelVirt.generic_string());
+        suggested = assets.resolve(Dark::pathUtf8(modelVirt));
         if (suggested.empty())
             suggested = modelVirt;
     }
@@ -334,7 +334,7 @@ bool AnimEditorPanel::createGraphFromClips(AnimGraphComponent& ag, AssetManager&
     auto graph = std::make_shared<AnimGraphDef>();
     std::string modelVirt = assets.virtualPathFromAbsolute(ag.model->sourcePath());
     if (modelVirt.empty() && !ag.model->sourcePath().empty())
-        modelVirt = ag.model->sourcePath().filename().generic_string();
+        modelVirt = Dark::pathUtf8(ag.model->sourcePath().filename());
     if (!initAnimGraphFromSet(*graph, *ag.animSet, modelVirt))
         return false;
     graph->animSet = ag.animSet;

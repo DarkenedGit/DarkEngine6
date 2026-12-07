@@ -1,4 +1,5 @@
 #include "EditorUi/EditorAssetBrowser.h"
+#include "Core/PathText.h"
 
 #include "Core/ContentRoots.h"
 #include "Editor/EditorTypeIcon.h"
@@ -111,7 +112,7 @@ namespace Dark
         {
             if (ec)
                 break;
-            const std::string name = it.path().filename().string();
+            const std::string name = Dark::pathUtf8(it.path().filename());
             if (name.empty() || name[0] == '.')
                 continue;
             std::error_code typeEc;
@@ -123,7 +124,7 @@ namespace Dark
                 listing.entries.push_back(std::move(entry));
                 continue;
             }
-            std::string ext = it.path().extension().string();
+            std::string ext = Dark::pathUtf8(it.path().extension());
             for (char& c : ext)
                 c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             if (ext != ".gltf" && ext != ".glb")

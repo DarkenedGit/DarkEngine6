@@ -1,4 +1,5 @@
 #pragma once
+#include "Core/PathText.h"
 
 #include <algorithm>
 #include <cctype>
@@ -40,7 +41,7 @@ namespace Dark
                 continue;
             }
             const std::filesystem::path& path = it->path();
-            const std::string            name = path.filename().string();
+            const std::string            name = pathUtf8(path.filename());
             if (name.empty() || name[0] == '.')
             {
                 std::error_code dirEc;
@@ -53,7 +54,7 @@ namespace Dark
             if (!it->is_regular_file(fileEc) || fileEc)
                 continue;
 
-            std::string ext = path.extension().string();
+            std::string ext = pathUtf8(path.extension());
             for (char& c : ext)
                 c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             if (ext != ".wav")
@@ -66,7 +67,7 @@ namespace Dark
                 continue;
             }
             AudioPreviewEntry entry;
-            entry.relative    = rel.generic_string();
+            entry.relative    = pathUtf8(rel);
             entry.virtualPath = std::string("audio/") + entry.relative;
             out.push_back(std::move(entry));
         }

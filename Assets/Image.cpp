@@ -96,7 +96,7 @@ namespace Dark
 
         bool IsHdrExtension(const std::filesystem::path& path)
         {
-            std::string ext = path.extension().string();
+            std::string ext = pathUtf8(path.extension());
             for (char& ch : ext)
                 ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
             return ext == ".hdr";

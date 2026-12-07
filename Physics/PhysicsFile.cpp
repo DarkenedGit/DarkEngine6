@@ -157,10 +157,18 @@ namespace Dark::Physics
             }
         }
 
+        // <stem>.physics.json, built as a path so the stem is never converted to narrow text.
+        std::filesystem::path physicsFileName(const std::filesystem::path& modelPath)
+        {
+            std::filesystem::path name = modelPath.stem();
+            name += ".physics.json";
+            return name;
+        }
+
         std::filesystem::path withPhysicsName(const std::filesystem::path& modelPath)
         {
             std::filesystem::path file = modelPath.filename();
-            file.replace_filename(modelPath.stem().string() + ".physics.json");
+            file.replace_filename(physicsFileName(modelPath));
             return file;
         }
     } // namespace
@@ -181,7 +189,7 @@ namespace Dark::Physics
         }
         if (!seenContent || tail.empty())
             return withPhysicsName(modelSource);
-        tail.replace_filename(modelSource.stem().string() + ".physics.json");
+        tail.replace_filename(physicsFileName(modelSource));
         return tail;
     }
 
@@ -190,7 +198,7 @@ namespace Dark::Physics
         if (modelSource.empty())
             return {};
         std::filesystem::path beside = modelSource;
-        beside.replace_filename(modelSource.stem().string() + ".physics.json");
+        beside.replace_filename(physicsFileName(modelSource));
         return beside;
     }
 

@@ -188,7 +188,7 @@ namespace Dark
 
             //if (tex.width() > 1024 || tex.height() > 1024)
             //{
-            //    DE_LOG_WARN(LogCategory::Render, "LoadingScreen: logo '{}' is {}x{} (cap 1024), using 1x1", path.string(), tex.width(), tex.height());
+            //    DE_LOG_WARN(LogCategory::Render, "LoadingScreen: logo '{}' is {}x{} (cap 1024), using 1x1", pathUtf8(path), tex.width(), tex.height());
             //    return false;
             //}
 

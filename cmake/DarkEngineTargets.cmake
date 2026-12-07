@@ -94,6 +94,8 @@ set(DE_FOUNDATION_CORE_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/ContentRoots.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/ConfinedPath.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/ConfinedPath.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/PathText.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/PathText.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/SecureRandom.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/SecureRandom.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/Hmac.cpp"

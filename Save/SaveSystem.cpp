@@ -275,6 +275,8 @@ namespace Dark::Save
         std::string                      sceneHash;
         std::string                      procedural;
         std::unordered_set<uint64_t>     baseline;
+        // legacyId -> primary id, when that legacy id is not some other entity's primary.
+        std::unordered_map<uint64_t, uint64_t> legacyOf;
         SaveResult                       last = SaveResult::Ok;
         std::mutex                       mu;
         std::condition_variable          cv;
@@ -383,7 +385,8 @@ namespace Dark::Save
             return SaveResult::Ok;
         }
 
-        void indexIds(World& world, std::unordered_map<uint32_t, uint64_t>& toPid, std::unordered_map<uint64_t, Entity>& toEntity)
+        // legacyAliases also maps each legacyId to its entity, unless that value is some entity's id.
+        void indexIds(World& world, std::unordered_map<uint32_t, uint64_t>& toPid, std::unordered_map<uint64_t, Entity>& toEntity, bool legacyAliases = false)
         {
             std::unordered_set<uint64_t> seen;
             world.each<PersistentIdComponent>([&](Entity e, PersistentIdComponent& id) {
@@ -397,6 +400,14 @@ namespace Dark::Save
                 }
                 toPid.emplace(e.id(), pid);
                 toEntity.emplace(pid, e);
+            });
+            if (!legacyAliases)
+                return;
+            world.each<PersistentIdComponent>([&](Entity e, PersistentIdComponent& id) {
+                const uint64_t legacy = static_cast<uint64_t>(id.legacyId);
+                if (legacy == 0 || static_cast<uint64_t>(id.id) == 0 || skipped(host, world, e))
+                    return;
+                toEntity.try_emplace(legacy, e);
             });
         }
 
@@ -428,10 +439,21 @@ namespace Dark::Save
                 byEntity[ref.id].push_back(ref);
             }
 
+            std::unordered_set<uint64_t> present;
+            present.reserve(toEntity.size() * 2);
+            for (const auto& [pid, entity] : toEntity)
+                present.insert(pid);
+            world.each<PersistentIdComponent>([&](Entity, PersistentIdComponent& id) {
+                const uint64_t pid    = static_cast<uint64_t>(id.id);
+                const uint64_t legacy = static_cast<uint64_t>(id.legacyId);
+                if (pid == 0 || legacy == 0 || !toEntity.contains(pid))
+                    return;
+                present.insert(legacy);
+            });
             std::vector<uint64_t> removed;
             for (uint64_t id : baseline)
             {
-                if (!toEntity.contains(id))
+                if (!present.contains(id))
                     removed.push_back(id);
             }
             std::sort(removed.begin(), removed.end());
@@ -688,16 +710,17 @@ namespace Dark::Save
             std::unordered_map<uint64_t, Entity> live;
             {
                 std::unordered_map<uint32_t, uint64_t> ignored;
-                indexIds(world, ignored, live);
+                indexIds(world, ignored, live, true);
             }
 
             std::vector<Entity> doomed;
+            std::unordered_set<uint32_t> doomedIds;
             for (const std::string& hex : removed)
             {
                 uint64_t pid = 0;
                 fromHex16(hex, pid);
                 const auto it = live.find(pid);
-                if (it != live.end() && !skipped(host, world, it->second))
+                if (it != live.end() && !skipped(host, world, it->second) && doomedIds.insert(it->second.id()).second)
                     doomed.push_back(it->second);
             }
             world.each<PersistentIdComponent>([&](Entity e, PersistentIdComponent& id) {
@@ -712,7 +735,7 @@ namespace Dark::Save
             live.clear();
             {
                 std::unordered_map<uint32_t, uint64_t> ignored;
-                indexIds(world, ignored, live);
+                indexIds(world, ignored, live, true);
             }
 
             for (const SavedEntity& row : rows)
@@ -742,13 +765,25 @@ namespace Dark::Save
                     ++spawnFailures;
                     continue;
                 }
-                stampPersistentId(world, spawned, UUID{ row.pid }, row.origin, row.archetype);
+                // An old save names the entity by the ANSI-path id. If the baseline captured the
+                // UTF-8 id for that alias, stamp the UTF-8 id and keep the old id as legacyId so
+                // the rest of this document still applies, and the next save is keyed by UTF-8.
+                uint64_t           primary = row.pid;
+                uint64_t           legacy  = 0;
+                if (const auto it = legacyOf.find(row.pid); it != legacyOf.end())
+                {
+                    primary = it->second;
+                    legacy  = row.pid;
+                }
+                PersistentIdComponent& slot = stampPersistentId(world, spawned, UUID{ primary }, row.origin, row.archetype);
+                if (legacy != 0)
+                    slot.legacyId = UUID{ legacy };
             }
 
             live.clear();
             {
                 std::unordered_map<uint32_t, uint64_t> ignored;
-                indexIds(world, ignored, live);
+                indexIds(world, ignored, live, true);
             }
             std::unordered_map<uint64_t, Entity> pidToEntity = live;
 
@@ -1033,12 +1068,27 @@ namespace Dark::Save
     void SaveSystem::captureBaseline(World& world)
     {
         m->baseline.clear();
+        m->legacyOf.clear();
         world.each<PersistentIdComponent>([&](Entity e, PersistentIdComponent& id) {
             if (id.origin == PersistOrigin::Spawned || static_cast<uint64_t>(id.id) == 0)
                 return;
             if (skipped(m->host, world, e))
                 return;
             m->baseline.insert(static_cast<uint64_t>(id.id));
+        });
+        world.each<PersistentIdComponent>([&](Entity e, PersistentIdComponent& id) {
+            if (id.origin == PersistOrigin::Spawned || static_cast<uint64_t>(id.id) == 0)
+                return;
+            if (skipped(m->host, world, e))
+                return;
+            const uint64_t legacy = static_cast<uint64_t>(id.legacyId);
+            if (legacy == 0 || legacy == static_cast<uint64_t>(id.id))
+                return;
+            // A legacy id that is already some entity's primary stays only a primary: the
+            // respawn gate still sees it, but it must not map back to this entity.
+            if (!m->baseline.contains(legacy))
+                m->legacyOf.emplace(legacy, static_cast<uint64_t>(id.id));
+            m->baseline.insert(legacy);
         });
     }
 
