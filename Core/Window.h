@@ -1,4 +1,6 @@
 #pragma once
+#include "Core/Utf16.h"
+
 #include <cstdint>
 
 struct HWND__;
@@ -71,6 +73,8 @@ namespace Dark
         bool     m_focused = true;
         bool     m_cursorCaptured = false;
         Input*   m_input  = nullptr;
+        // Joins the two WM_CHAR messages of a surrogate pair.
+        Utf16Assembler m_charAssembler;
 
         WindowCloseHook   m_closeHook     = nullptr;
         void*             m_closeHookUser = nullptr;

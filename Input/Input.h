@@ -4,6 +4,8 @@
 #include "Input/ActionMap.h"
 
 #include <cstdint>
+#include <string>
+#include <string_view>
 
 namespace Dark
 {
@@ -34,6 +36,15 @@ namespace Dark
         void onKeyDown(uint16_t vkCode, bool repeat);
         void onKeyUp(uint16_t vkCode);
         void onFocusLost(); // release all keys (Alt-Tab, click away)
+
+        // ── Text (fed by Window WndProc from WM_CHAR) ────────────────────────────
+        // One typed character. Controls (Backspace, Tab, Enter, Escape) are dropped; they are keys.
+        void onTextInput(char32_t codePoint);
+        // UTF-8 text typed since beginFrame.
+        std::string_view textInput() const
+        {
+            return m_text;
+        }
 
         bool keyDown(Key key) const;
         bool keyPressed(Key key) const;  // edge: transitioned to down this frame
@@ -138,6 +149,7 @@ namespace Dark
         int          m_mouseDeltaX   = 0;
         int          m_mouseDeltaY   = 0;
         float        m_mouseWheel    = 0.0f;
+        std::string  m_text;
         bool         m_mousePosValid = false;
 
         static float applyStickDeadzone(float v, float deadzone);
