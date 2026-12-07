@@ -478,3 +478,72 @@ TEST(SaveLoadOrder, PrimaryIdWinsOverAnotherEntitysLegacyAlias)
     EXPECT_EQ(world.get<TransformComponent>(primary)->position.x, 4.0f);
     EXPECT_EQ(world.get<TransformComponent>(aliased)->position.x, 0.0f);
 }
+
+TEST(SaveLoadOrder, LaterSaveDoesNotListALivingLegacyIdAsRemoved)
+{
+    World world;
+    Entity e = world.createEntity();
+    world.emplace<TransformComponent>(e);
+    stampAuthoredIdTexts(world, e, "unit/Caf\xC3\xA9", "unit/Caf\xE9", 1, "crate");
+    const uint64_t legacyPid = static_cast<uint64_t>(world.get<PersistentIdComponent>(e)->legacyId);
+    ASSERT_NE(legacyPid, 0u);
+    Save::SaveSystem save;
+    Save::SaveHost host = testHost();
+    armSave(save, host);
+    save.captureBaseline(world);
+    std::string json;
+    ASSERT_EQ(save.capturePayload(world, json), Save::SaveResult::Ok);
+    const auto root = nlohmann::ordered_json::parse(json);
+    const auto& removed = root.at("payload").at("removed");
+    const std::string hex = Save::toHex16(legacyPid);
+    for (const auto& item : removed)
+        EXPECT_NE(item.get<std::string>(), hex);
+}
+
+TEST(SaveLoadOrder, OldSaveRespawnsADestroyedAuthoredEntityByLegacyId)
+{
+    g_respawn = 0;
+    std::string json;
+    {
+        World old;
+        Entity e = old.createEntity();
+        TransformComponent xf{};
+        xf.position = { 9.0f, 0.0f, 0.0f };
+        old.emplace<TransformComponent>(e, xf);
+        stampAuthoredId(old, e, "unit/Caf\xE9", 1, "crate");
+        Save::SaveSystem save;
+        Save::SaveHost host = testHost();
+        armSave(save, host);
+        ASSERT_EQ(save.capturePayload(old, json), Save::SaveResult::Ok);
+    }
+
+    World world;
+    Entity e = world.createEntity();
+    world.emplace<TransformComponent>(e);
+    stampAuthoredIdTexts(world, e, "unit/Caf\xC3\xA9", "unit/Caf\xE9", 1, "crate");
+    const uint64_t pid = static_cast<uint64_t>(world.get<PersistentIdComponent>(e)->id);
+    const uint64_t legacyPid = static_cast<uint64_t>(world.get<PersistentIdComponent>(e)->legacyId);
+    Save::SaveSystem save;
+    Save::SaveHost host = testHost();
+    host.respawn = respawn;
+    armSave(save, host);
+    save.captureBaseline(world);
+    world.destroyEntity(e);
+    ASSERT_EQ(save.applyPayloadText(world, json), Save::SaveResult::Ok);
+    EXPECT_EQ(g_respawn, 1);
+    bool found = false;
+    world.each<PersistentIdComponent>([&](Entity ent, PersistentIdComponent& id) {
+        if (static_cast<uint64_t>(id.id) != pid)
+            return;
+        found = true;
+        EXPECT_EQ(static_cast<uint64_t>(id.legacyId), legacyPid);
+        const TransformComponent* xf = world.get<TransformComponent>(ent);
+        ASSERT_TRUE(xf);
+        EXPECT_EQ(xf->position.x, 9.0f);
+    });
+    EXPECT_TRUE(found);
+
+    std::string next;
+    ASSERT_EQ(save.capturePayload(world, next), Save::SaveResult::Ok);
+    EXPECT_NE(next.find(Save::toHex16(pid)), std::string::npos);
+}
