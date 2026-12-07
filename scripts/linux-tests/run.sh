@@ -79,8 +79,9 @@ for f in "${PHYS_SRC[@]}"; do
 done
 SRC+=( AI/Pathfinder.cpp AI/PathClusters.cpp AI/Walkability.cpp AI/HsmGraph.cpp AI/HsmMachine.cpp AI/HsmState.cpp AI/AttackPattern.cpp
        AI/HsmGraphJson.cpp Animation/AnimPlayer.cpp Animation/AnimSampler.cpp Animation/AnimationSet.cpp Animation/Locomotion.cpp Character/Health.cpp
-       Particles/ParticleEmitter.cpp Particles/ParticleRibbon.cpp Core/MemoryTracker.cpp Core/Json.cpp Debug/DebugProtocol.cpp Network/Packet.cpp Terrain/TerrainLodFile.cpp Save/SaveFileName.cpp Gameplay/Inventory.cpp Core/Utf16.cpp )
+       Particles/ParticleEmitter.cpp Particles/ParticleRibbon.cpp Core/MemoryTracker.cpp Core/Json.cpp Debug/DebugProtocol.cpp Network/Packet.cpp Terrain/TerrainLodFile.cpp Save/SaveFileName.cpp Gameplay/Inventory.cpp )
 SRC+=( scripts/linux-tests/LogStub.cpp scripts/linux-tests/Stubs.cpp )
+SRC+=( Core/Utf16.cpp )
 
 TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/StaticCollisionTests.cpp
         UnitTests/Collision/SweptSphereBoxTests.cpp UnitTests/Collision/SweptThinObstacleTests.cpp
@@ -97,8 +98,9 @@ TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/Static
         UnitTests/Character/HealthTests.cpp UnitTests/Particles/ParticleEmitterCapsTests.cpp UnitTests/Particles/FenceSlotRetireTests.cpp
         UnitTests/Terrain/GrassBudgetTests.cpp UnitTests/Terrain/GrassRangeSetTests.cpp
         UnitTests/Animation/AnimNotifyTests.cpp UnitTests/Animation/AnimRootMotionTests.cpp
-        UnitTests/Save/SaveNameOrderTests.cpp UnitTests/Gameplay/InventoryCountTests.cpp UnitTests/Core/Utf16Tests.cpp )
+        UnitTests/Save/SaveNameOrderTests.cpp UnitTests/Gameplay/InventoryCountTests.cpp )
 
+TESTS+=( UnitTests/Core/Utf16Tests.cpp )
 CXXFLAGS="-std=c++20 -g -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-missing-field-initializers -Werror $SAN -fno-exceptions -include $ROOT/Core/JsonThrowConfig.h -I$ROOT -I$ROOT/UnitTests -I$B3/include -I$ROOT/third_party"
 : > "$OUT/cxx.cmds"
 OBJS=()
