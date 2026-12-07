@@ -80,7 +80,7 @@ namespace Dark
         if (!host.world.alive(e) || !gltfPath || gltfPath[0] == '\0')
             return result;
 
-        AssetRef<Model> model = loadAndUploadModel(host.renderer, host.assets, gltfPath);
+        AssetRef<Model> model = loadAndUploadModelOrFallback(host.renderer, host.assets, gltfPath);
         if (!model || !model->valid())
         {
             DE_LOG_WARN("Play: model '{}' failed to load", gltfPath);
