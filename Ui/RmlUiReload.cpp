@@ -237,7 +237,7 @@ void RmlUiHost::startUiWatch()
         return;
     }
     m_impl->watchRoot = root;
-    DE_LOG_INFO("RmlUi watch: {}", (root / "ui").string());
+    DE_LOG_INFO("RmlUi watch: {}", Dark::pathUtf8(root / "ui"));
     std::vector<std::string> ignoredRml;
     std::vector<std::string> ignoredRcss;
     pollUiFiles(false, ignoredRml, ignoredRcss);
