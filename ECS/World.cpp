@@ -11,20 +11,21 @@ namespace Dark
     Entity World::createEntity()
     {
         EntityID index;
-        if (!m_free.empty())
+        const bool canGrow = m_generations.size() <= kEntityIndexMask;
+        if (!m_free.empty() && (m_free.size() >= kEntityMinFreeBeforeReuse || !canGrow))
         {
-            index = m_free.back();
-            m_free.pop_back();
+            index = m_free.front();
+            m_free.pop_front();
+        }
+        else if (canGrow)
+        {
+            index = static_cast<EntityID>(m_generations.size());
+            m_generations.push_back(0);
         }
         else
         {
-            index = static_cast<EntityID>(m_generations.size());
-            if (index > kEntityIndexMask)
-            {
-                // Hard cap — return null rather than overflowing the packed layout.
-                return Entity{};
-            }
-            m_generations.push_back(0);
+            // Hard cap: return null rather than overflowing the packed layout.
+            return Entity{};
         }
 
         return Entity{ makeEntityID(index, m_generations[index]) };
@@ -44,11 +45,16 @@ namespace Dark
             pool->remove(id);
         }
 
-        // Bump generation so stale handles fail alive() even after the slot is reused.
-        uint32_t gen = m_generations[index];
-        gen          = (gen + 1u) & kEntityGenerationMask;
-        m_generations[index] = gen;
-
+        // Bump generation so stale handles fail alive() even after the slot is reused. A slot whose
+        // generation would wrap is retired, so a stale handle can never match a later entity.
+        const uint32_t gen = m_generations[index];
+        if (gen == kEntityGenerationMask)
+        {
+            m_generations[index] = kEntityRetiredGeneration;
+            ++m_retiredSlots;
+            return;
+        }
+        m_generations[index] = gen + 1u;
         m_free.push_back(index);
     }
 
@@ -61,7 +67,8 @@ namespace Dark
         if (index == 0 || index >= m_generations.size())
             return false;
 
-        return m_generations[index] == entityGeneration(e.id());
+        const uint32_t gen = m_generations[index];
+        return gen != kEntityRetiredGeneration && gen == entityGeneration(e.id());
     }
 
 } // namespace Dark
