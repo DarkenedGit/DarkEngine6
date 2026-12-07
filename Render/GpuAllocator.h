@@ -66,6 +66,9 @@ namespace Dark
         uint64_t localBudget     = 0;
     };
 
+    // Row-major buffer of `bytes`: the one buffer layout every creation path uses.
+    D3D12_RESOURCE_DESC bufferResourceDesc(uint64_t bytes, D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE);
+
     class GpuAllocator
     {
     public:
@@ -91,6 +94,11 @@ namespace Dark
         bool createTexture(const D3D12_RESOURCE_DESC& desc, D3D12_RESOURCE_STATES initial, const D3D12_CLEAR_VALUE* clear, const wchar_t* name, GpuResource& out);
         // Buffer on the given heap type (DEFAULT, UPLOAD or READBACK).
         bool createBuffer(uint64_t bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES initial, D3D12_RESOURCE_FLAGS flags, const wchar_t* name, GpuResource& out);
+        // Committed buffer for code that holds only the device. It is outside D3D12MA, so it is not
+        // in stats() or the budget; use createBuffer where an allocator is reachable. Null (logged
+        // with `what`) on failure. name may be null.
+        static Microsoft::WRL::ComPtr<ID3D12Resource> createCommittedBuffer(ID3D12Device* device, uint64_t bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES initial, const char* what,
+                                                                            const wchar_t* name = nullptr, D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE);
 
         // True when one heap may hold buffers, render targets and other textures together
         // (Resource Heap Tier 2): the precondition of allocatePlacementMemory.

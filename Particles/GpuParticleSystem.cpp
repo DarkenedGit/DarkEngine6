@@ -13,6 +13,7 @@
 #include "Particles/ParticleTypes.h"
 #include "Render/Camera3D.h"
 #include "Render/FrameComposer.h"
+#include "Render/GpuAllocator.h"
 #include "Render/GpuResourceCache.h"
 #include "Render/GraphTargets.h"
 #include "Render/Profile.h"
@@ -96,22 +97,7 @@ namespace Dark
                 return hookedResource(bytes);
             if (!device)
                 return nullptr;
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-            D3D12_RESOURCE_DESC desc{};
-            desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-            desc.Width            = bytes;
-            desc.Height           = 1;
-            desc.DepthOrArraySize = 1;
-            desc.MipLevels        = 1;
-            desc.Format           = DXGI_FORMAT_UNKNOWN;
-            desc.SampleDesc       = { 1, 0 };
-            desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-            desc.Flags            = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-            ComPtr<ID3D12Resource> res;
-            if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr, IID_PPV_ARGS(&res)), what))
-                return nullptr;
-            return res;
+            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_DEFAULT, state, what, nullptr, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         }
 
         ComPtr<ID3D12Resource> createUploadBuffer(ID3D12Device* device, UINT64 bytes, const char* what)
@@ -120,21 +106,7 @@ namespace Dark
                 return hookedResource(bytes);
             if (!device)
                 return nullptr;
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-            D3D12_RESOURCE_DESC desc{};
-            desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-            desc.Width            = bytes;
-            desc.Height           = 1;
-            desc.DepthOrArraySize = 1;
-            desc.MipLevels        = 1;
-            desc.Format           = DXGI_FORMAT_UNKNOWN;
-            desc.SampleDesc       = { 1, 0 };
-            desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-            ComPtr<ID3D12Resource> res;
-            if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&res)), what))
-                return nullptr;
-            return res;
+            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what);
         }
 
         void transitionResource(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES& state, D3D12_RESOURCE_STATES after)

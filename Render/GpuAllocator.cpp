@@ -2,6 +2,7 @@
 
 #include "Render/EnhancedBarrierEmitter.h"
 
+#include "Core/HrCheck.h"
 #include "Core/Log.h"
 
 #include <D3D12MemAlloc.h>
@@ -176,7 +177,7 @@ namespace Dark
         return true;
     }
 
-    bool GpuAllocator::createBuffer(uint64_t bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES initial, D3D12_RESOURCE_FLAGS flags, const wchar_t* name, GpuResource& out)
+    D3D12_RESOURCE_DESC bufferResourceDesc(uint64_t bytes, D3D12_RESOURCE_FLAGS flags)
     {
         D3D12_RESOURCE_DESC desc{};
         desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
@@ -188,6 +189,31 @@ namespace Dark
         desc.SampleDesc       = { 1, 0 };
         desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
         desc.Flags            = flags;
+        return desc;
+    }
+
+    Microsoft::WRL::ComPtr<ID3D12Resource> GpuAllocator::createCommittedBuffer(ID3D12Device* device, uint64_t bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES initial, const char* what,
+                                                                                const wchar_t* name, D3D12_RESOURCE_FLAGS flags)
+    {
+        Microsoft::WRL::ComPtr<ID3D12Resource> res;
+        if (!device)
+        {
+            DE_LOG_ERROR(LogCategory::Render, "{}: no device", what);
+            return res;
+        }
+        D3D12_HEAP_PROPERTIES heapProps{};
+        heapProps.Type                 = heap;
+        const D3D12_RESOURCE_DESC desc = bufferResourceDesc(bytes, flags);
+        if (FailedHr(device->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &desc, initial, nullptr, IID_PPV_ARGS(&res)), what))
+            return nullptr;
+        if (name)
+            res->SetName(name);
+        return res;
+    }
+
+    bool GpuAllocator::createBuffer(uint64_t bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES initial, D3D12_RESOURCE_FLAGS flags, const wchar_t* name, GpuResource& out)
+    {
+        const D3D12_RESOURCE_DESC desc = bufferResourceDesc(bytes, flags);
 
         out.reset();
         if (!m_allocator)

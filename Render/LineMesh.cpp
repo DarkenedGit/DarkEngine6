@@ -1,4 +1,5 @@
 #include "LineMesh.h"
+#include "Render/GpuAllocator.h"
 #include "Render/Renderer.h"
 #include "Core/HrCheck.h"
 #include "Core/Log.h"
@@ -7,32 +8,6 @@
 
 namespace Dark
 {
-        namespace
-        {
-
-            ComPtr<ID3D12Resource> CreateBuffer(ID3D12Device* device, uint64_t size, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES initialState)
-            {
-                D3D12_HEAP_PROPERTIES heap{};
-                heap.Type = heapType;
-
-                D3D12_RESOURCE_DESC desc{};
-                desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-                desc.Width            = size;
-                desc.Height           = 1;
-                desc.DepthOrArraySize = 1;
-                desc.MipLevels        = 1;
-                desc.SampleDesc       = { 1, 0 };
-                desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
-                ComPtr<ID3D12Resource> res;
-                if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, initialState, nullptr, IID_PPV_ARGS(&res)), "CreateCommittedResource line buffer"))
-                {
-                    return {};
-                }
-                return res;
-            }
-
-        } // namespace
 
         LineMesh LineMesh::Create(Renderer& renderer, const LineMeshData& data)
         {
@@ -51,13 +26,13 @@ namespace Dark
             mesh.m_indexCount  = static_cast<uint32_t>(data.indices.size());
 
             // A default-heap buffer is created in COMMON. COPY_DEST is ignored and warns (#1328).
-            mesh.m_vb = CreateBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
-            mesh.m_ib = CreateBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
+            mesh.m_vb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource line buffer");
+            mesh.m_ib = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource line buffer");
             if (!mesh.m_vb || !mesh.m_ib)
                 return {};
 
-            ComPtr<ID3D12Resource> uploadVb = CreateBuffer(device, vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
-            ComPtr<ID3D12Resource> uploadIb = CreateBuffer(device, ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+            ComPtr<ID3D12Resource> uploadVb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource line buffer");
+            ComPtr<ID3D12Resource> uploadIb = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource line buffer");
             if (!uploadVb || !uploadIb)
                 return {};
 
