@@ -4,6 +4,7 @@
 #include "Core/ContentRoots.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Core/Paths.h"
 #include "ECS/World.h"
 #include "Save/SaveTypes.h"
@@ -618,7 +619,7 @@ namespace Dark
                     continue;
                 if (package.id == "core")
                 {
-                    issue(package.id, "mod at '" + folder.string() + "' cannot claim the core package id");
+                    issue(package.id, "mod at '" + pathUtf8(folder) + "' cannot claim the core package id");
                     continue;
                 }
                 if (!engineAccepted(package.engine, package.id))
@@ -674,14 +675,14 @@ namespace Dark
                 {
                     if (haveCore)
                     {
-                        issue(package.id, "mod at '" + package.root.string() + "' cannot claim the core package id");
+                        issue(package.id, "mod at '" + pathUtf8(package.root) + "' cannot claim the core package id");
                         continue;
                     }
                     haveCore = true;
                 }
                 if (byId.contains(package.id))
                 {
-                    issue(package.id, "duplicate package id '" + package.id + "' from " + package.root.string() + " is ignored");
+                    issue(package.id, "duplicate package id '" + package.id + "' from " + pathUtf8(package.root) + " is ignored");
                     continue;
                 }
                 byId.emplace(package.id, std::move(package));

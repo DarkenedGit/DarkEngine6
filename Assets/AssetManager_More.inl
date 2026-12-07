@@ -47,7 +47,7 @@
         std::error_code ec;
         if (absPath.empty() || !std::filesystem::is_regular_file(absPath, ec) || ec)
         {
-            DE_LOG_ERROR("AssetManager: model file not found '{}'", absPath.string());
+            DE_LOG_ERROR("AssetManager: model file not found '{}'", pathUtf8(absPath));
             return {};
         }
         const std::filesystem::path canonical = std::filesystem::weakly_canonical(absPath, ec);
@@ -69,7 +69,7 @@
             return existing;
         AssetRef<Model> interned = internLoadedLocked<Model>(key, model);
         interned->setAnimationSet(internAnimationSetLocked(key, cpu));
-        DE_LOG_INFO("AssetManager: cached model '{}' id={}", path.string(), interned->id);
+        DE_LOG_INFO("AssetManager: cached model '{}' id={}", pathUtf8(path), interned->id);
         return interned;
     }
 
@@ -121,7 +121,7 @@
         std::error_code ec;
         if (absPath.empty() || !std::filesystem::is_regular_file(absPath, ec) || ec)
         {
-            DE_LOG_ERROR("AssetManager: anim graph file not found '{}'", absPath.string());
+            DE_LOG_ERROR("AssetManager: anim graph file not found '{}'", pathUtf8(absPath));
             return {};
         }
         const std::filesystem::path canonical = std::filesystem::weakly_canonical(absPath, ec);
@@ -133,7 +133,7 @@
         std::ifstream in(path, std::ios::binary);
         if (!in)
         {
-            DE_LOG_ERROR("AssetManager: cannot open anim graph '{}'", path.string());
+            DE_LOG_ERROR("AssetManager: cannot open anim graph '{}'", pathUtf8(path));
             return {};
         }
         std::ostringstream ss;
@@ -143,7 +143,7 @@
         std::string modelPath;
         if (!peekAnimGraphModelPath(text.c_str(), modelPath))
         {
-            DE_LOG_ERROR("AssetManager: anim graph '{}' missing model path", path.string());
+            DE_LOG_ERROR("AssetManager: anim graph '{}' missing model path", pathUtf8(path));
             return {};
         }
 
@@ -165,7 +165,7 @@
         }
         if (!set)
         {
-            DE_LOG_ERROR("AssetManager: anim graph '{}' could not load model '{}'", path.string(), modelPath);
+            DE_LOG_ERROR("AssetManager: anim graph '{}' could not load model '{}'", pathUtf8(path), modelPath);
             return {};
         }
 
@@ -178,7 +178,7 @@
         if (AssetRef<AnimGraphDef> existing = findInternedLocked<AnimGraphDef>(key))
             return existing;
         AssetRef<AnimGraphDef> interned = internLoadedLocked<AnimGraphDef>(key, graph);
-        DE_LOG_INFO("AssetManager: cached AnimGraph '{}' id={}", path.string(), interned->id);
+        DE_LOG_INFO("AssetManager: cached AnimGraph '{}' id={}", pathUtf8(path), interned->id);
         return interned;
     }
 
@@ -218,7 +218,7 @@
         std::error_code ec;
         if (absPath.empty() || !std::filesystem::is_regular_file(absPath, ec) || ec)
         {
-            DE_LOG_ERROR("AssetManager: HSM graph file not found '{}'", absPath.string());
+            DE_LOG_ERROR("AssetManager: HSM graph file not found '{}'", pathUtf8(absPath));
             return {};
         }
         const std::filesystem::path canonical = std::filesystem::weakly_canonical(absPath, ec);
@@ -230,7 +230,7 @@
         std::ifstream in(path, std::ios::binary);
         if (!in)
         {
-            DE_LOG_ERROR("AssetManager: cannot open HSM graph '{}'", path.string());
+            DE_LOG_ERROR("AssetManager: cannot open HSM graph '{}'", pathUtf8(path));
             return {};
         }
         std::ostringstream ss;
@@ -246,7 +246,7 @@
         if (AssetRef<HsmGraphDef> existing = findInternedLocked<HsmGraphDef>(key))
             return existing;
         AssetRef<HsmGraphDef> interned = internLoadedLocked<HsmGraphDef>(key, graph);
-        DE_LOG_INFO("AssetManager: cached HsmGraph '{}' id={}", path.string(), interned->id);
+        DE_LOG_INFO("AssetManager: cached HsmGraph '{}' id={}", pathUtf8(path), interned->id);
         return interned;
     }
 
@@ -276,7 +276,7 @@
         std::error_code ec;
         if (absPath.empty() || !std::filesystem::is_regular_file(absPath, ec) || ec)
         {
-            DE_LOG_ERROR(LogCategory::AI, "AssetManager: dialogue graph file not found '{}'", absPath.string());
+            DE_LOG_ERROR(LogCategory::AI, "AssetManager: dialogue graph file not found '{}'", pathUtf8(absPath));
             return {};
         }
         const std::filesystem::path canonical = std::filesystem::weakly_canonical(absPath, ec);
@@ -288,7 +288,7 @@
         std::ifstream in(path, std::ios::binary);
         if (!in)
         {
-            DE_LOG_ERROR(LogCategory::AI, "AssetManager: cannot open dialogue graph '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::AI, "AssetManager: cannot open dialogue graph '{}'", pathUtf8(path));
             return {};
         }
         std::ostringstream ss;
@@ -304,6 +304,6 @@
         if (AssetRef<DialogueGraphDef> existing = findInternedLocked<DialogueGraphDef>(key))
             return existing;
         AssetRef<DialogueGraphDef> interned = internLoadedLocked<DialogueGraphDef>(key, graph);
-        DE_LOG_INFO(LogCategory::AI, "AssetManager: cached DialogueGraph '{}' id={}", path.string(), static_cast<const Asset&>(*interned).id);
+        DE_LOG_INFO(LogCategory::AI, "AssetManager: cached DialogueGraph '{}' id={}", pathUtf8(path), static_cast<const Asset&>(*interned).id);
         return interned;
     }

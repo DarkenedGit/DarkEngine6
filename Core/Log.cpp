@@ -1,5 +1,6 @@
 #include "Core/Log.h"
 #include "Core/MainThread.h"
+#include "Core/PathText.h"
 #include "Core/Paths.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -106,9 +107,9 @@ namespace Dark
         }
 
         if (state().file)
-            log(LogLevel::Info, LogCategory::Core, "Log: writing to '{}'", filePath.string());
+            log(LogLevel::Info, LogCategory::Core, "Log: writing to '{}'", pathUtf8(filePath));
         else
-            log(LogLevel::Warn, LogCategory::Core, "Log: could not open '{}' for writing", filePath.string());
+            log(LogLevel::Warn, LogCategory::Core, "Log: could not open '{}' for writing", pathUtf8(filePath));
     }
 
     void Log::shutdown()

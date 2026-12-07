@@ -3,6 +3,7 @@
 #include "ContentDb/SceneObjectSpawn.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Scene/EntityMaster.h"
 
 #include <cmath>
@@ -50,13 +51,13 @@ namespace Dark
         {
             std::error_code ec;
             if (path.empty() || !std::filesystem::is_regular_file(path, ec) || ec)
-                return fail(error, "file not found: " + path.string());
+                return fail(error, "file not found: " + pathUtf8(path));
             const uintmax_t size = std::filesystem::file_size(path, ec);
             if (ec || size > kMaxBuildingBytes)
-                return fail(error, "unreadable or too large: " + path.string());
+                return fail(error, "unreadable or too large: " + pathUtf8(path));
             std::ifstream in(path, std::ios::binary);
             if (!in)
-                return fail(error, "cannot open: " + path.string());
+                return fail(error, "cannot open: " + pathUtf8(path));
             std::ostringstream ss;
             ss << in.rdbuf();
             out = ss.str();
