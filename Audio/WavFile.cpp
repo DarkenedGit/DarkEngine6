@@ -160,10 +160,18 @@ namespace Dark::Audio
         if (!wav.valid())
             return false;
 
+        const uint64_t sampleCount = static_cast<uint64_t>(wav.samples.size());
+        if (sampleCount > UINT64_MAX / sizeof(int16_t))
+            return false;
+        const uint64_t sampleBytes = sampleCount * sizeof(int16_t);
+        // The RIFF data-chunk size and riffSize fields are uint32. riffSize is 36 + dataBytes.
+        if (sampleBytes > UINT32_MAX || 36ull + sampleBytes > UINT32_MAX)
+            return false;
+
         const uint16_t channels   = wav.channels;
         const uint32_t sampleRate = wav.sampleRate;
         const uint16_t bits       = 16;
-        const uint32_t dataBytes  = static_cast<uint32_t>(wav.samples.size() * sizeof(int16_t));
+        const uint32_t dataBytes  = static_cast<uint32_t>(sampleBytes);
         const uint16_t blockAlign = static_cast<uint16_t>(channels * (bits / 8));
         const uint32_t byteRate   = sampleRate * blockAlign;
         const uint32_t fmtSize    = 16;
