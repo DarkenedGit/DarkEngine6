@@ -118,6 +118,7 @@ A `.cpp` that was compiling because the class header included that file gets its
 ## Other standing conventions
 
 - C++23, MSVC-friendly; project uses `.clang-format` (Allman braces, 4-space indent).
+- On Windows, `std::filesystem::path::string()` is lossy ANSI and can end the process. Write new path text with `pathUtf8`, read stored text with `pathFromText`, and read old keys with `pathLegacyText` (`Core/PathText.h`). `scripts/check-path-string.ps1` fails on new `path::string()` sites.
 - Engine library target: `DarkEngine`. Shells: `Sandbox` and `SandboxEditor`. Tests: `UnitTests`. Shared behavior goes in the engine, not into both shells.
 - Logging: `DE_LOG_INFO` / `WARN` / `ERROR` / `FATAL` from `Core/Log.h`. Pass `LogCategory` as the first argument (`Render`, `Audio`, `Collision`, `AI`, `Input`, `Networking`) so subsystems can be filtered with `Log::setCategoryEnabled`. Omit the category to log under `Core`. Error/Fatal still emit when a category is disabled.
 - Do not reformat the whole tree unless asked; keep diffs focused.

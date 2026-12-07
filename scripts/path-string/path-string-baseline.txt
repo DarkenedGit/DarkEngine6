@@ -1,0 +1,2 @@
+Core/Log.cpp|f = std::fopen(filePath.string().c_str(), "w");
+Core/PathText.cpp|return generic ? path.generic_string() : path.string();

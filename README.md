@@ -397,7 +397,7 @@ content/          runtime data: shaders, scenes, archetypes, entities, input fil
 third_party/      box2d, box3d, cgltf, nlohmann, nvtx
 cmake/            compiler options, layered targets, content copy, Version.h, NuGet packages (WinPixEventRuntime, Agility SDK, DXC), shader bake, de_host_exe
 docs/plans/       feature plans and notes
-scripts/          format, no-exceptions check, Sourcetrail setup, asset generators
+scripts/          format, check scripts, Sourcetrail setup, asset generators
 Pref/             Nsight Graphics project file
 AGENTS.md         rules for humans and coding agents
 ```
@@ -427,6 +427,7 @@ Dated plans and `DESIGN-*.md` files cite `Sandbox/SandboxApp.cpp` and `Sandbox/D
 Full rules are in [`AGENTS.md`](AGENTS.md). Short version:
 
 - No C++ exceptions in engine or sample code. Return `bool` / status, log, `DE_ASSERT`. Read JSON fields through `Core/Json.h` helpers rather than nlohmann `value()` / `get<T>()` on unchecked types. `scripts\check-no-exceptions.ps1` scans for violations.
+- On Windows, `std::filesystem::path::string()` converts through the ANSI code page: it is lossy, and a character outside that page throws (which ends the process). Write new path text with `pathUtf8`, read stored text with `pathFromText`, and read old keys with `pathLegacyText` (`Core/PathText.h`). `scripts\check-path-string.ps1` fails on new `path::string()` sites; existing ones are listed in `scripts/path-string/path-string-baseline.txt`.
 - **C++23**, MSVC-friendly, `.clang-format` (Allman, 4-space). `scripts\format-all.ps1` formats or checks the tree.
 - Log with `DE_LOG_INFO` / `WARN` / `ERROR` / `FATAL` from `Core/Log.h`, with a `LogCategory` first (`Core`, `Render`, `Audio`, `Collision`, `AI`, `Input`, `Networking`, `Debug`, `Media`).
 

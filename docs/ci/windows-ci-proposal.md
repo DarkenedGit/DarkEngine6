@@ -81,6 +81,17 @@ jobs:
         run: ./scripts/linux-tests/run.sh
 ```
 
+## Path-string lint (not in this workflow)
+
+`scripts/check-path-string.ps1` fails when a new `std::filesystem::path::string()` call appears outside the baseline at `scripts/path-string/path-string-baseline.txt`. It is a local check: it is not a step in the YAML above and is not invoked from `scripts/nightly-quality.ps1`.
+
+```powershell
+.\scripts\check-path-string.ps1
+pwsh -File scripts/check-path-string.ps1   # Linux
+```
+
+Regenerate the baseline with `-UpdateBaseline`.
+
 ## Open points
 
 - `run.sh` calls plain `g++` and needs 13 or newer. `ubuntu-latest` (24.04) ships g++ 13 as the default, so no install step is needed; if the image changes, the script needs a compiler override. Check that `libgtest-dev` provides `libgtest.a` and `libgtest_main.a` on the image.
