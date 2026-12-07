@@ -112,3 +112,50 @@ TEST(Utf16, AppendUtf8ReplacesValuesOutsideUnicode)
     Dark::appendUtf8(0xD800, out);
     EXPECT_EQ(out, "\xEF\xBF\xBD\xEF\xBF\xBD");
 }
+
+TEST(Utf16, AppendUtf16EncodesBmpAndSupplementaryPlanes)
+{
+    char16_t units[2];
+
+    ASSERT_EQ(Dark::appendUtf16(U'A', units), 1);
+    EXPECT_EQ(units[0], u'A');
+
+    ASSERT_EQ(Dark::appendUtf16(0x00E9, units), 1); // é
+    EXPECT_EQ(units[0], 0x00E9);
+
+    ASSERT_EQ(Dark::appendUtf16(0x4E2D, units), 1); // 中
+    EXPECT_EQ(units[0], 0x4E2D);
+
+    ASSERT_EQ(Dark::appendUtf16(U'\U0001F600', units), 2); // 😀
+    EXPECT_EQ(units[0], 0xD83D);
+    EXPECT_EQ(units[1], 0xDE00);
+}
+
+TEST(Utf16, AppendUtf16ReplacesValuesOutsideUnicode)
+{
+    char16_t units[2];
+    ASSERT_EQ(Dark::appendUtf16(0x110000, units), 1);
+    EXPECT_EQ(units[0], Dark::kReplacementChar);
+    ASSERT_EQ(Dark::appendUtf16(0xD800, units), 1);
+    EXPECT_EQ(units[0], Dark::kReplacementChar);
+    ASSERT_EQ(Dark::appendUtf16(0xDFFF, units), 1);
+    EXPECT_EQ(units[0], Dark::kReplacementChar);
+}
+
+TEST(Utf16, WmUnicharQueryYieldsNoUnitsAndCharactersEncode)
+{
+    char16_t units[2] = { 0x1111, 0x2222 };
+    EXPECT_EQ(Dark::utf16FromWmUnichar(Dark::kUnicodeNochar, units), 0);
+    EXPECT_EQ(units[0], 0x1111); // untouched
+    EXPECT_EQ(units[1], 0x2222);
+
+    ASSERT_EQ(Dark::utf16FromWmUnichar(U'é', units), 1);
+    EXPECT_EQ(units[0], 0x00E9);
+
+    ASSERT_EQ(Dark::utf16FromWmUnichar(0x1F600, units), 2);
+    EXPECT_EQ(units[0], 0xD83D);
+    EXPECT_EQ(units[1], 0xDE00);
+
+    ASSERT_EQ(Dark::utf16FromWmUnichar(0x110000, units), 1);
+    EXPECT_EQ(units[0], Dark::kReplacementChar);
+}
