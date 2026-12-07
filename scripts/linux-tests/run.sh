@@ -97,7 +97,7 @@ TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/Static
         UnitTests/Character/HealthTests.cpp UnitTests/Particles/ParticleEmitterCapsTests.cpp UnitTests/Particles/FenceSlotRetireTests.cpp
         UnitTests/Terrain/GrassBudgetTests.cpp UnitTests/Terrain/GrassRangeSetTests.cpp
         UnitTests/Animation/AnimNotifyTests.cpp UnitTests/Animation/AnimRootMotionTests.cpp
-        UnitTests/Save/SaveNameOrderTests.cpp UnitTests/Gameplay/InventoryCountTests.cpp )
+        UnitTests/Save/SaveNameOrderTests.cpp UnitTests/Gameplay/InventoryCountTests.cpp UnitTests/Core/ByteWriterTests.cpp )
 
 CXXFLAGS="-std=c++20 -g -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-missing-field-initializers -Werror $SAN -fno-exceptions -include $ROOT/Core/JsonThrowConfig.h -I$ROOT -I$ROOT/UnitTests -I$B3/include -I$ROOT/third_party"
 : > "$OUT/cxx.cmds"
