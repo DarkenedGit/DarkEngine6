@@ -4,6 +4,7 @@
 #include "Assets/Material.h"
 #include "Assets/MissingContent.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Render/GpuUpload.h"
 #include "Render/MeshGen.h"
 #include "Render/Renderer.h"
@@ -40,7 +41,7 @@ namespace Dark
 
         AssetRef<Model> loadOverride(Renderer& renderer, AssetManager& assets, const std::string& path)
         {
-            const std::filesystem::path asPath(path);
+            const std::filesystem::path asPath = pathFromText(path);
             if (asPath.is_absolute())
             {
                 std::error_code ec;
@@ -114,7 +115,7 @@ namespace Dark
     {
         if (path.empty())
             return {};
-        const std::filesystem::path asPath(path);
+        const std::filesystem::path asPath = pathFromText(path);
         if (asPath.is_absolute())
         {
             std::error_code ec;
@@ -296,9 +297,10 @@ namespace Dark
             for (int v = 0; v < kVariants; ++v)
             {
                 m_variant[i][v].reset();
-                m_ready[i][v]      = false;
-                m_worldScale[i][v] = false;
-                m_logged[i][v]     = false;
+                m_ready[i][v]       = false;
+                m_worldScale[i][v]  = false;
+                m_missingCube[i][v] = false;
+                m_logged[i][v]      = false;
             }
         }
 
@@ -449,14 +451,17 @@ namespace Dark
                 DE_LOG_WARN(LogCategory::Render, "Foliage: '{}' has no opaque parts or is skinned — using the procedural prototype", path);
         };
 
-        auto storeMissingCube = [&](int kind, int variant, bool worldScale) -> bool
+        auto storeMissingCube = [&](int kind, int variant) -> bool
         {
             AssetRef<Model> cube = registerAndUploadModel(renderer, assets, assets.missingModel());
             if (!cube || !cube->hasOpaque() || cube->skinned())
                 return false;
             m_variant[kind][variant]    = std::move(cube);
             m_ready[kind][variant]      = true;
-            m_worldScale[kind][variant] = worldScale;
+            // The cube is already in metres, so grass and flower must not get the x10
+            // small-glTF draw scale, and cull bounds stay a 1 m box.
+            m_worldScale[kind][variant]  = true;
+            m_missingCube[kind][variant] = true;
             return true;
         };
 
@@ -479,9 +484,10 @@ namespace Dark
                 warnOnce(kind, variant, path, nullptr);
                 return;
             }
-            m_variant[kind][variant]   = std::move(uploaded);
-            m_ready[kind][variant]     = true;
-            m_worldScale[kind][variant] = worldScale;
+            m_variant[kind][variant]     = std::move(uploaded);
+            m_ready[kind][variant]       = true;
+            m_worldScale[kind][variant]  = worldScale;
+            m_missingCube[kind][variant] = false;
         };
 
         for (int kind = 0; kind < kKinds; ++kind)
@@ -516,6 +522,7 @@ namespace Dark
                 m_variant[kind][v].reset();
                 m_ready[kind][v]       = false;
                 m_worldScale[kind][v]  = false;
+                m_missingCube[kind][v] = false;
                 m_logged[kind][v]      = false;
             }
             if (use.empty())
@@ -526,7 +533,7 @@ namespace Dark
                 AssetRef<Model> loaded = loadOverride(renderer, assets, use[0].path);
                 if (loaded && loaded == assets.missingModel())
                 {
-                    (void)storeMissingCube(kind, 0, use[0].worldScale);
+                    (void)storeMissingCube(kind, 0);
                     m_count[kind] = 1;
                     continue;
                 }
@@ -541,6 +548,7 @@ namespace Dark
                 m_variant[kind][0]    = std::move(loaded);
                 m_ready[kind][0]      = true;
                 m_worldScale[kind][0] = use[0].worldScale;
+                m_missingCube[kind][0] = false;
                 m_count[kind]         = 1;
                 continue;
             }
@@ -552,7 +560,7 @@ namespace Dark
                 if (!src || src == assets.missingModel())
                 {
                     if (src)
-                        (void)storeMissingCube(kind, 0, use[0].worldScale);
+                        (void)storeMissingCube(kind, 0);
                     m_count[kind] = 1;
                     continue;
                 }
@@ -593,7 +601,7 @@ namespace Dark
                 if (!src || src == assets.missingModel())
                 {
                     if (src)
-                        (void)storeMissingCube(kind, static_cast<int>(v), use[v].worldScale);
+                        (void)storeMissingCube(kind, static_cast<int>(v));
                     continue;
                 }
                 std::vector<std::vector<Model::Part>> clusters;
@@ -633,6 +641,16 @@ namespace Dark
         if (variant == 0 && m_proto[i])
             return m_proto[i];
         return emptyModel();
+    }
+
+    const AssetRef<Model>& FoliagePrototypes::spawnExtentModel(Terrain::FoliageKind kind) const
+    {
+        const int i = static_cast<int>(kind);
+        if (i < 0 || i >= kKinds)
+            return emptyModel();
+        if (m_missingCube[i][0] && m_proto[i])
+            return m_proto[i];
+        return model(kind);
     }
 
     uint32_t FoliagePrototypes::loadedCount(Terrain::FoliageKind kind) const

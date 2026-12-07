@@ -39,6 +39,9 @@ namespace Dark
 
         const AssetRef<Model>& model(Terrain::FoliageKind kind) const;
         const AssetRef<Model>& model(Terrain::FoliageKind kind, uint8_t variant) const;
+        // Bounds for tree spawn disks. A missing-cube draw stand-in does not replace the
+        // procedural prototype's canopy size.
+        const AssetRef<Model>& spawnExtentModel(Terrain::FoliageKind kind) const;
         uint32_t loadedCount(Terrain::FoliageKind kind) const;
         bool variantReady(Terrain::FoliageKind kind, uint8_t variant) const;
         bool worldScale(Terrain::FoliageKind kind, uint8_t variant) const;
@@ -51,6 +54,7 @@ namespace Dark
         AssetRef<Model> m_variant[kKinds][kVariants]{};
         bool            m_ready[kKinds][kVariants]{};
         bool            m_worldScale[kKinds][kVariants]{};
+        bool            m_missingCube[kKinds][kVariants]{};
         bool            m_logged[kKinds][kVariants]{};
         uint8_t         m_count[kKinds]{};
         std::string     m_sig[kKinds];

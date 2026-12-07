@@ -1452,7 +1452,7 @@ bool EditorApp::fillFoliageSpawnIn(FoliageSpawnIn& in)
     in.onProgress = &EditorApp::onFoliageProgress;
     in.user       = this;
     m_foliagePrototypes.sync(renderer(), assets(), in.density);
-    const AssetRef<Model>& treeModel = m_foliagePrototypes.model(FoliageKind::Tree);
+    const AssetRef<Model>& treeModel = m_foliagePrototypes.spawnExtentModel(FoliageKind::Tree);
     if (treeModel && treeModel->bounds().IsValid())
     {
         const Vector3f extent = treeModel->bounds().Size();
