@@ -5,13 +5,14 @@
 #include "Core/ContentRoots.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Math/Color.h"
 #include "Render/Renderer.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <Windows.h>
+#include <windows.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
@@ -86,14 +87,14 @@ bool readChannelMap(const std::filesystem::path& directory, int outSrcToCanon[4]
     std::ifstream in(path, std::ios::binary);
     if (!in)
     {
-        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: unreadable '{}'", path.string());
+        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: unreadable '{}'", pathUtf8(path));
         return false;
     }
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const json root = json::parse(text, nullptr, false);
     if (root.is_discarded() || !root.is_object())
     {
-        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: surfaces.json is not an object ({})", path.string());
+        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: surfaces.json is not an object ({})", pathUtf8(path));
         return false;
     }
     int version = 1;
@@ -148,7 +149,7 @@ bool loadGrayU16(const std::filesystem::path& path, std::vector<uint16_t>& out, 
             ComPtr<IWICBitmapDecoder> decoder;
             hr = factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder);
             if (FAILED(hr) || !decoder)
-                DE_LOG_ERROR(LogCategory::Render, "WorldEngine: failed to open height '{}'", path.string());
+                DE_LOG_ERROR(LogCategory::Render, "WorldEngine: failed to open height '{}'", pathUtf8(path));
             else
             {
                 ComPtr<IWICBitmapFrameDecode> frame;
@@ -159,7 +160,7 @@ bool loadGrayU16(const std::filesystem::path& path, std::vector<uint16_t>& out, 
                 if (SUCCEEDED(hr) && converter)
                     hr = converter->Initialize(frame.Get(), GUID_WICPixelFormat16bppGray, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom);
                 if (FAILED(hr) || !converter)
-                    DE_LOG_ERROR(LogCategory::Render, "WorldEngine: height convert failed '{}'", path.string());
+                    DE_LOG_ERROR(LogCategory::Render, "WorldEngine: height convert failed '{}'", pathUtf8(path));
                 else
                 {
                     UINT w = 0;
@@ -168,16 +169,16 @@ bool loadGrayU16(const std::filesystem::path& path, std::vector<uint16_t>& out, 
                     uint32_t stride = 0;
                     uint64_t bytes  = 0;
                     if (FAILED(hr) || w < 2 || h < 2)
-                        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: height '{}' is too small", path.string());
+                        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: height '{}' is too small", pathUtf8(path));
                     else if (!imageDecodeSizeAllowed(w, h, 2u, stride, bytes))
-                        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: height '{}' is {}x{}, over the image cap", path.string(), w, h);
+                        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: height '{}' is {}x{}, over the image cap", pathUtf8(path), w, h);
                     else
                     {
                         out.resize(static_cast<size_t>(w) * h);
                         hr = converter->CopyPixels(nullptr, stride, static_cast<UINT>(bytes), reinterpret_cast<BYTE*>(out.data()));
                         if (FAILED(hr))
                         {
-                            DE_LOG_ERROR(LogCategory::Render, "WorldEngine: height read failed '{}'", path.string());
+                            DE_LOG_ERROR(LogCategory::Render, "WorldEngine: height read failed '{}'", pathUtf8(path));
                             out.clear();
                         }
                         else
@@ -272,7 +273,7 @@ bool loadWorldEngineDirectory(const std::filesystem::path& directory, const Worl
     std::error_code ec;
     if (directory.empty() || !std::filesystem::is_directory(directory, ec) || ec)
     {
-        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: '{}' is not a directory", directory.string());
+        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: '{}' is not a directory", pathUtf8(directory));
         return false;
     }
     if (!(desc.worldSizeMeters > 1.0f) || !(desc.heightRangeMeters > 0.0f))
@@ -313,12 +314,12 @@ bool loadWorldEngineDirectory(const std::filesystem::path& directory, const Worl
     }
     if (ec)
     {
-        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: failed to list '{}'", directory.string());
+        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: failed to list '{}'", pathUtf8(directory));
         return false;
     }
     if (heightPath.empty() || splatPath.empty() || diffusePath.empty())
     {
-        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: '{}' needs a height map, a splat map, and a diffuse map", directory.string());
+        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: '{}' needs a height map, a splat map, and a diffuse map", pathUtf8(directory));
         return false;
     }
 
@@ -356,7 +357,7 @@ bool loadWorldEngineDirectory(const std::filesystem::path& directory, const Worl
     Image splatImg;
     if (!splatImg.createFromFile(splatPath) || !splatImg.valid() || splatImg.format() != ImageFormat::RGBA8)
     {
-        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: splat '{}' failed to load", splatPath.string());
+        DE_LOG_ERROR(LogCategory::Render, "WorldEngine: splat '{}' failed to load", pathUtf8(splatPath));
         return false;
     }
     if (splatImg.width() != w || splatImg.height() != h)
@@ -405,13 +406,13 @@ bool loadWorldEngineDirectory(const std::filesystem::path& directory, const Worl
     DE_LOG_INFO(
         LogCategory::Render,
         "WorldEngine: loaded '{}' {}x{}  world {:.0f} m  relief {:.0f} m",
-        directory.string(),
+        pathUtf8(directory),
         w,
         h,
         desc.worldSizeMeters,
         desc.heightRangeMeters);
     if (!dispPath.empty())
-        DE_LOG_INFO(LogCategory::Render, "WorldEngine: displacement '{}' is not applied; the mesh is the height map", dispPath.filename().string());
+        DE_LOG_INFO(LogCategory::Render, "WorldEngine: displacement '{}' is not applied; the mesh is the height map", pathUtf8(dispPath.filename()));
     return true;
 }
 
@@ -428,12 +429,12 @@ bool buildWorldEngineOrmImage(const std::filesystem::path& roughnessPath, const 
         h = rough.height();
     }
     else if (!roughnessPath.empty())
-        DE_LOG_WARN(LogCategory::Render, "WorldEngine: roughness '{}' failed — using 0.8", roughnessPath.string());
+        DE_LOG_WARN(LogCategory::Render, "WorldEngine: roughness '{}' failed — using 0.8", pathUtf8(roughnessPath));
 
     Image mask;
     const bool haveMask = !maskPath.empty() && mask.createFromFile(maskPath) && mask.valid() && mask.width() == w && mask.height() == h && maskVaries(mask);
     if (!maskPath.empty() && !haveMask)
-        DE_LOG_INFO(LogCategory::Render, "WorldEngine: mask '{}' has no surface variation — metal 0, AO 1", maskPath.filename().string());
+        DE_LOG_INFO(LogCategory::Render, "WorldEngine: mask '{}' has no surface variation — metal 0, AO 1", pathUtf8(maskPath.filename()));
 
     std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4u);
     for (uint32_t y = 0; y < h; ++y)
@@ -485,7 +486,7 @@ bool uploadWorldEngineMaterial(
         diffuse = assets.loadImageFile(maps.diffuse);
         if (!diffuse || !diffuse->valid())
         {
-            DE_LOG_ERROR(LogCategory::Render, "WorldEngine: diffuse '{}' failed to load", maps.diffuse.string());
+            DE_LOG_ERROR(LogCategory::Render, "WorldEngine: diffuse '{}' failed to load", pathUtf8(maps.diffuse));
             return false;
         }
 

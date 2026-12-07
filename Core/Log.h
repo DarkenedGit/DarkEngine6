@@ -104,9 +104,25 @@ namespace Dark
 #define DE_LOG_ERROR(...) ::Dark::Log::log(::Dark::LogLevel::Error, __VA_ARGS__)
 #define DE_LOG_FATAL(...) ::Dark::Log::log(::Dark::LogLevel::Fatal, __VA_ARGS__)
 
+// Continuable debugger break for a failed DE_ASSERT when a debugger is attached.
+// __debugbreak on MSVC and clang-cl; __builtin_debugtrap on Clang (not noreturn).
+// GCC uses int3 on x86/x64 so the session can continue. __builtin_trap is last
+// resort and exits abnormally.
+#if defined(_MSC_VER)
+    #define DE_DEBUG_BREAK() __debugbreak()
+#elif defined(__has_builtin) && __has_builtin(__builtin_debugtrap)
+    #define DE_DEBUG_BREAK() __builtin_debugtrap()
+#elif defined(__i386__) || defined(__x86_64__)
+    #define DE_DEBUG_BREAK() __asm__ volatile("int3")
+#elif defined(__aarch64__)
+    #define DE_DEBUG_BREAK() __asm__ volatile("brk #0")
+#else
+    #define DE_DEBUG_BREAK() __builtin_trap()
+#endif
+
 #if DE_ENABLE_ASSERTS
     #define DE_ASSERT(cond, ...) \
-        do { if(!(cond)) { if (::Dark::assertFailed(#cond, __FILE__, __LINE__)) __debugbreak(); } } while(0)
+        do { if(!(cond)) { if (::Dark::assertFailed(#cond, __FILE__, __LINE__)) DE_DEBUG_BREAK(); } } while(0)
 #else
     #define DE_ASSERT(cond, ...) ((void)(cond))
 #endif

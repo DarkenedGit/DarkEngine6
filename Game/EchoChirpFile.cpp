@@ -3,6 +3,7 @@
 #include "Core/ContentRoots.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Game/EchoPipeline.h"
 
 #include "third_party/nlohmann/json.hpp"
@@ -117,15 +118,15 @@ namespace Dark
             std::string text;
             if (readTextFileCapped(path, kMaxJsonBytes, text) != TextFileStatus::Ok || text.empty())
             {
-                DE_LOG_ERROR(LogCategory::Render, "EchoChirp: unreadable '{}'", path.string());
+                DE_LOG_ERROR(LogCategory::Render, "EchoChirp: unreadable '{}'", pathUtf8(path));
                 return false;
             }
             if (!parseEchoChirpSettings(text, out))
             {
-                DE_LOG_ERROR(LogCategory::Render, "EchoChirp: parse failed '{}'", path.string());
+                DE_LOG_ERROR(LogCategory::Render, "EchoChirp: parse failed '{}'", pathUtf8(path));
                 return false;
             }
-            DE_LOG_INFO(LogCategory::Render, "EchoChirp: loaded '{}' period {:.3f} s speed {:.1f} m/s range {:.1f} m", path.string(),
+            DE_LOG_INFO(LogCategory::Render, "EchoChirp: loaded '{}' period {:.3f} s speed {:.1f} m/s range {:.1f} m", pathUtf8(path),
                 static_cast<double>(out.periodSeconds), static_cast<double>(out.speedMetersPerSec), static_cast<double>(out.rangeMeters));
             return true;
         }

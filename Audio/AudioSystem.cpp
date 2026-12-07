@@ -11,7 +11,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <Windows.h>
+#include <windows.h>
 #include <xaudio2.h>
 #include <x3daudio.h>
 #include <objbase.h>

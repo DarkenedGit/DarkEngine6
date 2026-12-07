@@ -4,6 +4,7 @@
 #include "Assets/Model.h"
 #include "Core/AtomicFile.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 
 #include "third_party/nlohmann/json.hpp"
 
@@ -182,7 +183,7 @@ bool readAllBytes(const std::filesystem::path& path, std::vector<uint8_t>& out, 
     if (!in)
     {
         if (errorOut)
-            *errorOut = "failed to open " + path.string();
+            *errorOut = "failed to open " + pathUtf8(path);
         return false;
     }
     in.seekg(0, std::ios::end);
@@ -204,7 +205,7 @@ bool writeAllBytes(const std::filesystem::path& path, const uint8_t* data, size_
     if (writeFileAtomic(path, bytes, &reason) == AtomicWriteResult::Ok)
         return true;
     if (errorOut)
-        *errorOut = "failed to write " + path.string() + (reason.empty() ? std::string() : ": " + reason);
+        *errorOut = "failed to write " + pathUtf8(path) + (reason.empty() ? std::string() : ": " + reason);
     return false;
 }
 
@@ -307,7 +308,7 @@ bool saveGltfMaterials(const std::filesystem::path& path, const Model& model, st
 
         if (!writeAllBytes(path, out.data(), out.size(), errorOut))
             return false;
-        DE_LOG_INFO("GltfMaterialSave: wrote GLB materials → {}", path.string());
+        DE_LOG_INFO("GltfMaterialSave: wrote GLB materials → {}", pathUtf8(path));
         return true;
     }
 
@@ -315,7 +316,7 @@ bool saveGltfMaterials(const std::filesystem::path& path, const Model& model, st
     if (!in)
     {
         if (errorOut)
-            *errorOut = "failed to open " + path.string();
+            *errorOut = "failed to open " + pathUtf8(path);
         return false;
     }
     std::ostringstream ss;
@@ -325,7 +326,7 @@ bool saveGltfMaterials(const std::filesystem::path& path, const Model& model, st
         return false;
     if (!writeAllBytes(path, reinterpret_cast<const uint8_t*>(patched.data()), patched.size(), errorOut))
         return false;
-    DE_LOG_INFO("GltfMaterialSave: wrote glTF materials → {}", path.string());
+    DE_LOG_INFO("GltfMaterialSave: wrote glTF materials → {}", pathUtf8(path));
     return true;
 }
 

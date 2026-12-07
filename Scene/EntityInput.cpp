@@ -1,6 +1,7 @@
 #include "Scene/EntityInput.h"
 
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Input/ActionMap.h"
 #include "Input/InputCodes.h"
 #include "Scene/EntityMaster.h"
@@ -407,7 +408,7 @@ namespace Dark
         const auto      sz = std::filesystem::file_size(path, ec);
         if (ec || sz > kMaxJsonBytes)
         {
-            DE_LOG_ERROR(LogCategory::Input, "EntityInput: unreadable or too large '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Input, "EntityInput: unreadable or too large '{}'", pathUtf8(path));
             return false;
         }
         std::ifstream in(path, std::ios::binary);
@@ -439,7 +440,7 @@ namespace Dark
         const auto      sz = std::filesystem::file_size(path, ec);
         if (ec || sz > kMaxJsonBytes)
         {
-            DE_LOG_ERROR(LogCategory::Input, "EntityInput: unreadable or too large '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Input, "EntityInput: unreadable or too large '{}'", pathUtf8(path));
             return false;
         }
         std::ifstream in(path, std::ios::binary);
@@ -471,7 +472,7 @@ namespace Dark
         const auto      sz = std::filesystem::file_size(path, ec);
         if (ec || sz > kMaxJsonBytes)
         {
-            DE_LOG_ERROR(LogCategory::Input, "EntityInput: unreadable or too large '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Input, "EntityInput: unreadable or too large '{}'", pathUtf8(path));
             return false;
         }
         std::ifstream in(path, std::ios::binary);
@@ -503,7 +504,7 @@ namespace Dark
         const auto      sz = std::filesystem::file_size(path, ec);
         if (ec || sz > kMaxJsonBytes)
         {
-            DE_LOG_ERROR(LogCategory::Input, "EntityInput: unreadable or too large '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Input, "EntityInput: unreadable or too large '{}'", pathUtf8(path));
             return false;
         }
         std::ifstream in(path, std::ios::binary);
@@ -535,7 +536,7 @@ namespace Dark
         const auto      sz = std::filesystem::file_size(path, ec);
         if (ec || sz > kMaxJsonBytes)
         {
-            DE_LOG_ERROR(LogCategory::Input, "EntityInput: unreadable or too large '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Input, "EntityInput: unreadable or too large '{}'", pathUtf8(path));
             return false;
         }
         std::ifstream in(path, std::ios::binary);

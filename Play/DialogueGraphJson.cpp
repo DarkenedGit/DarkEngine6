@@ -4,6 +4,7 @@
 #include "Core/AtomicFile.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 
 #include <fstream>
 #include <string>
@@ -481,7 +482,7 @@ namespace Dark
         const AtomicWriteResult wrote = writeFileAtomic(path, text, &reason);
         if (wrote != AtomicWriteResult::Ok)
         {
-            DE_LOG_ERROR(LogCategory::AI, "Dialogue: write failed {} ({})", path.string(), reason);
+            DE_LOG_ERROR(LogCategory::AI, "Dialogue: write failed {} ({})", pathUtf8(path), reason);
             return false;
         }
         return true;

@@ -49,6 +49,13 @@ namespace Dark
         // Empty is a no-op. Same contract as Mesh::deferRelease.
         void deferRelease(Renderer& renderer);
 
+        // Relinquish the resource without Release. After a timed-out fence wait the queue may
+        // still reference it, so the destructor must not Release it. Descriptor heaps stay owned.
+        void detach()
+        {
+            m_resource.Detach();
+        }
+
         // Upload CPU pixels. Decode is Image (WIC lives there).
         bool createFromImage(Renderer& renderer, const Image& image, Color::TextureUsage usage);
 

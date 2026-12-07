@@ -1,6 +1,7 @@
 #include "Scene/SceneCatalog.h"
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 
 #include "third_party/nlohmann/json.hpp"
 
@@ -71,7 +72,7 @@ bool peekSceneFile(const std::filesystem::path& path, SceneFileInfo& out, std::s
     if (path.empty() || !fs::is_regular_file(path, ec) || ec)
     {
         if (errorOut)
-            *errorOut = "scene file not found: " + path.string();
+            *errorOut = "scene file not found: " + pathUtf8(path);
         return false;
     }
 
@@ -79,7 +80,7 @@ bool peekSceneFile(const std::filesystem::path& path, SceneFileInfo& out, std::s
     if (!in)
     {
         if (errorOut)
-            *errorOut = "failed to open " + path.string();
+            *errorOut = "failed to open " + pathUtf8(path);
         return false;
     }
 
@@ -89,7 +90,7 @@ bool peekSceneFile(const std::filesystem::path& path, SceneFileInfo& out, std::s
     if (root.is_discarded() || !root.is_object())
     {
         if (errorOut)
-            *errorOut = "invalid JSON in " + path.string();
+            *errorOut = "invalid JSON in " + pathUtf8(path);
         return false;
     }
 
@@ -147,7 +148,7 @@ std::vector<SceneFileInfo> listSceneFiles(SceneMode mode, const std::filesystem:
         if (!peekSceneFile(p, info, &err))
         {
             if (!err.empty())
-                DE_LOG_WARN("SceneCatalog: skip {} — {}", p.string(), err);
+                DE_LOG_WARN("SceneCatalog: skip {} — {}", pathUtf8(p), err);
             continue;
         }
         if (info.mode != mode)

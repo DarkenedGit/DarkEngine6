@@ -1,11 +1,12 @@
 #include "Render/ShaderDxc.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Core/Paths.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <Windows.h>
+#include <windows.h>
 
 #include <dxcapi.h>
 
@@ -68,14 +69,14 @@ namespace Dark
             rt.compiler = LoadLibraryExW((dir / L"dxcompiler.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
             if (!rt.compiler || !rt.dxil)
             {
-                DE_LOG_ERROR(LogCategory::Render, "DXC: cannot load dxcompiler.dll/dxil.dll from '{}' (error {}). Rebuild so the de_host_exe step copies them.", dir.string(),
+                DE_LOG_ERROR(LogCategory::Render, "DXC: cannot load dxcompiler.dll/dxil.dll from '{}' (error {}). Rebuild so the de_host_exe step copies them.", pathUtf8(dir),
                              static_cast<unsigned>(GetLastError()));
                 return;
             }
             const auto create = reinterpret_cast<DxcCreateInstanceProc>(reinterpret_cast<void*>(GetProcAddress(rt.compiler, "DxcCreateInstance")));
             if (!create || FAILED(create(CLSID_DxcUtils, IID_PPV_ARGS(&rt.utils))) || FAILED(create(CLSID_DxcCompiler, IID_PPV_ARGS(&rt.compiler3))))
             {
-                DE_LOG_ERROR(LogCategory::Render, "DXC: DxcCreateInstance failed in '{}'", dir.string());
+                DE_LOG_ERROR(LogCategory::Render, "DXC: DxcCreateInstance failed in '{}'", pathUtf8(dir));
                 rt.utils.Reset();
                 rt.compiler3.Reset();
                 return;
@@ -108,7 +109,7 @@ namespace Dark
                 }
             }
             rt.ok = true;
-            DE_LOG_INFO(LogCategory::Render, "DXC loaded from '{}': {}", dir.string(), rt.version);
+            DE_LOG_INFO(LogCategory::Render, "DXC loaded from '{}': {}", pathUtf8(dir), rt.version);
         }
 
         DxcRuntime& loadedRuntime()
@@ -275,17 +276,17 @@ namespace Dark
 
         if (FAILED(hr))
         {
-            DE_LOG_ERROR(LogCategory::Render, "Shader compile failed ({} {} from '{}'): {}", request.entry, shaderProfile(request.stage, false), request.path.string(), hasText ? text : "unknown");
+            DE_LOG_ERROR(LogCategory::Render, "Shader compile failed ({} {} from '{}'): {}", request.entry, shaderProfile(request.stage, false), pathUtf8(request.path), hasText ? text : "unknown");
             outDependencies.clear();
             return false;
         }
         if (hasText)
-            DE_LOG_WARN(LogCategory::Render, "Shader compile warnings ({} {} from '{}'): {}", request.entry, shaderProfile(request.stage, false), request.path.string(), text);
+            DE_LOG_WARN(LogCategory::Render, "Shader compile warnings ({} {} from '{}'): {}", request.entry, shaderProfile(request.stage, false), pathUtf8(request.path), text);
 
         ComPtr<IDxcBlob> object;
         if (FAILED(result->GetOutput(DXC_OUT_OBJECT, IID_PPV_ARGS(&object), nullptr)) || !object || object->GetBufferSize() == 0)
         {
-            DE_LOG_ERROR(LogCategory::Render, "DXC: no object for {} from '{}'", request.entry, request.path.string());
+            DE_LOG_ERROR(LogCategory::Render, "DXC: no object for {} from '{}'", request.entry, pathUtf8(request.path));
             return false;
         }
         // IDxcBlob and ID3DBlob share an IID and a layout.

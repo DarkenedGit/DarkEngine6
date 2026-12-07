@@ -5,6 +5,7 @@
 #include "Core/ContentRoots.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 
 #include "third_party/nlohmann/json.hpp"
 
@@ -216,7 +217,7 @@ namespace Dark
                 out.path = path;
                 if (readTextFileCapped(path, kMaxJsonBytes, out.text) != TextFileStatus::Ok)
                 {
-                    DE_LOG_ERROR(LogCategory::Core, "ThrowableCatalog: unreadable or oversized '{}'", path.string());
+                    DE_LOG_ERROR(LogCategory::Core, "ThrowableCatalog: unreadable or oversized '{}'", pathUtf8(path));
                     out.state = ContentFile::Invalid;
                     return out;
                 }
@@ -301,7 +302,7 @@ namespace Dark
             else
             {
                 m_items = std::move(temp.m_items);
-                DE_LOG_INFO(LogCategory::Core, "ThrowableCatalog: loaded '{}'", file.path.string());
+                DE_LOG_INFO(LogCategory::Core, "ThrowableCatalog: loaded '{}'", pathUtf8(file.path));
                 ok = true;
             }
         }

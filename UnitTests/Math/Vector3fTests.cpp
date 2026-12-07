@@ -91,3 +91,22 @@ TEST(Vector3f, Indexer)
     v[1] = 1.5f;
     EXPECT_FLOAT_EQ(v.y, 1.5f);
 }
+
+TEST(Vector3f, BraceAssignmentIsUnambiguous)
+{
+    Vector3f v(1.0f, 2.0f, 3.0f);
+    // Value-initialization zeros the defaulted constructor's members.
+    v = {};
+    EXPECT_EQ(v.x, 0.0f);
+    EXPECT_EQ(v.y, 0.0f);
+    EXPECT_EQ(v.z, 0.0f);
+
+    v = { 4.0f, 5.0f, 6.0f };
+    EXPECT_EQ(v.x, 4.0f);
+    EXPECT_EQ(v.z, 6.0f);
+
+    v = Vect3f::ONE;
+    EXPECT_EQ(v.x, 1.0f);
+    EXPECT_EQ(v.y, 1.0f);
+    EXPECT_EQ(v.z, 1.0f);
+}

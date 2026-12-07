@@ -1,6 +1,7 @@
 #include "Assets/Image.h"
 #include "Core/HrCheck.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -416,13 +417,13 @@ namespace Dark
     {
         if (path.empty())
         {
-            DE_LOG_ERROR("Image: file not found '{}'", path.string());
+            DE_LOG_ERROR("Image: file not found '{}'", pathUtf8(path));
             return false;
         }
         std::error_code existsEc;
         if (!std::filesystem::exists(path, existsEc) || existsEc)
         {
-            DE_LOG_ERROR("Image: file not found '{}'", path.string());
+            DE_LOG_ERROR("Image: file not found '{}'", pathUtf8(path));
             return false;
         }
         if (IsHdrExtension(path))
@@ -447,7 +448,7 @@ namespace Dark
             return false;
         m_colorSpace          = Color::ColorSpace::Unknown;
         m_colorSpaceDefaulted = true;
-        DE_LOG_INFO("Image: loaded '{}' ({}x{})", path.string(), w, h);
+        DE_LOG_INFO("Image: loaded '{}' ({}x{})", pathUtf8(path), w, h);
         return true;
     }
 
@@ -636,13 +637,13 @@ namespace Dark
     {
         if (path.empty())
         {
-            DE_LOG_ERROR("Image: file not found '{}'", path.string());
+            DE_LOG_ERROR("Image: file not found '{}'", pathUtf8(path));
             return false;
         }
         std::error_code existsEc;
         if (!std::filesystem::exists(path, existsEc) || existsEc)
         {
-            DE_LOG_ERROR("Image: file not found '{}'", path.string());
+            DE_LOG_ERROR("Image: file not found '{}'", pathUtf8(path));
             return false;
         }
 
@@ -650,36 +651,36 @@ namespace Dark
         const std::uintmax_t fileBytes = std::filesystem::file_size(path, sizeEc);
         if (sizeEc)
         {
-            DE_LOG_ERROR("Image: failed to stat HDR '{}': {}", path.string(), sizeEc.message());
+            DE_LOG_ERROR("Image: failed to stat HDR '{}': {}", pathUtf8(path), sizeEc.message());
             return false;
         }
         if (fileBytes == 0)
         {
-            DE_LOG_ERROR("Image: empty HDR '{}'", path.string());
+            DE_LOG_ERROR("Image: empty HDR '{}'", pathUtf8(path));
             return false;
         }
         if (fileBytes > kMaxHdrFileBytes)
         {
-            DE_LOG_ERROR("Image: HDR '{}' exceeds 32 MB cap ({} bytes)", path.string(), static_cast<size_t>(fileBytes));
+            DE_LOG_ERROR("Image: HDR '{}' exceeds 32 MB cap ({} bytes)", pathUtf8(path), static_cast<size_t>(fileBytes));
             return false;
         }
 
         std::ifstream in(path, std::ios::binary);
         if (!in)
         {
-            DE_LOG_ERROR("Image: failed to open HDR '{}'", path.string());
+            DE_LOG_ERROR("Image: failed to open HDR '{}'", pathUtf8(path));
             return false;
         }
         std::vector<uint8_t> bytes(static_cast<size_t>(fileBytes));
         in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(fileBytes));
         if (!in || in.gcount() != static_cast<std::streamsize>(fileBytes))
         {
-            DE_LOG_ERROR("Image: failed to read HDR '{}'", path.string());
+            DE_LOG_ERROR("Image: failed to read HDR '{}'", pathUtf8(path));
             return false;
         }
         if (!createFromHdrMemory(bytes.data(), bytes.size()))
             return false;
-        DE_LOG_INFO("Image: loaded '{}' ({}x{})", path.string(), width(), height());
+        DE_LOG_INFO("Image: loaded '{}' ({}x{})", pathUtf8(path), width(), height());
         return true;
     }
 
@@ -703,7 +704,7 @@ namespace Dark
             std::filesystem::create_directories(path.parent_path(), ec);
             if (ec)
             {
-                DE_LOG_ERROR("Image: failed to create directory for '{}' ({})", path.string(), ec.message());
+                DE_LOG_ERROR("Image: failed to create directory for '{}' ({})", pathUtf8(path), ec.message());
                 return false;
             }
         }
@@ -756,7 +757,7 @@ namespace Dark
             return false;
         if (FailedHr(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE), "WIC open PNG for write"))
         {
-            DE_LOG_ERROR("Image: failed to open '{}' for writing", path.string());
+            DE_LOG_ERROR("Image: failed to open '{}' for writing", pathUtf8(path));
             return false;
         }
         // InitializeFromFilename truncates the file before any pixels are committed.
@@ -774,7 +775,7 @@ namespace Dark
             return false;
         if (!IsEqualGUID(format, GUID_WICPixelFormat32bppBGRA))
         {
-            DE_LOG_ERROR("Image: PNG encoder did not accept BGRA8 for '{}'", path.string());
+            DE_LOG_ERROR("Image: PNG encoder did not accept BGRA8 for '{}'", pathUtf8(path));
             return false;
         }
         if (FailedHr(frame->WritePixels(height, packedPitch, static_cast<UINT>(packedBytes), bgra.data()), "WIC WritePixels")

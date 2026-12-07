@@ -272,13 +272,13 @@ bool AnimEditorPanel::saveGraph(AnimGraphComponent& ag, AssetManager& assets)
     }
     if (!saveAnimGraphJsonFile(*ag.graphDef, path))
     {
-        std::snprintf(m_status, sizeof(m_status), "Save failed: %s", path.string().c_str());
+        std::snprintf(m_status, sizeof(m_status), "Save failed: %s", pathUtf8(path).c_str());
         return false;
     }
     const std::string key = ImageCache::normalizePath(path);
     if (ag.graphDef->id == NULL_ASSET)
         assets.registerAsset(ag.graphDef, key);
-    std::snprintf(m_status, sizeof(m_status), "Saved %s", path.filename().string().c_str());
+    std::snprintf(m_status, sizeof(m_status), "Saved %s", pathUtf8(path.filename()).c_str());
     return true;
 }
 
@@ -295,7 +295,7 @@ bool AnimEditorPanel::reloadGraph(AnimGraphComponent& ag, AssetManager& assets)
     std::ifstream in(path, std::ios::binary);
     if (!in)
     {
-        std::snprintf(m_status, sizeof(m_status), "Could not open %s", path.string().c_str());
+        std::snprintf(m_status, sizeof(m_status), "Could not open %s", pathUtf8(path).c_str());
         return false;
     }
     std::ostringstream ss;
@@ -318,7 +318,7 @@ bool AnimEditorPanel::reloadGraph(AnimGraphComponent& ag, AssetManager& assets)
     dst.overlayClipIndex  = std::move(parsed.overlayClipIndex);
     ag.graph.rebindKeepingState();
     m_selectedTransition = -1;
-    std::snprintf(m_status, sizeof(m_status), "Reloaded %s", path.filename().string().c_str());
+    std::snprintf(m_status, sizeof(m_status), "Reloaded %s", pathUtf8(path.filename()).c_str());
     return true;
 }
 

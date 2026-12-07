@@ -1,6 +1,7 @@
 #include "Gameplay/Quest.h"
 
 #include "Core/Json.h"
+#include "Core/PathText.h"
 #include "third_party/nlohmann/json.hpp"
 
 #include <algorithm>
@@ -139,13 +140,13 @@ namespace Dark
         case TextFileStatus::Ok:
             return parseQuest(text, out, error);
         case TextFileStatus::NotAFile:
-            return fail(error, "file not found: " + path.string());
+            return fail(error, "file not found: " + pathUtf8(path));
         case TextFileStatus::TooLarge:
-            return fail(error, "unreadable or too large: " + path.string());
+            return fail(error, "unreadable or too large: " + pathUtf8(path));
         case TextFileStatus::ReadFailed:
             break;
         }
-        return fail(error, "cannot open: " + path.string());
+        return fail(error, "cannot open: " + pathUtf8(path));
     }
 
     void QuestTracker::start(QuestDef def)

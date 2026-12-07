@@ -3,12 +3,13 @@
 #include "Render/ShaderDxc.h"
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Core/Paths.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <Windows.h>
+#include <windows.h>
 
 #include <d3dcompiler.h>
 
@@ -119,7 +120,7 @@ namespace Dark
                 s.cacheEnabled = !s.cacheDir.empty();
             }
             DE_LOG_INFO(LogCategory::Render, "Shaders: {} backend{}{}", shaderBackendName(s.backend),
-                        s.cacheEnabled ? ", cache " : "", s.cacheEnabled ? s.cacheDir.string() : std::string());
+                        s.cacheEnabled ? ", cache " : "", s.cacheEnabled ? pathUtf8(s.cacheDir) : std::string());
         }
 
         std::vector<ShaderDefine> toDefines(const D3D_SHADER_MACRO* defines)
@@ -334,7 +335,7 @@ namespace Dark
             std::vector<uint8_t>        bytes;
             if (!readBinaryFile(file, bytes))
             {
-                DE_LOG_ERROR(LogCategory::Render, "Baked shader '{}' is missing: '{}'. Rebuild so de_shaders runs.", formatShaderKey(key), file.string());
+                DE_LOG_ERROR(LogCategory::Render, "Baked shader '{}' is missing: '{}'. Rebuild so de_shaders runs.", formatShaderKey(key), pathUtf8(file));
                 return false;
             }
             return makeShaderBlob(bytes.data(), bytes.size(), outBytecode);
@@ -363,7 +364,7 @@ namespace Dark
             if (FAILED(hr))
             {
                 const char* msg = errors ? static_cast<const char*>(errors->GetBufferPointer()) : "unknown";
-                DE_LOG_ERROR(LogCategory::Render, "Shader compile failed ({} {} from '{}'): {}", entry, profile, path.string(), msg);
+                DE_LOG_ERROR(LogCategory::Render, "Shader compile failed ({} {} from '{}'): {}", entry, profile, pathUtf8(path), msg);
                 outBytecode.Reset();
                 return false;
             }
@@ -375,7 +376,7 @@ namespace Dark
         {
             if (!dxcAvailable())
             {
-                DE_LOG_ERROR(LogCategory::Render, "Shader compile failed ({} from '{}'): DXC is not available", entry, path.string());
+                DE_LOG_ERROR(LogCategory::Render, "Shader compile failed ({} from '{}'): DXC is not available", entry, pathUtf8(path));
                 return false;
             }
             DxcCompileRequest request;
@@ -417,7 +418,7 @@ namespace Dark
                 const auto* bytes    = static_cast<const uint8_t*>(outBytecode->GetBufferPointer());
                 entryIn.bytecode.assign(bytes, bytes + outBytecode->GetBufferSize());
                 if (!storeShaderCacheEntry(s.cacheDir, entryIn))
-                    DE_LOG_WARN(LogCategory::Render, "Shader cache: could not write '{}'", (s.cacheDir / shaderCacheFileName(key)).string());
+                    DE_LOG_WARN(LogCategory::Render, "Shader cache: could not write '{}'", pathUtf8((s.cacheDir / shaderCacheFileName(key))));
             }
             return true;
         }
@@ -455,7 +456,7 @@ namespace Dark
             std::string error;
             if (!parseShaderManifest(text, s.manifest, error))
             {
-                DE_LOG_ERROR(LogCategory::Render, "Shader manifest '{}': {}", path.string(), error);
+                DE_LOG_ERROR(LogCategory::Render, "Shader manifest '{}': {}", pathUtf8(path), error);
                 s.manifest.keys.clear();
                 return;
             }
@@ -556,14 +557,14 @@ namespace Dark
         std::ifstream file(path, std::ios::binary | std::ios::ate);
         if (!file)
         {
-            DE_LOG_ERROR(LogCategory::Render, "readTextFile: cannot open '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Render, "readTextFile: cannot open '{}'", pathUtf8(path));
             return false;
         }
 
         const std::streamoff size = file.tellg();
         if (size < 0)
         {
-            DE_LOG_ERROR(LogCategory::Render, "readTextFile: tellg failed for '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Render, "readTextFile: tellg failed for '{}'", pathUtf8(path));
             return false;
         }
 
@@ -571,7 +572,7 @@ namespace Dark
         std::vector<char> buf(static_cast<size_t>(size));
         if (size > 0 && !file.read(buf.data(), size))
         {
-            DE_LOG_ERROR(LogCategory::Render, "readTextFile: read failed for '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Render, "readTextFile: read failed for '{}'", pathUtf8(path));
             return false;
         }
 
@@ -649,7 +650,7 @@ namespace Dark
             return false;
         }
 
-        DE_LOG_INFO(LogCategory::Render, "compileShaderFromContent: loading '{}'", resolved.string());
+        DE_LOG_INFO(LogCategory::Render, "compileShaderFromContent: loading '{}'", pathUtf8(resolved));
         return compileShaderFromFile(resolved, entry, stage, outBytecode, defines, forceOptimize);
     }
 

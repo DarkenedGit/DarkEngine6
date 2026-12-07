@@ -2,6 +2,7 @@
 
 #include "Core/ContentRoots.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Core/Paths.h"
 
 #include <cstdio>
@@ -21,11 +22,6 @@ namespace Dark
             std::snprintf(name, nameBytes, "brdf_lut_%u_%u.bin", size, samples);
         }
 
-        std::string pathUtf8(const std::filesystem::path& path)
-        {
-            const std::u8string u8 = path.generic_u8string();
-            return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
-        }
     } // namespace
 
     std::filesystem::path brdfLutUserCachePath(uint32_t size, uint32_t samples)

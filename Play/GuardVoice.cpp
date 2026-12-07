@@ -6,6 +6,7 @@
 #include "Character/HealthComponent.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
 #include "Math/MathHelper.h"
@@ -171,14 +172,14 @@ namespace Dark
             return parseGuardBarks(text, out, error);
         case TextFileStatus::NotAFile:
             if (error)
-                *error = "file not found: " + path.string();
+                *error = "file not found: " + pathUtf8(path);
             return false;
         case TextFileStatus::TooLarge:
         case TextFileStatus::ReadFailed:
             break;
         }
         if (error)
-            *error = "unreadable or too large: " + path.string();
+            *error = "unreadable or too large: " + pathUtf8(path);
         return false;
     }
 

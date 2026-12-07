@@ -3,6 +3,7 @@
 #include "Core/ContentRoots.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Math/MathHelper.h"
 
 #include "third_party/nlohmann/json.hpp"
@@ -288,7 +289,7 @@ namespace Dark::AI
         {
             if (readTextFileCapped(path, kMaxJsonBytes, text) != TextFileStatus::Ok || text.empty())
             {
-                DE_LOG_ERROR(LogCategory::AI, "Motive: unreadable '{}'", path.string());
+                DE_LOG_ERROR(LogCategory::AI, "Motive: unreadable '{}'", pathUtf8(path));
                 return false;
             }
             return true;
@@ -475,10 +476,10 @@ namespace Dark::AI
             std::string error;
             if (!parseMotiveTuning(text, inout, &error))
             {
-                DE_LOG_ERROR(LogCategory::AI, "Motive: failed to parse '{}'", path.string());
+                DE_LOG_ERROR(LogCategory::AI, "Motive: failed to parse '{}'", pathUtf8(path));
                 return TableLoad::Bad;
             }
-            DE_LOG_INFO(LogCategory::AI, "Motive: loaded '{}'", path.string());
+            DE_LOG_INFO(LogCategory::AI, "Motive: loaded '{}'", pathUtf8(path));
             return TableLoad::Loaded;
         }
 
@@ -493,10 +494,10 @@ namespace Dark::AI
             std::string error;
             if (!parsePersonalityCatalog(text, inout, &error))
             {
-                DE_LOG_ERROR(LogCategory::AI, "Motive: failed to parse '{}'", path.string());
+                DE_LOG_ERROR(LogCategory::AI, "Motive: failed to parse '{}'", pathUtf8(path));
                 return TableLoad::Bad;
             }
-            DE_LOG_INFO(LogCategory::AI, "Motive: loaded '{}'", path.string());
+            DE_LOG_INFO(LogCategory::AI, "Motive: loaded '{}'", pathUtf8(path));
             return TableLoad::Loaded;
         }
     } // namespace
