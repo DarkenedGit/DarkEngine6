@@ -1,4 +1,5 @@
 #include "AI/WalkabilityDebug.h"
+#include "Render/GpuAllocator.h"
 
 #include "Core/HrCheck.h"
 #include "Core/Log.h"
@@ -21,25 +22,6 @@ namespace Dark
 
         static_assert(sizeof(WalkConstants) == 16 * sizeof(float), "walk mesh root constant size");
 
-        Microsoft::WRL::ComPtr<ID3D12Resource> CreateBuffer(ID3D12Device* device, uint64_t size, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES initialState)
-        {
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type = heapType;
-
-            D3D12_RESOURCE_DESC desc{};
-            desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-            desc.Width            = size;
-            desc.Height           = 1;
-            desc.DepthOrArraySize = 1;
-            desc.MipLevels        = 1;
-            desc.SampleDesc       = { 1, 0 };
-            desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
-            Microsoft::WRL::ComPtr<ID3D12Resource> res;
-            if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, initialState, nullptr, IID_PPV_ARGS(&res)), "CreateCommittedResource walk mesh"))
-                return {};
-            return res;
-        }
     } // namespace
 
     void WalkabilityDebug::releaseMesh(Renderer& renderer)
@@ -160,10 +142,10 @@ namespace Dark
         const uint64_t                         vbBytes  = cpu.vertices.size() * sizeof(DebugColorVertex);
         const uint64_t ibBytes = cpu.indices.size() * sizeof(uint32_t);
         // A default-heap buffer is created in COMMON. COPY_DEST is ignored and warns (#1328).
-        Microsoft::WRL::ComPtr<ID3D12Resource> vb = CreateBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
-        Microsoft::WRL::ComPtr<ID3D12Resource> ib = CreateBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
-        Microsoft::WRL::ComPtr<ID3D12Resource> uploadVb = CreateBuffer(device, vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
-        Microsoft::WRL::ComPtr<ID3D12Resource> uploadIb = CreateBuffer(device, ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+        Microsoft::WRL::ComPtr<ID3D12Resource> vb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource walk mesh");
+        Microsoft::WRL::ComPtr<ID3D12Resource> ib = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource walk mesh");
+        Microsoft::WRL::ComPtr<ID3D12Resource> uploadVb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource walk mesh");
+        Microsoft::WRL::ComPtr<ID3D12Resource> uploadIb = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource walk mesh");
         if (!vb || !ib || !uploadVb || !uploadIb)
         {
             m_serial = source.serial;

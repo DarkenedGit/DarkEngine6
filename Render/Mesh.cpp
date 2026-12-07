@@ -1,4 +1,5 @@
 #include "Render/Mesh.h"
+#include "Render/GpuAllocator.h"
 #include "Render/Renderer.h"
 #include "Core/HrCheck.h"
 #include "Core/Log.h"
@@ -12,29 +13,6 @@
 namespace Dark
 {
 	using namespace Math;
-	namespace
-	{
-		ComPtr<ID3D12Resource> CreateBuffer(ID3D12Device* device, uint64_t size, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES initialState)
-		{
-			D3D12_HEAP_PROPERTIES heap{};
-			heap.Type = heapType;
-			D3D12_RESOURCE_DESC desc{};
-			desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-			desc.Width            = size;
-			desc.Height           = 1;
-			desc.DepthOrArraySize = 1;
-			desc.MipLevels        = 1;
-			desc.Format           = DXGI_FORMAT_UNKNOWN;
-			desc.SampleDesc       = { 1, 0 };
-			desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-			desc.Flags            = D3D12_RESOURCE_FLAG_NONE;
-			ComPtr<ID3D12Resource> res;
-			if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, initialState, nullptr, IID_PPV_ARGS(&res)), "CreateCommittedResource buffer"))
-				return nullptr;
-			return res;
-		}
-
-	} // namespace
 
 	bool Mesh::uploadBuffers(Renderer& renderer, const void* verts, uint64_t vbBytes, uint32_t stride, const uint32_t* indices, uint32_t indexCount, Mesh& out)
 	{
@@ -53,15 +31,15 @@ namespace Dark
 			out.m_vertexCount = static_cast<uint32_t>(vbBytes / stride);
 			out.m_indexCount  = indexCount;
 			// A default-heap buffer is created in COMMON. COPY_DEST is ignored and warns (#1328).
-			out.m_vb = CreateBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
-			out.m_ib = CreateBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON);
+			out.m_vb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource buffer");
+			out.m_ib = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource buffer");
 			if (!out.m_vb || !out.m_ib)
 			{
 				out = Mesh{};
 				return false;
 			}
-			ComPtr<ID3D12Resource> uploadVb = CreateBuffer(device, vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
-			ComPtr<ID3D12Resource> uploadIb = CreateBuffer(device, ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+			ComPtr<ID3D12Resource> uploadVb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource buffer");
+			ComPtr<ID3D12Resource> uploadIb = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource buffer");
 			if (!uploadVb || !uploadIb)
 			{
 				out = Mesh{};
