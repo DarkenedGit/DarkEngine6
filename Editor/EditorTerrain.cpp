@@ -649,7 +649,7 @@ void EditorApp::tickLeaves(float dt)
         pond.level                     = slot.body.params().waterLevel;
     }
 
-    const AssetRef<Model>& treeModel = m_foliagePrototypes.model(Terrain::FoliageKind::Tree);
+    const AssetRef<Model>& treeModel = m_foliagePrototypes.spawnExtentModel(Terrain::FoliageKind::Tree);
     FallingLeafTick        tick;
     tick.field      = &m_sceneWorld.leafField;
     tick.rustle     = &m_sceneWorld.leafRustle;
@@ -1452,7 +1452,7 @@ bool EditorApp::fillFoliageSpawnIn(FoliageSpawnIn& in)
     in.onProgress = &EditorApp::onFoliageProgress;
     in.user       = this;
     m_foliagePrototypes.sync(renderer(), assets(), in.density);
-    const AssetRef<Model>& treeModel = m_foliagePrototypes.model(FoliageKind::Tree);
+    const AssetRef<Model>& treeModel = m_foliagePrototypes.spawnExtentModel(FoliageKind::Tree);
     if (treeModel && treeModel->bounds().IsValid())
     {
         const Vector3f extent = treeModel->bounds().Size();

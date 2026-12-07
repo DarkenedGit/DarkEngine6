@@ -226,7 +226,7 @@ Example: `cmake -S . -B ./build -DDE_ENABLE_GPU_MARKERS=OFF`.
 | DXC 1.9.2609.5 (`Microsoft.Direct3D.DXC`, release v1.9.2609) | NuGet download at configure (SHA-256 checked), `cmake/Dxc.cmake`. LLVM (NCSA) + MIT; `dxil.dll` under the Microsoft license, redistributable |
 | D3D12 Memory Allocator 3.3.0 (GPUOpen, commit `6009492`) | GitHub archive download at configure (SHA-256 checked), `cmake/D3D12MA.cmake`; built into `DarkRender` (only `Render/GpuAllocator.cpp` includes it). MIT, Copyright (c) 2019-2026 Advanced Micro Devices, Inc. |
 
-Some art folders are gitignored (for example `content/models/BirchTree`, `NaturePack`, `Grass`, `RockMoss`, and some `content/audio/` folders). If a foliage model is missing, the renderer logs a warning and uses a procedural prototype instead.
+Some art folders are gitignored (for example `content/models/BirchTree`, `NaturePack`, `Grass`, `RockMoss`, and some `content/audio/` folders). If a foliage model is missing, the renderer logs a warning and draws the engine's magenta unit-cube fallback. An empty path still uses the procedural prototype. A skinned glTF, or one that loads but has no usable opaque parts, still logs once and keeps the prototype for variant 0; later variants stay unset.
 
 ## Run
 

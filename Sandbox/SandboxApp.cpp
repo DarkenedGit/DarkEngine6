@@ -1997,7 +1997,7 @@ void SandboxApp::onSplashFinished()
 
 void SandboxApp::tickLeaves(float dt)
 {
-    const AssetRef<Model>& treeModel = m_frame.foliagePrototypes().model(Terrain::FoliageKind::Tree);
+    const AssetRef<Model>& treeModel = m_frame.foliagePrototypes().spawnExtentModel(Terrain::FoliageKind::Tree);
     FallingLeafTick        tick;
     tick.field      = &m_sceneWorld.leafField;
     tick.rustle     = &m_sceneWorld.leafRustle;

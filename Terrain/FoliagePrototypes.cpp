@@ -2,7 +2,9 @@
 
 #include "Assets/AssetManager.h"
 #include "Assets/Material.h"
+#include "Assets/MissingContent.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Render/GpuUpload.h"
 #include "Render/MeshGen.h"
 #include "Render/Renderer.h"
@@ -39,10 +41,19 @@ namespace Dark
 
         AssetRef<Model> loadOverride(Renderer& renderer, AssetManager& assets, const std::string& path)
         {
-            const std::filesystem::path asPath(path);
+            const std::filesystem::path asPath = pathFromText(path);
             if (asPath.is_absolute())
-                return loadAndUploadModelFile(renderer, assets, asPath);
-            return loadAndUploadModel(renderer, assets, path);
+            {
+                std::error_code ec;
+                if (!asPath.empty() && std::filesystem::is_regular_file(asPath, ec) && !ec)
+                {
+                    if (AssetRef<Model> model = loadAndUploadModelFile(renderer, assets, asPath); model && model->valid())
+                        return model;
+                }
+                reportMissingContent(MissingContentKind::Model, path);
+                return registerAndUploadModel(renderer, assets, assets.missingModel());
+            }
+            return loadAndUploadModelOrFallback(renderer, assets, path);
         }
 
         // The grass glTF is a lineup of tufts. Keep the one nearest the origin and
@@ -98,14 +109,26 @@ namespace Dark
             return name.find("LOD1") != std::string::npos || name.find("LOD2") != std::string::npos || name.find("LOD3") != std::string::npos;
         }
 
-        AssetRef<Model> loadCpuModel(AssetManager& assets, const std::string& path)
-        {
-            const std::filesystem::path asPath(path);
-            if (asPath.is_absolute())
-                return assets.loadModelFile(asPath);
-            return assets.loadModel(path);
-        }
     } // namespace
+
+    AssetRef<Model> loadFoliageSpeciesModel(AssetManager& assets, const std::string& path)
+    {
+        if (path.empty())
+            return {};
+        const std::filesystem::path asPath = pathFromText(path);
+        if (asPath.is_absolute())
+        {
+            std::error_code ec;
+            if (!asPath.empty() && std::filesystem::is_regular_file(asPath, ec) && !ec)
+            {
+                if (AssetRef<Model> model = assets.loadModelFile(asPath); model && model->valid())
+                    return model;
+            }
+            reportMissingContent(MissingContentKind::Model, path);
+            return assets.missingModel();
+        }
+        return assets.loadModelOrFallback(path);
+    }
 
     bool makeFoliageShowcaseParts(const std::vector<Model::Part>& parts, std::vector<Model::Part>& out)
     {
@@ -274,9 +297,10 @@ namespace Dark
             for (int v = 0; v < kVariants; ++v)
             {
                 m_variant[i][v].reset();
-                m_ready[i][v]      = false;
-                m_worldScale[i][v] = false;
-                m_logged[i][v]     = false;
+                m_ready[i][v]       = false;
+                m_worldScale[i][v]  = false;
+                m_missingCube[i][v] = false;
+                m_logged[i][v]      = false;
             }
         }
 
@@ -424,7 +448,21 @@ namespace Dark
             if (why != nullptr)
                 DE_LOG_WARN(LogCategory::Render, "Foliage: species '{}' dropped ({})", path, why);
             else
-                DE_LOG_WARN(LogCategory::Render, "Foliage: '{}' is missing, has no opaque parts, or is skinned — using the procedural prototype", path);
+                DE_LOG_WARN(LogCategory::Render, "Foliage: '{}' has no opaque parts or is skinned — using the procedural prototype", path);
+        };
+
+        auto storeMissingCube = [&](int kind, int variant) -> bool
+        {
+            AssetRef<Model> cube = registerAndUploadModel(renderer, assets, assets.missingModel());
+            if (!cube || !cube->hasOpaque() || cube->skinned())
+                return false;
+            m_variant[kind][variant]    = std::move(cube);
+            m_ready[kind][variant]      = true;
+            // The cube is already in metres, so grass and flower must not get the x10
+            // small-glTF draw scale, and cull bounds stay a 1 m box.
+            m_worldScale[kind][variant]  = true;
+            m_missingCube[kind][variant] = true;
+            return true;
         };
 
         auto storeParts = [&](int kind, int variant, std::vector<Model::Part> parts, const std::string& path, const std::string& cacheKey, bool worldScale)
@@ -446,9 +484,10 @@ namespace Dark
                 warnOnce(kind, variant, path, nullptr);
                 return;
             }
-            m_variant[kind][variant]   = std::move(uploaded);
-            m_ready[kind][variant]     = true;
-            m_worldScale[kind][variant] = worldScale;
+            m_variant[kind][variant]     = std::move(uploaded);
+            m_ready[kind][variant]       = true;
+            m_worldScale[kind][variant]  = worldScale;
+            m_missingCube[kind][variant] = false;
         };
 
         for (int kind = 0; kind < kKinds; ++kind)
@@ -483,6 +522,7 @@ namespace Dark
                 m_variant[kind][v].reset();
                 m_ready[kind][v]       = false;
                 m_worldScale[kind][v]  = false;
+                m_missingCube[kind][v] = false;
                 m_logged[kind][v]      = false;
             }
             if (use.empty())
@@ -491,6 +531,12 @@ namespace Dark
             if (legacyTuft)
             {
                 AssetRef<Model> loaded = loadOverride(renderer, assets, use[0].path);
+                if (loaded && loaded == assets.missingModel())
+                {
+                    (void)storeMissingCube(kind, 0);
+                    m_count[kind] = 1;
+                    continue;
+                }
                 const std::string tuftKey = std::string("runtime:/foliage/grass-tuft/") + use[0].path;
                 if (AssetRef<Model> tuft = grassTuft(renderer, assets, loaded, tuftKey))
                     loaded = std::move(tuft);
@@ -502,6 +548,7 @@ namespace Dark
                 m_variant[kind][0]    = std::move(loaded);
                 m_ready[kind][0]      = true;
                 m_worldScale[kind][0] = use[0].worldScale;
+                m_missingCube[kind][0] = false;
                 m_count[kind]         = 1;
                 continue;
             }
@@ -509,7 +556,14 @@ namespace Dark
             const bool expand = grass && use.size() == 1;
             if (expand)
             {
-                AssetRef<Model> src = loadCpuModel(assets, use[0].path);
+                AssetRef<Model> src = loadFoliageSpeciesModel(assets, use[0].path);
+                if (!src || src == assets.missingModel())
+                {
+                    if (src)
+                        (void)storeMissingCube(kind, 0);
+                    m_count[kind] = 1;
+                    continue;
+                }
                 std::vector<std::vector<Model::Part>> clusters;
                 if (src)
                 {
@@ -543,7 +597,13 @@ namespace Dark
 
             for (size_t v = 0; v < use.size(); ++v)
             {
-                AssetRef<Model> src = loadCpuModel(assets, use[v].path);
+                AssetRef<Model> src = loadFoliageSpeciesModel(assets, use[v].path);
+                if (!src || src == assets.missingModel())
+                {
+                    if (src)
+                        (void)storeMissingCube(kind, static_cast<int>(v));
+                    continue;
+                }
                 std::vector<std::vector<Model::Part>> clusters;
                 if (src)
                 {
@@ -581,6 +641,16 @@ namespace Dark
         if (variant == 0 && m_proto[i])
             return m_proto[i];
         return emptyModel();
+    }
+
+    const AssetRef<Model>& FoliagePrototypes::spawnExtentModel(Terrain::FoliageKind kind) const
+    {
+        const int i = static_cast<int>(kind);
+        if (i < 0 || i >= kKinds)
+            return emptyModel();
+        if (m_missingCube[i][0] && m_proto[i])
+            return m_proto[i];
+        return model(kind);
     }
 
     uint32_t FoliagePrototypes::loadedCount(Terrain::FoliageKind kind) const
