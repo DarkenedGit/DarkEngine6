@@ -95,6 +95,7 @@ TEST(Vector3f, Indexer)
 TEST(Vector3f, BraceAssignmentIsUnambiguous)
 {
     Vector3f v(1.0f, 2.0f, 3.0f);
+    // Value-initialization zeros the defaulted constructor's members.
     v = {};
     EXPECT_EQ(v.x, 0.0f);
     EXPECT_EQ(v.y, 0.0f);

@@ -21,7 +21,9 @@ namespace Dark::Math
 	class Vector3f final : public Vect3f
 	{
 	public:
-		Vector3f();
+		// Defaulted so value-initialization (including "v = {}") zeros x, y, z.
+		// A plain Vector3f v; stays uninitialized.
+		Vector3f() = default;
 		Vector3f(float x, float y, float z);
 		Vector3f(const Vect3f& Vector);
 		Vector3f(const Vector3f& Vector) noexcept = default;

@@ -18,10 +18,6 @@ namespace Dark
         const Vect3f Vect3f::Z_AXIS_NEG = { 0.0f, 0.0f, -1.0f };
 
 
-		Vector3f::Vector3f()
-		{
-		}
-
 		Vector3f::Vector3f(float X, float Y, float Z)
 		{
 			x = X;
