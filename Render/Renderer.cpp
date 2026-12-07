@@ -1,4 +1,5 @@
 #include "Render/Renderer.h"
+#include "Render/FenceWait.h"
 #include "Render/DescriptorRingHeap.h"
 #include "Render/EnhancedBarrierEmitter.h"
 #include "Render/GpuIbl.h"
@@ -27,9 +28,6 @@
 
 namespace Dark
 {
-    // Upper bound so a lost GPU cannot stall a swap or destructor on INFINITE.
-    constexpr DWORD kGpuFenceWaitMs = 30000;
-
     unsigned fenceWaitWakeCode(DWORD wait)
     {
         if (wait == WAIT_OBJECT_0)
