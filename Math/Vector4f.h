@@ -29,7 +29,9 @@ namespace Dark::Math
 	class Vector4f final : public Vect4f
 	{
 	public:
-		Vector4f();
+		// Defaulted so value-initialization (including "v = {}") zeros x, y, z, w.
+		// A plain Vector4f v; stays uninitialized.
+		Vector4f() = default;
 		Vector4f(float x, float y, float z, float w);
 		Vector4f(const Vector3f& vector, float w);
 		Vector4f(const Vect4f& Vector);
@@ -39,7 +41,8 @@ namespace Dark::Math
 		// Operators
 		Vector4f& operator=(const Vector4f& Vector) noexcept = default;
 		Vector4f& operator=(Vector4f&& Vector) noexcept = default;
-		Vector4f& operator=(const Vect4f& Vector);
+		// No operator=(const Vect4f&): with it, "v = {}" is ambiguous under clang and GCC. A Vect4f
+		// still assigns through the converting constructor.
 
 		// member access
 		float operator[] (int iPos) const;
