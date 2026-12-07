@@ -259,7 +259,11 @@ target_include_directories(imgui_editor PUBLIC
     ${imgui_SOURCE_DIR}
     ${imgui_SOURCE_DIR}/backends
 )
-target_compile_definitions(imgui_editor PUBLIC IMGUI_DEFINE_MATH_OPERATORS)
+# IMGUI_USE_WCHAR32 is PUBLIC so every translation unit that includes imgui.h uses a 32-bit
+# ImWchar. A 16-bit ImWchar stores U+FFFD for any character above the BMP, including a
+# supplementary-plane pair assembled from WM_CHAR or WM_UNICHAR. A mixed size also breaks
+# ImGui struct layout.
+target_compile_definitions(imgui_editor PUBLIC IMGUI_DEFINE_MATH_OPERATORS IMGUI_USE_WCHAR32)
 target_link_libraries(imgui_editor PUBLIC d3d12 dxgi)
 target_include_directories(imgui_editor BEFORE PRIVATE "${DE_AGILITY_INCLUDE}")
 

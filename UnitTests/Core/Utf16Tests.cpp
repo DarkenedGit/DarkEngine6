@@ -149,7 +149,7 @@ TEST(Utf16, WmUnicharQueryYieldsNoUnitsAndCharactersEncode)
     EXPECT_EQ(units[0], 0x1111); // untouched
     EXPECT_EQ(units[1], 0x2222);
 
-    ASSERT_EQ(Dark::utf16FromWmUnichar(U'é', units), 1);
+    ASSERT_EQ(Dark::utf16FromWmUnichar(0x00E9, units), 1); // é
     EXPECT_EQ(units[0], 0x00E9);
 
     ASSERT_EQ(Dark::utf16FromWmUnichar(0x1F600, units), 2);
