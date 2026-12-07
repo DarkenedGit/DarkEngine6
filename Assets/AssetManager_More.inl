@@ -153,13 +153,13 @@
             const std::string localVirt = virtualPathFromAbsolute(path);
             if (!localVirt.empty())
             {
-                std::filesystem::path gltfVirt(localVirt);
+                std::filesystem::path gltfVirt = pathFromText(localVirt);
                 gltfVirt.replace_extension(".gltf");
-                set = loadAnimationSet(gltfVirt.generic_string());
+                set = loadAnimationSet(pathUtf8(gltfVirt));
                 if (!set)
                 {
                     gltfVirt.replace_extension(".glb");
-                    set = loadAnimationSet(gltfVirt.generic_string());
+                    set = loadAnimationSet(pathUtf8(gltfVirt));
                 }
             }
         }
@@ -184,9 +184,9 @@
 
     AssetRef<AnimGraphDef> AssetManager::tryLoadAnimGraphForModel(const std::string& gltfVirtualPath)
     {
-        std::filesystem::path vp(gltfVirtualPath);
+        std::filesystem::path vp = pathFromText(gltfVirtualPath);
         vp.replace_extension(".anim.json");
-        const std::string jsonPath = vp.generic_string();
+        const std::string jsonPath = pathUtf8(vp);
         if (resolve(jsonPath).empty())
             return {};
         return loadAnimGraph(jsonPath);
@@ -240,7 +240,7 @@
         auto graph = std::make_shared<HsmGraphDef>();
         if (!parseHsmGraphJson(text.c_str(), *graph))
             return {};
-        graph->sourcePath = path.generic_string();
+        graph->sourcePath = pathUtf8(path);
 
         std::lock_guard<std::mutex> lock(m_mutex);
         if (AssetRef<HsmGraphDef> existing = findInternedLocked<HsmGraphDef>(key))
@@ -298,7 +298,7 @@
         auto graph = std::make_shared<DialogueGraphDef>();
         if (!parseDialogueGraph(text, *graph))
             return {};
-        graph->sourcePath = path.generic_string();
+        graph->sourcePath = pathUtf8(path);
 
         std::lock_guard<std::mutex> lock(m_mutex);
         if (AssetRef<DialogueGraphDef> existing = findInternedLocked<DialogueGraphDef>(key))

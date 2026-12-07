@@ -164,7 +164,7 @@ namespace Dark
             {
                 const std::filesystem::path ext = it->path().extension();
                 if (it->is_regular_file(ec) && (ext == ".hlsl" || ext == ".hlsli"))
-                    files.push_back(it->path().lexically_relative(dir).generic_string());
+                    files.push_back(pathUtf8(it->path().lexically_relative(dir)));
             }
             return files;
         }
@@ -248,10 +248,10 @@ namespace Dark
                         continue;
                     const std::filesystem::path rel = pathBelow(path, shaders);
                     if (!rel.empty())
-                        return rel.generic_string();
+                        return pathUtf8(rel);
                 }
             }
-            return path.filename().generic_string();
+            return pathUtf8(path.filename());
         }
 
         // #include "x" search after the including file's folder: content/shaders, for shaders outside it.
@@ -345,7 +345,7 @@ namespace Dark
                         bool forceOptimize, ComPtr<ID3DBlob>& outBytecode)
         {
             // Full path so D3D_COMPILE_STANDARD_FILE_INCLUDE resolves sibling .hlsli files.
-            const std::string sourceName = path.string();
+            const std::string sourceName = pathUtf8(path);
             const std::string profile    = shaderProfile(stage, true);
             std::vector<std::filesystem::path> includeDirs = shaderIncludeDirs(path);
             SearchPathInclude                  searchInclude(path.parent_path(), std::move(includeDirs));
@@ -399,7 +399,7 @@ namespace Dark
             uint64_t            key = 0;
             if (s.cacheEnabled)
             {
-                key = shaderCacheKey(source, path.generic_string(), entry, shaderProfile(stage, false), canonicalShaderDefines(request.defines),
+                key = shaderCacheKey(source, pathUtf8(path), entry, shaderProfile(stage, false), canonicalShaderDefines(request.defines),
                                      dxcArgumentString(request), dxcVersionString());
                 ShaderCacheEntry entryOut;
                 if (loadShaderCacheEntry(s.cacheDir, key, entryOut))

@@ -1,4 +1,5 @@
 #include "Sandbox2DApp.h"
+#include "Core/PathText.h"
 
 #include "Sandbox2DGame/Sandbox2DSim.h"
 
@@ -415,7 +416,7 @@ void Sandbox2DApp::restoreLocalLevel()
     if (!m_loadedScenePath.empty())
     {
         e.kind  = MainMenuKind::Scene;
-        e.id    = m_loadedScenePath.filename().string();
+        e.id    = pathUtf8(m_loadedScenePath.filename());
         e.title = e.id;
         e.path  = m_loadedScenePath;
     }

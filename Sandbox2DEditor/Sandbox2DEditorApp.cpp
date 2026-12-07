@@ -115,7 +115,7 @@ bool Sandbox2DEditorApp::loadDocument(const std::filesystem::path& path)
     m_selected = -1;
     m_dragging = false;
     if (m_doc.name.empty())
-        m_doc.name = path.stem().string();
+        m_doc.name = pathUtf8(path.stem());
     return true;
 }
 
@@ -127,7 +127,7 @@ bool Sandbox2DEditorApp::saveDocument(const std::filesystem::path& path)
     m_doc.mode = SceneMode::Scene2D;
     if (m_doc.version <= 0)
         m_doc.version = kSceneVersion;
-    m_doc.name = path.stem().string();
+    m_doc.name = pathUtf8(path.stem());
 
     std::string err;
     if (!saveSceneToJson(path, m_doc, &err))

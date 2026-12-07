@@ -1,4 +1,5 @@
 #include "Play/CharacterAttach.h"
+#include "Core/PathText.h"
 
 #include "Play/CharacterAudio.h"
 #include "Play/Interaction.h"
@@ -111,7 +112,7 @@ namespace Dark
             return result;
         }
 
-        const std::string modelStem    = std::filesystem::path(gltfPath).stem().string();
+        const std::string modelStem    = pathUtf8(pathFromText(gltfPath).stem());
         const EntityMaster modelMaster = loadEntityMasterType(modelStem);
         // Two files can share a stem (models/wolf.gltf and AnimatedAnimals/Wolf.gltf).
         // The master graph applies only when its gltf is the file being attached.

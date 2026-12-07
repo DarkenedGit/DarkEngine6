@@ -1,4 +1,5 @@
 #include "Assets/GltfLoader.h"
+#include "Core/PathText.h"
 #include "Animation/AnimSampler.h"
 #include "Core/Log.h"
 #include "Math/MathDefines.h"
@@ -101,7 +102,7 @@ namespace Dark
             const std::string_view text(decodedUri);
             if (text.find("://") != std::string_view::npos)
                 return false;
-            const std::filesystem::path relative(decodedUri);
+            const std::filesystem::path relative = pathFromText(decodedUri);
             if (relative.empty() || relative.is_absolute() || relative.has_root_name() || relative.has_root_directory())
                 return false;
             for (const std::filesystem::path& part : relative)
@@ -124,20 +125,21 @@ namespace Dark
             const char* folder = file && file->user_data ? static_cast<const char*>(file->user_data) : nullptr;
             if (!path || !folder || folder[0] == '\0')
                 return cgltf_result_file_not_found;
-            if (!confinedUnderGltfFolder(std::filesystem::path(path), std::filesystem::path(folder), true, nullptr))
+            // cgltf joins the UTF-8 document folder with UTF-8 URIs, so the text is UTF-8.
+            const std::filesystem::path filePath = pathFromText(path);
+            if (!confinedUnderGltfFolder(filePath, pathFromText(folder), true, nullptr))
                 return cgltf_result_file_not_found;
 
             void* (*allocFn)(void*, cgltf_size) = (memory && memory->alloc_func) ? memory->alloc_func : nullptr;
             void (*freeFn)(void*, void*)        = (memory && memory->free_func) ? memory->free_func : nullptr;
             void* allocUser                     = memory ? memory->user_data : nullptr;
 
-#if defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable : 4996) // MSVC /WX flags fopen. This is the confined stand-in for cgltf's own read.
-#endif
-            std::FILE* fp = std::fopen(path, "rb");
-#if defined(_MSC_VER)
-#pragma warning(pop)
+#if defined(_WIN32)
+            std::FILE* fp = nullptr;
+            if (_wfopen_s(&fp, filePath.c_str(), L"rb") != 0)
+                fp = nullptr;
+#else
+            std::FILE* fp = std::fopen(filePath.c_str(), "rb");
 #endif
             if (!fp)
                 return cgltf_result_file_not_found;
@@ -942,7 +944,7 @@ namespace Dark
             return false;
         }
 
-        const std::string pathUtf8 = path.string();
+        const std::string pathUtf8 = Dark::pathUtf8(path);
         std::filesystem::path folder = path.parent_path();
         if (folder.empty())
         {
@@ -954,7 +956,7 @@ namespace Dark
                 return false;
             }
         }
-        const std::string folderUtf8 = folder.string();
+        const std::string folderUtf8 = Dark::pathUtf8(folder);
         cgltf_options options{};
         options.file.read      = &confinedGltfFileRead;
         options.file.user_data = const_cast<char*>(folderUtf8.c_str());

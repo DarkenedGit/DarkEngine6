@@ -54,7 +54,7 @@ void DialogueEditorPanel::loadPath(const std::filesystem::path& path)
         return;
     }
     m_graph = std::move(graph);
-    m_virtualPath      = path.generic_string(); // Save suggests this file, not the previous graph's
+    m_virtualPath      = Dark::pathUtf8(path); // Save suggests this file, not the previous graph's
     m_graph.sourcePath = m_virtualPath;
     m_selectedNode = 0;
     m_selectedChoice = 0;
@@ -92,7 +92,7 @@ bool DialogueEditorPanel::save()
         return false;
     }
     // Only the chosen file is written. Later Saves and Loads start from it, so Save As never touches the file that was open.
-    m_virtualPath      = path.generic_string();
+    m_virtualPath      = Dark::pathUtf8(path);
     m_graph.sourcePath = m_virtualPath;
     std::snprintf(m_status, sizeof(m_status), "Saved %s", Dark::pathUtf8(path).c_str());
     return true;

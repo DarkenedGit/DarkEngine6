@@ -384,3 +384,97 @@ TEST(SaveLoadOrder, RollbackWorksWithInvalidUtf8ProceduralTag)
     EXPECT_EQ(world.get<AiClockComponent>(good)->time, 1.0f) << "the snapshot must pass the scene check and roll back";
     EXPECT_EQ(world.get<AiClockComponent>(bad)->time, 2.0f);
 }
+
+TEST(SaveLoadOrder, AuthoredIdKeepsLegacyAliasOnlyWhenTextsDiffer)
+{
+    World world;
+    Entity same = world.createEntity();
+    stampAuthoredIdTexts(world, same, "unit/scene", "unit/scene", 2, "crate");
+    EXPECT_EQ(static_cast<uint64_t>(world.get<PersistentIdComponent>(same)->legacyId), 0u);
+
+    Entity legacy = world.createEntity();
+    stampAuthoredId(world, legacy, "unit/Caf\xE9", 2, "crate");
+    const uint64_t legacyPid = static_cast<uint64_t>(world.get<PersistentIdComponent>(legacy)->id);
+    Entity both = world.createEntity();
+    stampAuthoredIdTexts(world, both, "unit/Caf\xC3\xA9", "unit/Caf\xE9", 2, "crate");
+    const PersistentIdComponent* id = world.get<PersistentIdComponent>(both);
+    EXPECT_EQ(static_cast<uint64_t>(id->legacyId), legacyPid);
+    EXPECT_NE(static_cast<uint64_t>(id->id), legacyPid);
+
+    // A later plain stamp drops the alias.
+    stampAuthoredId(world, both, "unit/scene", 3, "crate");
+    EXPECT_EQ(static_cast<uint64_t>(world.get<PersistentIdComponent>(both)->legacyId), 0u);
+}
+
+TEST(SaveLoadOrder, SaveKeyedByLegacySceneTextStillApplies)
+{
+    g_respawn = 0;
+    std::string json;
+    {
+        World old;
+        Entity e = old.createEntity();
+        TransformComponent xf{};
+        xf.position = { 7.0f, 0.0f, 0.0f };
+        old.emplace<TransformComponent>(e, xf);
+        stampAuthoredId(old, e, "unit/Caf\xE9", 1, "crate");
+        Save::SaveSystem save;
+        Save::SaveHost host = testHost();
+        armSave(save, host);
+        ASSERT_EQ(save.capturePayload(old, json), Save::SaveResult::Ok);
+    }
+
+    World world;
+    Entity e = world.createEntity();
+    world.emplace<TransformComponent>(e);
+    stampAuthoredIdTexts(world, e, "unit/Caf\xC3\xA9", "unit/Caf\xE9", 1, "crate");
+    const uint64_t pid = static_cast<uint64_t>(world.get<PersistentIdComponent>(e)->id);
+    Save::SaveSystem save;
+    Save::SaveHost host = testHost();
+    host.respawn = respawn;
+    armSave(save, host);
+    save.captureBaseline(world);
+    ASSERT_EQ(save.applyPayloadText(world, json), Save::SaveResult::Ok);
+    EXPECT_EQ(g_respawn, 0);
+    ASSERT_TRUE(world.alive(e));
+    EXPECT_EQ(world.get<TransformComponent>(e)->position.x, 7.0f);
+    EXPECT_EQ(static_cast<uint64_t>(world.get<PersistentIdComponent>(e)->id), pid);
+
+    // The next save is keyed by the UTF-8 id.
+    std::string next;
+    ASSERT_EQ(save.capturePayload(world, next), Save::SaveResult::Ok);
+    EXPECT_NE(next.find(Save::toHex16(pid)), std::string::npos);
+}
+
+TEST(SaveLoadOrder, PrimaryIdWinsOverAnotherEntitysLegacyAlias)
+{
+    std::string json;
+    uint64_t    pid = 0;
+    {
+        World old;
+        Entity e = old.createEntity();
+        TransformComponent xf{};
+        xf.position = { 4.0f, 0.0f, 0.0f };
+        old.emplace<TransformComponent>(e, xf);
+        stampAuthoredId(old, e, "unit/a", 1, "crate");
+        pid = static_cast<uint64_t>(old.get<PersistentIdComponent>(e)->id);
+        Save::SaveSystem save;
+        Save::SaveHost host = testHost();
+        armSave(save, host);
+        ASSERT_EQ(save.capturePayload(old, json), Save::SaveResult::Ok);
+    }
+
+    World world;
+    Entity primary = world.createEntity();
+    world.emplace<TransformComponent>(primary);
+    stampAuthoredId(world, primary, "unit/a", 1, "crate");
+    Entity aliased = world.createEntity();
+    world.emplace<TransformComponent>(aliased);
+    stampAuthoredIdTexts(world, aliased, "unit/b", "unit/a", 1, "crate");
+    ASSERT_EQ(static_cast<uint64_t>(world.get<PersistentIdComponent>(aliased)->legacyId), pid);
+    Save::SaveSystem save;
+    Save::SaveHost host = testHost();
+    armSave(save, host);
+    ASSERT_EQ(save.applyPayloadText(world, json), Save::SaveResult::Ok);
+    EXPECT_EQ(world.get<TransformComponent>(primary)->position.x, 4.0f);
+    EXPECT_EQ(world.get<TransformComponent>(aliased)->position.x, 0.0f);
+}

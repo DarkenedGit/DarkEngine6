@@ -132,12 +132,12 @@ namespace Dark
         std::vector<std::filesystem::path> roots = contentOverlayRoots();
         for (std::filesystem::path& root : contentRootCandidates())
             roots.push_back(std::move(root));
-        return findConfinedFile(std::filesystem::path(std::string(relative)), roots).path;
+        return findConfinedFile(pathFromText(relative), roots).path;
     }
 
     std::filesystem::path authoringContentFile(std::string_view relative)
     {
-        const std::filesystem::path rel{ std::string(relative) };
+        const std::filesystem::path rel = pathFromText(relative);
         const std::filesystem::path root = authoringContentRoot();
         if (root.empty())
             return rel;

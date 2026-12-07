@@ -68,7 +68,7 @@ namespace Dark
             if (ec)
                 return;
             gDb.watched.push_back(path);
-            gDb.mtimes[path.generic_string()] = when;
+            gDb.mtimes[pathUtf8(path)] = when;
         }
 
         std::string jsonString(const json& object, const char* key)
@@ -112,7 +112,7 @@ namespace Dark
             std::string                 text;
             if (!readFile(file, text))
             {
-                out.id      = root.filename().string();
+                out.id      = pathUtf8(root.filename());
                 out.version = "0";
                 out.root    = root;
                 return !out.id.empty();
@@ -126,7 +126,7 @@ namespace Dark
             out.engine  = jsonString(rootJson, "engine");
             out.root    = root;
             if (out.id.empty())
-                out.id = root.filename().string();
+                out.id = pathUtf8(root.filename());
             if (rootJson.contains("depends") && rootJson["depends"].is_array())
             {
                 for (const json& item : rootJson["depends"])
@@ -339,7 +339,7 @@ namespace Dark
                     break;
                 if (!entry.is_regular_file())
                     continue;
-                const std::string name = entry.path().filename().string();
+                const std::string name = pathUtf8(entry.path().filename());
                 if (name == "legacy_aliases.json" || !name.ends_with(".archetype.json"))
                     continue;
                 watch(entry.path());
@@ -372,7 +372,7 @@ namespace Dark
                     break;
                 if (!entry.is_regular_file())
                     continue;
-                const std::string fileName = entry.path().filename().string();
+                const std::string fileName = pathUtf8(entry.path().filename());
                 if (!fileName.ends_with(".entity.json"))
                     continue;
                 std::string text;
@@ -835,7 +835,7 @@ namespace Dark
                 {
                     if (ec || !entry.is_regular_file())
                         continue;
-                    if (entry.path().filename().string().ends_with(".items.json"))
+                    if (pathUtf8(entry.path().filename()).ends_with(".items.json"))
                         watch(entry.path());
                 }
             }
@@ -847,7 +847,7 @@ namespace Dark
                 {
                     if (ec || !entry.is_regular_file())
                         continue;
-                    if (entry.path().filename().string().ends_with(".entity.json"))
+                    if (pathUtf8(entry.path().filename()).ends_with(".entity.json"))
                         watch(entry.path());
                 }
             }
@@ -1014,7 +1014,7 @@ namespace Dark
                 changed = true;
                 break;
             }
-            const auto it = gDb.mtimes.find(path.generic_string());
+            const auto it = gDb.mtimes.find(pathUtf8(path));
             if (it == gDb.mtimes.end() || it->second != when)
             {
                 changed = true;
@@ -1041,12 +1041,12 @@ namespace Dark
             ContentPackage package;
             if (!parsePackageFile(root, package))
             {
-                package.id   = root.filename().string();
+                package.id   = pathUtf8(root.filename());
                 package.root = root;
             }
             package.root = root;
             if (package.id.empty())
-                package.id = root.filename().string();
+                package.id = pathUtf8(root.filename());
             packages.push_back(std::move(package));
         }
         gDb = Database{};
@@ -1083,12 +1083,12 @@ namespace Dark
             ContentPackage package;
             if (!parsePackageFile(root, package))
             {
-                package.id   = root.filename().string();
+                package.id   = pathUtf8(root.filename());
                 package.root = root;
             }
             package.root = root;
             if (package.id.empty())
-                package.id = root.filename().string();
+                package.id = pathUtf8(root.filename());
             packages.push_back(std::move(package));
         }
         gDb = Database{};

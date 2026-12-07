@@ -200,7 +200,7 @@ namespace
                 return file;
         }
         if (model && !model->sourcePath().empty())
-            return model->sourcePath().stem().string();
+            return pathUtf8(model->sourcePath().stem());
         return {};
     }
 

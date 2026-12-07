@@ -96,7 +96,7 @@ bool peekSceneFile(const std::filesystem::path& path, SceneFileInfo& out, std::s
 
     SceneFileInfo info{};
     info.path     = path;
-    info.fileName = path.filename().string();
+    info.fileName = pathUtf8(path.filename());
     info.version  = 1;
     if (root.contains("version") && root["version"].is_number_integer())
         info.version = root["version"].get<int>();
@@ -104,7 +104,7 @@ bool peekSceneFile(const std::filesystem::path& path, SceneFileInfo& out, std::s
     if (root.contains("name") && root["name"].is_string())
         info.displayName = root["name"].get<std::string>();
     if (info.displayName.empty())
-        info.displayName = path.stem().string();
+        info.displayName = pathUtf8(path.stem());
 
     info.mode = SceneMode::Scene3D;
     if (root.contains("mode") && root["mode"].is_string())
@@ -140,7 +140,7 @@ std::vector<SceneFileInfo> listSceneFiles(SceneMode mode, const std::filesystem:
         if (!ent.is_regular_file(fileEc) || fileEc)
             continue;
         const fs::path& p = ent.path();
-        if (!iequals(p.extension().string(), ".json"))
+        if (!iequals(pathUtf8(p.extension()), ".json"))
             continue;
 
         SceneFileInfo info{};

@@ -2,6 +2,7 @@
 
 #include "ECS/World.h"
 #include "Save/SaveTypes.h"
+#include "Core/PathText.h"
 
 #include <format>
 #include <string>
@@ -22,6 +23,7 @@ namespace Dark
         slot.id                         = id;
         slot.origin                     = origin;
         slot.archetype.assign(archetype.data(), archetype.size());
+        slot.legacyId = UUID{ 0ull };
         return slot;
     }
 
@@ -34,6 +36,22 @@ namespace Dark
     {
         const std::string key = std::format("scene/{}/{}/{}", scenePath, index, type);
         return stampPersistentId(world, e, makeProceduralId(key), PersistOrigin::Authored, type);
+    }
+
+    PersistentIdComponent& stampAuthoredIdTexts(World& world, Entity e, std::string_view scenePath, std::string_view legacyScenePath, int index, std::string_view type)
+    {
+        PersistentIdComponent& slot = stampAuthoredId(world, e, scenePath, index, type);
+        if (!legacyScenePath.empty() && legacyScenePath != scenePath)
+        {
+            const std::string legacyKey = std::format("scene/{}/{}/{}", legacyScenePath, index, type);
+            slot.legacyId               = makeProceduralId(legacyKey);
+        }
+        return slot;
+    }
+
+    PersistentIdComponent& stampSceneAuthoredId(World& world, Entity e, const std::filesystem::path& scenePath, int index, std::string_view type)
+    {
+        return stampAuthoredIdTexts(world, e, pathUtf8(scenePath), pathLegacyText(scenePath), index, type);
     }
 
     PersistentIdComponent& stampSpawned(World& world, Entity e, std::string_view archetype)

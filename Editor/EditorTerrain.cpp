@@ -1,4 +1,5 @@
 #include "EditorApp.h"
+#include "Scene/SceneText.h"
 
 #include "Play/EnvironmentTick.h"
 #include "Play/TerrainStream.h"
@@ -98,7 +99,7 @@ AssetRef<Image> loadTerrainMapImage(AssetManager& assets, const std::filesystem:
 std::string terrainMapKey(AssetManager& assets, const std::filesystem::path& path)
 {
     const std::string virt = assets.virtualPathFromAbsolute(path);
-    return virt.empty() ? path.generic_string() : virt;
+    return virt.empty() ? pathUtf8(path) : virt;
 }
 
 bool saveRgbaPng(const std::filesystem::path& path, uint32_t width, uint32_t height, const uint8_t* rgba)
@@ -110,7 +111,7 @@ std::filesystem::path sidecarPath(const std::filesystem::path& scenePath, const 
 {
     if (file.empty())
         return {};
-    const std::filesystem::path p(file);
+    const std::filesystem::path p = pathFromText(file);
     if (p.is_absolute())
         return p;
     const std::filesystem::path parent = scenePath.has_parent_path() ? scenePath.parent_path() : std::filesystem::path{};
@@ -1120,8 +1121,8 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
         gridDesc.cellSize     = desc.grid.cellSize;
         gridDesc.heightScale  = desc.grid.heightScale;
         gridDesc.origin       = desc.grid.origin;
-        gridDesc.coarseFile   = sidecarPath(scenePath, coarseFile);
-        gridDesc.tileDir      = sidecarPath(scenePath, tileDir);
+        gridDesc.coarseFile   = sceneSidecarPath(scenePath, coarseFile, data.name);
+        gridDesc.tileDir      = sceneSidecarPath(scenePath, tileDir, data.name);
         gridDesc.residentRing = desc.grid.residentRing;
         if (!m_sceneWorld.terrain.create(gridDesc))
         {
@@ -1143,7 +1144,7 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
     }
     else
     {
-        const std::filesystem::path heightPath = sidecarPath(scenePath, heightFile);
+        const std::filesystem::path heightPath = sceneSidecarPath(scenePath, heightFile, data.name);
         HeightMap height;
         if (!height.loadBinary(heightPath))
         {
@@ -1159,7 +1160,7 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
             resetFoliageAuthoring();
             return false;
         }
-        const std::filesystem::path splatPath = sidecarPath(scenePath, splatFile);
+        const std::filesystem::path splatPath = sceneSidecarPath(scenePath, splatFile, data.name);
         std::error_code ec;
         SplatMap splat;
         HeightMap* working = m_sceneWorld.terrain.editableWorking();
@@ -1317,7 +1318,7 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
     std::vector<FoliageRecord> gathered;
     const int foliageTilesX = static_cast<int>(m_sceneWorld.terrain.tilesX());
     const int foliageTilesZ = static_cast<int>(m_sceneWorld.terrain.tilesZ());
-    const std::filesystem::path foliageDir = sidecarPath(scenePath, tileDir);
+    const std::filesystem::path foliageDir = sceneSidecarPath(scenePath, tileDir, data.name);
     for (int tz = 0; tz < foliageTilesZ; ++tz)
     {
         for (int tx = 0; tx < foliageTilesX; ++tx)
@@ -1865,7 +1866,7 @@ bool EditorApp::loadWorldEngineTerrain(const std::filesystem::path& directory, f
         m_terrainAlbedoPath[0] = terrainMapKey(assets(), maps.diffuse);
 
     m_haveTerrain       = true;
-    m_terrainSource     = maps.sourceKey.empty() ? directory.generic_string() : maps.sourceKey;
+    m_terrainSource     = maps.sourceKey.empty() ? pathUtf8(directory) : maps.sourceKey;
     m_worldEngineSize   = worldSizeMeters;
     m_worldEngineHeight = heightRangeMeters;
     if (!applyEditorGridGpu())

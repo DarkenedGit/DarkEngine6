@@ -1,4 +1,5 @@
 #include "EditorApp.h"
+#include "Scene/SceneText.h"
 #include "EditorCore/TranslateCommand.h"
 #include "AI/Motive.h"
 
@@ -76,7 +77,7 @@ bool EditorApp::saveSceneWithDialog()
     if (!pickEditorFile(window().nativeHandle(), true, L"Save Scene", L"Scene (*.json)\0*.json\0All files (*.*)\0*.*\0", L"json", suggested, chosen))
         return false;
     m_scenePath = chosen;
-    m_sceneName = chosen.stem().string();
+    m_sceneName = pathUtf8(chosen.stem());
     m_save.setWorldIdentity(m_scenePath, "", "");
     return saveScene();
 }
@@ -202,7 +203,7 @@ void EditorApp::buildSceneData(SceneFileData& data)
                 if (const auto model = assets().getAs<Model>(modelComp->modelAssetID))
                 {
                     const std::string virt = assets().virtualPathFromAbsolute(model->sourcePath());
-                    modelPath = virt.empty() ? model->sourcePath().generic_string() : virt;
+                    modelPath = virt.empty() ? pathUtf8(model->sourcePath()) : virt;
                 }
             }
             if (!modelPath.empty())
@@ -424,7 +425,9 @@ bool EditorApp::applyLoadedSceneInner(SceneFileData& data)
     m_sceneWorld.ibl.intensity    = data.iblIntensity;
     m_sceneWorld.ibl.rotationRadY = data.iblRotationRadY;
     applySceneMode();
-    m_sceneName = data.name.empty() ? "level" : data.name;
+    m_sceneName = sceneNameFor(data.name, m_scenePath);
+    if (m_sceneName.empty())
+        m_sceneName = "level";
 
     std::vector<Entity> spawned;
     spawned.reserve(data.objects.size());
@@ -457,7 +460,7 @@ bool EditorApp::applyLoadedSceneInner(SceneFileData& data)
         const SceneObjectData& spawnedObject = data.objects[i];
         if (editorPointOrSpot(spawnedObject) || editorGlobalLight(spawnedObject) || sceneHasComponent(spawnedObject, "CloudVolume"))
             continue;
-        stampAuthoredId(world(), spawned[i], m_scenePath.generic_string(), static_cast<int>(i), spawnedObject.archetype.c_str());
+        stampSceneAuthoredId(world(), spawned[i], m_scenePath, static_cast<int>(i), spawnedObject.archetype.c_str());
     }
     {
         SceneSpawnHost host{};

@@ -1486,7 +1486,7 @@ bool TerrainGrid::directoryHasCover(const std::filesystem::path& dir)
         std::error_code fileEc;
         if (!it->is_regular_file(fileEc) || fileEc)
             continue;
-        const std::string name = it->path().filename().string();
+        const std::string name = pathUtf8(it->path().filename());
         if (name.ends_with(".cover.bin"))
         {
             some = true;

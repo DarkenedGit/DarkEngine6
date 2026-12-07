@@ -95,7 +95,7 @@ namespace Dark
             }
 
             FILE* f = nullptr;
-#if defined(_MSC_VER)
+#if defined(_WIN32)
             if (_wfopen_s(&f, filePath.wstring().c_str(), L"w") != 0)
                 f = nullptr;
 #else

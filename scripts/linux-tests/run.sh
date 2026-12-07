@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds and runs the unit tests that compile on Linux: Collision, Math, Box3D, Physics, Character, Play,
 # AI (Pathfinder, HSM, attack patterns), Animation player, Particle emitter caps, Terrain grass budget and
-# range set, Save file names and the Inventory count. g++ 13 or newer (libstdc++ std::format), gtest and
+# range set, Save file names, the Inventory count, path text and scene sidecar names. g++ 13 or newer (libstdc++ std::format), gtest and
 # pthreads. No CMake needed.
 #
 #   scripts/linux-tests/run.sh [--no-sanitize] [gtest args...]
@@ -79,7 +79,8 @@ for f in "${PHYS_SRC[@]}"; do
 done
 SRC+=( AI/Pathfinder.cpp AI/PathClusters.cpp AI/Walkability.cpp AI/HsmGraph.cpp AI/HsmMachine.cpp AI/HsmState.cpp AI/AttackPattern.cpp
        AI/HsmGraphJson.cpp Animation/AnimPlayer.cpp Animation/AnimSampler.cpp Animation/AnimationSet.cpp Animation/Locomotion.cpp Character/Health.cpp
-       Particles/ParticleEmitter.cpp Particles/ParticleRibbon.cpp Core/MemoryTracker.cpp Core/Json.cpp Debug/DebugProtocol.cpp Network/Packet.cpp Terrain/TerrainLodFile.cpp Save/SaveFileName.cpp Gameplay/Inventory.cpp )
+       Particles/ParticleEmitter.cpp Particles/ParticleRibbon.cpp Core/MemoryTracker.cpp Core/Json.cpp Debug/DebugProtocol.cpp Network/Packet.cpp Terrain/TerrainLodFile.cpp Save/SaveFileName.cpp Gameplay/Inventory.cpp
+       Core/ConfinedPath.cpp Core/PathText.cpp Scene/SceneText.cpp )
 SRC+=( scripts/linux-tests/LogStub.cpp scripts/linux-tests/Stubs.cpp )
 
 TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/StaticCollisionTests.cpp
@@ -97,7 +98,8 @@ TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/Static
         UnitTests/Character/HealthTests.cpp UnitTests/Particles/ParticleEmitterCapsTests.cpp UnitTests/Particles/FenceSlotRetireTests.cpp
         UnitTests/Terrain/GrassBudgetTests.cpp UnitTests/Terrain/GrassRangeSetTests.cpp
         UnitTests/Animation/AnimNotifyTests.cpp UnitTests/Animation/AnimRootMotionTests.cpp
-        UnitTests/Save/SaveNameOrderTests.cpp UnitTests/Gameplay/InventoryCountTests.cpp )
+        UnitTests/Save/SaveNameOrderTests.cpp UnitTests/Gameplay/InventoryCountTests.cpp
+        UnitTests/Core/PathTextTests.cpp UnitTests/Scene/SceneTextTests.cpp )
 
 CXXFLAGS="-std=c++20 -g -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-missing-field-initializers -Werror $SAN -fno-exceptions -include $ROOT/Core/JsonThrowConfig.h -I$ROOT -I$ROOT/UnitTests -I$B3/include -I$ROOT/third_party"
 : > "$OUT/cxx.cmds"

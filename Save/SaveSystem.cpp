@@ -383,7 +383,8 @@ namespace Dark::Save
             return SaveResult::Ok;
         }
 
-        void indexIds(World& world, std::unordered_map<uint32_t, uint64_t>& toPid, std::unordered_map<uint64_t, Entity>& toEntity)
+        // legacyAliases also maps each legacyId to its entity, unless that value is some entity's id.
+        void indexIds(World& world, std::unordered_map<uint32_t, uint64_t>& toPid, std::unordered_map<uint64_t, Entity>& toEntity, bool legacyAliases = false)
         {
             std::unordered_set<uint64_t> seen;
             world.each<PersistentIdComponent>([&](Entity e, PersistentIdComponent& id) {
@@ -397,6 +398,14 @@ namespace Dark::Save
                 }
                 toPid.emplace(e.id(), pid);
                 toEntity.emplace(pid, e);
+            });
+            if (!legacyAliases)
+                return;
+            world.each<PersistentIdComponent>([&](Entity e, PersistentIdComponent& id) {
+                const uint64_t legacy = static_cast<uint64_t>(id.legacyId);
+                if (legacy == 0 || static_cast<uint64_t>(id.id) == 0 || skipped(host, world, e))
+                    return;
+                toEntity.try_emplace(legacy, e);
             });
         }
 
@@ -688,7 +697,7 @@ namespace Dark::Save
             std::unordered_map<uint64_t, Entity> live;
             {
                 std::unordered_map<uint32_t, uint64_t> ignored;
-                indexIds(world, ignored, live);
+                indexIds(world, ignored, live, true);
             }
 
             std::vector<Entity> doomed;
@@ -712,7 +721,7 @@ namespace Dark::Save
             live.clear();
             {
                 std::unordered_map<uint32_t, uint64_t> ignored;
-                indexIds(world, ignored, live);
+                indexIds(world, ignored, live, true);
             }
 
             for (const SavedEntity& row : rows)
@@ -748,7 +757,7 @@ namespace Dark::Save
             live.clear();
             {
                 std::unordered_map<uint32_t, uint64_t> ignored;
-                indexIds(world, ignored, live);
+                indexIds(world, ignored, live, true);
             }
             std::unordered_map<uint64_t, Entity> pidToEntity = live;
 

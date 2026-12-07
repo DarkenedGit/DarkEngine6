@@ -1,4 +1,5 @@
 #include "SandboxApp.h"
+#include "Scene/SceneText.h"
 #include "SandboxInternal.h"
 
 #include "AI/AiComponents.h"
@@ -300,7 +301,7 @@ JobStatus SandboxApp::bootWorldEngineDecode(void* user)
         if (diffuse && diffuse->valid() && buildWorldEngineOrmImage(boot->worldMaps.roughness, boot->worldMaps.mask, ormImage))
         {
             diffuse->setColorSpace(Dark::Color::ColorSpace::sRGB);
-            const std::string ormKey = std::string("worldengine-orm:") + boot->worldMaps.roughness.generic_string();
+            const std::string ormKey = std::string("worldengine-orm:") + pathUtf8(boot->worldMaps.roughness);
             AssetRef<Image> orm = boot->assets->internImage(std::make_shared<Image>(std::move(ormImage)), ormKey);
             if (orm && orm->valid())
             {
@@ -628,15 +629,7 @@ bool SandboxApp::advanceBootSlice()
         if (!boot.terrainArmed)
         {
             boot.terrainArmed = true;
-            auto sidecar = [&](const std::string& file) {
-                if (file.empty())
-                    return std::filesystem::path{};
-                const std::filesystem::path p(file);
-                if (p.is_absolute())
-                    return p;
-                const std::filesystem::path parent = boot.scenePath.has_parent_path() ? boot.scenePath.parent_path() : std::filesystem::path{};
-                return parent / p;
-            };
+            auto sidecar = [&](const std::string& file) { return sceneSidecarPath(boot.scenePath, file, boot.scene.name); };
 
             const bool wantIo = config().asyncSceneLoad;
             if (boot.scene.mode != SceneMode::Scene2D && boot.scene.hasTerrain)
