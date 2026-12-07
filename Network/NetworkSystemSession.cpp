@@ -56,6 +56,10 @@ namespace Dark
         m_actorOut.clear();
         m_actorDead.clear();
         m_actorIn.clear();
+        m_attacksDropped = 0;
+        m_pawnVitalSent  = false;
+        m_pawnVitalHp    = 0.f;
+        m_vitalsDropped  = 0;
         if (m_world)
             assignIdleNetIds(*m_world);
         logAddress("NetworkSystem: hosting", boundAddress());

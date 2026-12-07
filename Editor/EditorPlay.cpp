@@ -504,8 +504,11 @@ void EditorApp::fillPlayHost(void* user, PlayHost& host)
     services.preparePlayer = &EditorApp::onPlayPrepare;
     services.onQuestNote   = &EditorApp::onPlayQuestNote;
     services.onDefenseText = &EditorApp::onPlayDefenseText;
-    services.onLoot        = &EditorApp::onPlayLoot;
-    services.stepPhysics   = &EditorApp::onPlayStepPhysics;
+    services.onLoot         = &EditorApp::onPlayLoot;
+    services.onRemoteAttack = &EditorApp::onPlayRemoteAttack;
+    services.onActorHit     = &EditorApp::onPlayActorHit;
+    services.onPawnVital    = &EditorApp::onPlayPawnVital;
+    services.stepPhysics    = &EditorApp::onPlayStepPhysics;
     services.spawnUnit     = &EditorApp::onPlaySpawnUnit;
     services.heightAt      = &EditorApp::onPlayHeight;
     services.groundContact = &EditorApp::onPlayGroundContact;
@@ -573,6 +576,26 @@ void EditorApp::onPlayLoot(void* user, Entity loot)
 {
     if (auto* app = static_cast<EditorApp*>(user))
         app->m_lootTarget = loot;
+}
+
+void EditorApp::onPlayPawnVital(void* user, Entity pawn, float hp)
+{
+    auto* app = static_cast<EditorApp*>(user);
+    if (app)
+        app->network().reportPawnVital(app->world(), pawn, hp);
+}
+
+bool EditorApp::onPlayRemoteAttack(void* user, Entity target, const NetAttackRequest& request)
+{
+    auto* app = static_cast<EditorApp*>(user);
+    return app && app->network().sendAttackRequest(app->world(), target, request);
+}
+
+void EditorApp::onPlayActorHit(void* user, Entity target, Entity source, const NetHitEvent& hit)
+{
+    auto* app = static_cast<EditorApp*>(user);
+    if (app && app->network().role() == NetRole::Host)
+        app->network().broadcastHitEvent(app->world(), target, source, hit);
 }
 
 void EditorApp::onPlayPrepare(void* user)

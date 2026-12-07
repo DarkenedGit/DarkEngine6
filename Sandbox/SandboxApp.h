@@ -205,6 +205,14 @@ private:
     void        bindReplicaPropBody(Dark::Entity e, const Dark::Archetype& archetype);
     static void onNetPawnDamage(Dark::World& world, Dark::Entity pawn, const Dark::NetPawnDamage& damage, void* user);
     static void onForwardPawnDamage(Dark::World& world, const Dark::Combat::DamageEvent& ev, void* user);
+    static bool onPlayRemoteAttack(void* user, Dark::Entity target, const Dark::NetAttackRequest& request);
+    static void onPlayActorHit(void* user, Dark::Entity target, Dark::Entity source, const Dark::NetHitEvent& hit);
+    static void onNetAttackRequest(Dark::World& world, Dark::ClientId from, Dark::Entity attacker, Dark::Entity target, const Dark::NetAttackRequest& request, uint32_t hostTick, void* user);
+    static void onNetHitEvent(Dark::World& world, Dark::Entity target, Dark::Entity source, const Dark::NetHitEvent& hit, void* user);
+    static void onNetAttackReject(Dark::World& world, uint8_t seq, uint8_t verdict, void* user);
+    static void onNetHostTick(Dark::World& world, uint32_t hostTick, void* user);
+    static void onNetPawnVital(Dark::World& world, Dark::Entity pawn, float hp, void* user);
+    static void onPlayPawnVital(void* user, Dark::Entity pawn, float hp);
     void        registerSceneReplica(Dark::Entity entity, std::string_view archetypeId, const float color[4]);
 
     SandboxDemo  m_demo;

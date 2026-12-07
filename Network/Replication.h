@@ -115,4 +115,73 @@ namespace Dark
     // Client: apply a host-landed hit to the local pawn `pawn`.
     using NetPawnDamageFn = void (*)(World& world, Entity pawn, const NetPawnDamage& damage, void* user);
 
+
+    // Client attacks on host-simulated actors. The client asks; the host checks and applies.
+    enum class NetAttackKind : uint8_t
+    {
+        None     = 0,
+        Melee    = 1,
+        Ranged   = 2,
+        Takedown = 3,
+        Parry    = 4, // the client parried a hit from `target`; the host punishes the attacker
+        Count
+    };
+
+    namespace NetAttackFlags
+    {
+        constexpr uint8_t Charged = 1;
+    }
+
+    struct NetAttackRequest
+    {
+        NetAttackKind  kind  = NetAttackKind::None;
+        uint8_t        part  = 0; // Combat::HitPart
+        uint8_t        flags = 0; // NetAttackFlags
+        Math::Vector3f aimOrigin{ 0.0f, 0.0f, 0.0f };
+        Math::Vector3f aimDir{ 0.0f, 0.0f, 1.0f }; // unit length
+        Math::Vector3f hitPoint{ 0.0f, 0.0f, 0.0f };
+        float          amount = 0.f; // damage the client's weapon computed; the host caps it
+        uint32_t       tick   = 0;   // host tick the client was looking at; set by sendAttackRequest
+        uint8_t        seq    = 0;   // client's request number (1-255, wrapping); 0 when unnumbered
+    };
+
+    // What a hit on a host actor did. Every client plays the matching feedback.
+    namespace NetHitResult
+    {
+        constexpr uint8_t Damaged   = 1;
+        constexpr uint8_t Killed    = 2;
+        constexpr uint8_t Blocked   = 4;
+        constexpr uint8_t Staggered = 8;
+        constexpr uint8_t Parried   = 16; // the target's attack was parried
+    }
+
+    struct NetHitEvent
+    {
+        NetAttackKind  kind   = NetAttackKind::None;
+        uint8_t        part   = 0;
+        uint8_t        result = 0; // NetHitResult
+        float          amount = 0.f;
+        float          health = 0.f; // target health after the hit
+        Math::Vector3f hitPoint{ 0.0f, 0.0f, 0.0f };
+        Math::Vector3f hitDir{ 0.0f, 0.0f, 0.0f };
+        uint8_t        seq = 0; // the source client's request this answers; 0 when not a reply
+    };
+
+    // Sent to a client in place of a HitEvent when its request was refused.
+    constexpr uint8_t kAttackRejectDropped = 255;
+
+    // Host: a client's request passed the network checks (sender owns a live pawn, the target is a
+    // replicated non-pawn entity, values finite and bounded, view tick recent). Gameplay checks are
+    // the callback's. `hostTick` is the host tick the request arrived on.
+    using NetAttackRequestFn = void (*)(World& world, ClientId from, Entity attacker, Entity target, const NetAttackRequest& request, uint32_t hostTick, void* user);
+    // Client: a hit on `target` happened on the host. `source` is {} when the attacker is not replicated.
+    using NetHitEventFn = void (*)(World& world, Entity target, Entity source, const NetHitEvent& hit, void* user);
+    // Host: a new host tick began; called before that tick's snapshot is collected.
+    using NetHostTickFn = void (*)(World& world, uint32_t hostTick, void* user);
+    // Host: the owner of `pawn` reported hp `hp` (already validated and clamped). Write it onto
+    // that pawn's HealthComponent for targeting; do not apply damage.
+    using NetPawnVitalFn = void (*)(World& world, Entity pawn, float hp, void* user);
+    // Client: the host refused request `seq` (`verdict` as in AttackReject).
+    using NetAttackRejectFn = void (*)(World& world, uint8_t seq, uint8_t verdict, void* user);
+
 } // namespace Dark

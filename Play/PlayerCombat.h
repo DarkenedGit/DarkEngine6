@@ -4,6 +4,7 @@
 #include "ECS/Entity.h"
 #include "Math/Ray3f.h"
 #include "Math/Vector3f.h"
+#include "Network/Replication.h"
 #include "Weapons/Weapon.h"
 
 namespace Dark
@@ -40,6 +41,32 @@ namespace Dark
     void switchPlayerWeapons(PlayHost& host);
 
     void onPlayerWeaponHit(PlayHost& host, PlayRuntime& runtime, Combat::CombatSystem& combat, const WeaponHit& hit);
+
+    struct WeaponHitOutcome
+    {
+        bool  damaged   = false;
+        bool  killed    = false;
+        bool  blocked   = false;
+        bool  staggered = false;
+        float amount    = 0.0f; // health removed
+        float health    = 0.0f; // victim health after the hit
+    };
+
+    // Host: hands a hit on an actor to PlayHost::onActorHit so peers play its feedback. Nothing when
+    // the hit did nothing or this peer does not simulate.
+    void reportActorHit(PlayHost& host, Entity target, Entity source, NetAttackKind kind, const WeaponHit& hit, const WeaponHitOutcome& out, uint8_t seq = 0);
+
+    // Plays the HitCue parts in `cues` for `hit`; attacker parts only when `source` is the local player.
+    void playHitCues(PlayHost& host, PlayRuntime& runtime, Entity target, Entity source, const NetHitEvent& hit, uint8_t cues);
+    // Client: feedback for a hit the host applied to `target`, less the HitCue parts a prediction already played.
+    void playRemoteHitFeedback(PlayHost& host, PlayRuntime& runtime, Entity target, Entity source, const NetHitEvent& hit, uint8_t alreadyPlayed = 0);
+
+    // A parry by `parrier` interrupts the AI `attacker`'s swing and staggers it for `recover` seconds.
+    void punishParriedAttacker(PlayHost& host, Entity attacker, Entity parrier, float recover);
+
+    // Applies a weapon hit by `attacker` on `victim`: damage, AI reaction and victim feedback. Facing,
+    // hit stop, shake and recoil apply only when `attacker` is the local player.
+    WeaponHitOutcome applyWeaponHitFrom(PlayHost& host, PlayRuntime& runtime, Combat::CombatSystem& combat, Entity attacker, Entity victim, const WeaponHit& hit, bool charged);
     void resolvePlayerJumpHits(PlayHost& host, PlayRuntime& runtime, Combat::CombatSystem& combat, const Combat::DamageEvent* events, int count);
 
     // Pound, pounce connect, and poise hyper-armor. True when the pound cue replaces the land cue.

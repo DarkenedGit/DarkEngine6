@@ -11,6 +11,8 @@
 #include "Gameplay/Item.h"
 #include "Gameplay/QuestRuntime.h"
 #include "Play/AimStance.h"
+#include "Play/HitPrediction.h"
+#include "Play/HostAttack.h"
 #include "Play/Facility.h"
 #include "Play/ImpactFx.h"
 #include "Play/PlayFeedback.h"
@@ -114,7 +116,13 @@ namespace Dark
         float hurtTimer     = 0.0f;
         float shake         = 0.0f;
         float shakeTime     = 0.0f;
-        float hitStop       = 0.0f;
+        float    hitStop      = 0.0f;
+        uint32_t hitStopStamp = 0; // increments each time startHitStop runs; a refusal clears hitStop only if this still matches
+        void     startHitStop(float seconds)
+        {
+            hitStop = seconds;
+            ++hitStopStamp;
+        }
         float underAmount   = 0.0f;
         float groundProbeY  = 0.0f;
 
@@ -134,6 +142,7 @@ namespace Dark
         ChargeWindup                 chargeWindup{};
         ThrowableFlights             throws{};
         WeaponTargetList             targets{};
+        HitPredictor                 predictor{}; // client: own attacks on host actors awaiting the host's answer
         QuestRuntime                 quest{};
         const ItemDef*               wornArmor[static_cast<int>(EquipSlot::Count)]{};
 
@@ -217,6 +226,14 @@ namespace Dark
         void (*onLoot)(void* user, Entity loot)                            = nullptr;
         // Runs after facility use (doors and hiding). Returning true consumes the press.
         bool (*onUse)(void* user, const PlayInteractPick& pick)            = nullptr;
+        // Client: a melee, ranged, takedown or parry against a host-simulated actor. The host checks it
+        // and answers with a HitEvent. False when it could not be sent.
+        bool (*onRemoteAttack)(void* user, Entity target, const NetAttackRequest& request) = nullptr;
+        // Host: a hit on an actor happened here. Peers play its feedback.
+        void (*onActorHit)(void* user, Entity target, Entity source, const NetHitEvent& hit) = nullptr;
+        // Client: the local pawn's current hp, so the host can target from it. Called after health
+        // changes and on respawn. Receives host.user, not playHookUser. The receiver should send a PawnVital.
+        void (*onPawnVital)(void* user, Entity pawn, float hp) = nullptr;
         Entity (*spawnUnit)(void* user, Entity spawner, const SpawnerRequest& req) = nullptr;
         float (*heightAt)(void* user, float x, float z)                    = nullptr;
         Terrain::GroundContact (*groundContact)(void* user, float x, float z) = nullptr;
@@ -326,6 +343,21 @@ namespace Dark
         // Client: a hit the host landed on the local player. Resolved here against block, parry and
         // armor, with the same feedback as a hit from a local AI.
         void applyHostHit(const Combat::DamageEvent& ev);
+        // Host: a client's attack on a host actor. Applied, and reported through onActorHit, only when
+        // HostAttackGate accepts it. `attacker` is that client's pawn here.
+        AttackVerdict applyRemoteAttack(Entity attacker, Entity target, const NetAttackRequest& request, uint32_t hostTick);
+        // Host: a hit from `source` landed on the client pawn `pawn`; its owner may parry it.
+        void noteHitOnRemotePawn(Entity pawn, Entity source, uint32_t hostTick);
+        // Host: a player left; its pawn's cooldowns and parry windows go with it.
+        void forgetRemoteAttacker(Entity pawn);
+        // Host: records every AI actor's pose for host tick `hostTick` (lag compensation).
+        void recordActorPoses(uint32_t hostTick);
+        // Client: the host refused numbered request `seq`; false when no prediction was pending.
+        bool rejectPrediction(uint8_t seq);
+        const HitPredictor& predictor() const { return m_rt.predictor; }
+        // Client: the host reported a hit on `target`. Plays victim feedback, and attacker feedback when
+        // `source` is the local player.
+        void playActorHitFeedback(Entity target, Entity source, const NetHitEvent& hit);
 
     private:
         void pull();
@@ -364,6 +396,7 @@ namespace Dark
         PlayRuntime  m_rt{};
         FacilityState m_facility{};
         Combat::CombatSystem m_combat{};
+        HostAttackGate       m_attackGate{};
         // Game.Core types, held by pointer so this engine header does not include them.
         std::unique_ptr<GuardVoice>    m_guardVoice;
         std::unique_ptr<CrowModels>    m_crowModels;

@@ -70,4 +70,13 @@ namespace Dark
     Entity findTakedownTarget(World& world, Entity player, bool enabled, float range = kGuardTakedownRange, float maxAbsDy = 1.2f, float backDot = -0.2f,
                               const Math::AABox3f* solids = nullptr, int solidCount = 0, const Math::Sphere3f* spheres = nullptr, int sphereCount = 0);
 
+    // Host: the same test for one guard and any player's body, for a client's takedown request.
+    bool takedownAllowed(World& world, Entity player, Entity guard, float range, float maxAbsDy, float backDot, const Math::AABox3f* solids = nullptr, int solidCount = 0,
+                         const Math::Sphere3f* spheres = nullptr, int sphereCount = 0);
+
+    // Client: nearest living hunter replica the player stands behind, by its replicated facing. The host
+    // decides awareness when the request arrives.
+    Entity findReplicaTakedownTarget(World& world, Entity player, bool enabled, float range = kGuardTakedownRange, float maxAbsDy = 1.2f, float backDot = -0.2f,
+                                     const Math::AABox3f* solids = nullptr, int solidCount = 0, const Math::Sphere3f* spheres = nullptr, int sphereCount = 0);
+
 } // namespace Dark
