@@ -543,7 +543,7 @@ void EditorApp::drawEditorUi()
                 if (const ModelComponent* mc = world().get<ModelComponent>(e))
                 {
                     if (const auto model = assets().getAs<Model>(mc->modelAssetID); model && !model->sourcePath().empty())
-                        shown = model->sourcePath().filename().string();
+                        shown = pathUtf8(model->sourcePath().filename());
                 }
             }
             if (drawTypeIconImage(archetypeIconId(so.source.archetype)))
@@ -566,7 +566,7 @@ void EditorApp::drawEditorUi()
             ImGui::PushID(static_cast<int>(e.id()) + 100000);
             const auto model = assets().getAs<Model>(mc.modelAssetID);
             const std::string name = (model && !model->sourcePath().empty())
-                ? model->sourcePath().filename().string()
+                ? pathUtf8(model->sourcePath().filename())
                 : std::string("glTF");
             char label[160];
             if (drawTypeIconImage(archetypeIconId("core:model")))

@@ -913,7 +913,7 @@ void EditorApp::drawStatusBar()
         | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing;
     if (ImGui::Begin("##statusbar", nullptr, flags))
     {
-        const std::string sceneName = m_scenePath.empty() ? std::string("(unsaved)") : m_scenePath.filename().string();
+        const std::string sceneName = m_scenePath.empty() ? std::string("(unsaved)") : pathUtf8(m_scenePath.filename());
         char info[384];
         std::snprintf(info, sizeof(info), "3D  |  %d objects  |  place: %s  |  %s%s",
                       static_cast<int>(editorObjectCount()), m_placeArchetype.c_str(), netRoleLabel(network().role()), m_playMode ? "  |  PLAY" : "");

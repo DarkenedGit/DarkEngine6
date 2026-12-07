@@ -178,7 +178,7 @@ namespace Dark
             {
                 if (!listed.empty())
                     listed += " | ";
-                listed += c.string();
+                listed += pathUtf8(c);
             }
             DE_LOG_ERROR("AssetManager: no content directory found. Tried: {}", listed.empty() ? std::string("<none>") : listed);
         }

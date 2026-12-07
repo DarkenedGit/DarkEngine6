@@ -612,8 +612,9 @@ namespace Dark::Physics
             }
             else if (desc.loadSidecarFile && !desc.model->sourcePath().empty())
             {
-                const std::filesystem::path path = desc.model->sourcePath().parent_path() / (pathUtf8(desc.model->sourcePath().stem()) + ".collision.json");
-                std::error_code             ec;
+                std::filesystem::path path = desc.model->sourcePath();
+                path.replace_extension(".collision.json");
+                std::error_code ec;
                 if (std::filesystem::is_regular_file(path, ec) && !ec)
                 {
                     haveSidecar = loadSidecarFile(path, sidecar);
