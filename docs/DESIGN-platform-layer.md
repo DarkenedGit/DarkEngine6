@@ -1,10 +1,10 @@
 # Platform layer (DE6-167)
 
-Status: plan. No code in this change. Written against `main` at `d246b139`.
+Status: plan. No code in this change. Written against `main` at `7c6411a3`.
 
 ## Problem
 
-Foundation and gameplay code calls Win32 directly, with no `_WIN32` guard and no POSIX counterpart, and
+Foundation and gameplay code calls Win32 directly, often with no `_WIN32` guard and no POSIX counterpart, and
 one AI header pulls in D3D12. None of this affects the shipping Windows build or Proton. It blocks:
 
 - a headless server, or native tools, on Linux;
@@ -23,6 +23,7 @@ Not goals:
   Windows backends behind their own module interfaces.
 - A Linux window or editor.
 - Changing file formats or save locations on Windows.
+- A new STATIC library. First-party library count is already 10 and must stay at 10.
 
 ## What calls the OS today
 
@@ -33,17 +34,20 @@ Not goals:
 | Files | `Core/AtomicFile.cpp` | `CreateFileW`, `FlushFileBuffers`, `MoveFileExW` |
 | Files | `Save/AtomicFile.cpp` | `CreateFileW`, `GetFileSizeEx` (reparse-point and size checks over Core's writer) |
 | Paths | `Core/Paths.cpp` | `GetModuleFileNameW`, `GetEnvironmentVariableW` |
+| Paths | `Core/PathText.cpp` | `MultiByteToWideChar` / `WideCharToMultiByte` (ACP) in `pathFromText` and `pathLegacyText` |
 | Paths | `Save/SavePaths.cpp` | `SHGetKnownFolderPath(FOLDERID_LocalAppData)` |
 | Threads | `Core/JobSystem.cpp` | `CoInitializeEx` on the IO thread |
 | Threads | `Terrain/WorldEngineMap.cpp` | `CoInitializeEx` plus WIC image decode |
-| Images | `Assets/Image.cpp` | WIC decode (COM) |
-| Time | `Save/SaveSystem.cpp` | `GetSystemTime` for the save stamp |
-| Process | `Core/Log.cpp` | `OutputDebugStringA`, `IsDebuggerPresent`, `MessageBoxW`, `GetEnvironmentVariableA` |
+| Images | `Assets/Image.cpp` | WIC decode (COM), including its own `CoInitializeEx` |
+| Time | `Save/SaveSystem.cpp` | `GetSystemTime` in the file-local `utcNow()` used for `savedAtUtc` |
+| Time | `Save/SavePaths.cpp` | `GetSystemTime` in `makeSaveName` (UTC stamp in the save file name) |
+| Process | `Core/Log.cpp` | `OutputDebugStringA`, `IsDebuggerPresent`, `MessageBoxW`, `GetEnvironmentVariableA` (`DE_NO_ASSERT_DIALOG`), `MultiByteToWideChar` in `widenUtf8` (only to feed the box), and `TerminateProcess` in `assertFailed` |
+| Process | `Core/Json.cpp` | `TerminateProcess` in `jsonThrow` (already under `_WIN32`; POSIX uses `std::abort`) |
 | Process | `Core/Application.cpp` | `MessageBoxW` |
 | Process | `Debug/DebugServer.cpp` | `GetProcessMemoryInfo` |
 | Input | `Input/Input.cpp` | `MapVirtualKeyW`, XInput |
-| Sockets | `Network/NetSockets.cpp`, `TcpSocket.cpp`, `UdpSocket.cpp` | Winsock (`NetSockets` already wraps start-up) |
-| GPU in AI | `AI/WalkabilityDebug.h/.cpp` | D3D12 root signature, PSO and buffers |
+| Sockets | `Network/NetSockets.cpp`, `Network/TcpSocket.cpp`, `Network/UdpSocket.cpp` | Winsock (`NetSockets` already wraps start-up) |
+| GPU in AI | `AI/WalkabilityDebug.h` and `.cpp` | D3D12 root signature, PSO and buffers |
 
 Windows-only by design, out of scope: `Render/*`, `Core/Window.cpp`, `Audio/AudioSystem.cpp`, `Media/Movie*.cpp`,
 `Assets/Image.cpp` (WIC), `EditorUi/EditorFileDialog.cpp`, `Editor/EditorTerrain.cpp` and `Editor/EditorModel.cpp` (shell dialogs), and
@@ -53,11 +57,15 @@ the app `main.cpp` files.
 
 ### Module
 
-`Platform/` sits below Core in the layering:
+`Platform/` sits below Core in the layering. Its sources compile into `DarkFoundation`. Do not add a
+`DarkPlatform` (or other) STATIC library: the first-party count is already 10 (`DarkFoundation`,
+`DarkAssets`, `DarkRender`, `DarkNet`, `DarkGameplay`, `DarkEngine`, `SandboxGame`, `Sandbox2DGame`,
+`DarkEditorCore`, `DarkEditor`).
 
 - Its headers include only the standard library. No `windows.h`, no engine headers.
-- Its implementations live in `Platform/Win32/*.cpp` and `Platform/Posix/*.cpp`. CMake compiles exactly one
-  of the two sets.
+- Its implementations live in `Platform/Win32/*.cpp` and `Platform/Posix/*.cpp`. CMake adds the public
+  headers and exactly one of those two implementation sets to `DE_FOUNDATION_SOURCES`. `DarkFoundation`
+  already links `bcrypt` and `ole32`.
 - Functions return a result or an error value. They do not log. Callers in Core log with context, so
   `Platform` needs no `Core/Log` dependency.
 
@@ -66,17 +74,18 @@ the app `main.cpp` files.
 | `Platform/Random.h` | `bool secureRandomBytes(void*, size_t)` (Win32: BCrypt; POSIX: `getrandom`, then `/dev/urandom`) |
 | `Platform/Crypto.h` | `bool hmacSha256(key, data, out[32])` (Win32: BCrypt; POSIX: in-tree SHA-256) |
 | `Platform/File.h` | write-flush-replace for one file, file size, `isReparsePoint`, open for read by path |
-| `Platform/Paths.h` | executable path, environment variable (UTF-8), per-user data folder |
+| `Platform/Paths.h` | executable path, environment variable (UTF-8), per-user data folder, and ACP encode/decode for legacy path text (`Core/PathText`) |
 | `Platform/Thread.h` | `ThreadInitScope` (Win32: COM MTA for the thread's lifetime; POSIX: nothing), thread name |
 | `Platform/Time.h` | UTC wall clock as year, month, day, hour, minute and second |
-| `Platform/Process.h` | debugger present, debugger output, fatal message box, resident memory bytes |
+| `Platform/Process.h` | debugger present, debugger output, fatal message box, resident memory bytes, and a no-return process exit (Win32: `TerminateProcess`, so the CRT assert dialog stays suppressed; POSIX: `abort` / `_Exit`) |
 | `Platform/Socket.h` | today's `Network/NetSockets` interface, moved, with a POSIX implementation |
 
 Core keeps its public APIs (`Dark::secureRandomBytes`, `Dark::writeFileAtomic`, `Dark::Paths::*`) and
 forwards to `Platform`, so callers do not change.
 
 Text across the boundary is UTF-8 in `std::string`, or `std::filesystem::path`. On Windows, the Win32 side
-converts to UTF-16 and calls the `W` functions.
+converts to UTF-16 and calls the `W` functions. ACP conversion is only for reading and writing the
+legacy narrow path text an older build stored.
 
 ### Rule
 
@@ -95,7 +104,7 @@ allow-list. The OS headers are `windows.h`, `bcrypt.h`, `objbase.h`, `shlobj.h`,
 - `*/main.cpp`
 - `UnitTests/**`
 
-Existing hits go in the baseline and come out as each stage lands.
+Existing hits go in `scripts/layering/layering-baseline.txt` and come out as each stage lands.
 
 ### WalkabilityDebug
 
@@ -104,16 +113,19 @@ Move `AI/WalkabilityDebug.h` and `.cpp` to `Render/WalkabilityDebug.h` and `.cpp
 - They own a D3D12 root signature, PSO and buffers, and draw through `Renderer`, which is Render's job.
 - `Debug/` is the debug server and protocol, and has no GPU code.
 
-`AI/DebugColorMesh.h` (plain vertex and mesh types) and `AI/WalkabilityMesh.*` (CPU mesh from a bake) stay in
-AI. They have no GPU dependency, and Render already includes AI types.
+`AI/DebugColorMesh.h` (plain vertex and mesh types; header-only, `<cstdint>` and `<vector>`) and
+`AI/WalkabilityMesh.*` (CPU mesh from a bake) stay in AI. They have no GPU dependency.
 
 The change:
 
 - `git mv` both files.
 - Update the includes in `Sandbox/SandboxFrame.h` and `Editor/EditorApp.h`.
-- Add a `Render/WalkabilityDebug.*` row to `scripts/layering/classification.csv` if the `Render/*` row does not
-  already cover it.
-- The CMake module glob picks the files up.
+- The `Render/*` row in `scripts/layering/classification.csv` already covers the new path; add a
+  `Render/WalkabilityDebug.*` row only if it does not.
+- The existing `Render/` glob compiles the files into `DarkRender`.
+- `Render/WalkabilityDebug` may include `AI/DebugColorMesh.h` only. `DarkRender` must not link the
+  `DarkEngine` umbrella (`DarkRender` public-links only `DarkFoundation` and `DarkAssets`; a
+  DarkRender→DarkEngine link would cycle).
 
 The namespace stays `Dark`. The class name stays `WalkabilityDebug`.
 
@@ -126,7 +138,7 @@ Release builds (`/W4 /WX`), `UnitTests`, and `scripts/check-layering.ps1`.
 
 - **Steps:**
   - Add the OS-header rule and allow-list to `check-layering.ps1`.
-  - Record the current hits in `layering-baseline.txt`.
+  - Record the current hits in `scripts/layering/layering-baseline.txt`.
 - **Risks:**
   - An allow-list that is too wide hides new hits. Keep it at directories that are Windows backends by
     design.
@@ -148,7 +160,7 @@ Release builds (`/W4 /WX`), `UnitTests`, and `scripts/check-layering.ps1`.
 ### Stage 2: Platform skeleton, random and HMAC
 
 - **Steps:**
-  - Create `Platform/` with `Random` and `Crypto`.
+  - Create `Platform/` with `Random` and `Crypto`, compiled into `DarkFoundation` (no new library).
   - Point `Core/SecureRandom.cpp` and `Core/Hmac.cpp` at them.
   - Write the POSIX implementations: `getrandom(2)`, then `/dev/urandom` on `EINTR` or `ENOSYS`; SHA-256 and
     HMAC-SHA256 in-tree.
@@ -159,7 +171,8 @@ Release builds (`/W4 /WX`), `UnitTests`, and `scripts/check-layering.ps1`.
   - The network connection cookie (`Network/NetworkSystemDispatch.cpp`) is an HMAC. A mismatch refuses
     every join.
 - **Windows checks:**
-  - `HmacTests`, `UUIDTests` and `SecureRandom` tests pass.
+  - `HmacTests` and `UUIDTests` pass (`UUID` construction uses `secureRandomBytes`; there is no separate
+    SecureRandom test file).
   - Host and join a LAN session (connection cookie).
   - VisualDebugger connects to Sandbox (its token comes from `secureRandomBytes`).
 
@@ -169,7 +182,10 @@ Release builds (`/W4 /WX`), `UnitTests`, and `scripts/check-layering.ps1`.
   - Move write-flush-replace (`CreateFileW`, `FlushFileBuffers`, `MoveFileExW(REPLACE_EXISTING |
     WRITE_THROUGH)`) and the size and reparse checks into `Platform/File`.
   - `Core/AtomicFile` and `Save/AtomicFile` keep their policy (Save refuses every reparse point) and call it.
-  - Move `Paths` (executable directory, environment) and `SavePaths` (LocalAppData) to `Platform/Paths`.
+  - Move `Paths` (executable directory, environment) and the LocalAppData lookup in `Save/SavePaths.cpp` to
+    `Platform/Paths`. `makeSaveName`'s clock stays until stage 4.
+  - Point `Core/PathText` (`pathFromText`, `pathLegacyText`) at Platform ACP encode/decode, so that file no
+    longer includes `windows.h`.
   - POSIX: `open`, `fsync` the file, `rename`, then `fsync` the directory. `XDG_DATA_HOME` or
     `~/.local/share` for user data.
 - **Risks:**
@@ -184,14 +200,18 @@ Release builds (`/W4 /WX`), `UnitTests`, and `scripts/check-layering.ps1`.
   - Editor scene save into a folder with a non-ASCII name, such as `C:\Users\Test\Données\関\`.
   - Saves are still found when the profile folder is redirected (for example to OneDrive).
   - Kill the process during a save. The file is either the old or the new one, never torn.
-  - `AtomicFileTests` pass.
+  - `AtomicFileTests` pass, and path-text tests still accept UTF-8 and legacy ANSI keys.
 
 ### Stage 4: threads and time
 
 - **Steps:**
-  - Replace both `CoInitializeEx` blocks with `Platform::ThreadInitScope`.
-  - Replace `GetSystemTime` in `SaveSystem::utcNow` with `Platform::utcNow()` (or `std::chrono::utc_clock`,
-    where every target compiler supports it).
+  - Replace the `CoInitializeEx` blocks in `Core/JobSystem.cpp` and `Terrain/WorldEngineMap.cpp` with
+    `Platform::ThreadInitScope`. `Assets/Image.cpp` keeps its own COM init: WIC stays a Windows-only
+    backend.
+  - Replace `GetSystemTime` at both call sites with `Platform::utcNow()` (or `std::chrono::utc_clock`,
+    where every target compiler supports it): the file-local `utcNow()` in `Save/SaveSystem.cpp` (the
+    `savedAtUtc` stamp) and `makeSaveName` in `Save/SavePaths.cpp` (the UTC timestamp in the save file
+    name). After this stage, `Save/SavePaths.cpp` includes no `windows.h`.
   - Thread names through `Platform/Thread`.
 - **Risks:**
   - WIC (WorldEngine map textures) and Media Foundation need COM on the calling thread. A missed scope shows up
@@ -200,14 +220,22 @@ Release builds (`/W4 /WX`), `UnitTests`, and `scripts/check-layering.ps1`.
 - **Windows checks:**
   - Load a scene with a WorldEngine map whose textures decode on the IO thread.
   - Play a movie.
-  - The save list shows the same timestamps as before.
+  - The save list shows the same timestamps as before, and a new save file name still uses a UTC
+    `YYYY-MM-DD_HH-MM-SS` stamp.
   - Thread names show in the Visual Studio Threads window and in PIX.
 
 ### Stage 5: process and diagnostics
 
 - **Steps:**
-  - Move `OutputDebugStringA`, `IsDebuggerPresent`, `MessageBoxW` and `GetProcessMemoryInfo` into
-    `Platform/Process`, and point `Core/Log`, `Core/Application` and `Debug/DebugServer` at it.
+  - Move `OutputDebugStringA`, `IsDebuggerPresent`, `MessageBoxW`, `GetProcessMemoryInfo`, and the no-return
+    exit into `Platform/Process`. Win32 exit is `TerminateProcess` (the CRT assert dialog stays suppressed);
+    POSIX is the existing `abort` / `_Exit` path.
+  - Point `Core/Log.cpp` (`assertFailed` and log output), `Core/Json.cpp` (`jsonThrow`),
+    `Core/Application.cpp`, and `Debug/DebugServer.cpp` at it.
+  - The Win32 message-box implementation owns the UTF-8 to UTF-16 conversion that `Log.cpp` `widenUtf8`
+    does today; that helper exists only to feed `MessageBoxW`.
+  - `assertFailed` reads `DE_NO_ASSERT_DIALOG` through `Platform/Paths` (moved in stage 3). The exit still
+    runs when the box is skipped (that variable is set, or the caller is a bound worker thread).
   - POSIX implementations:
     - debugger present: `TracerPid` in `/proc/self/status`;
     - debugger output: stderr;
@@ -218,7 +246,9 @@ Release builds (`/W4 /WX`), `UnitTests`, and `scripts/check-layering.ps1`.
     allocators or log recursively.
 - **Windows checks:**
   - Log lines appear in the Visual Studio Output window under the debugger.
-  - A forced fatal error shows the message box.
+  - A forced fatal error shows the message box, then exits with no CRT assert dialog.
+  - An assertion or JSON throw with `DE_NO_ASSERT_DIALOG` set exits the same way, with no box and no CRT
+    assert dialog.
   - The debug server's memory stat matches Task Manager's working set.
 
 ### Stage 6: input backend
@@ -231,7 +261,7 @@ Release builds (`/W4 /WX`), `UnitTests`, and `scripts/check-layering.ps1`.
 - **Risks:**
   - Left and right Shift, Ctrl and Alt, and extended keys, regress easily.
   - XInput hot-plug.
-  - DE6-169 text input (`Input::onTextInput`) must still reach the editor and RmlUi.
+  - Text input (`Input::onTextInput`) must still reach the editor and RmlUi as UTF-8.
 - **Windows checks:**
   - Left and right Shift, Ctrl and Alt are distinct in the key-binding UI.
   - Numpad Enter and Enter are distinct.
@@ -256,8 +286,8 @@ Release builds (`/W4 /WX`), `UnitTests`, and `scripts/check-layering.ps1`.
 ### Stage 8: Linux headless target (later)
 
 - **Steps:**
-  - A CMake preset that builds Core, Save, Network, AI, Physics, Gameplay and Scene with `Platform/Posix`, plus
-    a server entry point.
+  - A CMake preset that builds Core, Save, Network, AI, Physics, Gameplay and Scene with `Platform/Posix`,
+    compiled into `DarkFoundation`, plus a server entry point. Do not add a library.
   - Move the Linux test runner onto it.
 - **Windows checks:** none beyond the per-stage set. This stage adds a target and changes no Windows code.
 
@@ -266,7 +296,7 @@ Release builds (`/W4 /WX`), `UnitTests`, and `scripts/check-layering.ps1`.
 1. Stage 0.
 2. Stage 1.
 3. Stages 2 to 5, in any order, one at a time.
-4. Stage 6, after DE6-169 lands.
+4. Stage 6.
 5. Stage 7.
 6. Stage 8.
 
