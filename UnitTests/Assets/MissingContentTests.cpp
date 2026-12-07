@@ -49,6 +49,9 @@ TEST(MissingContent, ModelIsAClosedUnitCubeFacingOutward)
     EXPECT_FLOAT_EQ(prim.baseColor[0], 1.0f);
     EXPECT_FLOAT_EQ(prim.baseColor[1], 0.0f);
     EXPECT_FLOAT_EQ(prim.baseColor[2], 1.0f);
+    // Foliage instances this cube when a species file is missing: one opaque, unskinned part.
+    EXPECT_FALSE(prim.skinned);
+    EXPECT_FALSE(prim.translucent);
 
     const MeshData& m = prim.mesh;
     ASSERT_EQ(m.positions.size(), 24u);

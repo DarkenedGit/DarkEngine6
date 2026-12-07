@@ -20,6 +20,11 @@ namespace Dark
     // Every origin cluster, same filters as makeFoliageShowcaseParts. Parts more than 0.25 m apart split.
     bool makeFoliageShowcaseClusters(const std::vector<Model::Part>& parts, std::vector<std::vector<Model::Part>>& out);
 
+    // Named species path. A missing or unreadable file returns missingModel() and logs once
+    // through reportMissingContent. An empty path is not a species: this returns an empty
+    // ref, and the caller keeps the procedural prototype.
+    AssetRef<Model> loadFoliageSpeciesModel(AssetManager& assets, const std::string& path);
+
     // Procedural tree / flower / rock / grass, plus one glTF prototype per species slot.
     class FoliagePrototypes
     {
@@ -27,7 +32,9 @@ namespace Dark
         bool create(Renderer& renderer, AssetManager& assets);
         bool ready() const;
 
-        // Empty path keeps the prototype. A failed or skinned glTF logs once and keeps it too.
+        // Empty path keeps the procedural prototype. A missing or unreadable glTF uses the
+        // magenta unit-cube fallback (Assets/MissingContent). A skinned glTF or one with no
+        // opaque parts logs once and keeps the prototype for variant 0; later variants stay unset.
         void sync(Renderer& renderer, AssetManager& assets, const Terrain::FoliageDensity& density);
 
         const AssetRef<Model>& model(Terrain::FoliageKind kind) const;
