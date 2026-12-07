@@ -1,4 +1,6 @@
 #include "Input/Input.h"
+
+#include "Core/Utf16.h"
 #include "Core/Log.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -110,6 +112,7 @@ namespace Dark
 
     void Input::beginFrame()
     {
+        m_text.clear();
         for (DigitalState& k : m_keys)
         {
             k.pressed  = false;
@@ -155,6 +158,14 @@ namespace Dark
         if (s.down)
             s.released = true;
         s.down = false;
+    }
+
+    void Input::onTextInput(char32_t codePoint)
+    {
+        // Bounded so a stalled frame cannot grow it without limit.
+        constexpr size_t kMaxTextBytesPerFrame = 1024;
+        if (isTextCharacter(codePoint) && m_text.size() + 4 <= kMaxTextBytesPerFrame)
+            appendUtf8(codePoint, m_text);
     }
 
     void Input::onFocusLost()

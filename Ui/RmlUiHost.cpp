@@ -792,6 +792,10 @@ void RmlUiHost::update(Dark::Renderer& renderer, Dark::Input& input, bool imguiM
         m_impl->scrollAxis.clear();
     }
 
+    // Typed text goes to the focused element; only text fields act on it.
+    if (!imguiKeyboard && !loading && !input.textInput().empty())
+        m_impl->context->ProcessTextInput(Rml::String(input.textInput()));
+
     if (front || credits)
         noteMenuDevice(input, input.mouseDeltaX() != 0.0 || input.mouseDeltaY() != 0.0);
     m_impl->context->Update();

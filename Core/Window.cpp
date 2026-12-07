@@ -1,5 +1,6 @@
 #include "Core/Window.h"
 #include "Core/Log.h"
+#include "Core/Utf16.h"
 #include "Input/Input.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -7,6 +8,7 @@
 #endif
 #include <windows.h>
 #include <chrono>
+#include <string>
 #include <cmath>
 
 #ifndef WM_DPICHANGED
@@ -20,7 +22,7 @@ namespace Dark
 
     Window* windowFromHwnd(HWND hwnd)
     {
-        return reinterpret_cast<Window*>(GetWindowLongPtrA(hwnd, GWLP_USERDATA));
+        return reinterpret_cast<Window*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     }
 
     float dpiScaleFromDpi(UINT dpi)
@@ -136,11 +138,11 @@ namespace Dark
 
         if (msg == WM_NCCREATE)
         {
-            auto* cs = reinterpret_cast<CREATESTRUCTA*>(lp);
+            auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
             auto* self = static_cast<Window*>(cs->lpCreateParams);
-            SetWindowLongPtrA(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
             self->m_hwnd = reinterpret_cast<HWND__*>(hwnd);
-            return DefWindowProcA(hwnd, msg, static_cast<WPARAM>(wp), static_cast<LPARAM>(lp)); // sets the caption; returns TRUE
+            return DefWindowProcW(hwnd, msg, static_cast<WPARAM>(wp), static_cast<LPARAM>(lp)); // sets the caption; returns TRUE
         }
 
         Window* self = windowFromHwnd(hwnd);
@@ -178,7 +180,7 @@ namespace Dark
             // Alt+F4 and Alt+Space need the default handler (close, system menu). Every other Alt chord stays
             // swallowed so a bare Alt tap does not open the menu loop and stall the game.
             if (msg == WM_SYSKEYDOWN && (wp == VK_F4 || wp == VK_SPACE))
-                return DefWindowProcA(hwnd, msg, static_cast<WPARAM>(wp), static_cast<LPARAM>(lp));
+                return DefWindowProcW(hwnd, msg, static_cast<WPARAM>(wp), static_cast<LPARAM>(lp));
             return 0;
 
         case WM_KEYUP:
@@ -190,7 +192,7 @@ namespace Dark
                 input->onKeyUp(sidedVirtualKey(raw, flags));
             }
             if (msg == WM_SYSKEYUP && (wp == VK_F4 || wp == VK_SPACE))
-                return DefWindowProcA(hwnd, msg, static_cast<WPARAM>(wp), static_cast<LPARAM>(lp));
+                return DefWindowProcW(hwnd, msg, static_cast<WPARAM>(wp), static_cast<LPARAM>(lp));
             return 0;
 
         case WM_SETFOCUS:
@@ -198,9 +200,31 @@ namespace Dark
                 self->m_focused = true;
             return 0;
 
+        case WM_CHAR:
+            // The class is Unicode, so wParam is one UTF-16 code unit.
+            if (self)
+            {
+                char32_t  cps[2];
+                const int n = self->m_charAssembler.push(static_cast<uint16_t>(wp & 0xFFFF), cps);
+                for (int i = 0; input && i < n; ++i)
+                    input->onTextInput(cps[i]);
+            }
+            return 0;
+
+        case WM_UNICHAR:
+            // UNICODE_NOCHAR is the sender asking whether UTF-32 characters are accepted.
+            if (wp == UNICODE_NOCHAR)
+                return TRUE;
+            if (input)
+                input->onTextInput(static_cast<char32_t>(wp));
+            return 0;
+
         case WM_KILLFOCUS:
             if (self)
+            {
                 self->m_focused = false;
+                self->m_charAssembler.reset();
+            }
             if (input)
                 input->onFocusLost();
             return 0;
@@ -298,7 +322,7 @@ namespace Dark
             break;
         }
 
-        return DefWindowProcA(hwnd, msg, static_cast<WPARAM>(wp), static_cast<LPARAM>(lp));
+        return DefWindowProcW(hwnd, msg, static_cast<WPARAM>(wp), static_cast<LPARAM>(lp));
     }
 
     Window::Window(const char* title, uint32_t width, uint32_t height)
@@ -318,24 +342,26 @@ namespace Dark
         m_width  = physW > 0 ? physW : width;
         m_height = physH > 0 ? physH : height;
 
-        WNDCLASSEXA wc{};
+        WNDCLASSEXW wc{};
         wc.cbSize        = sizeof(wc);
         wc.style         = CS_HREDRAW | CS_VREDRAW;
         wc.lpfnWndProc   = reinterpret_cast<WNDPROC>(&Window::wndProc);
-        wc.hInstance     = GetModuleHandleA(nullptr);
+        wc.hInstance     = GetModuleHandleW(nullptr);
         wc.hCursor       = LoadCursor(nullptr, IDC_ARROW);
-        wc.lpszClassName = "DarkEngine6WndClass";
-        RegisterClassExA(&wc);
+        wc.lpszClassName = L"DarkEngine6WndClass";
+        RegisterClassExW(&wc);
 
         const DWORD style = WS_OVERLAPPEDWINDOW;
         RECT rect{ 0, 0, static_cast<LONG>(m_width), static_cast<LONG>(m_height) };
         const UINT dpi = static_cast<UINT>(std::lround(m_dpiScale * 96.0f));
         adjustWindowRectForDpi(rect, style, dpi);
 
-        HWND hwnd = CreateWindowExA(
+        static_assert(sizeof(wchar_t) == sizeof(char16_t), "Win32 wide strings are UTF-16");
+        const std::u16string wideTitle = utf8ToUtf16(title ? title : "");
+        HWND hwnd = CreateWindowExW(
             0,
             wc.lpszClassName,
-            title,
+            reinterpret_cast<const wchar_t*>(wideTitle.c_str()),
             style | WS_VISIBLE,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -392,12 +418,12 @@ namespace Dark
     void Window::pollEvents()
     {
         MSG msg{};
-        while (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE))
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
         {
             if (msg.message == WM_QUIT)
                 m_closed = true;
             TranslateMessage(&msg);
-            DispatchMessageA(&msg);
+            DispatchMessageW(&msg);
         }
         if (m_cursorCaptured)
             recenterCapturedCursor();
