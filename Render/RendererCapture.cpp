@@ -100,12 +100,16 @@ namespace Dark
             return;
         }
         bool ok = captureHr(m_commandQueue->Signal(fence.Get(), 1), "signal capture fence");
+        bool timedOut = false;
         if (ok)
         {
             const FenceWaitStatus waited = waitFenceBounded(fence.Get(), 1, event, "Frame capture", m_device.Get());
             ok = waited == FenceWaitStatus::Complete;
             if (waited == FenceWaitStatus::TimedOut)
+            {
                 event = nullptr; // still armed; leaked so a late signal cannot hit a reused handle
+                timedOut = true;
+            }
         }
         if (event)
             CloseHandle(event);
@@ -113,6 +117,10 @@ namespace Dark
         {
             DE_LOG_ERROR(LogCategory::Render, "Frame capture: GPU readback did not complete");
             logDeviceRemoved("frame capture");
+            // The capture fence may still signal the leaked event, so this return must not Release it.
+            // The readback stays held; do not Map it.
+            if (timedOut)
+                fence.Detach();
             return; // Keep the readback resource alive; the device may still reference it.
         }
         const UINT width  = m_captureFootprint.Footprint.Width;

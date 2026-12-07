@@ -249,7 +249,17 @@ bool LocalShadowSystem::createDummy(ID3D12Device* device)
         const FenceWaitStatus waited = waitQueue(queue.Get(), fence.Get(), event);
         ok = waited == FenceWaitStatus::Complete;
         if (waited == FenceWaitStatus::TimedOut)
+        {
             event = nullptr; // still armed; leaked so a late signal cannot hit a reused handle
+            // Queue may still reference these; Detach so the destructors do not Release them.
+            m_dummy.Detach();
+            upload.Detach();
+            alloc.Detach();
+            list.Detach();
+            queue.Detach();
+            fence.Detach();
+            return false;
+        }
     }
     if (event)
         CloseHandle(event);
