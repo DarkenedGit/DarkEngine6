@@ -6,6 +6,7 @@
 #include "ECS/Components.h"
 #include "Network/ArchetypeNet.h"
 #include "Network/Replication.h"
+#include "Play/HostAttack.h"
 #include "Play/ReplicatedActors.h"
 #include "Core/ContentRoots.h"
 #include "Core/EntityPins.h"
@@ -89,6 +90,50 @@ void EditorApp::registerReplicatedProps()
     DE_LOG_INFO(LogCategory::Networking, "Editor: registered {}/{} props for host", n, kNetMaxReplicated);
 }
 
+void EditorApp::bindNetworkPlayCallbacks()
+{
+    network().setPawnVitalCallback(&onEditorPawnVital, nullptr);
+    network().setAttackRequestCallback(&EditorApp::onNetAttackRequest, this);
+    network().setHitEventCallback(&EditorApp::onNetHitEvent, this);
+    network().setAttackRejectCallback(&EditorApp::onNetAttackReject, this);
+    network().setHostTickCallback(&EditorApp::onNetHostTick, this);
+}
+
+void EditorApp::onNetAttackRequest(World&, ClientId from, Entity attacker, Entity target, const NetAttackRequest& request, uint32_t hostTick, void* user)
+{
+    auto* app = static_cast<EditorApp*>(user);
+    if (!app)
+        return;
+    const AttackVerdict verdict = app->m_play.applyRemoteAttack(attacker, target, request, hostTick);
+    if (verdict != AttackVerdict::Accepted)
+    {
+        DE_LOG_INFO(LogCategory::Networking, "Editor: client {} attack on #{} refused: {}", static_cast<unsigned>(from), target.id(), attackVerdictName(verdict));
+        app->network().sendAttackReject(from, request.seq, static_cast<uint8_t>(verdict));
+    }
+}
+
+void EditorApp::onNetAttackReject(World&, uint8_t seq, uint8_t verdict, void* user)
+{
+    auto* app = static_cast<EditorApp*>(user);
+    if (app && app->m_play.rejectPrediction(seq))
+        DE_LOG_INFO(LogCategory::Networking, "Editor: host refused attack {}: {}", static_cast<unsigned>(seq),
+                    verdict == kAttackRejectDropped ? "dropped" : attackVerdictName(static_cast<AttackVerdict>(verdict)));
+}
+
+void EditorApp::onNetHostTick(World&, uint32_t hostTick, void* user)
+{
+    auto* app = static_cast<EditorApp*>(user);
+    if (app)
+        app->m_play.recordActorPoses(hostTick);
+}
+
+void EditorApp::onNetHitEvent(World&, Entity target, Entity source, const NetHitEvent& hit, void* user)
+{
+    auto* app = static_cast<EditorApp*>(user);
+    if (app)
+        app->m_play.playActorHitFeedback(target, source, hit);
+}
+
 void EditorApp::hostNetworkSession()
 {
     if (!canHostSession())
@@ -102,7 +147,7 @@ void EditorApp::hostNetworkSession()
     registerReplicatedProps();
     // Host-simulated NPCs stream health and animation inputs to clients.
     network().setActorCallbacks(&netReadReplicatedActor, nullptr, nullptr);
-    network().setPawnVitalCallback(&onEditorPawnVital, nullptr);
+    bindNetworkPlayCallbacks();
     if (!network().host(kNetDefaultPort))
         DE_LOG_ERROR(LogCategory::Networking, "Editor: host session failed");
 }
@@ -147,6 +192,7 @@ void EditorApp::joinNetworkSession()
         addr.port = kNetDefaultPort;
     network().setWantsPawn(false);
     network().setSceneMode(0);
+    bindNetworkPlayCallbacks();
     if (!network().join(addr))
         DE_LOG_ERROR(LogCategory::Networking, "Editor: join failed");
 }

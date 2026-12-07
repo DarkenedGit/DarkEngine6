@@ -704,6 +704,12 @@ namespace Dark
         const HealthComponent*    hp  = world->get<HealthComponent>(target);
         if (!axf || !txf)
             return AttackVerdict::TargetDead;
+        // A reported death leaves the pawn in the world at hp 0. Local swings already
+        // require a living pawn; a request after that restore must not land or spend
+        // a cooldown or parry window.
+        const HealthComponent* atkHp = world->get<HealthComponent>(attacker);
+        if (!atkHp || !atkHp->health.alive())
+            return AttackVerdict::TargetDead;
         publishWeaponBlocks(m_rt, m_facility, m_host);
         AttackCheck check;
         check.attacker    = attacker.id();

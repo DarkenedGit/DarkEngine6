@@ -23,7 +23,8 @@ namespace Dark
     {
         float    meleeReach      = 3.5f;  // MeleeWeaponDesc::range 2.7 + 0.8
         float    rangedReach     = 92.0f; // ProjectileWeaponDesc::maxRange 90 + 2
-        float    takedownReach   = 3.0f;
+        float    takedownReach   = 3.25f; // pick range 2.5 + remote slack 0.75; measured in the XZ plane
+        float    takedownHeight  = 1.2f;  // |dy| cap, same as EntityCombat::takedownHeight
         float    parryReach      = 4.0f;
         float    aimOriginSlack  = 2.5f;  // aim origin from the attacker's body; the attacker is not rewound
         float    hitPointSlack   = 1.75f; // claimed hit point from the target's rewound chest (feet to head)

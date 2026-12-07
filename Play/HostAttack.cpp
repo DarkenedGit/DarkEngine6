@@ -88,7 +88,17 @@ namespace Dark
         // Takedowns use the arrival pose: awareness and facing are current, so reach and LOS must be too.
         if (kind != NetAttackKind::Takedown)
             poseAt(c.target, rewindTick(c.request.tick, c.hostTick), targetPos);
-        if (distance(c.attackerPos, targetPos) > reachFor(m_rules, kind))
+        // Takedown reach matches takedownAllowed: horizontal distance plus a height cap.
+        // A 3D body-centre cap would refuse a stair step that the facing test would allow.
+        if (kind == NetAttackKind::Takedown)
+        {
+            const float dx = c.attackerPos.x - targetPos.x;
+            const float dz = c.attackerPos.z - targetPos.z;
+            if (dx * dx + dz * dz > m_rules.takedownReach * m_rules.takedownReach ||
+                std::fabs(c.attackerPos.y - targetPos.y) > m_rules.takedownHeight)
+                return AttackVerdict::TooFar;
+        }
+        else if (distance(c.attackerPos, targetPos) > reachFor(m_rules, kind))
             return AttackVerdict::TooFar;
         const Math::Vector3f lift{ 0.0f, m_rules.eyeHeight, 0.0f };
         Math::Vector3f       from = c.attackerPos + lift;

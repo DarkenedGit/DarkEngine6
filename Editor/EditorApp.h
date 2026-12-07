@@ -237,6 +237,8 @@ private:
     static void onPlayDefenseText(void* user, bool parried);
     static void onPlayLoot(void* user, Dark::Entity loot);
     static void onPlayPawnVital(void* user, Dark::Entity pawn, float hp);
+    static bool onPlayRemoteAttack(void* user, Dark::Entity target, const Dark::NetAttackRequest& request);
+    static void onPlayActorHit(void* user, Dark::Entity target, Dark::Entity source, const Dark::NetHitEvent& hit);
     static void onPlayPrepare(void* user);
     static void onPlayStepPhysics(void* user, float dt);
     static Dark::Entity onPlaySpawnUnit(void* user, Dark::Entity spawner, const Dark::SpawnerRequest& req);
@@ -283,6 +285,7 @@ private:
     bool canHostSession();
     bool canJoinSession();
     void registerReplicatedProps();
+    void bindNetworkPlayCallbacks();
     void hostNetworkSession();
     void joinNetworkSession();
     void discardLocalSceneForJoin();
@@ -292,6 +295,10 @@ private:
     static bool onNetSpawn(World& world, Entity e, NetPrefab prefab, uint16_t archetypeIndex, const TransformComponent& xf, uint32_t colorRgba8, void* user);
     static void onNetDespawn(World& world, Entity e, NetId id, void* user);
     static void onNetPeer(const NetPeerInfo& info, NetPeerEvent event, void* user);
+    static void onNetAttackRequest(World& world, ClientId from, Entity attacker, Entity target, const NetAttackRequest& request, uint32_t hostTick, void* user);
+    static void onNetHitEvent(World& world, Entity target, Entity source, const NetHitEvent& hit, void* user);
+    static void onNetAttackReject(World& world, uint8_t seq, uint8_t verdict, void* user);
+    static void onNetHostTick(World& world, uint32_t hostTick, void* user);
 
     void clearScene();
     void buildSceneData(SceneFileData& data);

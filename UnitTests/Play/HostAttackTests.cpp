@@ -370,7 +370,7 @@ TEST(HostAttackGate, TakedownCooldownStartsOnlyOnceAccepted)
 
 TEST(HostLagComp, TakedownReachAndLosUseTheArrivalPose)
 {
-    // A guard who was 4 m away (outside takedownReach 3 m) at the view tick, and is now at 2 m.
+    // A guard who was 4 m away (outside takedownReach 3.25 m) at the view tick, and is now at 2 m.
     auto record = [](HostAttackGate& g, float thenZ, float nowZ) {
         for (uint32_t t = 95; t <= 99; ++t)
             g.recordPose(kGuard, t, Vector3f{ 0.0f, 0.0f, thenZ });
@@ -397,6 +397,30 @@ TEST(HostLagComp, TakedownReachAndLosUseTheArrivalPose)
     EXPECT_EQ(outNow.check(nowIn), AttackVerdict::Accepted);
     outNow.noteAccepted(kPawn, NetAttackKind::Takedown, 100, 100);
     EXPECT_EQ(outNow.check(take(2.0f, 101)), AttackVerdict::Cooldown);
+}
+
+TEST(HostAttackGate, TakedownReachIsHorizontalPlusHeight)
+{
+    HostAttackGate gate;
+    const float    reach = gate.rules().takedownReach;
+    const float    cap   = gate.rules().takedownHeight;
+    EXPECT_FLOAT_EQ(reach, 3.25f);
+    EXPECT_FLOAT_EQ(cap, 1.2f);
+
+    auto take = [](const Vector3f& target) {
+        AttackCheck c      = meleeAt(2.0f, 100);
+        c.request.kind     = NetAttackKind::Takedown;
+        c.targetPos        = target;
+        c.request.hitPoint = Vector3f{ target.x, target.y + 1.4f, target.z };
+        return c;
+    };
+
+    // Horizontal 3.1 m is inside the 3.25 m slack, even though a 3 m 3D cap would refuse it.
+    EXPECT_EQ(gate.check(take(Vector3f{ 0.0f, 0.0f, 3.1f })), AttackVerdict::Accepted);
+    // A stair step: 2.9 m across, 1.2 m up, 3D about 3.14 m. The facing test allows this.
+    EXPECT_EQ(gate.check(take(Vector3f{ 0.0f, 1.2f, 2.9f })), AttackVerdict::Accepted);
+    EXPECT_EQ(gate.check(take(Vector3f{ 0.0f, cap + 0.01f, 2.9f })), AttackVerdict::TooFar);
+    EXPECT_EQ(gate.check(take(Vector3f{ 0.0f, 0.0f, reach + 0.01f })), AttackVerdict::TooFar);
 }
 
 TEST(HostTakedown, AllowedOnlyFromBehindAnUnalertedGuard)
