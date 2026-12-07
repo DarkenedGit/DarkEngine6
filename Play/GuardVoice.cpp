@@ -6,6 +6,7 @@
 #include "Character/HealthComponent.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
 #include "Math/MathHelper.h"
@@ -171,14 +172,14 @@ namespace Dark
             return parseGuardBarks(text, out, error);
         case TextFileStatus::NotAFile:
             if (error)
-                *error = "file not found: " + path.string();
+                *error = "file not found: " + pathUtf8(path);
             return false;
         case TextFileStatus::TooLarge:
         case TextFileStatus::ReadFailed:
             break;
         }
         if (error)
-            *error = "unreadable or too large: " + path.string();
+            *error = "unreadable or too large: " + pathUtf8(path);
         return false;
     }
 
@@ -530,21 +531,6 @@ namespace Dark
             g.last = AI::Alertness::Investigating;
             say(e, pickLine(m_barks.missing, gate.tags, gate.preferDuty));
         }
-
-        auto nearestBuddy = [&](const Seen& self, float range) {
-            Entity best{};
-            float  bestD = range * range;
-            for (const Seen& other : guards)
-            {
-                const float d = (other.pos - self.pos).MagnitudeSqrd();
-                if (other.e.id() != self.e.id() && d < bestD)
-                {
-                    bestD = d;
-                    best  = other.e;
-                }
-            }
-            return best;
-        };
 
         // A shot is heard before this tick. The hit is written after it. An unarmed shot waits one look
         // so the landed hit can replace it. Pain and shots are not hushed.

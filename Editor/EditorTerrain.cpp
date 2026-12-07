@@ -5,6 +5,7 @@
 
 #include "Assets/Image.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "EditorUi/EditorFileDialog.h"
 #include "Editor/EditorInternals.h"
 #include "Math/MathHelper.h"
@@ -26,8 +27,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <Windows.h>
-#include <commdlg.h>
+#include <windows.h>
 #include <shlobj.h>
 
 #include <cmath>
@@ -42,8 +42,6 @@ using namespace Terrain;
 
 namespace
 {
-
-const char* kLayerNames[Terrain::kMaxTerrainLayers] = { "Dirt", "Grass", "Rock", "Snow" };
 
 bool pickFolder(HWND owner, std::filesystem::path& out)
 {
@@ -62,36 +60,6 @@ bool pickFolder(HWND owner, std::filesystem::path& out)
         return false;
     out = std::filesystem::path(path);
     return true;
-}
-
-bool pickImagePath(HWND owner, std::filesystem::path& out)
-{
-    wchar_t file[MAX_PATH];
-    file[0] = 0;
-
-    OPENFILENAMEW ofn{};
-    ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner   = owner;
-    ofn.lpstrFilter = L"Images (*.png;*.jpg;*.jpeg;*.bmp)\0*.png;*.jpg;*.jpeg;*.bmp\0PNG (*.png)\0*.png\0JPEG (*.jpg;*.jpeg)\0*.jpg;*.jpeg\0All files (*.*)\0*.*\0";
-    ofn.lpstrFile   = file;
-    ofn.nMaxFile    = MAX_PATH;
-    ofn.lpstrDefExt = L"png";
-    ofn.Flags       = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_HIDEREADONLY | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-    ofn.lpstrTitle  = L"Load Terrain Map";
-
-    if (!GetOpenFileNameW(&ofn))
-        return false;
-    out = std::filesystem::path(file);
-    return true;
-}
-
-AssetRef<Image> loadTerrainMapImage(AssetManager& assets, const std::filesystem::path& path)
-{
-    const std::string virt = assets.virtualPathFromAbsolute(path);
-    AssetRef<Image>   img  = virt.empty() ? assets.loadImageFile(path) : assets.loadImage(virt);
-    if (!img || !img->valid())
-        return {};
-    return img;
 }
 
 std::string terrainMapKey(AssetManager& assets, const std::filesystem::path& path)
@@ -134,8 +102,6 @@ void defaultGridSidecarNames(const std::string& sceneName, std::string& coarseFi
         tileDir = stem + ".tiles";
     defaultSidecarNames(stem, heightFile, splatFile);
 }
-
-constexpr int kGenTileCounts[] = { 1, 2, 4, 8 };
 
 } // namespace
 
@@ -929,7 +895,7 @@ bool EditorApp::saveTerrainSidecars(const std::filesystem::path& scenePath) cons
     std::filesystem::create_directories(tileDirPath, ec);
     if (ec)
     {
-        DE_LOG_ERROR(LogCategory::Render, "Editor: failed to create tile dir '{}' ({})", tileDirPath.string(), ec.message());
+        DE_LOG_ERROR(LogCategory::Render, "Editor: failed to create tile dir '{}' ({})", pathUtf8(tileDirPath), ec.message());
         return false;
     }
 
@@ -1169,7 +1135,7 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
                 || splatImg.width() != working->width() || splatImg.height() != working->height()
                 || !splat.createFromRGBA(splatImg.width(), splatImg.height(), splatImg.pixels()))
             {
-                DE_LOG_ERROR(LogCategory::Render, "Editor: splat sidecar '{}' invalid — generateFromHeight", splatPath.string());
+                DE_LOG_ERROR(LogCategory::Render, "Editor: splat sidecar '{}' invalid — generateFromHeight", pathUtf8(splatPath));
                 if (!working || !splat.generateFromHeight(*working, SplatRules{}))
                 {
                     DE_LOG_ERROR(LogCategory::Render, "Editor: splat generate failed");
@@ -1328,7 +1294,7 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
             std::vector<FoliageRecord> loaded;
             if (!loadFoliageTile(foliagePath, tx, tz, loaded))
             {
-                DE_LOG_ERROR(LogCategory::Render, "Editor: foliage bin '{}' invalid", foliagePath.string());
+                DE_LOG_ERROR(LogCategory::Render, "Editor: foliage bin '{}' invalid", pathUtf8(foliagePath));
                 resetFoliageAuthoring();
                 removeEditorTerrain();
                 return false;
@@ -1937,7 +1903,7 @@ void EditorApp::drawTerrainPanel()
         {
             clearTrailAuthoring();
             if (!loadWorldEngineTerrain(dir, m_worldEngineSize, m_worldEngineHeight))
-                DE_LOG_ERROR(LogCategory::Render, "Editor: failed to load '{}'", dir.string());
+                DE_LOG_ERROR(LogCategory::Render, "Editor: failed to load '{}'", pathUtf8(dir));
         }
     }
 

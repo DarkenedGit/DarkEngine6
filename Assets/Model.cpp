@@ -4,6 +4,7 @@
 #include "Assets/Image.h"
 #include "Assets/ImageCache.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Math/Color.h"
 #include "Math/Vector4f.h"
 
@@ -270,7 +271,7 @@ namespace Dark
 
         if (!valid())
         {
-            DE_LOG_ERROR("Model: no visual or collision primitives in '{}'", path.string());
+            DE_LOG_ERROR("Model: no visual or collision primitives in '{}'", pathUtf8(path));
             return false;
         }
         if (skinned() && m_bounds.IsValid())
@@ -280,7 +281,7 @@ namespace Dark
             m_bounds               = Math::AABox3f::FromCenterExtents(c, e);
         }
         m_sourcePath = path;
-        DE_LOG_INFO("Model: '{}' opaque {} translucent {} collision {} joints {}", path.string(), m_opaque.size(), m_translucent.size(), m_collision.size(), jointCount());
+        DE_LOG_INFO("Model: '{}' opaque {} translucent {} collision {} joints {}", pathUtf8(path), m_opaque.size(), m_translucent.size(), m_collision.size(), jointCount());
         return true;
     }
 

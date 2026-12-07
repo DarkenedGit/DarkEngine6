@@ -9,6 +9,7 @@
 #include "Animation/AnimGraphComponent.h"
 #include "Core/EntityPins.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Editor/EditorInternals.h"
 #include "Editor/EditorObject.h"
 #include "ECS/Components.h"
@@ -25,7 +26,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <Windows.h>
+#include <windows.h>
 #include <commdlg.h>
 
 #include <cstdio>
@@ -66,20 +67,6 @@ bool pickGltfPath(HWND owner, bool save, const std::filesystem::path& suggested,
         return false;
     out = std::filesystem::path(file);
     return true;
-}
-
-const char* alphaModeLabel(MaterialAlphaMode mode)
-{
-    switch (mode)
-    {
-    case MaterialAlphaMode::Mask:
-        return "Mask";
-    case MaterialAlphaMode::Blend:
-        return "Blend";
-    case MaterialAlphaMode::Opaque:
-    default:
-        return "Opaque";
-    }
 }
 
 bool pickImagePath(HWND owner, std::filesystem::path& out)
@@ -156,7 +143,7 @@ bool EditorApp::attachAnimGraph(Entity e, const AssetRef<Model>& model)
     }
     ag.graph.setApplyRootMotion(false);
     world().emplace<AnimGraphComponent>(e, std::move(ag));
-    DE_LOG_INFO("Editor: animation graph {} for '{}'", graph ? "attached" : "missing (clips only)", model->sourcePath().string());
+    DE_LOG_INFO("Editor: animation graph {} for '{}'", graph ? "attached" : "missing (clips only)", pathUtf8(model->sourcePath()));
     return true;
 }
 
@@ -330,7 +317,7 @@ bool EditorApp::spawnLoadedModel(const AssetRef<Model>& model)
     m_showModelParts    = true;
     m_showMaterialEditor = true;
     frameCameraOnModel(*model, xf);
-    DE_LOG_INFO("Editor: loaded model '{}' ({} parts)", model->sourcePath().string(), model->partCount());
+    DE_LOG_INFO("Editor: loaded model '{}' ({} parts)", pathUtf8(model->sourcePath()), model->partCount());
     return true;
 }
 
@@ -343,7 +330,7 @@ bool EditorApp::loadGltfModel()
     AssetRef<Model> model = loadAndUploadModelFile(renderer(), assets(), path);
     if (!model || !model->valid())
     {
-        DE_LOG_ERROR("Editor: failed to load '{}'", path.string());
+        DE_LOG_ERROR("Editor: failed to load '{}'", pathUtf8(path));
         return false;
     }
     return spawnLoadedModel(model);
@@ -390,7 +377,7 @@ bool EditorApp::saveGltfModelAs()
         std::filesystem::copy_file(src, dest, std::filesystem::copy_options::overwrite_existing, ec);
         if (ec)
         {
-            DE_LOG_ERROR("Editor: copy to '{}' failed — {}", dest.string(), ec.message());
+            DE_LOG_ERROR("Editor: copy to '{}' failed — {}", pathUtf8(dest), ec.message());
             return false;
         }
     }
@@ -425,7 +412,7 @@ void EditorApp::drawModelPartsPanel()
         return;
     }
 
-    ImGui::TextUnformatted(model->sourcePath().filename().string().c_str());
+    ImGui::TextUnformatted(pathUtf8(model->sourcePath().filename()).c_str());
     ImGui::Text("%u parts  (%zu opaque, %zu translucent)", model->partCount(), model->opaque().size(), model->translucent().size());
     ImGui::Separator();
 
@@ -637,7 +624,7 @@ void EditorApp::drawMaterialPanel()
                         }
                     }
                     else
-                        DE_LOG_ERROR("Editor: failed to load material map '{}'", path.string());
+                        DE_LOG_ERROR("Editor: failed to load material map '{}'", pathUtf8(path));
                 }
             }
             ImGui::SameLine();

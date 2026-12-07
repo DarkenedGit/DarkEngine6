@@ -5,6 +5,7 @@
 #include "Core/Log.h"
 #include "Gameplay/Item.h"
 #include "Core/MainThread.h"
+#include "Core/PathText.h"
 #include "Core/Version.h"
 #include "Input/InputCodes.h"
 #include "Render/FrameRecord.h"
@@ -14,7 +15,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <Windows.h>
+#include <windows.h>
 
 #include <cstdint>
 #include <cstdlib>
@@ -517,7 +518,7 @@ namespace Dark
     {
         LoadingDrawState state;
         state.phase         = m_loading.phase();
-        state.timeSec       = m_window.getTime();
+        state.timeSec       = static_cast<float>(m_window.getTime());
         state.fade          = m_bootFade;
         state.reducedMotion = m_loading.config().reducedMotion;
         return state;
@@ -630,10 +631,10 @@ namespace Dark
 
         m_loading.setPhase(LoadingPhase::FadeOut);
         constexpr float kFadeSeconds = 0.2f;
-        const float     fadeStart    = m_window.getTime();
+        const double    fadeStart    = m_window.getTime();
         while (m_running && !m_window.shouldClose())
         {
-            const float t = m_window.getTime() - fadeStart;
+            const float t = static_cast<float>(m_window.getTime() - fadeStart);
             if (t >= kFadeSeconds)
                 break;
             m_bootFade = 1.0f - (t / kFadeSeconds);
@@ -735,7 +736,7 @@ namespace Dark
         applyNetConfig();
         applyDebugConfig();
 
-        float lastTime = m_window.getTime();
+        double lastTime = m_window.getTime();
 
         while (m_running && !m_window.shouldClose())
         {
@@ -754,8 +755,9 @@ namespace Dark
             }
             m_input.updateDevices();
 
-            const float now = m_window.getTime();
-            float dt = now - lastTime;
+            const double now = m_window.getTime();
+            // Subtract in double: a float clock loses milliseconds after a few hours of uptime.
+            float dt = static_cast<float>(now - lastTime);
             lastTime = now;
             float frameDt = dt;
             if (frameDt < 0.0f)
@@ -767,7 +769,7 @@ namespace Dark
             CaptureFrameAction capture{};
             if (m_config.capture.enabled && !m_captureSchedule.finished())
             {
-                capture = m_captureSchedule.step(captureSceneReady(), now);
+                capture = m_captureSchedule.step(captureSceneReady(), static_cast<float>(now));
                 if (capture.timedOut)
                 {
                     DE_LOG_ERROR(LogCategory::Render, "Frame capture: the scene was not ready after {:.0f} s; quitting",
@@ -786,13 +788,13 @@ namespace Dark
             profileFrameBegin();
             m_debug.perf().beginFrame();
 
-            float t0 = m_window.getTime();
+            double t0 = m_window.getTime();
             m_network.poll(m_world, dt);
-            m_debug.perf().add(PerfSlot::NetPoll, m_window.getTime() - t0);
+            m_debug.perf().add(PerfSlot::NetPoll, static_cast<float>(m_window.getTime() - t0));
 
             t0 = m_window.getTime();
             m_debug.poll(dt);
-            m_debug.perf().add(PerfSlot::DebugFlush, m_window.getTime() - t0);
+            m_debug.perf().add(PerfSlot::DebugFlush, static_cast<float>(m_window.getTime() - t0));
 
             t0 = m_window.getTime();
             {
@@ -804,22 +806,22 @@ namespace Dark
                 if (capture.applyPreset || (m_captureActive && m_captureSchedule.finished()))
                     applyCapturePreset(m_capturePreset, capture.firstFrame);
             }
-            m_debug.perf().add(PerfSlot::Update, m_window.getTime() - t0);
+            m_debug.perf().add(PerfSlot::Update, static_cast<float>(m_window.getTime() - t0));
 
             t0 = m_window.getTime();
             m_audio.tick();
-            m_debug.perf().add(PerfSlot::Audio, m_window.getTime() - t0);
+            m_debug.perf().add(PerfSlot::Audio, static_cast<float>(m_window.getTime() - t0));
 
             t0 = m_window.getTime();
             m_network.flush(m_world, dt);
-            m_debug.perf().add(PerfSlot::NetFlush, m_window.getTime() - t0);
+            m_debug.perf().add(PerfSlot::NetFlush, static_cast<float>(m_window.getTime() - t0));
 
             if (capture.shoot)
                 m_renderer.requestBackBufferCapture(m_captureDir / (captureFileStem(m_config.hostId ? m_config.hostId : "app", m_capturePreset.name) + ".png"));
 
             t0 = m_window.getTime();
             onRender();
-            m_debug.perf().add(PerfSlot::Render, m_window.getTime() - t0);
+            m_debug.perf().add(PerfSlot::Render, static_cast<float>(m_window.getTime() - t0));
             profileFrameEnd(frameDt);
 
             if (!m_running)
@@ -831,7 +833,7 @@ namespace Dark
                 DE_LOG_ERROR(LogCategory::Render, "Present failed; stopping");
                 break;
             }
-            m_debug.perf().add(PerfSlot::Present, m_window.getTime() - t0);
+            m_debug.perf().add(PerfSlot::Present, static_cast<float>(m_window.getTime() - t0));
 
             const DebugFrameStats fs{m_renderer.stats().drawCalls, m_renderer.stats().triangles};
             const float rtt = (m_network.role() == NetRole::Idle) ? 0.0f : m_network.rttMs(m_network.localClientId());
@@ -920,12 +922,12 @@ namespace Dark
         std::string                error;
         if (!in.good() && !in.eof())
         {
-            DE_LOG_FATAL(LogCategory::Render, "Frame capture: cannot read '{}'", file.string());
+            DE_LOG_FATAL(LogCategory::Render, "Frame capture: cannot read '{}'", pathUtf8(file));
             return false;
         }
         if (!parseCapturePresets(text, presets, &error))
         {
-            DE_LOG_FATAL(LogCategory::Render, "Frame capture: '{}': {}", file.string(), error);
+            DE_LOG_FATAL(LogCategory::Render, "Frame capture: '{}': {}", pathUtf8(file), error);
             return false;
         }
         const CapturePreset* preset = findCapturePreset(presets, args.camera, host);
@@ -951,13 +953,13 @@ namespace Dark
         std::filesystem::create_directories(m_captureDir, ec);
         if (ec)
         {
-            DE_LOG_FATAL(LogCategory::Render, "Frame capture: cannot create '{}' ({})", m_captureDir.string(), ec.message());
+            DE_LOG_FATAL(LogCategory::Render, "Frame capture: cannot create '{}' ({})", pathUtf8(m_captureDir), ec.message());
             return false;
         }
         m_captureSchedule.configure(args.frame, args.averageCount);
         m_captureTimings.clear();
         DE_LOG_INFO(LogCategory::Render, "Frame capture: {} preset '{}', shot at ready frame {}, timings over frames {}..{}, output '{}'", host,
-                    m_capturePreset.name, args.frame, m_captureSchedule.firstRecordedFrame(), args.frame - 1, m_captureDir.string());
+                    m_capturePreset.name, args.frame, m_captureSchedule.firstRecordedFrame(), args.frame - 1, pathUtf8(m_captureDir));
         return true;
     }
 
@@ -991,13 +993,13 @@ namespace Dark
             out << captureReportJson(info, m_captureTimings) << '\n';
         if (!out)
         {
-            DE_LOG_ERROR(LogCategory::Render, "Frame capture: cannot write '{}'", report.string());
+            DE_LOG_ERROR(LogCategory::Render, "Frame capture: cannot write '{}'", pathUtf8(report));
             return;
         }
         const CaptureStat gpu = m_captureTimings.gpuStat();
         const CaptureStat cpu = m_captureTimings.cpuStat();
         DE_LOG_INFO(LogCategory::Render, "Frame capture: {} '{}' {} — GPU {:.3f} ms, CPU {:.3f} ms (mean of {} frames) → {}", host, m_capturePreset.name,
-                    shotOk ? "shot" : "NO SHOT", gpu.mean, cpu.mean, m_captureTimings.frames(), report.string());
+                    shotOk ? "shot" : "NO SHOT", gpu.mean, cpu.mean, m_captureTimings.frames(), pathUtf8(report));
     }
 
     void Application::releaseUnreferencedAssets()

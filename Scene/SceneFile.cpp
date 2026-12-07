@@ -6,6 +6,7 @@
 #include "Core/ContentRoots.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Math/MathDefines.h"
 #include "Math/MathHelper.h"
 #include "Terrain/GrassTypes.h"
@@ -371,30 +372,11 @@ float jsonAt(const json& value)
     return out;
 }
 
-int jsonAtInt(const json& value)
-{
-    if (const auto* number = value.get_ptr<const json::number_integer_t*>())
-        return static_cast<int>(*number);
-    if (const auto* number = value.get_ptr<const json::number_unsigned_t*>())
-        return static_cast<int>(*number);
-    float out = 0.0f;
-    if (jsonElemFloat(value, out))
-        return static_cast<int>(out);
-    return 0;
-}
-
 bool jsonAtBool(const json& value)
 {
     if (const auto* flag = value.get_ptr<const json::boolean_t*>())
         return *flag;
     return false;
-}
-
-std::string jsonAtString(const json& value)
-{
-    if (const auto* text = value.get_ptr<const json::string_t*>())
-        return *text;
-    return {};
 }
 
 float jsonF(const json& object, const char* key, float fallback)
@@ -710,12 +692,12 @@ bool saveSceneToJson(const std::filesystem::path& path, const SceneFileData& sce
                 *errorOut = "failed while writing: ";
                 break;
             }
-            *errorOut += path.string() + " (" + reason + ")";
+            *errorOut += pathUtf8(path) + " (" + reason + ")";
         }
         return false;
     }
 
-    DE_LOG_INFO("SceneFile: saved {} objects ({}) → {}", scene.objects.size(), toString(scene.mode), path.string());
+    DE_LOG_INFO("SceneFile: saved {} objects ({}) → {}", scene.objects.size(), toString(scene.mode), pathUtf8(path));
     return true;
 }
 
@@ -735,13 +717,13 @@ bool loadSceneFromJson(const std::filesystem::path& path, const ArchetypeSnapsho
     if (ec || !in)
     {
         if (errorOut)
-            *errorOut = "failed to open for read: " + path.string();
+            *errorOut = "failed to open for read: " + pathUtf8(path);
         return false;
     }
     if (size > kSceneMaxFileBytes)
     {
         if (errorOut)
-            *errorOut = "scene file too large (" + std::to_string(size) + " bytes, limit " + std::to_string(kSceneMaxFileBytes) + "): " + path.string();
+            *errorOut = "scene file too large (" + std::to_string(size) + " bytes, limit " + std::to_string(kSceneMaxFileBytes) + "): " + pathUtf8(path);
         return false;
     }
 
@@ -750,13 +732,13 @@ bool loadSceneFromJson(const std::filesystem::path& path, const ArchetypeSnapsho
     if (size > 0 && !in.read(text.data(), static_cast<std::streamsize>(size)))
     {
         if (errorOut)
-            *errorOut = "failed to read: " + path.string();
+            *errorOut = "failed to read: " + pathUtf8(path);
         return false;
     }
     if (in.peek() != std::ifstream::traits_type::eof())
     {
         if (errorOut)
-            *errorOut = "scene file changed while reading: " + path.string();
+            *errorOut = "scene file changed while reading: " + pathUtf8(path);
         return false;
     }
 
@@ -773,13 +755,13 @@ bool loadSceneFromJson(const std::filesystem::path& path, const ArchetypeSnapsho
     if (tooDeep)
     {
         if (errorOut)
-            *errorOut = "JSON nested deeper than " + std::to_string(kSceneMaxJsonDepth) + " in " + path.string();
+            *errorOut = "JSON nested deeper than " + std::to_string(kSceneMaxJsonDepth) + " in " + pathUtf8(path);
         return false;
     }
     if (root.is_discarded() || !root.is_object())
     {
         if (errorOut)
-            *errorOut = "invalid JSON in " + path.string();
+            *errorOut = "invalid JSON in " + pathUtf8(path);
         return false;
     }
 
@@ -787,11 +769,11 @@ bool loadSceneFromJson(const std::filesystem::path& path, const ArchetypeSnapsho
     if (outScene.version > kSceneVersion)
     {
         if (errorOut)
-            *errorOut = "scene version " + std::to_string(outScene.version) + " is newer than this build reads (" + std::to_string(kSceneVersion) + "): " + path.string();
+            *errorOut = "scene version " + std::to_string(outScene.version) + " is newer than this build reads (" + std::to_string(kSceneVersion) + "): " + pathUtf8(path);
         return false;
     }
     if (outScene.version < kSceneVersion)
-        DE_LOG_INFO("SceneFile: {} is version {} (current {})", path.string(), outScene.version, kSceneVersion);
+        DE_LOG_INFO("SceneFile: {} is version {} (current {})", pathUtf8(path), outScene.version, kSceneVersion);
     outScene.name    = jsonS(root, "name", std::string("untitled"));
     jsonStringOr(root, "quest", outScene.quest, std::string(), "SceneFile");
     if (root.contains("buildings") && root["buildings"].is_array())
@@ -1249,7 +1231,7 @@ bool loadSceneFromJson(const std::filesystem::path& path, const ArchetypeSnapsho
     if (root["objects"].size() > kSceneMaxObjects)
     {
         if (errorOut)
-            *errorOut = "scene has " + std::to_string(root["objects"].size()) + " objects, limit " + std::to_string(kSceneMaxObjects) + ": " + path.string();
+            *errorOut = "scene has " + std::to_string(root["objects"].size()) + " objects, limit " + std::to_string(kSceneMaxObjects) + ": " + pathUtf8(path);
         return false;
     }
 
@@ -1411,7 +1393,7 @@ bool loadSceneFromJson(const std::filesystem::path& path, const ArchetypeSnapsho
         outScene.objects.push_back(std::move(o));
     }
 
-    DE_LOG_INFO("SceneFile: loaded {} objects ({}) ← {}", outScene.objects.size(), toString(outScene.mode), path.string());
+    DE_LOG_INFO("SceneFile: loaded {} objects ({}) ← {}", outScene.objects.size(), toString(outScene.mode), pathUtf8(path));
     return true;
 }
 

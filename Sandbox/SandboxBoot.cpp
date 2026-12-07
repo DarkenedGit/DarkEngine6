@@ -19,6 +19,7 @@
 #include "Character/ShieldView.h"
 #include "Core/EntityPins.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "ECS/Components.h"
 #include "ECS/World.h"
 #include "Gameplay/ThrowableBelt.h"
@@ -365,7 +366,7 @@ bool SandboxApp::leaveScene()
     if (network().role() != NetRole::Idle)
         return false;
 
-    DE_LOG_INFO("Sandbox: leaving '{}'", m_loadedScenePath.filename().string());
+    DE_LOG_INFO("Sandbox: leaving '{}'", pathUtf8(m_loadedScenePath.filename()));
 
     // Voices and movie threads still name entities. Stop them before the world goes.
     m_movie.close();
@@ -527,12 +528,12 @@ bool SandboxApp::advanceBootSlice()
                 // A failed parse can already hold terrain and atmosphere. That is not a scene.
                 boot.scene   = SceneFileData{};
                 boot.sceneOk = false;
-                DE_LOG_ERROR(LogCategory::Render, "SandboxApp: scene load failed ({}) — {}", boot.scenePath.string(), err);
+                DE_LOG_ERROR(LogCategory::Render, "SandboxApp: scene load failed ({}) — {}", pathUtf8(boot.scenePath), err);
                 m_bootSlice = BootSlice::Done;
                 return true;
             }
             boot.sceneOk = true;
-            DE_LOG_INFO(LogCategory::Render, "SandboxApp: scene {}", boot.scenePath.string());
+            DE_LOG_INFO(LogCategory::Render, "SandboxApp: scene {}", pathUtf8(boot.scenePath));
         }
         else if (boot.sceneRunning)
         {
@@ -545,13 +546,13 @@ bool SandboxApp::advanceBootSlice()
             {
                 boot.scene   = SceneFileData{};
                 boot.sceneOk = false;
-                DE_LOG_ERROR(LogCategory::Render, "SandboxApp: scene load failed ({}) — {}", boot.scenePath.string(), result.error);
+                DE_LOG_ERROR(LogCategory::Render, "SandboxApp: scene load failed ({}) — {}", pathUtf8(boot.scenePath), result.error);
                 m_bootSlice = BootSlice::Done;
                 return true;
             }
             boot.scene   = std::move(result.scene);
             boot.sceneOk = true;
-            DE_LOG_INFO(LogCategory::Render, "SandboxApp: scene {}", boot.scenePath.string());
+            DE_LOG_INFO(LogCategory::Render, "SandboxApp: scene {}", pathUtf8(boot.scenePath));
         }
         m_bootSlice = BootSlice::WaitTerrainCpu;
         return true;

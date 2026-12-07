@@ -4,6 +4,7 @@
 #include "ECS/Persist.h"
 #include "ECS/PoolIterate.h"
 #include "Core/MainThread.h"
+#include <deque>
 #include <unordered_map>
 #include <vector>
 #include <memory>
@@ -137,6 +138,8 @@ namespace Dark
         Entity createEntity();
         void   destroyEntity(Entity e);
         bool   alive(Entity e) const;
+        // Slots whose generation ran out; they are never handed out again.
+        uint32_t retiredSlotCount() const { return m_retiredSlots; }
 
         template <typename T, typename... Args> T& emplace(Entity e, Args&&... args)
         {
@@ -241,8 +244,9 @@ namespace Dark
         }
 
         std::unordered_map<ComponentID, std::unique_ptr<IComponentPool>> m_pools;
-        std::vector<EntityID>                                            m_free;        // free slot indices (not packed ids)
+        std::deque<EntityID>                                             m_free;        // free slot indices (not packed ids), oldest first
         std::vector<uint32_t>                                            m_generations; // per-slot generation; index 0 reserved
+        uint32_t                                                         m_retiredSlots = 0;
         uint32_t                                                         m_sceneGeneration = 1;
     };
 

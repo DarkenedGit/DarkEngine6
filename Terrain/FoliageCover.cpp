@@ -1,6 +1,9 @@
 #include "Terrain/FoliageCover.h"
 
+#include "Core/AtomicFile.h"
+#include "Core/ByteWriter.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Terrain/FoliageFile.h"
 #include "Terrain/TerrainGen.h"
 
@@ -773,14 +776,14 @@ namespace Dark::Terrain
         const Tile* tile = tileAt(tileX, tileZ);
         if (!tile || !tile->texels || tile->cellsX <= 0 || tile->cellsZ <= 0)
         {
-            DE_LOG_ERROR(LogCategory::Render, "FoliageCover: '{}' tile {},{} missing", path.string(), tileX, tileZ);
+            DE_LOG_ERROR(LogCategory::Render, "FoliageCover: '{}' tile {},{} missing", pathUtf8(path), tileX, tileZ);
             return CoverSaveResult::Failed;
         }
         const uint64_t payload = static_cast<uint64_t>(tile->cellsX) * static_cast<uint64_t>(tile->cellsZ) * 2ull;
         const uint64_t bytes   = static_cast<uint64_t>(sizeof(CoverHeader)) + payload;
         if (bytes > kMaxFoliageSidecarBytes)
         {
-            DE_LOG_ERROR(LogCategory::Render, "FoliageCover: '{}' exceeds kMaxFoliageSidecarBytes; wrote nothing", path.string());
+            DE_LOG_ERROR(LogCategory::Render, "FoliageCover: '{}' exceeds kMaxFoliageSidecarBytes; wrote nothing", pathUtf8(path));
             return CoverSaveResult::Refused;
         }
 
@@ -790,38 +793,29 @@ namespace Dark::Terrain
             std::filesystem::create_directories(path.parent_path(), ec);
             if (ec)
             {
-                DE_LOG_ERROR(LogCategory::Render, "FoliageCover: failed to create directory for '{}' ({})", path.string(), ec.message());
+                DE_LOG_ERROR(LogCategory::Render, "FoliageCover: failed to create directory for '{}' ({})", pathUtf8(path), ec.message());
                 return CoverSaveResult::Failed;
             }
         }
 
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
-        if (!out)
+        // Same field order as CoverHeader.
+        ByteWriter out;
+        out.reserve(static_cast<size_t>(bytes));
+        out.u32(kCoverMagic);
+        out.u32(kCoverVersion);
+        out.i32(static_cast<int32_t>(tileX));
+        out.i32(static_cast<int32_t>(tileZ));
+        out.u32(static_cast<uint32_t>(tile->cellsX));
+        out.u32(static_cast<uint32_t>(tile->cellsZ));
+        out.f32(kCoverCellSizeM);
+        out.f32(m_originX);
+        out.f32(m_originZ);
+        out.u32(0); // reserved
+        out.bytes(tile->texels, static_cast<size_t>(payload));
+        std::string reason;
+        if (writeFileAtomic(path, out.data(), &reason) != AtomicWriteResult::Ok)
         {
-            DE_LOG_ERROR(LogCategory::Render, "FoliageCover: failed to open '{}' for write", path.string());
-            return CoverSaveResult::Failed;
-        }
-
-        CoverHeader header;
-        header.magic    = kCoverMagic;
-        header.version  = kCoverVersion;
-        header.tileX    = static_cast<int32_t>(tileX);
-        header.tileZ    = static_cast<int32_t>(tileZ);
-        header.width    = static_cast<uint32_t>(tile->cellsX);
-        header.height   = static_cast<uint32_t>(tile->cellsZ);
-        header.cellSize = kCoverCellSizeM;
-        header.originX  = m_originX;
-        header.originZ  = m_originZ;
-        header.reserved = 0;
-        out.write(reinterpret_cast<const char*>(&header), sizeof(header));
-        out.write(reinterpret_cast<const char*>(tile->texels), static_cast<std::streamsize>(payload));
-        out.flush();
-        if (!out)
-        {
-            out.close();
-            std::error_code removeEc;
-            std::filesystem::remove(path, removeEc);
-            DE_LOG_ERROR(LogCategory::Render, "FoliageCover: failed while writing '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Render, "FoliageCover: failed while writing '{}' ({})", pathUtf8(path), reason);
             return CoverSaveResult::Failed;
         }
         return CoverSaveResult::Ok;
@@ -829,7 +823,7 @@ namespace Dark::Terrain
 
     bool FoliageCover::rejectLoad(const std::filesystem::path& path, int expectTileX, int expectTileZ)
     {
-        DE_LOG_ERROR(LogCategory::Render, "FoliageCover: '{}' magic/version/cellSize/size rejected", path.string());
+        DE_LOG_ERROR(LogCategory::Render, "FoliageCover: '{}' magic/version/cellSize/size rejected", pathUtf8(path));
         if (!m_valid || expectTileX < 0 || expectTileZ < 0 || expectTileX >= m_tilesX || expectTileZ >= m_tilesZ)
             reset();
         else

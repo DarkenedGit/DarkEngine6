@@ -1,5 +1,8 @@
 #include "Audio/WavFile.h"
+#include "Core/AtomicFile.h"
+#include "Core/ByteWriter.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 
 #include <cstdint>
 #include <cstring>
@@ -25,7 +28,7 @@ namespace Dark::Audio
         std::ifstream f(path, std::ios::binary);
         if (!f)
         {
-            DE_LOG_ERROR(LogCategory::Audio, "Wav: cannot open '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Audio, "Wav: cannot open '{}'", pathUtf8(path));
             return false;
         }
 
@@ -43,7 +46,7 @@ namespace Dark::Audio
             return false;
         if (std::memcmp(riff, "RIFF", 4) != 0 || std::memcmp(wave, "WAVE", 4) != 0)
         {
-            DE_LOG_ERROR(LogCategory::Audio, "Wav: not a RIFF/WAVE file '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Audio, "Wav: not a RIFF/WAVE file '{}'", pathUtf8(path));
             return false;
         }
 
@@ -65,7 +68,7 @@ namespace Dark::Audio
             {
                 if (size < 16)
                 {
-                    DE_LOG_ERROR(LogCategory::Audio, "Wav: fmt chunk too small in '{}'", path.string());
+                    DE_LOG_ERROR(LogCategory::Audio, "Wav: fmt chunk too small in '{}'", pathUtf8(path));
                     return false;
                 }
                 uint16_t blockAlign = 0;
@@ -85,7 +88,7 @@ namespace Dark::Audio
                 const std::streamoff at = f.tellg();
                 if (at < 0 || static_cast<uint64_t>(size) > static_cast<uint64_t>(fileBytes - at))
                 {
-                    DE_LOG_ERROR(LogCategory::Audio, "Wav: data chunk of {} bytes runs past the end of '{}'", size, path.string());
+                    DE_LOG_ERROR(LogCategory::Audio, "Wav: data chunk of {} bytes runs past the end of '{}'", size, pathUtf8(path));
                     return false;
                 }
                 dataBytes.resize(size);
@@ -103,27 +106,27 @@ namespace Dark::Audio
 
         if (!haveFmt || dataBytes.empty())
         {
-            DE_LOG_ERROR(LogCategory::Audio, "Wav: missing fmt/data in '{}'", path.string());
+            DE_LOG_ERROR(LogCategory::Audio, "Wav: missing fmt/data in '{}'", pathUtf8(path));
             return false;
         }
         if (audioFormat != 1)
         {
-            DE_LOG_ERROR(LogCategory::Audio, "Wav: only PCM supported (format {}) '{}'", audioFormat, path.string());
+            DE_LOG_ERROR(LogCategory::Audio, "Wav: only PCM supported (format {}) '{}'", audioFormat, pathUtf8(path));
             return false;
         }
         if (channels < 1 || channels > 2)
         {
-            DE_LOG_ERROR(LogCategory::Audio, "Wav: unsupported channel count {} '{}'", channels, path.string());
+            DE_LOG_ERROR(LogCategory::Audio, "Wav: unsupported channel count {} '{}'", channels, pathUtf8(path));
             return false;
         }
         if (bits != 8 && bits != 16)
         {
-            DE_LOG_ERROR(LogCategory::Audio, "Wav: unsupported bit depth {} '{}'", bits, path.string());
+            DE_LOG_ERROR(LogCategory::Audio, "Wav: unsupported bit depth {} '{}'", bits, pathUtf8(path));
             return false;
         }
         if (sampleRate < 8000 || sampleRate > 96000)
         {
-            DE_LOG_ERROR(LogCategory::Audio, "Wav: unsupported sample rate {} '{}'", sampleRate, path.string());
+            DE_LOG_ERROR(LogCategory::Audio, "Wav: unsupported sample rate {} '{}'", sampleRate, pathUtf8(path));
             return false;
         }
 
@@ -166,26 +169,23 @@ namespace Dark::Audio
         const uint32_t fmtSize    = 16;
         const uint32_t riffSize   = 4 + (8 + fmtSize) + (8 + dataBytes);
 
-        std::ofstream f(path, std::ios::binary);
-        if (!f)
-            return false;
-
-        f.write("RIFF", 4);
-        f.write(reinterpret_cast<const char*>(&riffSize), 4);
-        f.write("WAVE", 4);
-        f.write("fmt ", 4);
-        f.write(reinterpret_cast<const char*>(&fmtSize), 4);
-        const uint16_t pcmFormat = 1;
-        f.write(reinterpret_cast<const char*>(&pcmFormat), 2);
-        f.write(reinterpret_cast<const char*>(&channels), 2);
-        f.write(reinterpret_cast<const char*>(&sampleRate), 4);
-        f.write(reinterpret_cast<const char*>(&byteRate), 4);
-        f.write(reinterpret_cast<const char*>(&blockAlign), 2);
-        f.write(reinterpret_cast<const char*>(&bits), 2);
-        f.write("data", 4);
-        f.write(reinterpret_cast<const char*>(&dataBytes), 4);
-        f.write(reinterpret_cast<const char*>(wav.samples.data()), static_cast<std::streamsize>(dataBytes));
-        return f.good();
+        ByteWriter f;
+        f.reserve(8 + static_cast<size_t>(riffSize));
+        f.bytes("RIFF", 4);
+        f.u32(riffSize);
+        f.bytes("WAVE", 4);
+        f.bytes("fmt ", 4);
+        f.u32(fmtSize);
+        f.u16(1); // PCM
+        f.u16(channels);
+        f.u32(sampleRate);
+        f.u32(byteRate);
+        f.u16(blockAlign);
+        f.u16(bits);
+        f.bytes("data", 4);
+        f.u32(dataBytes);
+        f.podArray(wav.samples.data(), wav.samples.size());
+        return writeFileAtomic(path, f.data()) == AtomicWriteResult::Ok;
     }
 
 } // namespace Dark

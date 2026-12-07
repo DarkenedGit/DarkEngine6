@@ -1,5 +1,6 @@
 #include "Terrain/TerrainGen.h"
 #include "Render/EnhancedBarrierEmitter.h"
+#include "Render/FenceWait.h"
 #include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
@@ -485,32 +486,30 @@ namespace Dark::Terrain
             return !FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr, IID_PPV_ARGS(&out)), "CreateCommittedResource (terrain bake buffer)");
         }
 
-        bool WaitFence(ID3D12CommandQueue* queue, ID3D12Fence* fence, UINT64& value, HANDLE event)
+        FenceWaitStatus WaitFence(ID3D12CommandQueue* queue, ID3D12Fence* fence, UINT64& value, HANDLE& event)
         {
             ++value;
             if (FailedHr(queue->Signal(fence, value), "Signal (terrain bake fence)"))
-                return false;
-            if (fence->GetCompletedValue() < value)
-            {
-                if (FailedHr(fence->SetEventOnCompletion(value, event), "SetEventOnCompletion (terrain bake)"))
-                    return false;
-                WaitForSingleObject(event, INFINITE);
-            }
-            return true;
+                return FenceWaitStatus::Failed;
+            const FenceWaitStatus waited = waitFenceBounded(fence, value, event, "Terrain bake");
+            if (waited == FenceWaitStatus::TimedOut)
+                event = nullptr; // still armed; leaked so a late signal cannot hit a reused handle
+            return waited;
         }
 
-        bool FlushBake(TerrainErosionPipeline& pipeline, ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Fence* fence, UINT64& value, HANDLE event)
+        FenceWaitStatus FlushBake(TerrainErosionPipeline& pipeline, ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Fence* fence, UINT64& value, HANDLE& event)
         {
             ID3D12GraphicsCommandList* cmd = pipeline.commandList();
             if (!cmd)
-                return false;
+                return FenceWaitStatus::Failed;
             if (FailedHr(cmd->Close(), "Close (terrain bake list)"))
-                return false;
+                return FenceWaitStatus::Failed;
             ID3D12CommandList* lists[] = { cmd };
             queue->ExecuteCommandLists(1, lists);
-            if (!WaitFence(queue, fence, value, event))
-                return false;
-            return pipeline.resetCommands(device);
+            const FenceWaitStatus waited = WaitFence(queue, fence, value, event);
+            if (waited != FenceWaitStatus::Complete)
+                return waited;
+            return pipeline.resetCommands(device) ? FenceWaitStatus::Complete : FenceWaitStatus::Failed;
         }
 
         ErosionGpuConstants MakeGpuConstants(uint32_t w, uint32_t h, float cellSize, const ErosionParams& p)
@@ -582,6 +581,24 @@ namespace Dark::Terrain
                 return false;
             UINT64 fenceValue = 0;
 
+            auto failBake = [&](FenceWaitStatus status) {
+                if (status == FenceWaitStatus::TimedOut)
+                {
+                    // event already nulled (leaked). Queue may still reference these.
+                    heightA.detach();
+                    heightB.detach();
+                    water.detach();
+                    flux.detach();
+                    sediment.detach();
+                    upload.Detach();
+                    readback.Detach();
+                    fence.Detach();
+                    return;
+                }
+                if (event)
+                    CloseHandle(event);
+            };
+
             if (!pipeline.resetCommands(device))
             {
                 CloseHandle(event);
@@ -618,9 +635,9 @@ namespace Dark::Terrain
             cmd->ClearUnorderedAccessViewFloat(pipeline.gpuHandle(2), flux.cpuHandleUav(), flux.resource(), z4, 0, nullptr);
             cmd->ClearUnorderedAccessViewFloat(pipeline.gpuHandle(3), sediment.cpuHandleUav(), sediment.resource(), z4, 0, nullptr);
 
-            if (!FlushBake(pipeline, device, queue, fence.Get(), fenceValue, event))
+            if (const FenceWaitStatus waited = FlushBake(pipeline, device, queue, fence.Get(), fenceValue, event); waited != FenceWaitStatus::Complete)
             {
-                CloseHandle(event);
+                failBake(waited);
                 return false;
             }
 
@@ -631,12 +648,12 @@ namespace Dark::Terrain
             D3D12_RESOURCE_STATES     dstState  = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
             uint32_t                  batchSlot = 0;
 
-            auto flushBatch = [&]() -> bool
+            auto flushBatch = [&]() -> FenceWaitStatus
             {
-                if (!FlushBake(pipeline, device, queue, fence.Get(), fenceValue, event))
-                    return false;
-                batchSlot = 0;
-                return true;
+                const FenceWaitStatus waited = FlushBake(pipeline, device, queue, fence.Get(), fenceValue, event);
+                if (waited == FenceWaitStatus::Complete)
+                    batchSlot = 0;
+                return waited;
             };
 
             cmd = pipeline.commandList();
@@ -677,9 +694,9 @@ namespace Dark::Terrain
 
                 if (batchSlot >= TerrainErosionPipeline::kBatchSlots)
                 {
-                    if (!flushBatch())
+                    if (const FenceWaitStatus waited = flushBatch(); waited != FenceWaitStatus::Complete)
                     {
-                        CloseHandle(event);
+                        failBake(waited);
                         return false;
                     }
                     cmd           = pipeline.commandList();
@@ -694,10 +711,13 @@ namespace Dark::Terrain
                 }
             }
 
-            if (batchSlot > 0 && !flushBatch())
+            if (batchSlot > 0)
             {
-                CloseHandle(event);
-                return false;
+                if (const FenceWaitStatus waited = flushBatch(); waited != FenceWaitStatus::Complete)
+                {
+                    failBake(waited);
+                    return false;
+                }
             }
             cmd = pipeline.commandList();
 
@@ -717,9 +737,9 @@ namespace Dark::Terrain
                 ++batchSlot;
                 if (batchSlot >= TerrainErosionPipeline::kBatchSlots)
                 {
-                    if (!flushBatch())
+                    if (const FenceWaitStatus waited = flushBatch(); waited != FenceWaitStatus::Complete)
                     {
-                        CloseHandle(event);
+                        failBake(waited);
                         return false;
                     }
                     cmd           = pipeline.commandList();
@@ -745,9 +765,9 @@ namespace Dark::Terrain
             rbSrc.SubresourceIndex = 0;
             cmd->CopyTextureRegion(&rbDst, 0, 0, 0, &rbSrc, nullptr);
 
-            if (!FlushBake(pipeline, device, queue, fence.Get(), fenceValue, event))
+            if (const FenceWaitStatus waited = FlushBake(pipeline, device, queue, fence.Get(), fenceValue, event); waited != FenceWaitStatus::Complete)
             {
-                CloseHandle(event);
+                failBake(waited);
                 return false;
             }
 

@@ -12,6 +12,7 @@
 #include "ECS/Components.h"
 #include "Network/Replication.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Core/UiPalette.h"
 #include "Ui/Icons.h"
 #include "Ui/ImGuiTheme.h"
@@ -293,7 +294,7 @@ void EditorApp::onInit()
     {
         // -scene:<file>, the same argument Sandbox reads. Async when the IO lane is on.
         m_pendingScenePath = defaultScenePath(config().cliScene);
-        DE_LOG_INFO("Editor: opening '{}' from -scene:", m_pendingScenePath.string());
+        DE_LOG_INFO("Editor: opening '{}' from -scene:", pathUtf8(m_pendingScenePath));
         loadScene();
     }
     if (m_cliJoin)

@@ -18,10 +18,6 @@ namespace Dark
         const Vect3f Vect3f::Z_AXIS_NEG = { 0.0f, 0.0f, -1.0f };
 
 
-		Vector3f::Vector3f()
-		{
-		}
-
 		Vector3f::Vector3f(float X, float Y, float Z)
 		{
 			x = X;
@@ -144,15 +140,6 @@ namespace Dark
 		bool Vector3f::IsNaN()
 		{
 			return std::isnan(x) || std::isnan(y) || std::isnan(z);
-		}
-
-		Vector3f& Vector3f::operator=(const Vect3f& Vector)
-		{
-			x = Vector.x;
-			y = Vector.y;
-			z = Vector.z;
-
-			return (*this);
 		}
 
 		float Vector3f::operator[](int iPos) const

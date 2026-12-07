@@ -7,6 +7,7 @@
 #include "Core/EntityPins.h"
 #include "Core/Json.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "ECS/World.h"
 #include "Terrain/TerrainGround.h"
 #include "Weapons/WeaponLoadoutComponent.h"
@@ -240,7 +241,7 @@ namespace Dark
         bool readCueFile(const std::filesystem::path& path, std::string& text, std::string* error)
         {
             if (readTextFileCapped(path, kMaxJsonBytes, text) != TextFileStatus::Ok || text.empty())
-                return failCue(error, "unreadable or oversized '" + path.string() + "'");
+                return failCue(error, "unreadable or oversized '" + pathUtf8(path) + "'");
             return true;
         }
 
@@ -270,7 +271,7 @@ namespace Dark
             const auto      stamp = fs::last_write_time(path, ec);
             if (ec)
             {
-                failCue(nullptr, "failed to stat '" + path.string() + "'");
+                failCue(nullptr, "failed to stat '" + pathUtf8(path) + "'");
                 return;
             }
             if (g_cues.haveStamp && g_cues.path == path && g_cues.stamp == stamp)
@@ -294,7 +295,7 @@ namespace Dark
             g_cues.stamp     = stamp;
             g_cues.haveStamp = true;
             g_cues.ok        = true;
-            DE_LOG_INFO(LogCategory::Audio, "CueStimuli: loaded '{}' ({} cues)", path.string(), static_cast<unsigned>(g_cues.rows.size()));
+            DE_LOG_INFO(LogCategory::Audio, "CueStimuli: loaded '{}' ({} cues)", pathUtf8(path), static_cast<unsigned>(g_cues.rows.size()));
         }
 
         AssetID loadClip(Audio::AudioSystem& audio, AssetManager& assets, const char* path, float freq, float dur, float amp)

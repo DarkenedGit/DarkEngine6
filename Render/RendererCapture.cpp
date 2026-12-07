@@ -1,8 +1,10 @@
 #include "Render/Renderer.h"
 #include "Render/EnhancedBarrierEmitter.h"
+#include "Render/FenceWait.h"
 
 #include "Assets/Image.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 
 #include <cstring>
 #include <limits>
@@ -99,17 +101,27 @@ namespace Dark
             return;
         }
         bool ok = captureHr(m_commandQueue->Signal(fence.Get(), 1), "signal capture fence");
-        if (ok && fence->GetCompletedValue() < 1)
+        bool timedOut = false;
+        if (ok)
         {
-            ok = captureHr(fence->SetEventOnCompletion(1, event), "capture SetEventOnCompletion");
-            if (ok)
-                ok = WaitForSingleObjectEx(event, INFINITE, FALSE) == WAIT_OBJECT_0;
+            const FenceWaitStatus waited = waitFenceBounded(fence.Get(), 1, event, "Frame capture", m_device.Get());
+            ok = waited == FenceWaitStatus::Complete;
+            if (waited == FenceWaitStatus::TimedOut)
+            {
+                event = nullptr; // still armed; leaked so a late signal cannot hit a reused handle
+                timedOut = true;
+            }
         }
-        CloseHandle(event);
+        if (event)
+            CloseHandle(event);
         if (!ok || fence->GetCompletedValue() == UINT64_MAX || FAILED(m_device->GetDeviceRemovedReason()))
         {
             DE_LOG_ERROR(LogCategory::Render, "Frame capture: GPU readback did not complete");
             logDeviceRemoved("frame capture");
+            // The capture fence may still signal the leaked event, so this return must not Release it.
+            // The readback stays held; do not Map it.
+            if (timedOut)
+                fence.Detach();
             return; // Keep the readback resource alive; the device may still reference it.
         }
         const UINT width  = m_captureFootprint.Footprint.Width;
@@ -145,7 +157,7 @@ namespace Dark
         m_captureReadback.Reset();
         m_captureWritten = writeRgbaPng(m_capturePath, pixels.data(), width, height, packedPitch);
         if (m_captureWritten)
-            DE_LOG_INFO(LogCategory::Render, "Frame capture: wrote '{}' ({}x{})", m_capturePath.string(), width, height);
+            DE_LOG_INFO(LogCategory::Render, "Frame capture: wrote '{}' ({}x{})", pathUtf8(m_capturePath), width, height);
     }
 
 } // namespace Dark

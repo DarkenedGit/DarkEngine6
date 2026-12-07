@@ -5,6 +5,8 @@
 #include "ECS/PoolIterate.h"
 #include "ECS/World.h"
 
+#include <vector>
+
 using namespace Dark;
 
 namespace
@@ -43,12 +45,78 @@ TEST(World, RecycleInvalidatesStaleHandle)
     world.destroyEntity(first);
     EXPECT_FALSE(world.alive(first));
 
+    // Fill the free list so the oldest slot (first's) is reused next.
+    std::vector<Entity> filler;
+    for (size_t i = 0; i < kEntityMinFreeBeforeReuse; ++i)
+        filler.push_back(world.createEntity());
+    for (Entity e : filler)
+        world.destroyEntity(e);
+
     Entity second = world.createEntity();
     EXPECT_TRUE(world.alive(second));
     EXPECT_EQ(entityIndex(second.id()), index);
     EXPECT_NE(second.id(), firstId);
     EXPECT_FALSE(world.alive(first));
     EXPECT_NE(entityGeneration(second.id()), entityGeneration(firstId));
+}
+
+TEST(World, FreshSlotsUntilEnoughAreFree)
+{
+    World world;
+    Entity a = world.createEntity();
+    const EntityID aIndex = entityIndex(a.id());
+    world.destroyEntity(a);
+    for (int i = 0; i < 100; ++i)
+    {
+        Entity e = world.createEntity();
+        EXPECT_NE(entityIndex(e.id()), aIndex);
+        world.destroyEntity(e);
+    }
+}
+
+TEST(World, StaleHandleNeverAliasesAcrossManyCycles)
+{
+    World world;
+    Entity stale = world.createEntity();
+    world.emplace<TestCounter>(stale, TestCounter{ 100 });
+    world.destroyEntity(stale);
+    for (int i = 0; i < 100000; ++i)
+    {
+        Entity e = world.createEntity();
+        ASSERT_TRUE(e.valid());
+        ASSERT_FALSE(world.alive(stale)) << "after " << i << " cycles";
+        world.destroyEntity(e);
+    }
+}
+
+TEST(World, SlotIsRetiredInsteadOfWrapping)
+{
+    World world;
+    Entity stale = world.createEntity();
+    const EntityID index = entityIndex(stale.id());
+    world.destroyEntity(stale);
+
+    // Cycle every free slot until the first one has used all its generations.
+    const size_t cycles = (kEntityGenerationMask + 1u) * (kEntityMinFreeBeforeReuse + 1u);
+    for (size_t i = 0; i < cycles && world.retiredSlotCount() == 0; ++i)
+    {
+        Entity e = world.createEntity();
+        ASSERT_TRUE(e.valid());
+        ASSERT_FALSE(world.alive(stale));
+        world.destroyEntity(e);
+    }
+    EXPECT_GE(world.retiredSlotCount(), 1u);
+    for (int i = 0; i < 5000; ++i)
+    {
+        Entity e = world.createEntity();
+        ASSERT_TRUE(e.valid());
+        EXPECT_FALSE(world.alive(stale));
+        if (world.retiredSlotCount() == 1u)
+        {
+            EXPECT_NE(entityIndex(e.id()), index);
+        }
+        world.destroyEntity(e);
+    }
 }
 
 TEST(World, DoubleEmplaceReplacesComponent)

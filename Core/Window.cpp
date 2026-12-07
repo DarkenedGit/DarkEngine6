@@ -5,7 +5,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <Windows.h>
+#include <windows.h>
 #include <chrono>
 #include <cmath>
 
@@ -15,6 +15,15 @@
 
 namespace Dark
 {
+    namespace
+    {
+        // GetProcAddress returns FARPROC; going through void(*)() states the signature change on purpose.
+        template <typename Fn> Fn procAddress(HMODULE module, const char* name)
+        {
+            return reinterpret_cast<Fn>(reinterpret_cast<void (*)()>(GetProcAddress(module, name)));
+        }
+    } // namespace
+
 
     auto g_startTime = std::chrono::steady_clock::now();
 
@@ -37,8 +46,7 @@ namespace Dark
         {
             s_tried = true;
             if (HMODULE shcore = LoadLibraryA("shcore.dll"))
-                s_getDpiForMonitor = reinterpret_cast<PFN_GetDpiForMonitor>(
-                    GetProcAddress(shcore, "GetDpiForMonitor"));
+                s_getDpiForMonitor = procAddress<PFN_GetDpiForMonitor>(shcore, "GetDpiForMonitor");
         }
         if (s_getDpiForMonitor)
         {
@@ -59,7 +67,7 @@ namespace Dark
         if (HMODULE user32 = GetModuleHandleA("user32.dll"))
         {
             using PFN_GetDpiForWindow = UINT(WINAPI*)(HWND);
-            auto* fn = reinterpret_cast<PFN_GetDpiForWindow>(GetProcAddress(user32, "GetDpiForWindow"));
+            auto* fn = procAddress<PFN_GetDpiForWindow>(user32, "GetDpiForWindow");
             if (fn)
             {
                 const UINT dpi = fn(hwnd);
@@ -75,8 +83,7 @@ namespace Dark
         if (HMODULE user32 = GetModuleHandleA("user32.dll"))
         {
             using PFN_AdjustWindowRectExForDpi = BOOL(WINAPI*)(LPRECT, DWORD, BOOL, DWORD, UINT);
-            auto* fn = reinterpret_cast<PFN_AdjustWindowRectExForDpi>(
-                GetProcAddress(user32, "AdjustWindowRectExForDpi"));
+            auto* fn = procAddress<PFN_AdjustWindowRectExForDpi>(user32, "AdjustWindowRectExForDpi");
             if (fn)
                 return fn(&rect, style, FALSE, 0, dpi) != FALSE;
         }
@@ -93,14 +100,12 @@ namespace Dark
         if (HMODULE user32 = GetModuleHandleA("user32.dll"))
         {
             using PFN_SetProcessDpiAwarenessContext = BOOL(WINAPI*)(HANDLE);
-            auto* setProcess = reinterpret_cast<PFN_SetProcessDpiAwarenessContext>(
-                GetProcAddress(user32, "SetProcessDpiAwarenessContext"));
+            auto* setProcess = procAddress<PFN_SetProcessDpiAwarenessContext>(user32, "SetProcessDpiAwarenessContext");
             if (setProcess && setProcess(reinterpret_cast<HANDLE>(static_cast<intptr_t>(-4))))
                 return; // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 
             using PFN_SetThreadDpiAwarenessContext = HANDLE(WINAPI*)(HANDLE);
-            auto* setThread = reinterpret_cast<PFN_SetThreadDpiAwarenessContext>(
-                GetProcAddress(user32, "SetThreadDpiAwarenessContext"));
+            auto* setThread = procAddress<PFN_SetThreadDpiAwarenessContext>(user32, "SetThreadDpiAwarenessContext");
             if (setThread)
             {
                 setThread(reinterpret_cast<HANDLE>(static_cast<intptr_t>(-4)));
@@ -111,8 +116,7 @@ namespace Dark
         if (HMODULE shcore = LoadLibraryA("shcore.dll"))
         {
             using PFN_SetProcessDpiAwareness = HRESULT(WINAPI*)(int);
-            auto* fn = reinterpret_cast<PFN_SetProcessDpiAwareness>(
-                GetProcAddress(shcore, "SetProcessDpiAwareness"));
+            auto* fn = procAddress<PFN_SetProcessDpiAwareness>(shcore, "SetProcessDpiAwareness");
             if (fn)
             {
                 fn(2); // PROCESS_PER_MONITOR_DPI_AWARE
@@ -123,7 +127,7 @@ namespace Dark
         if (HMODULE user32 = GetModuleHandleA("user32.dll"))
         {
             using PFN_SetProcessDPIAware = BOOL(WINAPI*)();
-            auto* fn = reinterpret_cast<PFN_SetProcessDPIAware>(GetProcAddress(user32, "SetProcessDPIAware"));
+            auto* fn = procAddress<PFN_SetProcessDPIAware>(user32, "SetProcessDPIAware");
             if (fn)
                 fn();
         }
@@ -449,11 +453,11 @@ namespace Dark
             m_input->warpMouse(cx, cy);
     }
 
-    float Window::getTime() const
+    double Window::getTime() const
     {
         using namespace std::chrono;
         auto elapsed = steady_clock::now() - g_startTime;
-        return duration<float>(elapsed).count();
+        return duration<double>(elapsed).count();
     }
 
     void* Window::nativeHandle() const

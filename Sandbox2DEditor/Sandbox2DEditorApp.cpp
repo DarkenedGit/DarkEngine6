@@ -5,6 +5,7 @@
 #include "Audio/AudioSystem.h"
 #include "Audio/MasterVolumePref.h"
 #include "Core/Log.h"
+#include "Core/PathText.h"
 #include "EditorCore/EditorRegistry.h"
 #include "EditorUi/EditorFileDialog.h"
 #include "Gameplay/Coin.h"
@@ -98,12 +99,12 @@ bool Sandbox2DEditorApp::loadDocument(const std::filesystem::path& path)
     SceneFileData loaded;
     if (!loadSceneFromJson(path, loaded, &err))
     {
-        DE_LOG_WARN("Sandbox2DEditor: load failed — {}", err.empty() ? path.string() : err);
+        DE_LOG_WARN("Sandbox2DEditor: load failed — {}", err.empty() ? pathUtf8(path) : err);
         return false;
     }
     if (loaded.mode != SceneMode::Scene2D)
     {
-        DE_LOG_WARN("Sandbox2DEditor: refused '{}' — mode is not 2d", path.string());
+        DE_LOG_WARN("Sandbox2DEditor: refused '{}' — mode is not 2d", pathUtf8(path));
         return false;
     }
 
@@ -131,11 +132,11 @@ bool Sandbox2DEditorApp::saveDocument(const std::filesystem::path& path)
     std::string err;
     if (!saveSceneToJson(path, m_doc, &err))
     {
-        DE_LOG_ERROR("Sandbox2DEditor: save failed — {}", err.empty() ? path.string() : err);
+        DE_LOG_ERROR("Sandbox2DEditor: save failed — {}", err.empty() ? pathUtf8(path) : err);
         return false;
     }
     m_path = path;
-    DE_LOG_INFO("Sandbox2DEditor: saved {}", path.string());
+    DE_LOG_INFO("Sandbox2DEditor: saved {}", pathUtf8(path));
     return true;
 }
 

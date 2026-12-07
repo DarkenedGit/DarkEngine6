@@ -3,6 +3,11 @@
 #include "Animation/AnimGraphJson.h"
 #include "Animation/AnimationSet.h"
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+
 using namespace Dark;
 
 namespace
@@ -168,4 +173,35 @@ TEST(AnimJson, InitFromSet)
 	EXPECT_EQ(def.states[0].name, "Idle");
 	EXPECT_EQ(def.defaultState, 0u);
 	EXPECT_TRUE(def.transitions.empty());
+}
+
+TEST(AnimJson, SaveFileReplacesTheOldFileWhole)
+{
+	AnimationSet set = makeSet();
+	AnimGraphDef def;
+	ASSERT_TRUE(parseAnimGraphJson(kGraphJson, set, def));
+	def.animSet = std::make_shared<AnimationSet>(set);
+	std::string text;
+	ASSERT_TRUE(writeAnimGraphJson(def, text));
+
+	std::error_code ec;
+	const std::filesystem::path dir = std::filesystem::temp_directory_path(ec) / "de_animgraph_save";
+	ASSERT_FALSE(ec);
+	std::filesystem::remove_all(dir, ec);
+	std::filesystem::create_directories(dir, ec);
+	ASSERT_FALSE(ec);
+	const std::filesystem::path path = dir / "hero.animgraph.json";
+	{
+		std::ofstream old(path, std::ios::binary);
+		old << std::string(text.size() * 2, 'x');
+	}
+
+	ASSERT_TRUE(saveAnimGraphJsonFile(def, path));
+	std::ifstream in(path, std::ios::binary);
+	const std::string onDisk((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	EXPECT_EQ(onDisk, text);
+	std::filesystem::path tmp = path;
+	tmp += ".tmp";
+	EXPECT_FALSE(std::filesystem::exists(tmp, ec));
+	std::filesystem::remove_all(dir, ec);
 }
