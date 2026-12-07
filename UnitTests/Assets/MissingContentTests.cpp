@@ -77,8 +77,9 @@ TEST(MissingContent, ModelIsAClosedUnitCubeFacingOutward)
         const float cx = e1y * e2z - e1z * e2y;
         const float cy = e1z * e2x - e1x * e2z;
         const float cz = e1x * e2y - e1y * e2x;
-        EXPECT_GT(cx * n.x + cy * n.y + cz * n.z, 0.0f) << "triangle " << t / 3;
-        // The face normal points away from the centre.
+        // Engine fronts: the cross product opposes the outward normal (MeshGen::addBoxFace).
+        EXPECT_LT(cx * n.x + cy * n.y + cz * n.z, 0.0f) << "triangle " << t / 3;
+        // The stored face normal still points away from the centre.
         EXPECT_GT(a.x * n.x + a.y * n.y + a.z * n.z, 0.0f);
     }
 }

@@ -129,7 +129,10 @@ namespace Dark
                 uv.y = 0.5f * (1.0f - c[1]);
                 m.uvs.push_back(uv);
             }
-            for (const uint32_t i : { 0u, 1u, 2u, 0u, 2u, 3u })
+            // Engine fronts have the triangle cross product opposing the outward normal,
+            // the same order as MeshGen::addBoxFace. Model::createFromParsed copies these
+            // indices unchanged (windEngineFront runs only in extractPrimitive).
+            for (const uint32_t i : { 0u, 2u, 1u, 0u, 3u, 2u })
                 m.indices.push_back(base + i);
         }
         out.primitives.push_back(std::move(prim));

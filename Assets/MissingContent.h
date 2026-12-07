@@ -34,8 +34,9 @@ namespace Dark
     constexpr uint32_t kMissingTextureCell = 8;
     std::vector<uint8_t> makeMissingTexturePixels();
 
-    // Missing model: one unit cube from -0.5 to 0.5 (24 vertices with face normals and UVs, 36
-    // indices, counter-clockwise from outside) with a magenta base color. No skeleton or clips.
+    // Missing model: one unit cube from -0.5 to 0.5 (24 vertices with outward face normals and UVs,
+    // 36 indices in engine front order: the triangle cross product opposes the outward normal, as
+    // in MeshGen::addBoxFace) with a magenta base color. No skeleton or clips.
     void makeMissingModelCpu(GltfCpuModel& out);
 
     // Missing sound: a clip of silence this long, so playback code needs no special case.
