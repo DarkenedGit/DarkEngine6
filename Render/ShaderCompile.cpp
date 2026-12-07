@@ -344,12 +344,17 @@ namespace Dark
         bool compileFxc(const std::filesystem::path& path, const std::string& source, const char* entry, ShaderStage stage, const D3D_SHADER_MACRO* defines,
                         bool forceOptimize, ComPtr<ID3DBlob>& outBytecode)
         {
-            // Full path so D3D_COMPILE_STANDARD_FILE_INCLUDE resolves sibling .hlsli files.
-            const std::string sourceName = pathUtf8(path);
-            const std::string profile    = shaderProfile(stage, true);
+            // D3D_COMPILE_STANDARD_FILE_INCLUDE opens the source name with the narrow file API,
+            // so that name has to be the ANSI path (pathLegacyText, native separators). When the
+            // path has no ANSI form, or extra include directories are in play, SearchPathInclude
+            // opens siblings from the wide parent directory.
+            const std::string                  legacyName  = pathLegacyText(path, false);
+            const std::string                  profile     = shaderProfile(stage, true);
             std::vector<std::filesystem::path> includeDirs = shaderIncludeDirs(path);
             SearchPathInclude                  searchInclude(path.parent_path(), std::move(includeDirs));
-            ID3DInclude* const                 include = searchInclude.extraDirCount() == 0 ? D3D_COMPILE_STANDARD_FILE_INCLUDE : &searchInclude;
+            const bool                         useStandard = searchInclude.extraDirCount() == 0 && !legacyName.empty();
+            const std::string                  sourceName  = useStandard ? legacyName : pathUtf8(path);
+            ID3DInclude* const                 include     = useStandard ? D3D_COMPILE_STANDARD_FILE_INCLUDE : &searchInclude;
 
             ComPtr<ID3DBlob> errors;
             UINT             flags = D3DCOMPILE_ENABLE_STRICTNESS;

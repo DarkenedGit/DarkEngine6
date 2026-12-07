@@ -252,7 +252,7 @@ bool AnimEditorPanel::saveGraph(AnimGraphComponent& ag, AssetManager& assets)
     std::filesystem::path suggested = ag.model ? sidecarPathForModel(*ag.model) : std::filesystem::path{};
     if (suggested.empty() && !ag.graphDef->modelPath.empty())
     {
-        std::filesystem::path modelVirt(ag.graphDef->modelPath);
+        std::filesystem::path modelVirt = Dark::pathFromText(ag.graphDef->modelPath);
         modelVirt.replace_extension(".anim.json");
         suggested = assets.resolve(Dark::pathUtf8(modelVirt));
         if (suggested.empty())
