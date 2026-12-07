@@ -1111,6 +1111,22 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
     std::string tileDir    = desc.grid.tileDir;
     defaultGridSidecarNames(data.name, coarseFile, tileDir, heightFile, splatFile);
 
+    // Keep the UTF-8 name of the file that was actually opened, including a repaired stem
+    // sidecar, so the next save writes that file and later loads do not need the damaged text.
+    auto adoptSidecar = [&](std::string& file, const std::filesystem::path& resolved) {
+        const std::string stored = sceneSidecarStoredName(scenePath, resolved);
+        if (!stored.empty())
+            file = stored;
+    };
+    const std::filesystem::path coarsePath = sceneSidecarPath(scenePath, coarseFile, data.name);
+    const std::filesystem::path tileDirPath = sceneSidecarPath(scenePath, tileDir, data.name);
+    const std::filesystem::path heightPath  = sceneSidecarPath(scenePath, heightFile, data.name);
+    const std::filesystem::path splatPath   = sceneSidecarPath(scenePath, splatFile, data.name);
+    adoptSidecar(coarseFile, coarsePath);
+    adoptSidecar(tileDir, tileDirPath);
+    adoptSidecar(heightFile, heightPath);
+    adoptSidecar(splatFile, splatPath);
+
     if (desc.hasGrid)
     {
         TerrainGridDesc gridDesc{};
@@ -1121,8 +1137,8 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
         gridDesc.cellSize     = desc.grid.cellSize;
         gridDesc.heightScale  = desc.grid.heightScale;
         gridDesc.origin       = desc.grid.origin;
-        gridDesc.coarseFile   = sceneSidecarPath(scenePath, coarseFile, data.name);
-        gridDesc.tileDir      = sceneSidecarPath(scenePath, tileDir, data.name);
+        gridDesc.coarseFile   = coarsePath;
+        gridDesc.tileDir      = tileDirPath;
         gridDesc.residentRing = desc.grid.residentRing;
         if (!m_sceneWorld.terrain.create(gridDesc))
         {
@@ -1144,7 +1160,6 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
     }
     else
     {
-        const std::filesystem::path heightPath = sceneSidecarPath(scenePath, heightFile, data.name);
         HeightMap height;
         if (!height.loadBinary(heightPath))
         {
@@ -1160,7 +1175,6 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
             resetFoliageAuthoring();
             return false;
         }
-        const std::filesystem::path splatPath = sceneSidecarPath(scenePath, splatFile, data.name);
         std::error_code ec;
         SplatMap splat;
         HeightMap* working = m_sceneWorld.terrain.editableWorking();
@@ -1318,7 +1332,7 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
     std::vector<FoliageRecord> gathered;
     const int foliageTilesX = static_cast<int>(m_sceneWorld.terrain.tilesX());
     const int foliageTilesZ = static_cast<int>(m_sceneWorld.terrain.tilesZ());
-    const std::filesystem::path foliageDir = sceneSidecarPath(scenePath, tileDir, data.name);
+    const std::filesystem::path foliageDir = tileDirPath;
     for (int tz = 0; tz < foliageTilesZ; ++tz)
     {
         for (int tx = 0; tx < foliageTilesX; ++tx)

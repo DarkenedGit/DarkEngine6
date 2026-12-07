@@ -94,3 +94,31 @@ TEST(SceneText, DamagedTileDirectoryResolves)
     const std::filesystem::path scene = dir.root / pathFromText(kName + ".json");
     EXPECT_EQ(sceneSidecarPath(scene, kDamaged + ".tiles", kDamaged), dir.root / pathFromText(kName + ".tiles"));
 }
+
+TEST(SceneText, RepairedSidecarNameIsWhatTheNextSaveWrites)
+{
+    TempDir dir;
+    dir.touch(kName + ".height.bin");
+    std::filesystem::create_directories(dir.root / pathFromText(kName + ".tiles"));
+    const std::filesystem::path scene = dir.root / pathFromText(kName + ".json");
+    const std::filesystem::path height = sceneSidecarPath(scene, kDamaged + ".height.bin", kDamaged);
+    const std::filesystem::path tiles  = sceneSidecarPath(scene, kDamaged + ".tiles", kDamaged);
+    EXPECT_EQ(sceneSidecarStoredName(scene, height), kName + ".height.bin");
+    EXPECT_EQ(sceneSidecarStoredName(scene, tiles), kName + ".tiles");
+}
+
+TEST(SceneText, StoredSidecarNameKeepsAGoodRelativeName)
+{
+    const std::filesystem::path scene = pathFromText("levels/a.json");
+    const std::filesystem::path p     = sceneSidecarPath(scene, "a.height.bin", "a");
+    EXPECT_EQ(sceneSidecarStoredName(scene, p), "a.height.bin");
+}
+
+TEST(SceneText, AbsoluteSidecarKeepsTheUtf8Path)
+{
+    TempDir dir;
+    const std::filesystem::path abs = dir.root / pathFromText(kName + ".height.bin");
+    dir.touch(kName + ".height.bin");
+    const std::filesystem::path scene = pathFromText("levels/other.json");
+    EXPECT_EQ(sceneSidecarStoredName(scene, abs), pathUtf8(abs));
+}

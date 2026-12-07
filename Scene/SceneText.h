@@ -19,4 +19,10 @@ namespace Dark
     // scene file's stem in place of storedName is used if it exists.
     std::filesystem::path sceneSidecarPath(const std::filesystem::path& scenePath, std::string_view file, std::string_view storedName);
 
+    // The name a later save should store for a sidecar that sceneSidecarPath opened: UTF-8, relative
+    // to the scene directory when the file is under it, otherwise the UTF-8 absolute path. A repaired
+    // sidecar (the stem file the old build wrote) is stored under that stem, so the next save updates
+    // that file and later loads do not depend on damaged text.
+    std::string sceneSidecarStoredName(const std::filesystem::path& scenePath, const std::filesystem::path& resolved);
+
 } // namespace Dark
