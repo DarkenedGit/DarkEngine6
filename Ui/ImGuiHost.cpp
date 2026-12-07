@@ -2,6 +2,7 @@
 #include "Ui/ImGuiTheme.h"
 #include "Ui/Icons.h"
 #include "Core/PathText.h"
+#include "Core/Utf16.h"
 #include "Core/Window.h"
 #include "Core/Log.h"
 #include "Core/ContentRoots.h"
@@ -59,7 +60,22 @@ namespace
 
     bool MessageHook(void* hwnd, unsigned msg, unsigned long long wParam, long long lParam, void*)
     {
-        if (ImGui_ImplWin32_WndProcHandler(static_cast<HWND>(hwnd), static_cast<UINT>(msg), static_cast<WPARAM>(wParam), static_cast<LPARAM>(lParam)))
+        HWND h = static_cast<HWND>(hwnd);
+        // The Win32 backend consumes WM_CHAR (UTF-16) but not WM_UNICHAR (UTF-32). Convert a real
+        // character to UTF-16 and feed it through that path so supplementary-plane code points
+        // become a surrogate pair. UNICODE_NOCHAR is a query: write no character, and return false
+        // so the window procedure can answer TRUE.
+        if (msg == WM_UNICHAR)
+        {
+            char16_t  units[2];
+            const int n = Dark::utf16FromWmUnichar(static_cast<uint32_t>(wParam), units);
+            for (int i = 0; i < n; ++i)
+                ImGui_ImplWin32_WndProcHandler(h, WM_CHAR, static_cast<WPARAM>(units[i]),
+                    static_cast<LPARAM>(lParam));
+            return false;
+        }
+        if (ImGui_ImplWin32_WndProcHandler(h, static_cast<UINT>(msg), static_cast<WPARAM>(wParam),
+                static_cast<LPARAM>(lParam)))
             return true;
         return false;
     }
