@@ -19,7 +19,7 @@ namespace Dark
 
         bool     shouldClose() const;
         void     pollEvents();
-        float    getTime() const; // seconds since window creation
+        double   getTime() const; // seconds since window creation; double so frame deltas stay exact after hours
 
         uint32_t width()  const { return m_width; }
         uint32_t height() const { return m_height; }
