@@ -42,6 +42,8 @@ namespace
         c.request.kind      = NetAttackKind::Ranged;
         c.request.aimOrigin = Vector3f{ 0.0f, 1.4f, 0.0f };
         c.request.hitPoint  = Vector3f{ 0.0f, 1.4f, distance };
+        c.request.amount    = HostWeaponStats{}.rangedDamage;
+        c.weaponSlot        = NetWeaponSlot::Projectile;
         return c;
     }
 
@@ -112,19 +114,21 @@ TEST(HostAttackGate, RejectsAttacksThroughAWall)
     EXPECT_EQ(gate.check(shot), AttackVerdict::Blocked);
 }
 
-TEST(HostAttackGate, CooldownRunsOnTheClientTickPerAttackerAndKind)
+TEST(HostAttackGate, CooldownRunsOnTheClientTickPerAttackerAndIsSharedByMeleeAndRanged)
 {
     HostAttackGate gate;
     const uint32_t cd = gate.rules().meleeCooldownTicks;
     EXPECT_EQ(gate.check(meleeAt(2.0f, 100)), AttackVerdict::Accepted);
     EXPECT_EQ(gate.check(meleeAt(2.0f, 101)), AttackVerdict::Cooldown);
     EXPECT_EQ(gate.check(meleeAt(2.0f, 100 + cd - 1)), AttackVerdict::Cooldown);
-    // Another kind and another attacker have their own clocks.
-    EXPECT_EQ(gate.check(rangedAt(20.0f, 101)), AttackVerdict::Accepted);
+    // Switching weapons does not reset the clock.
+    EXPECT_EQ(gate.check(rangedAt(20.0f, 101)), AttackVerdict::Cooldown);
+    // Another attacker has its own clock.
     AttackCheck other = meleeAt(2.0f, 101);
     other.attacker    = kPawn + 1;
     EXPECT_EQ(gate.check(other), AttackVerdict::Accepted);
-    EXPECT_EQ(gate.check(meleeAt(2.0f, 100 + cd)), AttackVerdict::Accepted);
+    EXPECT_EQ(gate.check(rangedAt(20.0f, 100 + cd)), AttackVerdict::Accepted);
+    EXPECT_EQ(gate.check(meleeAt(2.0f, 100 + cd + 1)), AttackVerdict::Cooldown);
     // An older stamp than the last accepted one is not a fresh swing.
     EXPECT_EQ(gate.check(meleeAt(2.0f, 90)), AttackVerdict::Cooldown);
     gate.forget(kPawn);
@@ -161,15 +165,147 @@ TEST(HostAttackGate, ParryNeedsARecentHostHitFromThatAttackerAndUsesItUp)
     EXPECT_EQ(gate.check(parryAt(gate.rules().parryReach + 1.0f, 301)), AttackVerdict::TooFar);
 }
 
-TEST(HostAttackGate, CapsDamagePerKind)
+TEST(HostAttackGate, DamageIsTheHostsOwnPerWeaponAndCharge)
+{
+    HostAttackGate  gate;
+    const HostWeaponStats w{};
+    EXPECT_FLOAT_EQ(gate.damageFor(NetAttackKind::Melee, false), w.meleeDamage);
+    EXPECT_FLOAT_EQ(gate.damageFor(NetAttackKind::Ranged, false), w.rangedDamage);
+    EXPECT_FLOAT_EQ(gate.damageFor(NetAttackKind::Melee, true), w.meleeDamage * w.chargedScale);
+    EXPECT_FLOAT_EQ(gate.damageFor(NetAttackKind::Ranged, true), w.rangedDamage * w.chargedScale);
+    EXPECT_FLOAT_EQ(gate.damageFor(NetAttackKind::Takedown, false), 0.0f);
+    EXPECT_FLOAT_EQ(gate.damageFor(NetAttackKind::Parry, true), 0.0f);
+
+    HostWeaponStats tuned = w;
+    tuned.meleeDamage     = 20.0f;
+    tuned.chargedScale    = 2.0f;
+    gate.setWeapons(tuned);
+    EXPECT_FLOAT_EQ(gate.damageFor(NetAttackKind::Melee, true), 40.0f);
+    EXPECT_STREQ(attackVerdictName(AttackVerdict::Cooldown), "cooldown");
+}
+
+TEST(HostAttackGate, SetWeaponsIgnoresBadValuesAndMovesReach)
+{
+    HostAttackGate  gate;
+    HostWeaponStats bad;
+    bad.meleeDamage  = std::numeric_limits<float>::quiet_NaN();
+    bad.rangedDamage = -5.0f;
+    bad.rangedRange  = 0.0f;
+    bad.meleeRange   = 4.0f;
+    gate.setWeapons(bad);
+    EXPECT_FLOAT_EQ(gate.weapons().meleeDamage, HostWeaponStats{}.meleeDamage);
+    EXPECT_FLOAT_EQ(gate.weapons().rangedDamage, HostWeaponStats{}.rangedDamage);
+    EXPECT_FLOAT_EQ(gate.weapons().rangedRange, HostWeaponStats{}.rangedRange);
+    EXPECT_FLOAT_EQ(gate.rules().meleeReach, 4.0f + gate.rules().meleeReachSlack);
+    EXPECT_FLOAT_EQ(gate.rules().rangedReach, HostWeaponStats{}.rangedRange + gate.rules().rangedReachSlack);
+}
+
+TEST(HostAttackGate, AcceptsAnHonestRangedShotAtFullRange)
 {
     HostAttackGate gate;
-    EXPECT_FLOAT_EQ(gate.capDamage(NetAttackKind::Melee, 16.0f), 16.0f);
-    EXPECT_FLOAT_EQ(gate.capDamage(NetAttackKind::Melee, 900.0f), gate.rules().maxMeleeDamage);
-    EXPECT_FLOAT_EQ(gate.capDamage(NetAttackKind::Ranged, 900.0f), gate.rules().maxRangedDamage);
-    EXPECT_FLOAT_EQ(gate.capDamage(NetAttackKind::Ranged, std::numeric_limits<float>::quiet_NaN()), 0.0f);
-    EXPECT_FLOAT_EQ(gate.capDamage(NetAttackKind::Takedown, 50.0f), 0.0f);
-    EXPECT_STREQ(attackVerdictName(AttackVerdict::Cooldown), "cooldown");
+    // The rifle's own maxRange: still a valid hit, at the weapon's damage.
+    EXPECT_EQ(gate.check(rangedAt(HostWeaponStats{}.rangedRange, 100)), AttackVerdict::Accepted);
+}
+
+TEST(HostAttackGate, RefusesAnInflatedDamageClaim)
+{
+    HostAttackGate gate;
+    // The exploit: 1000 (capped to 96 before) from 90 m.
+    AttackCheck shot = rangedAt(90.0f, 100);
+    shot.request.amount = 1000.0f;
+    EXPECT_EQ(gate.check(shot), AttackVerdict::DamageMismatch);
+    shot.request.amount = 96.0f;
+    EXPECT_EQ(gate.check(shot), AttackVerdict::DamageMismatch);
+    AttackCheck swing   = meleeAt(2.0f, 100);
+    swing.request.amount = 64.0f;
+    EXPECT_EQ(gate.check(swing), AttackVerdict::DamageMismatch);
+    AttackCheck nan = meleeAt(2.0f, 100);
+    nan.request.amount = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_EQ(gate.check(nan), AttackVerdict::DamageMismatch);
+    AttackCheck inf = rangedAt(20.0f, 100);
+    inf.request.amount = std::numeric_limits<float>::infinity();
+    EXPECT_EQ(gate.check(inf), AttackVerdict::DamageMismatch);
+    // A refused request spends no cooldown: the honest one right after is accepted.
+    EXPECT_EQ(gate.check(meleeAt(2.0f, 100)), AttackVerdict::Accepted);
+}
+
+TEST(HostAttackGate, DamageClaimToleranceAndChargedScale)
+{
+    HostAttackGate gate;
+    const HostWeaponStats w{};
+    AttackCheck near = meleeAt(2.0f, 100);
+    near.request.amount = w.meleeDamage * (1.0f + gate.rules().damageTolerance * 0.5f);
+    EXPECT_EQ(gate.check(near), AttackVerdict::Accepted);
+
+    // A charged swing is expected to claim the charged value; the plain value claimed as charged is fine,
+    // the charged value claimed without the flag is not.
+    AttackCheck chargedOk = meleeAt(2.0f, 200);
+    chargedOk.request.flags  = NetAttackFlags::Charged;
+    chargedOk.request.amount = w.meleeDamage * w.chargedScale;
+    EXPECT_EQ(gate.check(chargedOk), AttackVerdict::Accepted);
+    AttackCheck smuggled = meleeAt(2.0f, 300);
+    smuggled.request.amount = w.meleeDamage * w.chargedScale;
+    EXPECT_EQ(gate.check(smuggled), AttackVerdict::DamageMismatch);
+    AttackCheck chargedHigh = meleeAt(2.0f, 400);
+    chargedHigh.request.flags  = NetAttackFlags::Charged;
+    chargedHigh.request.amount = w.meleeDamage * w.chargedScale * 2.0f;
+    EXPECT_EQ(gate.check(chargedHigh), AttackVerdict::DamageMismatch);
+}
+
+TEST(HostAttackGate, ARangedRequestNeedsTheRifleInHand)
+{
+    HostAttackGate gate;
+    // A client holding the sword that sends Ranged at 92 m.
+    AttackCheck shot = rangedAt(HostWeaponStats{}.rangedRange, 100);
+    shot.weaponSlot  = NetWeaponSlot::Melee;
+    EXPECT_EQ(gate.check(shot), AttackVerdict::WrongWeapon);
+    shot.weaponSlot = NetWeaponSlot::Throwable;
+    EXPECT_EQ(gate.check(shot), AttackVerdict::WrongWeapon);
+    AttackCheck swing = meleeAt(2.0f, 100);
+    swing.weaponSlot  = NetWeaponSlot::Projectile;
+    EXPECT_EQ(gate.check(swing), AttackVerdict::WrongWeapon);
+    // Refusals spend no cooldown.
+    EXPECT_EQ(gate.check(rangedAt(HostWeaponStats{}.rangedRange, 100)), AttackVerdict::Accepted);
+}
+
+TEST(HostAttackGate, ASwitchReportInTheGraceWindowAllowsEitherWeapon)
+{
+    HostAttackGate gate;
+    const uint32_t grace = gate.rules().weaponSwitchGraceTicks;
+    AttackCheck    swing = meleeAt(2.0f, 100); // hostTick 102
+    swing.weaponSlot     = NetWeaponSlot::Projectile; // switched to the rifle after swinging
+    swing.weaponSlotTick = 102 - grace;
+    EXPECT_EQ(gate.check(swing), AttackVerdict::Accepted);
+
+    AttackCheck late = meleeAt(2.0f, 200); // hostTick 202
+    late.weaponSlot     = NetWeaponSlot::Projectile;
+    late.weaponSlotTick = 202 - grace - 1;
+    EXPECT_EQ(gate.check(late), AttackVerdict::WrongWeapon);
+
+    // Tick 0 means the slot never changed, so early host ticks open no window.
+    AttackCheck early = meleeAt(2.0f, 300);
+    early.weaponSlot  = NetWeaponSlot::Projectile;
+    early.hostTick    = 3;
+    EXPECT_EQ(gate.check(early), AttackVerdict::WrongWeapon);
+}
+
+TEST(HostAttackGate, ChargedAttacksNeedTheHoldTimeSinceTheLastAttack)
+{
+    HostAttackGate gate;
+    const uint32_t cd = gate.rules().chargedCooldownTicks;
+    ASSERT_GT(cd, gate.rules().meleeCooldownTicks);
+    const HostWeaponStats w{};
+    auto charged = [&](uint32_t tick) {
+        AttackCheck c        = meleeAt(2.0f, tick);
+        c.request.flags      = NetAttackFlags::Charged;
+        c.request.amount     = w.meleeDamage * w.chargedScale;
+        return c;
+    };
+    EXPECT_EQ(gate.check(meleeAt(2.0f, 100)), AttackVerdict::Accepted);
+    EXPECT_EQ(gate.check(charged(100 + gate.rules().meleeCooldownTicks)), AttackVerdict::Cooldown);
+    EXPECT_EQ(gate.check(charged(100 + cd)), AttackVerdict::Accepted);
+    // A plain attack is back on the normal cooldown right after.
+    EXPECT_EQ(gate.check(meleeAt(2.0f, 100 + cd + gate.rules().meleeCooldownTicks)), AttackVerdict::Accepted);
 }
 
 namespace

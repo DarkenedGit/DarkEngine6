@@ -15,14 +15,28 @@ namespace Dark
         class Sphere3f;
     }
 
+    // The host's own weapon numbers. Damage and reach come from here, never from a request.
+    // Defaults match MeleeWeaponDesc, ProjectileWeaponDesc and PlayerChargeSettings; PlaySession
+    // fills them from the host's weapon descs before each check.
+    struct HostWeaponStats
+    {
+        float meleeDamage  = 16.0f; // MeleeWeaponDesc::damage
+        float meleeRange   = 2.7f;  // MeleeWeaponDesc::range
+        float rangedDamage = 24.0f; // ProjectileWeaponDesc::damage
+        float rangedRange  = 90.0f; // ProjectileWeaponDesc::maxRange
+        float chargedScale = 1.85f; // PlayerChargeSettings::attackDamageScale
+    };
+
     // Host-side limits for client attack requests. Distances are metres between body centres;
     // ticks are host net ticks (kNetTickHz 20). Target poses are rewound to the client's view tick
     // (at most rewindTicks back), so the slack covers only body radius, the sub-tick interpolation
     // offset (under one tick of NPC motion, about 0.3 m at a run) and pose quantisation.
     struct HostAttackRules
     {
-        float    meleeReach      = 3.5f;  // MeleeWeaponDesc::range 2.7 + 0.8
-        float    rangedReach     = 92.0f; // ProjectileWeaponDesc::maxRange 90 + 2
+        float    meleeReachSlack  = 0.8f;  // added to the weapon's range: body radius and pose quantisation
+        float    rangedReachSlack = 2.0f;
+        float    meleeReach      = 3.5f;  // meleeRange + meleeReachSlack; set by setWeapons
+        float    rangedReach     = 92.0f; // rangedRange + rangedReachSlack; set by setWeapons
         float    takedownReach   = 3.25f; // pick range 2.5 + remote slack 0.75; measured in the XZ plane
         float    takedownHeight  = 1.2f;  // |dy| cap, same as EntityCombat::takedownHeight
         float    parryReach      = 4.0f;
@@ -30,12 +44,23 @@ namespace Dark
         float    hitPointSlack   = 1.75f; // claimed hit point from the target's rewound chest (feet to head)
         float    eyeHeight       = 1.4f;  // line-of-sight endpoints above body origins
         uint32_t rewindTicks     = 5;     // 250 ms: older view ticks are clamped to this
-        uint32_t meleeCooldownTicks    = 6; // 0.30 s: below MeleeWeaponDesc::cooldown 0.45 s to absorb jitter
-        uint32_t rangedCooldownTicks   = 6; // 0.30 s: below ProjectileWeaponDesc::cooldown 0.40 s
+        // One clock for melee and ranged: a client alternating weapons gets no faster than one that
+        // keeps one. Both are below the weapon cooldowns (0.45 s sword, 0.40 s rifle) to absorb jitter.
+        uint32_t meleeCooldownTicks    = 6; // 0.30 s
+        uint32_t rangedCooldownTicks   = 6; // 0.30 s
+        // A charged attack follows a hold of PlayerChargeSettings::attackWindowSeconds (0.40 s), so
+        // it cannot follow the previous attack sooner than that, less jitter.
+        uint32_t chargedCooldownTicks  = 7; // 0.35 s
         uint32_t takedownCooldownTicks = 20;
         uint32_t parryWindowTicks      = 20; // a parry must follow a host hit from that attacker
-        float    maxMeleeDamage  = 64.0f;
-        float    maxRangedDamage = 96.0f;
+        // A claimed amount above the host's own value by more than this fraction refuses the request.
+        // An honest client sends the host's value; the margin covers float rounding and a tuning
+        // difference of a few percent. The host applies its own value either way.
+        float    damageTolerance = 0.10f;
+        // A request whose weapon is not in the owner's reported hand is refused, unless the report
+        // changed this recently: the hit of a swing that started before a switch, or a shot
+        // sent before the switch report arrives.
+        uint32_t weaponSwitchGraceTicks = 10; // 0.50 s
     };
 
     enum class AttackVerdict : uint8_t
@@ -50,6 +75,8 @@ namespace Dark
         Cooldown,
         NoParryableHit,
         NotFromBehind, // takedown: the guard is alert, facing the attacker or out of reach on the host
+        WrongWeapon,    // melee or ranged request while the owner's reported hand holds another weapon
+        DamageMismatch, // claimed amount is above the host's value for that weapon
     };
 
     const char* attackVerdictName(AttackVerdict verdict);
@@ -65,6 +92,8 @@ namespace Dark
         bool             targetAlive = false;
         NetAttackRequest request;
         uint32_t         hostTick = 0;
+        uint8_t          weaponSlot     = NetWeaponSlot::Melee; // the attacker's reported hand (NetworkedComponent)
+        uint32_t         weaponSlotTick = 0;                    // host tick that report last changed; 0 = never
         const Math::AABox3f*  solids      = nullptr;
         int                   solidCount  = 0;
         const Math::Sphere3f* spheres     = nullptr;
@@ -79,14 +108,19 @@ namespace Dark
         explicit HostAttackGate(const HostAttackRules& rules = {}) : m_rules(rules) {}
 
         const HostAttackRules& rules() const { return m_rules; }
+        // The host's weapon numbers: damage and reach for melee and ranged. Non-finite or non-positive
+        // values keep the previous ones.
+        void                    setWeapons(const HostWeaponStats& stats);
+        const HostWeaponStats&  weapons() const { return m_weapons; }
 
-        // Accepted melee and ranged requests start their kind's cooldown; an accepted parry uses
+        // Accepted melee and ranged requests start the shared weapon cooldown; an accepted parry uses
         // up the hit it answers. A takedown does not: call noteAccepted after the facing check.
         AttackVerdict check(const AttackCheck& c);
         // Records the takedown cooldown once the facing and alert checks have also passed.
         void noteAccepted(EntityID attacker, NetAttackKind kind, uint32_t viewTick, uint32_t hostTick);
-        // Damage the host applies for an accepted melee or ranged request.
-        float capDamage(NetAttackKind kind, float amount) const;
+        // Damage the host applies for an accepted melee or ranged request: its own weapon's value,
+        // times the charged scale when `charged`. 0 for every other kind.
+        float damageFor(NetAttackKind kind, bool charged) const;
         // The host landed a hit from `source` on the client pawn `pawn`: the owner may parry it.
         void noteHitOnPawn(EntityID pawn, EntityID source, uint32_t hostTick);
         void forget(EntityID attacker);
@@ -121,7 +155,8 @@ namespace Dark
         };
 
         HostAttackRules                        m_rules;
-        std::unordered_map<uint64_t, LastAttack> m_last;      // (attacker, kind) -> last accepted ticks
+        HostWeaponStats                        m_weapons;
+        std::unordered_map<uint64_t, LastAttack> m_last;      // (attacker, slot kind) -> last accepted ticks; melee and ranged share one
         std::unordered_map<uint64_t, uint32_t>   m_pawnHits;  // (pawn, source) -> host tick
         std::unordered_map<EntityID, PoseRing>   m_poses;
     };

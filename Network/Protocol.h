@@ -152,7 +152,7 @@ namespace Dark
 
     constexpr uint32_t kSpawnBytes     = 54;
     constexpr uint32_t kDespawnBytes   = 4;
-    constexpr uint32_t kPawnStateBytes = 32;
+    constexpr uint32_t kPawnStateBytes = 36;
     constexpr uint32_t kSnapshotHeaderBytes = 8;
     constexpr uint32_t kSnapshotPoseBytes   = 32;
 
@@ -186,6 +186,7 @@ namespace Dark
         float    qx    = 0.f;
         float    qy    = 0.f;
         float    qz    = 0.f;
+        uint8_t  weaponSlot = 0; // NetWeaponSlot: the weapon in the owner's hand
     };
 
     inline bool writeSpawn(PacketWriter& w, const SpawnPayload& p)
@@ -213,12 +214,15 @@ namespace Dark
 
     inline bool writePawnState(PacketWriter& w, const PawnStatePayload& p)
     {
-        return w.writeU32(p.netId) && w.writeF32(p.px) && w.writeF32(p.py) && w.writeF32(p.pz) && w.writeF32(p.qw) && w.writeF32(p.qx) && w.writeF32(p.qy) && w.writeF32(p.qz);
+        return w.writeU32(p.netId) && w.writeF32(p.px) && w.writeF32(p.py) && w.writeF32(p.pz) && w.writeF32(p.qw) && w.writeF32(p.qx) && w.writeF32(p.qy) && w.writeF32(p.qz) &&
+               w.writeU8(p.weaponSlot) && w.writeU8(0) && w.writeU8(0) && w.writeU8(0);
     }
 
     inline bool readPawnState(PacketReader& r, PawnStatePayload& p)
     {
-        return r.readU32(p.netId) && r.readF32(p.px) && r.readF32(p.py) && r.readF32(p.pz) && r.readF32(p.qw) && r.readF32(p.qx) && r.readF32(p.qy) && r.readF32(p.qz);
+        uint8_t pad = 0;
+        return r.readU32(p.netId) && r.readF32(p.px) && r.readF32(p.py) && r.readF32(p.pz) && r.readF32(p.qw) && r.readF32(p.qx) && r.readF32(p.qy) && r.readF32(p.qz) &&
+               r.readU8(p.weaponSlot) && r.readU8(pad) && r.readU8(pad) && r.readU8(pad);
     }
 
     constexpr uint32_t kPhysicsStateHeaderBytes = 8;

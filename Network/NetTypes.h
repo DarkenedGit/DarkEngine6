@@ -114,7 +114,7 @@ namespace Dark
     using NetPeerFn = void (*)(const NetPeerInfo& info, NetPeerEvent event, void* user);
 
     constexpr uint32_t kNetMagic            = 0x314E4544u;
-    constexpr uint8_t  kNetProtocolVersion  = 7; // 7: owner-reported pawn hp for host targeting (PawnVital)
+    constexpr uint8_t  kNetProtocolVersion  = 8; // 8: owner-reported weapon slot in PawnState; 7: pawn hp for host targeting (PawnVital)
     constexpr uint8_t  kNetHeaderSize       = 24;
     constexpr uint16_t kNetDefaultPort      = 26160;
     constexpr uint16_t kNetBeaconPort       = 26161;

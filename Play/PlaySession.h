@@ -343,8 +343,11 @@ namespace Dark
         // Client: a hit the host landed on the local player. Resolved here against block, parry and
         // armor, with the same feedback as a hit from a local AI.
         void applyHostHit(const Combat::DamageEvent& ev);
+        // The host's own weapon numbers, from its player's loadout and charge settings.
+        HostWeaponStats hostWeaponStats() const;
         // Host: a client's attack on a host actor. Applied, and reported through onActorHit, only when
-        // HostAttackGate accepts it. `attacker` is that client's pawn here.
+        // HostAttackGate accepts it. `attacker` is that client's pawn here. The damage applied is the
+        // host's own for the weapon; the request's amount is only checked against it.
         AttackVerdict applyRemoteAttack(Entity attacker, Entity target, const NetAttackRequest& request, uint32_t hostTick);
         // Host: a hit from `source` landed on the client pawn `pawn`; its owner may parry it.
         void noteHitOnRemotePawn(Entity pawn, Entity source, uint32_t hostTick);

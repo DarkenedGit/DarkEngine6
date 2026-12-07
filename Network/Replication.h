@@ -21,7 +21,20 @@ namespace Dark
         uint16_t  archetypeIndex     = 0;
         uint32_t  colorRgba8         = 0xFFFFFFFFu;
         bool      replicateTransform = true;
+        // Pawns only. The owning client writes its own hand here (publishLocalWeaponSlot) and PawnState sends it;
+        // the host stores the owner's report. Nothing else writes it on the host.
+        uint8_t   weaponSlot     = 0; // NetWeaponSlot
+        uint32_t  weaponSlotTick = 0; // host tick the slot last changed
     };
+
+    // The weapon in a pawn owner's hand, as reported in PawnState. Matches WeaponLoadout::slot().
+    namespace NetWeaponSlot
+    {
+        constexpr uint8_t Melee     = 0;
+        constexpr uint8_t Projectile = 1;
+        constexpr uint8_t Throwable = 2;
+        constexpr uint8_t Count     = 3;
+    }
 
     // ─── Draw / spawn contract (apps, not NetworkSystem) ─────────────────────────
     // NetworkSystem never submits draws. Hosts must make replicas visible:
@@ -140,7 +153,7 @@ namespace Dark
         Math::Vector3f aimOrigin{ 0.0f, 0.0f, 0.0f };
         Math::Vector3f aimDir{ 0.0f, 0.0f, 1.0f }; // unit length
         Math::Vector3f hitPoint{ 0.0f, 0.0f, 0.0f };
-        float          amount = 0.f; // damage the client's weapon computed; the host caps it
+        float          amount = 0.f; // damage the client's weapon computed; the host refuses a claim above its own value and applies its own
         uint32_t       tick   = 0;   // host tick the client was looking at; set by sendAttackRequest
         uint8_t        seq    = 0;   // client's request number (1-255, wrapping); 0 when unnumbered
     };
