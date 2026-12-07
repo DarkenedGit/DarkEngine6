@@ -19,7 +19,9 @@ namespace Dark::Math
 	class Vector2f final : public Vect2f
 	{
 	public:
-		Vector2f();
+		// Defaulted so value-initialization (including "v = {}") zeros x, y.
+		// A plain Vector2f v; stays uninitialized.
+		Vector2f() = default;
 		Vector2f(float x, float y);
 		Vector2f(const Vect2f& Vector);
 		Vector2f(const Vector2f& Vector) noexcept = default;
@@ -45,7 +47,8 @@ namespace Dark::Math
 		// assignment
 		Vector2f& operator=(const Vector2f& Vector) noexcept = default;
 		Vector2f& operator=(Vector2f&& Vector) noexcept = default;
-		Vector2f& operator=(const Vect2f& Vector);
+		// No operator=(const Vect2f&): with it, "v = {}" is ambiguous under clang and GCC. A Vect2f
+		// still assigns through the converting constructor.
 
 		// accessors
 		float  operator[](int iPos) const;

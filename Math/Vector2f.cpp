@@ -11,9 +11,6 @@ namespace Dark::Math
 	const Vect2f Vect2f::X_AXIS = { 1.0f, 0.0f };
 	const Vect2f Vect2f::Y_AXIS = { 0.0f, 1.0f };
 
-	Vector2f::Vector2f()
-	{}
-
 	Vector2f::Vector2f(float X, float Y)
 	{
 		x = X;
@@ -24,14 +21,6 @@ namespace Dark::Math
 	{
 		x = Vector.x;
 		y = Vector.y;
-	}
-
-	Vector2f& Vector2f::operator=(const Vect2f& Vector)
-	{
-		x = Vector.x;
-		y = Vector.y;
-
-		return(*this);
 	}
 
 	void Vector2f::Normalize()

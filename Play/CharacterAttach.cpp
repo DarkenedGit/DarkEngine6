@@ -74,22 +74,28 @@ namespace Dark
         }
     }
 
+    bool contentModelFitsMode(const Model* model, ModelAttach mode)
+    {
+        if (!model || !model->valid())
+            return false;
+        if (!model->skeleton() && mode == ModelAttach::AnimatedOnly)
+            return false;
+        return true;
+    }
+
     ContentModelResult attachContentModel(const CharacterHost& host, Entity e, const char* gltfPath, ModelAttach mode)
     {
         ContentModelResult result;
         if (!host.world.alive(e) || !gltfPath || gltfPath[0] == '\0')
             return result;
 
-        AssetRef<Model> model = loadAndUploadModel(host.renderer, host.assets, gltfPath);
-        if (!model || !model->valid())
+        AssetRef<Model> model = loadAndUploadModelOrFallback(host.renderer, host.assets, gltfPath);
+        if (!contentModelFitsMode(model.get(), mode))
         {
-            DE_LOG_WARN("Play: model '{}' failed to load", gltfPath);
-            return result;
-        }
-
-        if (!model->skeleton() && mode == ModelAttach::AnimatedOnly)
-        {
-            DE_LOG_WARN("Play: '{}' has no skeleton", gltfPath);
+            if (!model || !model->valid())
+                DE_LOG_WARN("Play: model '{}' failed to load", gltfPath);
+            else
+                DE_LOG_WARN("Play: '{}' has no skeleton", gltfPath);
             return result;
         }
 

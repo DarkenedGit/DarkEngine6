@@ -69,6 +69,28 @@ namespace Dark
         }
     }
 
+    int appendUtf16(char32_t cp, char16_t out[2])
+    {
+        if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
+            cp = kReplacementChar;
+        if (cp >= 0x10000)
+        {
+            const char32_t v = cp - 0x10000;
+            out[0] = static_cast<char16_t>(0xD800 + (v >> 10));
+            out[1] = static_cast<char16_t>(0xDC00 + (v & 0x3FF));
+            return 2;
+        }
+        out[0] = static_cast<char16_t>(cp);
+        return 1;
+    }
+
+    int utf16FromWmUnichar(uint32_t wParam, char16_t out[2])
+    {
+        if (wParam == kUnicodeNochar)
+            return 0;
+        return appendUtf16(static_cast<char32_t>(wParam), out);
+    }
+
     bool isTextCharacter(char32_t cp)
     {
         if (cp < 0x20 || cp == 0x7F)
@@ -150,16 +172,10 @@ namespace Dark
                     len = k;
                 }
             }
-            if (cp >= 0x10000)
-            {
-                const char32_t v = cp - 0x10000;
-                out.push_back(static_cast<char16_t>(0xD800 + (v >> 10)));
-                out.push_back(static_cast<char16_t>(0xDC00 + (v & 0x3FF)));
-            }
-            else
-            {
-                out.push_back(static_cast<char16_t>(cp));
-            }
+            char16_t  units[2];
+            const int n = appendUtf16(cp, units);
+            for (int i = 0; i < n; ++i)
+                out.push_back(units[i]);
             i += len;
         }
         return out;

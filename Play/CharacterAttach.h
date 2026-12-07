@@ -13,6 +13,7 @@ namespace Dark
 
     class AssetManager;
     class AssetPinTable;
+    class Model;
     class Renderer;
     class World;
 
@@ -56,6 +57,9 @@ namespace Dark
         bool attached = false;
         bool skinned  = false;
     };
+
+    // Non-null and valid. AnimatedOnly also requires a skeleton.
+    bool contentModelFitsMode(const Model* model, ModelAttach mode);
 
     // Does not skip an entity that already has a model. Callers keep that early-out.
     ContentModelResult attachContentModel(const CharacterHost& host, Entity e, const char* gltfPath, ModelAttach mode);

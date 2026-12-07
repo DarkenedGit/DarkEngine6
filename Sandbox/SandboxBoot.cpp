@@ -844,7 +844,7 @@ bool SandboxApp::advanceBootSlice()
                     boot.foliageIn.origin    = m_sceneWorld.terrain.origin();
                     boot.foliageIn.seaLevel  = height->origin().y;
                     m_frame.foliagePrototypes().sync(renderer(), assets(), m_sceneWorld.foliageDensity);
-                    const AssetRef<Model>& treeModel = m_frame.foliagePrototypes().model(FoliageKind::Tree);
+                    const AssetRef<Model>& treeModel = m_frame.foliagePrototypes().spawnExtentModel(FoliageKind::Tree);
                     if (treeModel && treeModel->bounds().IsValid())
                     {
                         const Vector3f extent = treeModel->bounds().Size();
