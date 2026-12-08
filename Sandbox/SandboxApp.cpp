@@ -39,7 +39,7 @@
 #include "Math/Quaternion.h"
 #include "Math/Sphere3f.h"
 #include "Math/Vector3f.h"
-#include "Network/ArchetypeNet.h"
+#include "ContentDb/ArchetypeNet.h"
 #include "Network/NetTypes.h"
 #include "Network/Replication.h"
 #include "Render/DebugRenderState.h"

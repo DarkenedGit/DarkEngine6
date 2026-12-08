@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "Network/ArchetypeNet.h"
+#include "ContentDb/ArchetypeNet.h"
 
 using namespace Dark;
 

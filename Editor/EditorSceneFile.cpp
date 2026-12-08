@@ -581,7 +581,20 @@ void EditorApp::handleEditorCommands(float dt)
         if (m_contentPoll >= 1.0f)
         {
             m_contentPoll = 0.0f;
-            if (pollContentChanges())
+            if (network().role() != NetRole::Host)
+                m_contentReloadBlockedLogged = false;
+            // Peers agree on the replication table through the content hash sent at connect. A
+            // reload while hosting would move the table under connected peers, so it waits until
+            // the session ends; the pending change is then picked up by the next poll.
+            if (network().role() == NetRole::Host && contentFilesChanged())
+            {
+                if (!m_contentReloadBlockedLogged)
+                {
+                    m_contentReloadBlockedLogged = true;
+                    DE_LOG_WARN("Editor: content changed on disk while hosting; reload deferred until the session ends");
+                }
+            }
+            else if (pollContentChanges())
             {
                 reloadItemCatalog();
                 Combat::reloadStatusCatalog();

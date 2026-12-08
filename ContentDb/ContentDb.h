@@ -175,6 +175,9 @@ namespace Dark
     bool reloadContentDatabase(ContentError* err = nullptr);
     // True when a watched file changed and the database was rebuilt.
     bool pollContentChanges();
+    // True when a watched file changed since the last load. Does not reload; the change stays
+    // pending until pollContentChanges or reloadContentDatabase rebuilds the database.
+    bool contentFilesChanged();
     void resetContentDatabase();
 
     // Test helper. Each directory is one package, already in load order. Later roots override.

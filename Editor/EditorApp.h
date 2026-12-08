@@ -465,6 +465,7 @@ private:
     std::string     m_placeArchetype = "core:cube";
     bool            m_showContentReport = false;
     float           m_contentPoll       = 0.0f;
+    bool            m_contentReloadBlockedLogged = false;
     bool                  m_queuePlaceAtCursor = false;
     bool                  m_queueGlowProp      = false;
     bool                  m_queueAssetPlace    = false;
