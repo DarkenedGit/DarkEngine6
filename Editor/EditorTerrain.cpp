@@ -1215,13 +1215,21 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
             m_terrainSurface.layers[i].tiling = desc.layers[i].tiling;
             std::memcpy(m_terrainSurface.layers[i].tint, desc.layers[i].tint, sizeof(m_terrainSurface.layers[i].tint));
         }
-        auto loadSlot = [&](const std::string& virt, AssetRef<Image>& outRef, std::string& outPath) {
+        auto loadSlot = [&](const std::string& virt, AssetRef<Image>& outRef, std::string& outPath, bool fallbackWhenMissing) {
             outPath = virt;
             if (virt.empty())
                 return;
             AssetRef<Image> img = assets().loadImage(virt);
             if (!img || !img->valid())
             {
+                // Albedo only: the interned checker must not be uploaded as a normal or ORM map,
+                // because GpuResourceCache keeps the first TextureUsage per image id.
+                if (fallbackWhenMissing)
+                {
+                    outRef = assets().loadImageOrFallback(virt);
+                    anyMap = anyMap || (outRef && outRef->valid());
+                    return;
+                }
                 DE_LOG_ERROR(LogCategory::Render, "Editor: missing terrain map '{}' — default slot", virt);
                 outRef.reset();
                 return;
@@ -1231,9 +1239,9 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
         };
         if (i < n)
         {
-            loadSlot(desc.layers[i].albedo, m_terrainSurface.albedo[i], m_terrainAlbedoPath[i]);
-            loadSlot(desc.layers[i].normal, m_terrainSurface.normal[i], m_terrainNormalPath[i]);
-            loadSlot(desc.layers[i].orm, m_terrainSurface.orm[i], m_terrainOrmPath[i]);
+            loadSlot(desc.layers[i].albedo, m_terrainSurface.albedo[i], m_terrainAlbedoPath[i], /*fallbackWhenMissing*/ true);
+            loadSlot(desc.layers[i].normal, m_terrainSurface.normal[i], m_terrainNormalPath[i], /*fallbackWhenMissing*/ false);
+            loadSlot(desc.layers[i].orm, m_terrainSurface.orm[i], m_terrainOrmPath[i], /*fallbackWhenMissing*/ false);
         }
     }
 
