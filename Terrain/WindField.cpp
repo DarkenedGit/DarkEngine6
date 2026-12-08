@@ -1,8 +1,16 @@
 #include "Terrain/WindField.h"
 
+#include "Core/ContentRoots.h"
+#include "Core/Json.h"
+#include "Core/Log.h"
 #include "Math/MathHelper.h"
 #include "Terrain/GrassWind.h"
 #include "Terrain/TerrainGen.h"
+
+#include "third_party/nlohmann/json.hpp"
+
+#include <filesystem>
+#include <string>
 
 #include <algorithm>
 #include <cmath>
@@ -190,5 +198,63 @@ namespace Dark::Terrain
         if (wind.grassFollowsStrength)
             params.windTipMetres *= wind.strength;
     }
+
+namespace
+{
+    using nlohmann::json;
+
+    constexpr std::uintmax_t kWindJsonMaxBytes = 64u * 1024u;
+
+    double loadGpuWindTimeWrapSeconds()
+    {
+        std::string text;
+        bool        found = false;
+        for (const std::filesystem::path& root : Dark::contentRootCandidates())
+        {
+            if (root.empty())
+                continue;
+            const Dark::TextFileStatus status = Dark::readTextFileCapped(root / "terrain" / "wind.json", kWindJsonMaxBytes, text);
+            if (status == Dark::TextFileStatus::NotAFile)
+                continue;
+            found = status == Dark::TextFileStatus::Ok && !text.empty();
+            break;
+        }
+        if (!found)
+        {
+            DE_LOG_WARN(LogCategory::Render, "WindTime: terrain/wind.json not found; using the built-in wrap period");
+            return kDefaultGpuWindTimeWrapSeconds;
+        }
+        const json root = json::parse(text.begin(), text.end(), nullptr, false);
+        if (root.is_discarded() || !root.is_object())
+        {
+            DE_LOG_WARN(LogCategory::Render, "WindTime: terrain/wind.json is not a json object; using the built-in wrap period");
+            return kDefaultGpuWindTimeWrapSeconds;
+        }
+        double seconds = kDefaultGpuWindTimeWrapSeconds;
+        if (root.contains("gpuTimeWrapSeconds") &&
+            (!jsonDoubleOr(root, "gpuTimeWrapSeconds", seconds, kDefaultGpuWindTimeWrapSeconds, "WindTime") || !std::isfinite(seconds) || !(seconds > 0.0)))
+        {
+            DE_LOG_WARN(LogCategory::Render, "WindTime: ignoring 'gpuTimeWrapSeconds'; using the built-in wrap period");
+            return kDefaultGpuWindTimeWrapSeconds;
+        }
+        return seconds;
+    }
+} // namespace
+
+double wrapWindTime(double timeSec, double periodSec)
+{
+    if (!std::isfinite(periodSec) || !(periodSec > 0.0) || !std::isfinite(timeSec))
+        return timeSec;
+    double wrapped = std::fmod(timeSec, periodSec);
+    if (wrapped < 0.0)
+        wrapped += periodSec;
+    return wrapped;
+}
+
+double gpuWindTimeWrapSeconds()
+{
+    static const double seconds = loadGpuWindTimeWrapSeconds();
+    return seconds;
+}
 
 } // namespace Dark::Terrain

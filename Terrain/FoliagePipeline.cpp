@@ -2255,8 +2255,14 @@ namespace Dark
             dst[2] = wind.strength * gust;
             dst[3] = static_cast<float>(timeSec);
         };
-        packWind(cb.windCur, m_wind, m_windTime, Terrain::gustAt(m_windTime, m_wind));
-        packWind(cb.windPrev, m_wind, m_windPrevTime, Terrain::gustAt(m_windPrevTime, m_wind));
+        // The GPU takes time as float, which loses precision after hours. Wrapping into the content
+        // period keeps it small; windPrev keeps its offset from windCur so the pair stays one frame
+        // apart across the wrap (it may go slightly negative there).
+        const double wrapPeriod = Terrain::gpuWindTimeWrapSeconds();
+        const double gpuTime    = Terrain::wrapWindTime(m_windTime, wrapPeriod);
+        const double gpuPrev    = gpuTime - (m_windTime - m_windPrevTime);
+        packWind(cb.windCur, m_wind, gpuTime, Terrain::gustAt(m_windTime, m_wind));
+        packWind(cb.windPrev, m_wind, gpuPrev, Terrain::gustAt(m_windPrevTime, m_wind));
 
         cb.field[0] = m_wind.spatialFreq;
         cb.field[1] = m_wind.temporalFreq;
