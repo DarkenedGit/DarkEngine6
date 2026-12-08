@@ -116,15 +116,19 @@ bool useAcesTonemap(const Renderer& r)
 
 AssetRef<Image> loadTerrainLayerMap(AssetManager& assets, const std::string& virtualPath, Dark::Color::ColorSpace space, bool fallbackWhenMissing = false)
 {
-    AssetRef<Image> img = assets.loadImage(virtualPath);
-    if (!img || !img->valid())
+    if (fallbackWhenMissing)
     {
         // Albedo only: the interned checker must not be uploaded as a normal or ORM map, because
         // GpuResourceCache keeps the first TextureUsage per image id.
-        if (!fallbackWhenMissing)
-            return {};
-        return assets.loadImageOrFallback(virtualPath);
+        AssetRef<Image> img = assets.loadImageOrFallback(virtualPath);
+        // The checker is shared by every missing albedo; its colour space stays as generated.
+        if (img && img->valid() && img != assets.missingImage())
+            img->setColorSpace(space);
+        return img;
     }
+    AssetRef<Image> img = assets.loadImage(virtualPath);
+    if (!img || !img->valid())
+        return {};
     img->setColorSpace(space);
     return img;
 }
