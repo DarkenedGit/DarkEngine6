@@ -102,6 +102,9 @@ void profileFrameEnd(float dtSeconds);
 // Timestamp queries for GpuScope. Safe to call again; a failed init leaves CPU timings working.
 bool profileTimersInit(ID3D12Device* device, ID3D12CommandQueue* queue);
 void profileTimersShutdown();
+// As profileTimersShutdown, but drops the query heaps and readbacks without Release: the GPU
+// may still use them. For a Renderer teardown whose final drain failed.
+void profileTimersAbandon();
 // Compute-queue timestamps, after profileTimersInit. Without support (RhiCaps::computeTimestamps)
 // compute ranges keep no GPU time and this logs once; graphics timing is unaffected.
 bool profileComputeTimersInit(ID3D12Device* device, ID3D12CommandQueue* computeQueue, bool timestampsSupported);

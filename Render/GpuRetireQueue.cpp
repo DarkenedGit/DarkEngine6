@@ -26,6 +26,23 @@ namespace Dark
         m_entries.clear();
     }
 
+    void GpuRetireQueue::detachAll()
+    {
+        for (Entry& e : m_entries)
+            e.obj.Detach();
+        m_entries.clear();
+    }
+
+    void UploadListPool::detachAll()
+    {
+        for (Slot& s : m_slots)
+        {
+            s.alloc.Detach();
+            s.list.Detach();
+        }
+        m_slots.clear();
+    }
+
     size_t UploadListPool::acquire(uint64_t completed)
     {
         for (size_t i = 0; i < m_slots.size(); ++i)

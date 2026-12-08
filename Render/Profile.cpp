@@ -550,6 +550,21 @@ void profileTimersInitForTest(const ProfileGpuTestOps* ops, uint64_t graphicsFre
     g_computeReady     = g_computeFrequency != 0;
 }
 
+void profileTimersAbandon()
+{
+    for (GpuSlot& slot : g_computeSlots)
+    {
+        slot.heap.Detach();
+        slot.readback.Detach();
+    }
+    for (GpuSlot& slot : g_slots)
+    {
+        slot.heap.Detach();
+        slot.readback.Detach();
+    }
+    profileTimersShutdown();
+}
+
 void profileTimersShutdown()
 {
     computeTimersShutdown();

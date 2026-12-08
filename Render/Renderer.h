@@ -425,6 +425,9 @@ namespace Dark
         void configureDiagnostics(); // before CreateDXGIFactory / D3D12CreateDevice
         void attachDebugMessageLog(); // after D3D12CreateDevice: debug-layer and GBV messages -> DarkEngine6.log
         void detachDebugMessageLog(); // logs the message totals
+        // Final drain failed: drop every GPU-object reference without Release, so member
+        // destructors cannot release objects the GPU may still use. Leaks them until process exit.
+        void abandonGpuObjects();
 
         ComPtr<ID3D12Device>              m_device;
         RhiCaps                           m_caps;
