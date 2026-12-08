@@ -86,5 +86,11 @@ TEST(PathText, GenericUtf8TextReplacesUnpairedSurrogates)
     // A valid pair still encodes as one 4-byte sequence.
     const std::filesystem::path pair(std::wstring(L"\xD83C\xDFAE"));
     EXPECT_EQ(genericUtf8Text(pair), "\xF0\x9F\x8E\xAE");
+    // A high surrogate as the last code unit: U+FFFD, no read past the end.
+    const std::filesystem::path trailingHigh(std::wstring(L"bad\xD800"));
+    EXPECT_EQ(genericUtf8Text(trailingHigh), "bad\xEF\xBF\xBD");
+    // A pair followed by another unit: the unit after the pair is kept.
+    const std::filesystem::path pairThenUnit(std::wstring(L"\xD83C\xDFAEx"));
+    EXPECT_EQ(genericUtf8Text(pairThenUnit), "\xF0\x9F\x8E\xAEx");
 }
 #endif

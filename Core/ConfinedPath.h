@@ -20,14 +20,14 @@ namespace Dark
     // ends the process, so bad input is refused here. Windows builds the path from UTF-16.
     bool pathFromUtf8(std::string_view text, std::filesystem::path& out);
 
-    // Text form. True for "/x", "\x", "\\server\x", "C:/x", drive-relative "C:x", and any ':'
-    // (also alternate data streams, "file:stream").
     // UTF-8 text of a path with '/' separators, for keys, ids and log text. On Windows it encodes
     // generic_wstring() itself: an unpaired UTF-16 surrogate (NTFS allows one in a file name) becomes
     // U+FFFD, where path::generic_u8string() throws std::system_error on MSVC and ends the process
     // with exceptions off. Elsewhere the native bytes. Same result as pathUtf8.
     std::string genericUtf8Text(const std::filesystem::path& path);
 
+    // Text form. True for "/x", "\x", "\\server\x", "C:/x", drive-relative "C:x", and any ':'
+    // (also alternate data streams, "file:stream").
     bool isRootedOrDrivePath(std::string_view path);
 
     // '/' separators; drops empty and "." segments; ".." pops a segment and stops at the top.
