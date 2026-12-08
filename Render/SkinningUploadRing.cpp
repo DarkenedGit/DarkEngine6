@@ -86,7 +86,6 @@ namespace Dark
 	{
 		m_frameSlot = frameIndex % kFrameCount;
 		m_used = 0;
-		m_warnedOverflow = false;
 	}
 
 	D3D12_GPU_VIRTUAL_ADDRESS SkinningUploadRing::alloc(const AnimPose& pose)
@@ -105,9 +104,11 @@ namespace Dark
 
 		if (m_used >= kMaxInstances)
 		{
+			++m_skippedOverflow;
 			if (!m_warnedOverflow)
 			{
-				DE_LOG_WARN(LogCategory::Render, "SkinningUploadRing: full this frame, skipping skinned draws");
+				DE_LOG_WARN(LogCategory::Render, "SkinningUploadRing: full this frame ({} poses), skipping skinned draws; {} skipped so far (logged once per session)", kMaxInstances,
+				                m_skippedOverflow);
 				m_warnedOverflow = true;
 			}
 			return 0;
