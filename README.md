@@ -276,6 +276,7 @@ Key, mouse, and gamepad bindings live in JSON, not in code. Each host loads its 
 | `content/entities/player2d.entity.input.json` | Sandbox2D | 2D jump and move |
 | `content/entities/<type>.entity.movement.json` | Sandbox, Editor (Play), AI | Walk / run speed, acceleration, gravity, jump values for `player`, `hunter`, `wolf` |
 | `content/terrain/lod.json` | Terrain, grass | Terrain chunk LOD multiples and grass LOD distances |
+| `content/terrain/wind.json` | Terrain, foliage | `gpuTimeWrapSeconds`: period the foliage wind time sent to the GPU is wrapped into (default 3600) |
 
 Binding rows name an `action` plus one of `key`, `button`, `axis`, or `mouse`. Optional fields: `scale` (-1 reverses), `threshold` (makes an axis a hold), `app` (`sandbox` or `editor` only), and `mod` (`ctrl`, `shift`, or `alt`; Editor). Key and button names are parsed in `Scene/EntityInput.cpp`. A missing file logs an error and leaves those actions unbound.
 

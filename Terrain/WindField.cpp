@@ -1,8 +1,17 @@
 #include "Terrain/WindField.h"
 
+#include "Core/ContentRoots.h"
+#include "Core/Json.h"
+#include "Core/Log.h"
+#include "Core/PathText.h"
 #include "Math/MathHelper.h"
 #include "Terrain/GrassWind.h"
 #include "Terrain/TerrainGen.h"
+
+#include "third_party/nlohmann/json.hpp"
+
+#include <filesystem>
+#include <string>
 
 #include <algorithm>
 #include <cmath>
@@ -190,5 +199,87 @@ namespace Dark::Terrain
         if (wind.grassFollowsStrength)
             params.windTipMetres *= wind.strength;
     }
+
+namespace
+{
+    using nlohmann::json;
+
+    constexpr std::uintmax_t kWindJsonMaxBytes = 64u * 1024u;
+
+    const char* textFileStatusName(Dark::TextFileStatus status, bool empty)
+    {
+        if (status == Dark::TextFileStatus::TooLarge)
+            return "too large";
+        if (status == Dark::TextFileStatus::ReadFailed)
+            return "read failed";
+        return empty ? "empty" : "ok";
+    }
+
+    double loadGpuWindTimeWrapSeconds()
+    {
+        std::string           text;
+        std::filesystem::path path;
+        Dark::TextFileStatus  status = Dark::TextFileStatus::NotAFile;
+        for (const std::filesystem::path& root : Dark::contentRootCandidates())
+        {
+            if (root.empty())
+                continue;
+            path   = root / "terrain" / "wind.json";
+            status = Dark::readTextFileCapped(path, kWindJsonMaxBytes, text);
+            if (status == Dark::TextFileStatus::NotAFile)
+                continue;
+            break;
+        }
+        if (status == Dark::TextFileStatus::NotAFile)
+        {
+            DE_LOG_WARN(LogCategory::Render, "WindTime: terrain/wind.json not found; using the built-in wrap period");
+            return kDefaultGpuWindTimeWrapSeconds;
+        }
+        if (status != Dark::TextFileStatus::Ok || text.empty())
+        {
+            DE_LOG_ERROR(LogCategory::Render, "WindTime: unreadable '{}' ({}); using the built-in wrap period", Dark::pathUtf8(path),
+                         textFileStatusName(status, text.empty()));
+            return kDefaultGpuWindTimeWrapSeconds;
+        }
+        const json root = json::parse(text.begin(), text.end(), nullptr, false);
+        if (root.is_discarded() || !root.is_object())
+        {
+            DE_LOG_WARN(LogCategory::Render, "WindTime: '{}' is not a json object; using the built-in wrap period", Dark::pathUtf8(path));
+            return kDefaultGpuWindTimeWrapSeconds;
+        }
+        if (!root.contains("gpuTimeWrapSeconds"))
+        {
+            DE_LOG_WARN(LogCategory::Render, "WindTime: '{}' has no 'gpuTimeWrapSeconds'; using the built-in wrap period", Dark::pathUtf8(path));
+            return kDefaultGpuWindTimeWrapSeconds;
+        }
+        // jsonDoubleOr logs a non-number or non-finite value itself.
+        double seconds = kDefaultGpuWindTimeWrapSeconds;
+        if (!jsonDoubleOr(root, "gpuTimeWrapSeconds", seconds, kDefaultGpuWindTimeWrapSeconds, "WindTime"))
+            return kDefaultGpuWindTimeWrapSeconds;
+        if (!(seconds > 0.0))
+        {
+            DE_LOG_WARN(LogCategory::Render, "WindTime: ignoring 'gpuTimeWrapSeconds' ({}) in '{}', it must be above 0; using the built-in wrap period", seconds,
+                        Dark::pathUtf8(path));
+            return kDefaultGpuWindTimeWrapSeconds;
+        }
+        return seconds;
+    }
+} // namespace
+
+double wrapWindTime(double timeSec, double periodSec)
+{
+    if (!std::isfinite(periodSec) || !(periodSec > 0.0) || !std::isfinite(timeSec))
+        return timeSec;
+    double wrapped = std::fmod(timeSec, periodSec);
+    if (wrapped < 0.0)
+        wrapped += periodSec;
+    return wrapped;
+}
+
+double gpuWindTimeWrapSeconds()
+{
+    static const double seconds = loadGpuWindTimeWrapSeconds();
+    return seconds;
+}
 
 } // namespace Dark::Terrain

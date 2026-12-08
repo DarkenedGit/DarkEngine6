@@ -1,5 +1,10 @@
 #include <gtest/gtest.h>
 
+#include "third_party/nlohmann/json.hpp"
+
+#include <fstream>
+#include <sstream>
+
 #include "Math/MathHelper.h"
 #include "Terrain/GrassWind.h"
 #include "Terrain/TerrainGen.h"
@@ -121,4 +126,46 @@ TEST(WindField, GrassFollowsStrengthScalesTipOnce)
     params.windTipMetres      = 0.40f;
     applyWindToGrass(wind, params);
     EXPECT_NEAR(params.windTipMetres, 0.40f, 1.0e-5f);
+}
+
+TEST(WindField, WrapWindTimeStaysInPeriod)
+{
+    EXPECT_DOUBLE_EQ(wrapWindTime(0.0, 3600.0), 0.0);
+    EXPECT_DOUBLE_EQ(wrapWindTime(12.5, 3600.0), 12.5);
+    EXPECT_DOUBLE_EQ(wrapWindTime(3600.0, 3600.0), 0.0);
+    EXPECT_DOUBLE_EQ(wrapWindTime(3605.25, 3600.0), 5.25);
+    EXPECT_DOUBLE_EQ(wrapWindTime(36000.0 + 7.0, 3600.0), 7.0);
+    EXPECT_DOUBLE_EQ(wrapWindTime(-1.0, 3600.0), 3599.0);
+}
+
+TEST(WindField, WrapWindTimeKeepsFrameDeltaAcrossWrap)
+{
+    const double period = 3600.0;
+    const double prev   = 3599.99;
+    const double cur    = 3600.004;
+    const double gpuCur = wrapWindTime(cur, period);
+    const double gpuPrev = gpuCur - (cur - prev);
+    EXPECT_NEAR(gpuCur - gpuPrev, cur - prev, 1e-12);
+    EXPECT_LT(gpuPrev, 0.0);
+}
+
+TEST(WindField, WrapWindTimeIgnoresUnusablePeriod)
+{
+    EXPECT_DOUBLE_EQ(wrapWindTime(5000.0, 0.0), 5000.0);
+    EXPECT_DOUBLE_EQ(wrapWindTime(5000.0, -10.0), 5000.0);
+    EXPECT_DOUBLE_EQ(wrapWindTime(5000.0, std::numeric_limits<double>::infinity()), 5000.0);
+}
+
+TEST(WindField, ShippedWindJsonMatchesDefaultWrapPeriod)
+{
+    EXPECT_DOUBLE_EQ(kDefaultGpuWindTimeWrapSeconds, 3600.0);
+    std::ifstream in("content/terrain/wind.json");
+    if (!in)
+        GTEST_SKIP() << "content/terrain/wind.json not reachable from the test working directory";
+    std::stringstream ss;
+    ss << in.rdbuf();
+    const nlohmann::json root = nlohmann::json::parse(ss.str(), nullptr, false);
+    ASSERT_TRUE(root.is_object());
+    ASSERT_TRUE(root.contains("gpuTimeWrapSeconds"));
+    EXPECT_DOUBLE_EQ(root["gpuTimeWrapSeconds"].get<double>(), kDefaultGpuWindTimeWrapSeconds);
 }
