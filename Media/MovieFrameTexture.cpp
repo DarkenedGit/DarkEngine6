@@ -1,4 +1,5 @@
 #include "Media/MovieFrameTexture.h"
+#include "Render/GpuAllocator.h"
 #include "Render/EnhancedBarrierEmitter.h"
 #include "Render/Profile.h"
 #include "Render/Renderer.h"
@@ -297,24 +298,12 @@ namespace Dark
 
         if (!hardware)
         {
-            D3D12_HEAP_PROPERTIES uploadHeap{};
-            uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
-
-            D3D12_RESOURCE_DESC uploadDesc{};
-            uploadDesc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-            uploadDesc.Width            = uploadBytes;
-            uploadDesc.Height           = 1;
-            uploadDesc.DepthOrArraySize = 1;
-            uploadDesc.MipLevels        = 1;
-            uploadDesc.Format           = DXGI_FORMAT_UNKNOWN;
-            uploadDesc.SampleDesc       = { 1, 0 };
-            uploadDesc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
             const D3D12_RANGE noRead{ 0, 0 };
             for (uint32_t i = 0; i < kSlotCount; ++i)
             {
-                if (FailedHr(device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &uploadDesc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_upload[i])),
-                             "CreateCommittedResource movie upload"))
+                m_upload[i] = GpuAllocator::createCommittedBuffer(device, uploadBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource movie upload",
+                                                                  i == 0 ? L"DE.MovieUpload0" : L"DE.MovieUpload1");
+                if (!m_upload[i])
                 {
                     clear();
                     return false;
@@ -324,7 +313,6 @@ namespace Dark
                     clear();
                     return false;
                 }
-                m_upload[i]->SetName(i == 0 ? L"DE.MovieUpload0" : L"DE.MovieUpload1");
             }
         }
 

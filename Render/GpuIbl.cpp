@@ -1,4 +1,5 @@
 #include "Render/GpuIbl.h"
+#include "Render/GpuAllocator.h"
 #include "Render/EnhancedBarrierEmitter.h"
 #include "Assets/Image.h"
 #include "Core/HrCheck.h"
@@ -282,20 +283,9 @@ namespace Dark
         UINT64 uploadBytes = 0;
         device->GetCopyableFootprints(&desc, 0, 6, 0, footprints, numRows, rowSizes, &uploadBytes);
 
-        D3D12_HEAP_PROPERTIES uploadHeap{};
-        uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
-        D3D12_RESOURCE_DESC uploadDesc{};
-        uploadDesc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-        uploadDesc.Width            = uploadBytes;
-        uploadDesc.Height           = 1;
-        uploadDesc.DepthOrArraySize = 1;
-        uploadDesc.MipLevels        = 1;
-        uploadDesc.SampleDesc       = { 1, 0 };
-        uploadDesc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
-        ComPtr<ID3D12Resource> upload;
-        if (FailedHr(device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &uploadDesc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)),
-                     "CreateCommittedResource (ibl dummy upload)"))
+        ComPtr<ID3D12Resource> upload = GpuAllocator::createCommittedBuffer(device, uploadBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                                            "CreateCommittedResource (ibl dummy upload)", L"DE.Ibl.DummyUpload");
+        if (!upload)
         {
             outResource.Reset();
             return false;

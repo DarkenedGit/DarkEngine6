@@ -1,4 +1,5 @@
 #include "Sky/SkyPipeline.h"
+#include "Render/GpuAllocator.h"
 #include "Render/Profile.h"
 #include "Render/DepthState.h"
 #include "Render/ShaderCompile.h"
@@ -154,20 +155,9 @@ bool SkyPipeline::create(ID3D12Device* device, DXGI_FORMAT colorFormat)
         m_psoCloud.Reset();
     }
 
-    D3D12_HEAP_PROPERTIES uploadHeap{};
-    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
-
-    D3D12_RESOURCE_DESC skyBufferDesc{};
-    skyBufferDesc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-    skyBufferDesc.Width            = static_cast<UINT64>(kSkySlotBytes) * kFrameCount;
-    skyBufferDesc.Height           = 1;
-    skyBufferDesc.DepthOrArraySize = 1;
-    skyBufferDesc.MipLevels        = 1;
-    skyBufferDesc.SampleDesc.Count = 1;
-    skyBufferDesc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
-    if (FailedHr(device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &skyBufferDesc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_skyCb)),
-                 "CreateCommittedResource (sky cbuffer)"))
+    m_skyCb = GpuAllocator::createCommittedBuffer(device, static_cast<UINT64>(kSkySlotBytes) * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                  "CreateCommittedResource (sky cbuffer)", L"DE.Sky.Constants");
+    if (!m_skyCb)
     {
         m_rootSignature.Reset();
         m_pso.Reset();

@@ -1,4 +1,5 @@
 #include "Render/ColorRemapCb.h"
+#include "Render/GpuAllocator.h"
 
 #include "Core/HrCheck.h"
 #include "Core/Log.h"
@@ -14,18 +15,9 @@ namespace Dark
         if (!device)
             return false;
 
-        D3D12_HEAP_PROPERTIES uploadHeap{};
-        uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
-        D3D12_RESOURCE_DESC   cbDesc{};
-        cbDesc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-        cbDesc.Width            = static_cast<UINT64>(kSlotBytes) * kFrames;
-        cbDesc.Height           = 1;
-        cbDesc.DepthOrArraySize = 1;
-        cbDesc.MipLevels        = 1;
-        cbDesc.SampleDesc       = { 1, 0 };
-        cbDesc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        if (FailedHr(device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &cbDesc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_upload)),
-                     "CreateCommittedResource ColorRemap CBV"))
+        m_upload = GpuAllocator::createCommittedBuffer(device, static_cast<UINT64>(kSlotBytes) * kFrames, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                       "CreateCommittedResource ColorRemap CBV", L"DE.ColorRemap.Constants");
+        if (!m_upload)
             return false;
         if (FailedHr(m_upload->Map(0, nullptr, reinterpret_cast<void**>(&m_mapped)), "Map ColorRemap CBV"))
         {

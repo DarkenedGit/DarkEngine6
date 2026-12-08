@@ -307,14 +307,15 @@ TEST(SkinningUploadRing, SamePoseReusesOneSlotPerFrame)
     EXPECT_NE(secondVa, firstVa);
     EXPECT_EQ(ring.alloc(second), secondVa);
 
-    // first and second already occupy two slots. Thirty more fill the ring.
-    std::vector<AnimPose> extra(31);
-    for (int i = 0; i < 30; ++i)
+    // first and second already occupy two slots; more distinct poses fill the ring.
+    constexpr uint32_t    kCap = SkinningUploadRing::kMaxInstances;
+    std::vector<AnimPose> extra(kCap - 1u);
+    for (uint32_t i = 0; i + 2u < kCap; ++i)
     {
-        extra[static_cast<size_t>(i)].boneCount = 1;
-        EXPECT_NE(ring.alloc(extra[static_cast<size_t>(i)]), 0u);
+        extra[i].boneCount = 1;
+        EXPECT_NE(ring.alloc(extra[i]), 0u);
     }
-    EXPECT_EQ(ring.alloc(extra[30]), 0u);
+    EXPECT_EQ(ring.alloc(extra[kCap - 2u]), 0u);
     EXPECT_EQ(ring.alloc(first), firstVa);
 
     ring.beginFrame(1);

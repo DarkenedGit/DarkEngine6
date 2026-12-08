@@ -1,4 +1,5 @@
 #include "Render/SkinningUploadRing.h"
+#include "Render/GpuAllocator.h"
 #include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Math/Matrix4f.h"
@@ -9,24 +10,9 @@ namespace Dark
 {
 	namespace
 	{
-		ComPtr<ID3D12Resource> CreateUpload(ID3D12Device* device, UINT64 size, const char* what)
+		ComPtr<ID3D12Resource> CreateUpload(ID3D12Device* device, UINT64 size, const char* what, const wchar_t* name)
 		{
-			D3D12_HEAP_PROPERTIES heap{};
-			heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-			D3D12_RESOURCE_DESC desc{};
-			desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-			desc.Width            = size;
-			desc.Height           = 1;
-			desc.DepthOrArraySize = 1;
-			desc.MipLevels        = 1;
-			desc.SampleDesc       = { 1, 0 };
-			desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-			ComPtr<ID3D12Resource> res;
-			if (FailedHr(
-					device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&res)),
-					what))
-				return nullptr;
-			return res;
+			return GpuAllocator::createCommittedBuffer(device, size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what, name);
 		}
 
 		void fillIdentity(float m[16])
@@ -56,8 +42,8 @@ namespace Dark
 			return false;
 		}
 
-		m_buffer = CreateUpload(device, kStride * kMaxInstances * kFrameCount, "CreateCommittedResource bone palettes");
-		m_dummy  = CreateUpload(device, kStride, "CreateCommittedResource bone dummy");
+		m_buffer = CreateUpload(device, kStride * kMaxInstances * kFrameCount, "CreateCommittedResource bone palettes", L"DE.Skinning.BonePalettes");
+		m_dummy  = CreateUpload(device, kStride, "CreateCommittedResource bone dummy", L"DE.Skinning.BoneDummy");
 		if (!m_buffer || !m_dummy)
 			return false;
 
@@ -86,7 +72,6 @@ namespace Dark
 	{
 		m_frameSlot = frameIndex % kFrameCount;
 		m_used = 0;
-		m_warnedOverflow = false;
 	}
 
 	D3D12_GPU_VIRTUAL_ADDRESS SkinningUploadRing::alloc(const AnimPose& pose)
@@ -105,9 +90,11 @@ namespace Dark
 
 		if (m_used >= kMaxInstances)
 		{
+			++m_skippedOverflow;
 			if (!m_warnedOverflow)
 			{
-				DE_LOG_WARN(LogCategory::Render, "SkinningUploadRing: full this frame, skipping skinned draws");
+				DE_LOG_WARN(LogCategory::Render, "SkinningUploadRing: full this frame ({} poses), skipping skinned draws; {} skipped so far (logged once per session)", kMaxInstances,
+				                m_skippedOverflow);
 				m_warnedOverflow = true;
 			}
 			return 0;

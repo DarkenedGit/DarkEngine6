@@ -1,4 +1,5 @@
 #include "Render/DrawList.h"
+#include "Render/GpuAllocator.h"
 #include "Render/EnhancedBarrierEmitter.h"
 
 #include "Assets/Material.h"
@@ -42,42 +43,15 @@ constexpr UINT64 kCullAabbBytes   = static_cast<UINT64>(kMaxStaticItems) * sizeo
 constexpr UINT64 kCullRecordBytes = static_cast<UINT64>(kMaxBatches) * sizeof(GpuBatchRecord);
 constexpr UINT64 kCullSlotBytes   = kCullAabbBytes + kCullRecordBytes * 2;
 
-ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, UINT64 bytes, const char* what)
+ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
 {
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width            = bytes;
-    desc.Height           = 1;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels        = 1;
-    desc.SampleDesc       = { 1, 0 };
-    desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    ComPtr<ID3D12Resource> res;
-    if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&res)), what))
-        return nullptr;
-    return res;
+    return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what, name);
 }
 
-ComPtr<ID3D12Resource> createDefault(ID3D12Device* device, UINT64 bytes, const char* what)
+ComPtr<ID3D12Resource> createDefault(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
 {
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width            = bytes;
-    desc.Height           = 1;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels        = 1;
-    desc.SampleDesc       = { 1, 0 };
-    desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    desc.Flags            = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-    ComPtr<ID3D12Resource> res;
     // A default-heap buffer is created in COMMON. COPY_DEST is ignored and warns (#1328).
-    if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&res)), what))
-        return nullptr;
-    return res;
+    return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, what, name, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
 }
 
 void transitionBuffer(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
@@ -237,8 +211,8 @@ bool DrawList::create(ID3D12Device* device)
 
     const UINT64 instanceBytes = static_cast<UINT64>(kUploadSlots) * kMaxStaticItems * sizeof(MeshInstanceGpu);
     const UINT64 indexBytes    = static_cast<UINT64>(kUploadSlots) * kMaxStaticViews * kMaxStaticItems * sizeof(uint32_t);
-    gpu->instances = createUpload(device, instanceBytes, "CreateCommittedResource (draw list instances)");
-    gpu->indices   = createUpload(device, indexBytes, "CreateCommittedResource (draw list indices)");
+    gpu->instances = createUpload(device, instanceBytes, "CreateCommittedResource (draw list instances)", L"DrawListInstances");
+    gpu->indices   = createUpload(device, indexBytes, "CreateCommittedResource (draw list indices)", L"DrawListIndices");
     if (!gpu->instances || !gpu->indices)
         return false;
     if (FailedHr(gpu->instances->Map(0, nullptr, reinterpret_cast<void**>(&gpu->instanceBytes)), "Map draw list instances")
@@ -246,8 +220,6 @@ bool DrawList::create(ID3D12Device* device)
     {
         return false;
     }
-    gpu->instances->SetName(L"DrawListInstances");
-    gpu->indices->SetName(L"DrawListIndices");
     if (!setupIndirect(device, *gpu))
         DE_LOG_ERROR(LogCategory::Render, "DrawList: indirect arguments unavailable; static draws stay DrawIndexedInstanced");
     else
@@ -969,9 +941,9 @@ bool DrawList::setupIndirect(ID3D12Device* device, GpuUploads& gpu)
     }
 
     const UINT64 slotBytes = static_cast<UINT64>(kMaxStaticViews) * kMaxBatches * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
-    gpu.args[0]    = createDefault(device, slotBytes, "CreateCommittedResource (draw list indirect 0)");
-    gpu.args[1]    = createDefault(device, slotBytes, "CreateCommittedResource (draw list indirect 1)");
-    gpu.argStaging = createUpload(device, slotBytes * kUploadSlots, "CreateCommittedResource (draw list indirect staging)");
+    gpu.args[0]    = createDefault(device, slotBytes, "CreateCommittedResource (draw list indirect 0)", L"DrawListIndirectArgs0");
+    gpu.args[1]    = createDefault(device, slotBytes, "CreateCommittedResource (draw list indirect 1)", L"DrawListIndirectArgs1");
+    gpu.argStaging = createUpload(device, slotBytes * kUploadSlots, "CreateCommittedResource (draw list indirect staging)", L"DrawListIndirectStaging");
     if (!gpu.args[0] || !gpu.args[1] || !gpu.argStaging
         || FailedHr(gpu.argStaging->Map(0, nullptr, reinterpret_cast<void**>(&gpu.argStagingBytes)), "Map draw list indirect staging"))
     {
@@ -987,15 +959,12 @@ bool DrawList::setupIndirect(ID3D12Device* device, GpuUploads& gpu)
         return false;
     }
 
-    gpu.args[0]->SetName(L"DrawListIndirectArgs0");
-    gpu.args[1]->SetName(L"DrawListIndirectArgs1");
-    gpu.argStaging->SetName(L"DrawListIndirectStaging");
     gpu.argState[0] = D3D12_RESOURCE_STATE_COMMON;
     gpu.argState[1] = D3D12_RESOURCE_STATE_COMMON;
 
     // Depth args are optional. A failed create keeps the camera set and the shadow worker refuses.
-    gpu.depthArgs[0] = createDefault(device, slotBytes, "CreateCommittedResource (draw list indirect depth 0)");
-    gpu.depthArgs[1] = createDefault(device, slotBytes, "CreateCommittedResource (draw list indirect depth 1)");
+    gpu.depthArgs[0] = createDefault(device, slotBytes, "CreateCommittedResource (draw list indirect depth 0)", L"DrawListIndirectArgsDepth0");
+    gpu.depthArgs[1] = createDefault(device, slotBytes, "CreateCommittedResource (draw list indirect depth 1)", L"DrawListIndirectArgsDepth1");
     if (!gpu.depthArgs[0] || !gpu.depthArgs[1]
         || gpu.depthArgs[0].Get() == gpu.args[0].Get()
         || gpu.depthArgs[1].Get() == gpu.args[1].Get())
@@ -1006,8 +975,6 @@ bool DrawList::setupIndirect(ID3D12Device* device, GpuUploads& gpu)
     }
     else
     {
-        gpu.depthArgs[0]->SetName(L"DrawListIndirectArgsDepth0");
-        gpu.depthArgs[1]->SetName(L"DrawListIndirectArgsDepth1");
         gpu.depthArgState[0] = D3D12_RESOURCE_STATE_COMMON;
         gpu.depthArgState[1] = D3D12_RESOURCE_STATE_COMMON;
     }
@@ -1057,7 +1024,7 @@ bool DrawList::copyViewArgs(ID3D12GraphicsCommandList* cmd, ViewId view) const
 void DrawList::setupCull(ID3D12Device* device, GpuUploads& gpu)
 {
     m_cull.reset();
-    gpu.cullUpload = createUpload(device, kCullSlotBytes * kUploadSlots, "CreateCommittedResource (draw list cull upload)");
+    gpu.cullUpload = createUpload(device, kCullSlotBytes * kUploadSlots, "CreateCommittedResource (draw list cull upload)", L"DrawListCullUpload");
     if (!gpu.cullUpload || FailedHr(gpu.cullUpload->Map(0, nullptr, reinterpret_cast<void**>(&gpu.cullBytes)), "Map draw list cull upload"))
     {
         gpu.cullBytes = nullptr;
@@ -1065,7 +1032,6 @@ void DrawList::setupCull(ID3D12Device* device, GpuUploads& gpu)
         DE_LOG_ERROR(LogCategory::Render, "DrawList: instance cull unavailable; static draws stay on the CPU list");
         return;
     }
-    gpu.cullUpload->SetName(L"DrawListCullUpload");
 
     std::unique_ptr<InstanceCull> cull = std::make_unique<InstanceCull>();
     if (!cull->create(device))

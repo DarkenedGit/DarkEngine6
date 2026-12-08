@@ -1,4 +1,5 @@
 #include "Terrain/FoliagePipeline.h"
+#include "Render/GpuAllocator.h"
 #include "Render/EnhancedBarrierEmitter.h"
 
 #include "Assets/AssetManager.h"
@@ -140,42 +141,14 @@ namespace Dark
         static_assert(kCullCbStride >= sizeof(FoliageCullConstants), "foliage cull cb");
         static_assert(kCullCbStride % 256u == 0u, "foliage cull cb align");
 
-        ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, UINT64 bytes, const char* what)
+        ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
         {
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-            D3D12_RESOURCE_DESC desc{};
-            desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-            desc.Width            = bytes;
-            desc.Height           = 1;
-            desc.DepthOrArraySize = 1;
-            desc.MipLevels        = 1;
-            desc.SampleDesc       = { 1, 0 };
-            desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-            ComPtr<ID3D12Resource> res;
-            if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&res)), what))
-                return nullptr;
-            return res;
+            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what, name);
         }
 
-        ComPtr<ID3D12Resource> createUav(ID3D12Device* device, UINT64 bytes, const char* what)
+        ComPtr<ID3D12Resource> createUav(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
         {
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-            D3D12_RESOURCE_DESC desc{};
-            desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-            desc.Width            = bytes;
-            desc.Height           = 1;
-            desc.DepthOrArraySize = 1;
-            desc.MipLevels        = 1;
-            desc.Format           = DXGI_FORMAT_UNKNOWN;
-            desc.SampleDesc       = { 1, 0 };
-            desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-            desc.Flags            = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-            ComPtr<ID3D12Resource> res;
-            if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&res)), what))
-                return nullptr;
-            return res;
+            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, what, name, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         }
 
         void transitionBuffer(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
@@ -749,11 +722,11 @@ namespace Dark
 
         const UINT64 viewBytes = static_cast<UINT64>(kFrameCount) * kViewsPerFrame * Terrain::kFoliageViewCbStride;
         const UINT64 prefixBytes = static_cast<UINT64>(kFrameCount) * kViewsPerFrame * kVariantInfoStride;
-        m_worlds    = createUpload(device, kWorldStride * kFrameCount, "CreateCommittedResource foliage worlds");
-        m_indices   = createUpload(device, kIndexViewStride * kViewsPerFrame * kFrameCount, "CreateCommittedResource foliage indices");
-        m_viewCb    = createUpload(device, viewBytes, "CreateCommittedResource foliage view");
-        m_kinds     = createUpload(device, kKindStride * kFrameCount, "CreateCommittedResource foliage kinds");
-        m_cpuPrefix = createUpload(device, prefixBytes, "CreateCommittedResource foliage cpu prefix");
+        m_worlds    = createUpload(device, kWorldStride * kFrameCount, "CreateCommittedResource foliage worlds", L"DE.Foliage.Worlds");
+        m_indices   = createUpload(device, kIndexViewStride * kViewsPerFrame * kFrameCount, "CreateCommittedResource foliage indices", L"DE.Foliage.Indices");
+        m_viewCb    = createUpload(device, viewBytes, "CreateCommittedResource foliage view", L"DE.Foliage.View");
+        m_kinds     = createUpload(device, kKindStride * kFrameCount, "CreateCommittedResource foliage kinds", L"DE.Foliage.Kinds");
+        m_cpuPrefix = createUpload(device, prefixBytes, "CreateCommittedResource foliage cpu prefix", L"DE.Foliage.CpuPrefix");
         if (!m_worlds || !m_indices || !m_viewCb || !m_kinds || !m_cpuPrefix)
         {
             destroy();
@@ -1032,6 +1005,8 @@ namespace Dark
         const wchar_t* indexNames[]   = { L"DE.Foliage.CullIndices0", L"DE.Foliage.CullIndices1" };
         const wchar_t* counterNames[] = { L"DE.Foliage.CullCounters0", L"DE.Foliage.CullCounters1" };
         const wchar_t* argNames[]     = { L"DE.Foliage.CullArgs0", L"DE.Foliage.CullArgs1" };
+        const wchar_t* prefixNames[]  = { L"DE.Foliage.CullPrefix0", L"DE.Foliage.CullPrefix1" };
+        const wchar_t* cursorNames[]  = { L"DE.Foliage.CullCursor0", L"DE.Foliage.CullCursor1" };
 
         const UINT                  increment = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         D3D12_CPU_DESCRIPTOR_HANDLE gpuCpu    = cull->heap->GetCPUDescriptorHandleForHeapStart();
@@ -1039,16 +1014,13 @@ namespace Dark
         D3D12_GPU_DESCRIPTOR_HANDLE gpu       = cull->heap->GetGPUDescriptorHandleForHeapStart();
         for (uint32_t slot = 0; slot < kCullFrameSlots; ++slot)
         {
-            cull->indices[slot]  = createUav(device, indexBytes, "CreateCommittedResource (foliage cull indices)");
-            cull->counters[slot] = createUav(device, counterBytes, "CreateCommittedResource (foliage cull counters)");
-            cull->args[slot]     = createUav(device, argBytes, "CreateCommittedResource (foliage cull args)");
-            cull->prefix[slot]   = createUav(device, prefixBytes, "CreateCommittedResource (foliage cull prefix)");
-            cull->cursor[slot]   = createUav(device, prefixBytes, "CreateCommittedResource (foliage cull cursor)");
+            cull->indices[slot]  = createUav(device, indexBytes, "CreateCommittedResource (foliage cull indices)", indexNames[slot]);
+            cull->counters[slot] = createUav(device, counterBytes, "CreateCommittedResource (foliage cull counters)", counterNames[slot]);
+            cull->args[slot]     = createUav(device, argBytes, "CreateCommittedResource (foliage cull args)", argNames[slot]);
+            cull->prefix[slot]   = createUav(device, prefixBytes, "CreateCommittedResource (foliage cull prefix)", prefixNames[slot]);
+            cull->cursor[slot]   = createUav(device, prefixBytes, "CreateCommittedResource (foliage cull cursor)", cursorNames[slot]);
             if (!cull->indices[slot] || !cull->counters[slot] || !cull->args[slot] || !cull->prefix[slot] || !cull->cursor[slot])
                 return logFoliageCullUnavailable();
-            cull->indices[slot]->SetName(indexNames[slot]);
-            cull->counters[slot]->SetName(counterNames[slot]);
-            cull->args[slot]->SetName(argNames[slot]);
 
             cull->cpu[slot] = cpu;
             cull->gpu[slot] = gpu;
@@ -1080,8 +1052,8 @@ namespace Dark
         }
 
         const UINT64 variantBytes = kVariantInfoStride * kCullViewsPerFrame * kCullFrameSlots;
-        cull->variantInfo = createUpload(device, variantBytes, "CreateCommittedResource (foliage cull variants)");
-        cull->cb          = createUpload(device, kCullCbStride * kCullViewsPerFrame * kCullFrameSlots, "CreateCommittedResource (foliage cull constants)");
+        cull->variantInfo = createUpload(device, variantBytes, "CreateCommittedResource (foliage cull variants)", L"DE.Foliage.VariantInfo");
+        cull->cb          = createUpload(device, kCullCbStride * kCullViewsPerFrame * kCullFrameSlots, "CreateCommittedResource (foliage cull constants)", L"DE.Foliage.CullConstants");
         if (!cull->variantInfo || !cull->cb)
             return logFoliageCullUnavailable();
         if (FailedHr(cull->variantInfo->Map(0, nullptr, reinterpret_cast<void**>(&cull->variantMap)), "Map foliage variants")
@@ -1099,8 +1071,6 @@ namespace Dark
         std::memset(cull->cbMap, 0, static_cast<size_t>(kCullCbStride * kCullViewsPerFrame * kCullFrameSlots));
         cull->variantGpu = cull->variantInfo->GetGPUVirtualAddress();
         cull->cbGpu      = cull->cb->GetGPUVirtualAddress();
-        cull->variantInfo->SetName(L"DE.Foliage.VariantInfo");
-        cull->cb->SetName(L"DE.Foliage.CullConstants");
 
         // Depth set failure leaves the camera cull working. The shadow worker refuses until it exists.
         {
@@ -1115,16 +1085,21 @@ namespace Dark
             if (buffersOk)
             {
                 const UINT depthIncrement = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+                const wchar_t* depthIndexNames[]   = { L"DE.Foliage.CullIndicesDepth0", L"DE.Foliage.CullIndicesDepth1" };
+                const wchar_t* depthCounterNames[] = { L"DE.Foliage.CullCountersDepth0", L"DE.Foliage.CullCountersDepth1" };
+                const wchar_t* depthArgNames[]     = { L"DE.Foliage.CullArgsDepth0", L"DE.Foliage.CullArgsDepth1" };
+                const wchar_t* depthPrefixNames[]  = { L"DE.Foliage.CullPrefixDepth0", L"DE.Foliage.CullPrefixDepth1" };
+                const wchar_t* depthCursorNames[]  = { L"DE.Foliage.CullCursorDepth0", L"DE.Foliage.CullCursorDepth1" };
                 D3D12_CPU_DESCRIPTOR_HANDLE depthGpuCpu = cull->depthHeap->GetCPUDescriptorHandleForHeapStart();
                 D3D12_CPU_DESCRIPTOR_HANDLE depthCpu    = cull->depthCpuHeap->GetCPUDescriptorHandleForHeapStart();
                 D3D12_GPU_DESCRIPTOR_HANDLE depthGpu    = cull->depthHeap->GetGPUDescriptorHandleForHeapStart();
                 for (uint32_t slot = 0; slot < kCullFrameSlots; ++slot)
                 {
-                    cull->depthIndices[slot]  = createUav(device, indexBytes, "CreateCommittedResource (foliage cull depth indices)");
-                    cull->depthCounters[slot] = createUav(device, counterBytes, "CreateCommittedResource (foliage cull depth counters)");
-                    cull->depthArgs[slot]     = createUav(device, argBytes, "CreateCommittedResource (foliage cull depth args)");
-                    cull->depthPrefix[slot]   = createUav(device, prefixBytes, "CreateCommittedResource (foliage cull depth prefix)");
-                    cull->depthCursor[slot]   = createUav(device, prefixBytes, "CreateCommittedResource (foliage cull depth cursor)");
+                    cull->depthIndices[slot]  = createUav(device, indexBytes, "CreateCommittedResource (foliage cull depth indices)", depthIndexNames[slot]);
+                    cull->depthCounters[slot] = createUav(device, counterBytes, "CreateCommittedResource (foliage cull depth counters)", depthCounterNames[slot]);
+                    cull->depthArgs[slot]     = createUav(device, argBytes, "CreateCommittedResource (foliage cull depth args)", depthArgNames[slot]);
+                    cull->depthPrefix[slot]   = createUav(device, prefixBytes, "CreateCommittedResource (foliage cull depth prefix)", depthPrefixNames[slot]);
+                    cull->depthCursor[slot]   = createUav(device, prefixBytes, "CreateCommittedResource (foliage cull depth cursor)", depthCursorNames[slot]);
                     if (!cull->depthIndices[slot] || !cull->depthCounters[slot] || !cull->depthArgs[slot] || !cull->depthPrefix[slot] || !cull->depthCursor[slot]
                         || cull->depthIndices[slot].Get() == cull->indices[slot].Get()
                         || cull->depthArgs[slot].Get() == cull->args[slot].Get()
@@ -1182,19 +1157,6 @@ namespace Dark
                     cull->depthCursor[slot].Reset();
                 }
                 DE_LOG_WARN(LogCategory::Render, "FoliagePipeline: depth cull set unavailable; shadow worker stays on the camera set");
-            }
-            else
-            {
-                cull->depthIndices[0]->SetName(L"DE.Foliage.CullIndicesDepth0");
-                cull->depthIndices[1]->SetName(L"DE.Foliage.CullIndicesDepth1");
-                cull->depthCounters[0]->SetName(L"DE.Foliage.CullCountersDepth0");
-                cull->depthCounters[1]->SetName(L"DE.Foliage.CullCountersDepth1");
-                cull->depthArgs[0]->SetName(L"DE.Foliage.CullArgsDepth0");
-                cull->depthArgs[1]->SetName(L"DE.Foliage.CullArgsDepth1");
-                cull->depthPrefix[0]->SetName(L"DE.Foliage.CullPrefixDepth0");
-                cull->depthPrefix[1]->SetName(L"DE.Foliage.CullPrefixDepth1");
-                cull->depthCursor[0]->SetName(L"DE.Foliage.CullCursorDepth0");
-                cull->depthCursor[1]->SetName(L"DE.Foliage.CullCursorDepth1");
             }
         }
 
