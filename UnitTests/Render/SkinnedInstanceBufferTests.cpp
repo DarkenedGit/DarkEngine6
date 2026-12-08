@@ -225,17 +225,19 @@ TEST(SkinnedInstance, CapsRejectTheExtraPartAndRollbackDropsTheCharacter)
     missing.pose = &shared;
     EXPECT_FALSE(parts.submit(missing));
 
-    std::vector<AnimPose> poses(kMaxSkinnedPalettes + 1u);
     SkinnedInstanceBuffer palettes;
-    for (uint32_t i = 0; i < kMaxSkinnedPalettes; ++i)
+    const uint32_t        kCap = palettes.paletteCapacity();
+    ASSERT_GT(kCap, 1u);
+    std::vector<AnimPose> poses(kCap + 1u);
+    for (uint32_t i = 0; i < kCap; ++i)
         ASSERT_TRUE(palettes.submit(partOf(&mesh, &poses[i], 1, StaticPopulation::OpaqueModels, true, false)));
     const uint32_t full = palettes.mark();
-    EXPECT_FALSE(palettes.submit(partOf(&mesh, &poses[kMaxSkinnedPalettes], 1, StaticPopulation::OpaqueModels, true, false)));
+    EXPECT_FALSE(palettes.submit(partOf(&mesh, &poses[kCap], 1, StaticPopulation::OpaqueModels, true, false)));
     EXPECT_EQ(palettes.partCount(), full);
 
     palettes.rollback(full - 1u);
     const uint32_t character = palettes.mark();
-    ASSERT_TRUE(palettes.submit(partOf(&mesh, &poses[kMaxSkinnedPalettes], 1, StaticPopulation::OpaqueModels, true, false)));
+    ASSERT_TRUE(palettes.submit(partOf(&mesh, &poses[kCap], 1, StaticPopulation::OpaqueModels, true, false)));
     ASSERT_TRUE(palettes.submit(partOf(&mesh, &poses[0], 1, StaticPopulation::OpaqueModels, true, false)));
     AnimPose overflow{};
     EXPECT_FALSE(palettes.submit(partOf(&mesh, &overflow, 1, StaticPopulation::OpaqueModels, true, false)));

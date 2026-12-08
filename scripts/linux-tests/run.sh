@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds and runs the unit tests that compile on Linux: Collision, Math, Box3D, Physics, Character, Play,
 # AI (Pathfinder, HSM, attack patterns), Animation player, Particle emitter caps, Terrain grass budget and
-# range set, Save file names, the Inventory count, path text and scene sidecar names. g++ 13 or newer (libstdc++ std::format), gtest and
+# range set, Save file names, the Inventory count, path text, scene sidecar names and skinning ring config. g++ 13 or newer (libstdc++ std::format), gtest and
 # pthreads. No CMake needed.
 #
 #   scripts/linux-tests/run.sh [--no-sanitize] [gtest args...]
@@ -83,6 +83,7 @@ SRC+=( AI/Pathfinder.cpp AI/PathClusters.cpp AI/Walkability.cpp AI/HsmGraph.cpp 
 SRC+=( Core/ConfinedPath.cpp Core/PathText.cpp Scene/SceneText.cpp )
 SRC+=( scripts/linux-tests/LogStub.cpp scripts/linux-tests/Stubs.cpp )
 SRC+=( Core/Utf16.cpp )
+SRC+=( Render/SkinningRingConfig.cpp )
 
 TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/StaticCollisionTests.cpp
         UnitTests/Collision/SweptSphereBoxTests.cpp UnitTests/Collision/SweptThinObstacleTests.cpp
@@ -104,6 +105,7 @@ TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/Static
 TESTS+=( UnitTests/Core/Utf16Tests.cpp )
 CXXFLAGS="-std=c++20 -g -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-missing-field-initializers -Werror $SAN -fno-exceptions -include $ROOT/Core/JsonThrowConfig.h -I$ROOT -I$ROOT/UnitTests -I$B3/include -I$ROOT/third_party"
 TESTS+=( UnitTests/Core/PathTextTests.cpp UnitTests/Scene/SceneTextTests.cpp )
+TESTS+=( UnitTests/Render/SkinningRingConfigTests.cpp )
 : > "$OUT/cxx.cmds"
 OBJS=()
 for f in "${SRC[@]}" "${TESTS[@]}"; do

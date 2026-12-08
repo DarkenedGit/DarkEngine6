@@ -1920,7 +1920,7 @@ void SandboxApp::onInit()
         m_frame.foliagePipeline().create(renderer().device());
         if (!m_frame.drawList().create(renderer().device()))
             DE_LOG_ERROR(LogCategory::Render, "SandboxApp: instanced mesh pipeline failed; static draws stay immediate");
-        if (!m_frame.skinnedInstances().create(renderer().device()))
+        if (!m_frame.skinnedInstances().create(renderer().device(), &renderer()))
             DE_LOG_ERROR(LogCategory::Render, "SandboxApp: skinned instancing unavailable; skinned draws stay immediate");
         if (!m_frame.grassPipeline().create(renderer()))
         {

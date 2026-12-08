@@ -14,6 +14,7 @@
 #include "Render/Mesh.h"
 #include "Render/MeshPipeline.h"
 #include "Render/Renderer.h"
+#include "Render/SkinningRingConfig.h"
 #include "Render/ShaderCompile.h"
 
 #include <algorithm>
@@ -360,7 +361,12 @@ namespace Dark
         cmd->SetGraphicsRootShaderResourceView(SkinnedInstanceBuffer::kDepthPalettes, paletteVa);
     }
 
-    SkinnedInstanceBuffer::SkinnedInstanceBuffer() = default;
+    SkinnedInstanceBuffer::SkinnedInstanceBuffer()
+    {
+        const SkinningRingConfig& config = skinningRingConfig();
+        m_paletteCapacity = config.initialInstancePalettesPerFrame;
+        m_paletteLimit    = config.maxInstancePalettesPerFrame;
+    }
 
     SkinnedInstanceBuffer::~SkinnedInstanceBuffer()
     {
@@ -384,9 +390,33 @@ namespace Dark
         m_gpu.reset();
     }
 
-    bool SkinnedInstanceBuffer::create(ID3D12Device* device)
+    namespace
+    {
+        bool createPaletteUpload(ID3D12Device* device, uint32_t capacity, ComPtr<ID3D12Resource>& buffer, uint8_t*& mapped)
+        {
+            buffer.Reset();
+            mapped = nullptr;
+            const UINT64 bytes = static_cast<UINT64>(SkinnedInstanceBuffer::kFrameSlots) * capacity * sizeof(BonePaletteCB);
+            buffer = CreateUpload(device, bytes, "CreateCommittedResource skinned palettes", L"DE.Skinned.Palettes");
+            if (!buffer)
+                return false;
+            void* m = nullptr;
+            if (FailedHr(buffer->Map(0, nullptr, &m), "Map skinned palettes"))
+            {
+                buffer.Reset();
+                return false;
+            }
+            mapped = static_cast<uint8_t*>(m);
+            std::memset(mapped, 0, static_cast<size_t>(bytes));
+            return true;
+        }
+    } // namespace
+
+    bool SkinnedInstanceBuffer::create(ID3D12Device* device, Renderer* retireTo)
     {
         destroy();
+        m_device   = device;
+        m_retireTo = retireTo;
         if (!device)
         {
             DE_LOG_ERROR(LogCategory::Render, "SkinnedInstanceBuffer::create: null device");
@@ -395,7 +425,10 @@ namespace Dark
 
         m_gpu = std::make_unique<Gpu>();
         const UINT64 instanceBytes = static_cast<UINT64>(kFrameSlots) * kMaxSkinnedParts * sizeof(SkinnedInstanceGpu);
-        const UINT64 paletteBytes  = static_cast<UINT64>(kFrameSlots) * kMaxSkinnedPalettes * sizeof(BonePaletteCB);
+        const SkinningRingConfig& config = skinningRingConfig();
+        m_paletteLimit    = config.maxInstancePalettesPerFrame;
+        m_paletteCapacity = config.initialInstancePalettesPerFrame;
+        const UINT64 paletteBytes  = static_cast<UINT64>(kFrameSlots) * m_paletteCapacity * sizeof(BonePaletteCB);
         const UINT64 indexBytes    = static_cast<UINT64>(kFrameSlots) * kMaxSkinnedParts * 2u * sizeof(uint32_t);
         m_gpu->instances = CreateUpload(device, instanceBytes, "CreateCommittedResource skinned instances", L"DE.Skinned.Instances");
         m_gpu->palettes  = CreateUpload(device, paletteBytes, "CreateCommittedResource skinned palettes", L"DE.Skinned.Palettes");
@@ -450,7 +483,7 @@ namespace Dark
             DE_LOG_ERROR(LogCategory::Render, "SkinnedInstanceBuffer: skinned cull unavailable; draws stay direct");
         }
 
-        DE_LOG_INFO(LogCategory::Render, "SkinnedInstanceBuffer: ready (gbuffer 47 DWORDs, depth 26 DWORDs, 256 palettes, 1024 parts)");
+        DE_LOG_INFO(LogCategory::Render, "SkinnedInstanceBuffer: ready (gbuffer 47 DWORDs, depth 26 DWORDs, {} palettes, limit {}, 1024 parts)", m_paletteCapacity, m_paletteLimit);
         return true;
     }
 
@@ -475,8 +508,56 @@ namespace Dark
         return m_cull && m_cull->depthSetReady();
     }
 
+    void SkinnedInstanceBuffer::growPalettesIfNeeded()
+    {
+        // A refused pose can be submitted again after a rollback freed a slot, so count it once.
+        size_t demand64 = m_poseKeys.size();
+        for (const AnimPose* refused : m_refusedPoses)
+        {
+            bool accepted = false;
+            for (const AnimPose* pose : m_poseKeys)
+            {
+                if (pose == refused)
+                {
+                    accepted = true;
+                    break;
+                }
+            }
+            if (!accepted)
+                ++demand64;
+        }
+        const uint32_t demand = demand64 > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(demand64);
+        const uint32_t next     = nextSkinningRingCapacity(m_paletteCapacity, demand, m_paletteLimit);
+        if (next <= m_paletteCapacity)
+            return;
+
+        if (m_gpu && m_gpu->palettes && m_device)
+        {
+            ComPtr<ID3D12Resource> buffer;
+            uint8_t*               mapped = nullptr;
+            if (!createPaletteUpload(m_device, next, buffer, mapped))
+            {
+                DE_LOG_ERROR(LogCategory::Render, "SkinnedInstanceBuffer: could not grow the palette upload from {} to {} poses per frame; keeping the current size",
+                                 m_paletteCapacity, next);
+                return;
+            }
+            // The old upload may still be read by in-flight frames. deferRelease holds it until the
+            // graphics fence passes this frame's signal.
+            if (m_retireTo)
+                m_retireTo->deferRelease(m_gpu->palettes.Get());
+            else
+                m_gpu->palettes->Unmap(0, nullptr);
+            m_gpu->palettes       = buffer;
+            m_gpu->palettesMapped = mapped;
+        }
+        DE_LOG_INFO(LogCategory::Render, "SkinnedInstanceBuffer: palette upload grew from {} to {} poses per frame (last frame asked for {})", m_paletteCapacity, next,
+                        demand);
+        m_paletteCapacity = next;
+    }
+
     void SkinnedInstanceBuffer::beginFrame(uint32_t frameIndex)
     {
+        growPalettesIfNeeded();
         m_frameIndex   = frameIndex;
         m_culledMask   = 0;
         m_cullUploaded = false;
@@ -484,6 +565,7 @@ namespace Dark
         m_depthCulledMask.store(0, std::memory_order_relaxed);
         m_parts.clear();
         m_poseKeys.clear();
+        m_refusedPoses.clear();
         m_compiled = false;
         m_instances.clear();
         m_palettes.clear();
@@ -533,7 +615,7 @@ namespace Dark
     {
         static bool loggedMissing = false;
         static bool loggedParts   = false;
-        static bool loggedPalette = false;
+        static bool loggedPalette = false; // configured limit, once per session
         if (!part.mesh || !part.pose)
         {
             logOnce(loggedMissing, "SkinnedInstanceBuffer: part missing mesh or pose");
@@ -554,9 +636,25 @@ namespace Dark
                 break;
             }
         }
-        if (!known && m_poseKeys.size() >= kMaxSkinnedPalettes)
+        if (!known && m_poseKeys.size() >= m_paletteCapacity)
         {
-            logOnce(loggedPalette, "SkinnedInstanceBuffer: skinned palette cap reached");
+            bool seen = false;
+            for (const AnimPose* pose : m_refusedPoses)
+            {
+                if (pose == part.pose)
+                {
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen)
+            {
+                m_refusedPoses.push_back(part.pose);
+                // Without a limit the next frame boundary grows the upload, which logs. At the limit
+                // it cannot grow, so say so once.
+                if (m_paletteLimit != 0 && m_paletteCapacity >= m_paletteLimit)
+                    logOnce(loggedPalette, "SkinnedInstanceBuffer: palette upload is at its configured limit");
+            }
             return false;
         }
 
@@ -691,7 +789,7 @@ namespace Dark
             }
             if (!m_palettes.empty())
             {
-                auto* dst = reinterpret_cast<BonePaletteCB*>(m_gpu->palettesMapped) + static_cast<size_t>(slot) * kMaxSkinnedPalettes;
+                auto* dst = reinterpret_cast<BonePaletteCB*>(m_gpu->palettesMapped) + static_cast<size_t>(slot) * m_paletteCapacity;
                 std::memcpy(dst, m_palettes.data(), m_palettes.size() * sizeof(BonePaletteCB));
             }
             auto* indices = reinterpret_cast<uint32_t*>(m_gpu->indicesMapped) + static_cast<size_t>(slot) * kMaxSkinnedParts * 2u;
@@ -777,7 +875,7 @@ namespace Dark
         compile();
         if (!m_gpu || !m_gpu->palettesMapped || frameSlot >= kFrameSlots)
             return nullptr;
-        return reinterpret_cast<const BonePaletteCB*>(m_gpu->palettesMapped) + static_cast<size_t>(frameSlot) * kMaxSkinnedPalettes;
+        return reinterpret_cast<const BonePaletteCB*>(m_gpu->palettesMapped) + static_cast<size_t>(frameSlot) * m_paletteCapacity;
     }
 
     const SkinnedInstanceGpu* SkinnedInstanceBuffer::uploadedInstances(uint32_t frameSlot) const
@@ -1032,7 +1130,7 @@ namespace Dark
         const uint32_t                  slot       = m_frameIndex % kFrameSlots;
         const D3D12_GPU_VIRTUAL_ADDRESS instances = m_gpu->instances->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * kMaxSkinnedParts * sizeof(SkinnedInstanceGpu);
         D3D12_GPU_VIRTUAL_ADDRESS       indices   = m_gpu->indices->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * kMaxSkinnedParts * 2u * sizeof(uint32_t);
-        const D3D12_GPU_VIRTUAL_ADDRESS palettes  = m_gpu->palettes->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * kMaxSkinnedPalettes * sizeof(BonePaletteCB);
+        const D3D12_GPU_VIRTUAL_ADDRESS palettes  = m_gpu->palettes->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * m_paletteCapacity * sizeof(BonePaletteCB);
         uint64_t                        culled    = 0;
         ID3D12Resource*                 args      = nullptr;
         ID3D12CommandSignature*         sig       = nullptr;
@@ -1082,7 +1180,7 @@ namespace Dark
         const uint32_t                  slot      = m_frameIndex % kFrameSlots;
         const D3D12_GPU_VIRTUAL_ADDRESS instances = m_gpu->instances->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * kMaxSkinnedParts * sizeof(SkinnedInstanceGpu);
         D3D12_GPU_VIRTUAL_ADDRESS       indices   = m_gpu->indices->GetGPUVirtualAddress() + (static_cast<UINT64>(slot) * kMaxSkinnedParts * 2u + kMaxSkinnedParts) * sizeof(uint32_t);
-        const D3D12_GPU_VIRTUAL_ADDRESS palettes  = m_gpu->palettes->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * kMaxSkinnedPalettes * sizeof(BonePaletteCB);
+        const D3D12_GPU_VIRTUAL_ADDRESS palettes  = m_gpu->palettes->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * m_paletteCapacity * sizeof(BonePaletteCB);
         uint64_t                        culled    = 0;
         ID3D12Resource*                 args      = nullptr;
         ID3D12CommandSignature*         sig       = nullptr;

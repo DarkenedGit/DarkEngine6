@@ -72,3 +72,28 @@ TEST(SkinningRingGrowth, ConfiguredLimitClampsAndStopsGrowth)
     EXPECT_EQ(nextSkinningRingCapacity(256, 300, 600), 512u);
 }
 
+
+TEST(SkinningRingConfig, InstancePaletteDefaultsAre256WithNoLimit)
+{
+    const SkinningRingConfig c;
+    EXPECT_EQ(c.initialInstancePalettesPerFrame, 256u);
+    EXPECT_EQ(c.maxInstancePalettesPerFrame, 0u);
+}
+
+TEST(SkinningRingConfig, ParsesInstancePaletteFieldsApartFromTheRing)
+{
+    SkinningRingConfig c;
+    ASSERT_TRUE(Dark::parseSkinningRingConfig(R"({"initialInstancePalettesPerFrame":48,"maxInstancePalettesPerFrame":300})", c));
+    EXPECT_EQ(c.initialInstancePalettesPerFrame, 48u);
+    EXPECT_EQ(c.maxInstancePalettesPerFrame, 300u);
+    EXPECT_EQ(c.initialPosesPerFrame, 256u);
+    EXPECT_EQ(c.maxPosesPerFrame, 0u);
+}
+
+TEST(SkinningRingConfig, InstancePaletteInitialAboveTheLimitStartsAtTheLimit)
+{
+    SkinningRingConfig c;
+    ASSERT_TRUE(Dark::parseSkinningRingConfig(R"({"initialInstancePalettesPerFrame":100,"maxInstancePalettesPerFrame":40})", c));
+    EXPECT_EQ(c.initialInstancePalettesPerFrame, 40u);
+    EXPECT_EQ(c.maxInstancePalettesPerFrame, 40u);
+}
