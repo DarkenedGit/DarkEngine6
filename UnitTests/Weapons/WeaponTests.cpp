@@ -542,6 +542,62 @@ TEST(MeleeWeapon, IgnoresRecoilAndCooldownScales)
     EXPECT_FALSE(w.canFire());
 }
 
+TEST(ProjectileWeapon, TheHitCarriesTheChargedBitOfTheFireThatMadeIt)
+{
+    FakeWorld world;
+    world.targets.push_back(Vector3f{ 0.0f, 1.0f, 10.0f });
+    world.alive.push_back(1);
+    HitLog log;
+    ProjectileWeaponDesc d{};
+    d.cooldown = 0.0f;
+    d.speed    = 42.0f;
+    d.gravity  = 0.0f;
+    ProjectileWeapon w{ d };
+    w.setHitListener(&HitLog::onHit, &log);
+    const WeaponWorldQuery q = world.query();
+
+    // Charged shot, then a plain shot fired while the first is still in the air.
+    WeaponFireRequest charged = aim(Vector3f{ 0, 1, 0 }, Vector3f{ 0, 0, 1 }, Vector3f{ 0, 0.5f, 0 });
+    charged.charged           = true;
+    charged.damageScale       = 1.85f;
+    ASSERT_TRUE(w.fire(charged, q));
+    WeaponFireRequest plain = aim(Vector3f{ 0, 1, 0 }, Vector3f{ 0, 0, 1 }, Vector3f{ 0, 0.5f, 0 });
+    ASSERT_TRUE(w.fire(plain, q));
+    for (int i = 0; i < 40 && log.hits.size() < 2; ++i)
+        w.tick(0.02f, q);
+    ASSERT_EQ(log.hits.size(), 2u);
+    EXPECT_TRUE(log.hits[0].charged);
+    EXPECT_FALSE(log.hits[1].charged);
+}
+
+TEST(MeleeWeapon, TheDelayedStrikeCarriesTheChargedBitOfItsSwing)
+{
+    FakeWorld world;
+    world.targets.push_back(Vector3f{ 0.0f, 1.0f, 2.0f });
+    world.alive.push_back(1);
+    HitLog log;
+    MeleeWeaponDesc d{};
+    d.cooldown = 0.0f;
+    d.hitDelay = 0.12f;
+    MeleeWeapon w{ d };
+    w.setHitListener(&HitLog::onHit, &log);
+    const WeaponWorldQuery q = world.query();
+
+    WeaponFireRequest charged = aim(Vector3f{ 0, 1, 0 }, Vector3f{ 0, 0, 1 }, Vector3f{ 0, 0.5f, 0 });
+    charged.charged           = true;
+    ASSERT_TRUE(w.fire(charged, q));
+    EXPECT_TRUE(log.hits.empty()); // strikes after the delay
+    w.tick(0.2f, q);
+    ASSERT_EQ(log.hits.size(), 1u);
+    EXPECT_TRUE(log.hits[0].charged);
+
+    WeaponFireRequest plain = aim(Vector3f{ 0, 1, 0 }, Vector3f{ 0, 0, 1 }, Vector3f{ 0, 0.5f, 0 });
+    ASSERT_TRUE(w.fire(plain, q));
+    w.tick(0.2f, q);
+    ASSERT_EQ(log.hits.size(), 2u);
+    EXPECT_FALSE(log.hits[1].charged);
+}
+
 TEST(ProjectileWeapon, ShootLockBlocksGrantAfterSuccessfulFire)
 {
     FakeWorld world;

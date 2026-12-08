@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Weapons/Weapon.h"
+#include "Weapons/WeaponTuning.h"
 
 namespace Dark
 {
@@ -8,8 +9,8 @@ namespace Dark
     struct MeleeWeaponDesc
     {
         const char* name     = "Melee";
-        float       damage   = 16.0f;
-        float       range    = 2.7f;
+        float       damage   = WeaponTuning{}.swordDamage;
+        float       range    = WeaponTuning{}.swordRange;
         float       minDot   = 0.25f;
         float       maxVertical = 1.5f; // < 0 disables the vertical gate
         float       cooldown = 0.45f;

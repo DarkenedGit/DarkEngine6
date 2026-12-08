@@ -40,6 +40,7 @@
 #include "Weapons/HittableComponent.h"
 #include "Weapons/MeleeWeapon.h"
 #include "Weapons/WeaponLoadoutComponent.h"
+#include "Weapons/WeaponTuning.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -388,15 +389,34 @@ namespace Dark
             auto& wlc   = host.world.emplace<WeaponLoadoutComponent>(e);
             wlc.loadout = std::make_unique<WeaponLoadout>();
             wlc.loadout->setHitListener(hitFn, hitUser);
+            const WeaponTuning& tuning = weaponTuning();
             MeleeWeaponDesc sword = wlc.loadout->melee().desc();
+            sword.damage          = tuning.swordDamage;
+            sword.range           = tuning.swordRange;
             sword.hitDelay        = playerCombat.swordHitDelay;
             sword.maxVertical     = playerCombat.meleeVertical;
             sword.singleTarget    = true;
             wlc.loadout->melee().setDesc(sword);
+            ProjectileWeaponDesc rifle = wlc.loadout->projectile().desc();
+            rifle.damage               = tuning.rifleDamage;
+            rifle.maxRange             = tuning.rifleRange;
+            wlc.loadout->projectile().setDesc(rifle);
             wlc.slot = wlc.loadout->slot();
         }
         else if (WeaponLoadoutComponent* wlc = host.world.get<WeaponLoadoutComponent>(e); wlc && wlc->loadout)
+        {
             wlc->loadout->setHitListener(hitFn, hitUser);
+            // The weapons JSON is the source of damage and range, also for a loadout that already exists.
+            const WeaponTuning& tuning = weaponTuning();
+            MeleeWeaponDesc     sword  = wlc->loadout->melee().desc();
+            sword.damage               = tuning.swordDamage;
+            sword.range                = tuning.swordRange;
+            wlc->loadout->melee().setDesc(sword);
+            ProjectileWeaponDesc rifle = wlc->loadout->projectile().desc();
+            rifle.damage               = tuning.rifleDamage;
+            rifle.maxRange             = tuning.rifleRange;
+            wlc->loadout->projectile().setDesc(rifle);
+        }
         if (!host.world.has<ThrowableBeltComponent>(e))
             host.world.emplace<ThrowableBeltComponent>(e);
         if (!host.world.has<JumpAttackComponent>(e))

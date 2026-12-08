@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Weapons/WeaponTuning.h"
+
 #include <cstdint>
 
 namespace Dark::Combat
@@ -52,7 +54,7 @@ namespace Dark::Combat
     struct PlayerChargeSettings
     {
         float attackWindowSeconds       = 0.40f;
-        float attackDamageScale         = 1.85f;
+        float attackDamageScale         = WeaponTuning{}.chargedScale;
         float blockWindowSeconds        = 0.45f;
         float parryWindowSeconds        = 0.18f; // opens when the shield finishes rising
         float chargedParryWindowSeconds = 0.22f; // opens when a charged block is released

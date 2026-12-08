@@ -2,6 +2,7 @@
 #include "Play/SimTicks.h"
 #include "Play/ReplicatedActors.h"
 #include "Play/PlayPawnVital.h"
+#include "Play/PlayPawnWeapon.h"
 
 #include "AI/AiComponents.h"
 #include "AI/Motive.h"
@@ -120,6 +121,7 @@ namespace Dark
             runtime.offhand.shield.setSettings(shield);
             runtime.chargeSettings.parryStunSeconds        = combat.parryStun;
             runtime.chargeSettings.chargedParryStunSeconds = combat.chargedParryStun;
+            runtime.chargeSettings.attackDamageScale       = weaponTuning().chargedScale;
         }
 
         void publishWeaponBlocks(PlayRuntime& runtime, FacilityState& facility, const PlayHost& host)
@@ -693,6 +695,24 @@ namespace Dark
         return true;
     }
 
+    HostWeaponStats PlaySession::hostWeaponStats() const
+    {
+        HostWeaponStats stats;
+        if (World* world = m_host.world; world && m_host.player.valid())
+        {
+            const WeaponLoadoutComponent* wlc = world->get<WeaponLoadoutComponent>(m_host.player);
+            if (wlc && wlc->loadout)
+            {
+                stats.meleeDamage  = wlc->loadout->melee().desc().damage;
+                stats.meleeRange   = wlc->loadout->melee().desc().range;
+                stats.rangedDamage = wlc->loadout->projectile().desc().damage;
+                stats.rangedRange  = wlc->loadout->projectile().desc().maxRange;
+            }
+        }
+        stats.chargedScale = m_rt.chargeSettings.attackDamageScale;
+        return stats;
+    }
+
     AttackVerdict PlaySession::applyRemoteAttack(Entity attacker, Entity target, const NetAttackRequest& request, uint32_t hostTick)
     {
         pull();
@@ -711,6 +731,8 @@ namespace Dark
         if (!atkHp || !atkHp->health.alive())
             return AttackVerdict::TargetDead;
         publishWeaponBlocks(m_rt, m_facility, m_host);
+        m_attackGate.setTuning(weaponTuning());
+        m_attackGate.setWeapons(hostWeaponStats());
         AttackCheck check;
         check.attacker    = attacker.id();
         check.target      = target.id();
@@ -719,6 +741,13 @@ namespace Dark
         check.targetAlive = hp && hp->health.alive() && world->has<AiAgentComponent>(target);
         check.request     = request;
         check.hostTick    = hostTick;
+        if (const NetworkedComponent* nc = world->get<NetworkedComponent>(attacker))
+        {
+            check.weaponSlot     = nc->weaponSlot;
+            check.weaponSlotTick = nc->weaponSlotTick;
+            check.riflePutAway     = nc->riflePutAway;
+            check.riflePutAwayTick = nc->riflePutAwayTick;
+        }
         check.solids      = m_rt.weaponBlocks;
         check.solidCount  = m_rt.weaponBlockCount;
         check.spheres     = m_host.sphereCount > 0 ? m_host.spheres : nullptr;
@@ -737,7 +766,7 @@ namespace Dark
             hit.point        = request.hitPoint;
             hit.direction    = request.aimDir;
             hit.normal       = request.aimDir * -1.0f;
-            hit.damage       = m_attackGate.capDamage(request.kind, request.amount);
+            hit.damage       = m_attackGate.damageFor(request.kind, (request.flags & NetAttackFlags::Charged) != 0);
             hit.targetEntity = target;
             hit.hitTarget    = true;
             hit.weapon       = request.kind == NetAttackKind::Melee ? WeaponKind::Melee : WeaponKind::Projectile;
@@ -1578,6 +1607,7 @@ namespace Dark
         if (Combat::StatusEffectComponent* st = body.valid() ? world->get<Combat::StatusEffectComponent>(body) : nullptr)
             st->tick(dt);
         tickPlayerLoadout(m_host, m_rt, dt, hooks);
+        publishLocalWeaponSlot(m_host);
 
         if (!hpTick || !hpTick->alive())
         {

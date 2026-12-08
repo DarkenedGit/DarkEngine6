@@ -101,12 +101,13 @@ namespace Dark
         // Matches HostAttackRules::eyeHeight: the host checks line of sight from the same height.
         constexpr float kRemoteAimHeight = 1.4f;
 
-        NetAttackRequest remoteAttackRequest(const PlayHost& host, const WeaponHit& hit, bool charged)
+        NetAttackRequest remoteAttackRequest(const PlayHost& host, const WeaponHit& hit)
         {
             NetAttackRequest req;
             req.kind  = hit.weapon == WeaponKind::Melee ? NetAttackKind::Melee : NetAttackKind::Ranged;
             req.part  = static_cast<uint8_t>(hit.part);
-            req.flags = charged ? NetAttackFlags::Charged : 0;
+            // The bit belongs to the fire that made the hit: a rifle round can land after a later swing.
+            req.flags = hit.charged ? NetAttackFlags::Charged : 0;
             const TransformComponent* pxf = host.player.valid() && host.world ? host.world->get<TransformComponent>(host.player) : nullptr;
             req.aimOrigin = pxf ? pxf->position + Math::Vector3f{ 0.0f, kRemoteAimHeight, 0.0f } : hit.point - hit.direction;
             Math::Vector3f dir = hit.direction;
@@ -245,6 +246,7 @@ namespace Dark
         const float               muzzle = body.valid() ? entityCombatProfile(*world, body).muzzleOffset : combatProfileForId("core:player").muzzleOffset;
         WeaponFireRequest         req  = makeCameraFireRequest(host.camera->GetPosition(), host.camera->GetLook(), xf ? &xf->position : nullptr,
                                                                charged ? runtime.chargeSettings.attackDamageScale : 1.0f, muzzle);
+        req.charged                    = charged;
         WeaponLoadout*            wFire = loadoutOf(*world, body);
         if (wFire && wFire->activeKind() == WeaponKind::Throwable)
             return false;
@@ -626,7 +628,7 @@ namespace Dark
                 return;
             // Predicted: the swing's impact and hit stop play now; the host's answer adds the rest
             // (block or wound) or cuts the prediction short.
-            NetAttackRequest req = remoteAttackRequest(host, hit, runtime.swingCharged);
+            NetAttackRequest req = remoteAttackRequest(host, hit);
             const uint8_t    cues = predictedHitCues(req.kind);
             req.seq              = runtime.predictor.begin(victim.id(), req.kind, cues);
             if (!host.onRemoteAttack(host.user, victim, req))
@@ -647,7 +649,7 @@ namespace Dark
                 runtime.predictor.noteHitStop(req.seq, runtime.hitStopStamp);
             return;
         }
-        const WeaponHitOutcome out = applyWeaponHitFrom(host, runtime, combat, host.player, victim, hit, runtime.swingCharged);
+        const WeaponHitOutcome out = applyWeaponHitFrom(host, runtime, combat, host.player, victim, hit, hit.charged);
         reportActorHit(host, victim, host.player, hit.weapon == WeaponKind::Melee ? NetAttackKind::Melee : NetAttackKind::Ranged, hit, out);
     }
 

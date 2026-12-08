@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "hostAttack": {
+    "damageTolerance": 0.10,
+    "weaponSwitchGraceTicks": 10,
+    "sharedCooldownTicks": 6,
+    "chargedSpacingTicks": 7,
+    "chargedScale": 1.85
+  },
+  "weapons": [
+    {
+      "id": "sword",
+      "damage": 16,
+      "range": 2.7,
+      "reachSlack": 0.8
+    },
+    {
+      "id": "rifle",
+      "damage": 24,
+      "range": 90,
+      "reachSlack": 2,
+      "flightTicks": 55
+    }
+  ]
+}

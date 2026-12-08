@@ -35,6 +35,7 @@ namespace Dark
         bool            hitTarget   = false;
         WeaponKind      weapon      = WeaponKind::Melee;
         Combat::HitPart part        = Combat::HitPart::None;
+        bool            charged     = false; // the fire that made this hit was a charged release
     };
 
     // Part-order tie window for rays, sweeps, and closest-capsule picks. Meters along the query.
@@ -95,6 +96,7 @@ namespace Dark
         float          cooldownScale = 1.0f; // projectile only
         float          recoilScale   = 1.0f; // projectile only
         float          spreadRadians = 0.0f; // projectile cone radius; 0 stays on direction
+        bool           charged       = false; // a charged release; carried onto the hit it makes
     };
 
     using WeaponHitFn = void (*)(void* user, const WeaponHit& hit);

@@ -33,6 +33,17 @@ namespace Dark
             }
         }
 
+        // Melee and ranged requests share one cooldown slot, keyed as the melee kind.
+        NetAttackKind cooldownSlotKind(NetAttackKind kind)
+        {
+            return kind == NetAttackKind::Ranged ? NetAttackKind::Melee : kind;
+        }
+
+        bool validWeaponValue(float v)
+        {
+            return std::isfinite(v) && v > 0.0f;
+        }
+
         uint32_t cooldownFor(const HostAttackRules& r, NetAttackKind kind)
         {
             switch (kind)
@@ -73,8 +84,42 @@ namespace Dark
             return "no hit to parry";
         case AttackVerdict::NotFromBehind:
             return "takedown not from behind";
+        case AttackVerdict::WrongWeapon:
+            return "weapon not in hand";
+        case AttackVerdict::DamageMismatch:
+            return "claimed damage above the weapon's";
         }
         return "unknown";
+    }
+
+    void HostAttackGate::setWeapons(const HostWeaponStats& stats)
+    {
+        if (validWeaponValue(stats.meleeDamage))
+            m_weapons.meleeDamage = stats.meleeDamage;
+        if (validWeaponValue(stats.meleeRange))
+            m_weapons.meleeRange = stats.meleeRange;
+        if (validWeaponValue(stats.rangedDamage))
+            m_weapons.rangedDamage = stats.rangedDamage;
+        if (validWeaponValue(stats.rangedRange))
+            m_weapons.rangedRange = stats.rangedRange;
+        if (validWeaponValue(stats.chargedScale))
+            m_weapons.chargedScale = stats.chargedScale;
+        m_rules.meleeReach  = m_weapons.meleeRange + m_rules.meleeReachSlack;
+        m_rules.rangedReach = m_weapons.rangedRange + m_rules.rangedReachSlack;
+    }
+
+    void HostAttackGate::setTuning(const WeaponTuning& tuning)
+    {
+        m_rules.meleeReachSlack         = tuning.swordReachSlack;
+        m_rules.rangedReachSlack        = tuning.rifleReachSlack;
+        m_rules.meleeCooldownTicks      = tuning.sharedCooldownTicks;
+        m_rules.rangedCooldownTicks     = tuning.sharedCooldownTicks;
+        m_rules.chargedCooldownTicks    = tuning.chargedSpacingTicks;
+        m_rules.damageTolerance         = tuning.damageTolerance;
+        m_rules.weaponSwitchGraceTicks  = tuning.weaponSwitchGraceTicks;
+        m_rules.rangedFlightTicks       = tuning.rifleFlightTicks;
+        m_rules.meleeReach              = m_weapons.meleeRange + m_rules.meleeReachSlack;
+        m_rules.rangedReach             = m_weapons.rangedRange + m_rules.rangedReachSlack;
     }
 
     AttackVerdict HostAttackGate::check(const AttackCheck& c)
@@ -82,6 +127,29 @@ namespace Dark
         const NetAttackKind kind = c.request.kind;
         if (kind == NetAttackKind::None || kind >= NetAttackKind::Count)
             return AttackVerdict::BadKind;
+        if (kind == NetAttackKind::Melee || kind == NetAttackKind::Ranged)
+        {
+            // The weapon is the one the owner reports holding. A report that changed within the grace
+            // window cannot say which weapon this request left from, so either kind passes then.
+            const uint8_t held = kind == NetAttackKind::Melee ? NetWeaponSlot::Melee : NetWeaponSlot::Projectile;
+            const int32_t since        = static_cast<int32_t>(c.hostTick - c.weaponSlotTick);
+            const bool    recentSwitch = c.weaponSlotTick != 0 && since >= 0 && since <= static_cast<int32_t>(m_rules.weaponSwitchGraceTicks);
+            // A ranged request is sent when the round lands. The round may have left while the rifle was
+            // in hand and landed after a switch, so a Ranged request also passes for the flight time
+            // after the hand last left the rifle. A melee request does not get that window.
+            bool inFlight = false;
+            if (kind == NetAttackKind::Ranged && c.riflePutAway)
+            {
+                const int32_t sinceLeft = static_cast<int32_t>(c.hostTick - c.riflePutAwayTick);
+                inFlight                = sinceLeft >= 0 && sinceLeft <= static_cast<int32_t>(m_rules.rangedFlightTicks);
+            }
+            if (c.weaponSlot != held && !recentSwitch && !inFlight)
+                return AttackVerdict::WrongWeapon;
+            // Negated so a NaN claim fails too.
+            const bool charged = (c.request.flags & NetAttackFlags::Charged) != 0;
+            if (!(c.request.amount <= damageFor(kind, charged) * (1.0f + m_rules.damageTolerance)))
+                return AttackVerdict::DamageMismatch;
+        }
         if (!c.targetAlive)
             return AttackVerdict::TargetDead;
         Math::Vector3f targetPos = c.targetPos;
@@ -131,9 +199,11 @@ namespace Dark
 
         // View-tick cooldown absorbs delivery jitter; host-tick cooldown stops a burst of
         // increasing stamps inside the 20-tick age window from landing faster than the cooldown.
-        const uint64_t slot = key(c.attacker, static_cast<EntityID>(kind));
+        const uint64_t slot = key(c.attacker, static_cast<EntityID>(cooldownSlotKind(kind)));
         const auto     last = m_last.find(slot);
-        const uint32_t cd   = cooldownFor(m_rules, kind);
+        uint32_t       cd   = cooldownFor(m_rules, kind);
+        if ((kind == NetAttackKind::Melee || kind == NetAttackKind::Ranged) && (c.request.flags & NetAttackFlags::Charged) != 0)
+            cd = std::max(cd, m_rules.chargedCooldownTicks);
         if (last != m_last.end())
         {
             if (static_cast<int32_t>(c.request.tick - last->second.viewTick) < static_cast<int32_t>(cd))
@@ -147,15 +217,16 @@ namespace Dark
         return AttackVerdict::Accepted;
     }
 
-    float HostAttackGate::capDamage(NetAttackKind kind, float amount) const
+    float HostAttackGate::damageFor(NetAttackKind kind, bool charged) const
     {
-        if (!std::isfinite(amount) || amount <= 0.0f)
-            return 0.0f;
+        float base = 0.0f;
         if (kind == NetAttackKind::Melee)
-            return std::min(amount, m_rules.maxMeleeDamage);
-        if (kind == NetAttackKind::Ranged)
-            return std::min(amount, m_rules.maxRangedDamage);
-        return 0.0f;
+            base = m_weapons.meleeDamage;
+        else if (kind == NetAttackKind::Ranged)
+            base = m_weapons.rangedDamage;
+        else
+            return 0.0f;
+        return charged ? base * m_weapons.chargedScale : base;
     }
 
     void HostAttackGate::noteHitOnPawn(EntityID pawn, EntityID source, uint32_t hostTick)
@@ -168,7 +239,7 @@ namespace Dark
     {
         if (attacker == 0 || kind == NetAttackKind::None || kind >= NetAttackKind::Count || kind == NetAttackKind::Parry)
             return;
-        m_last[key(attacker, static_cast<EntityID>(kind))] = LastAttack{ viewTick, hostTick };
+        m_last[key(attacker, static_cast<EntityID>(cooldownSlotKind(kind)))] = LastAttack{ viewTick, hostTick };
     }
 
     void HostAttackGate::forget(EntityID attacker)

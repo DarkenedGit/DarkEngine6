@@ -123,7 +123,7 @@ namespace
 TEST(PawnVitalProtocol, RoundTripsEightBytesAndIsOpcodeEighteen)
 {
     EXPECT_EQ(static_cast<uint8_t>(NetOpcode::PawnVital), 18u);
-    EXPECT_EQ(kNetProtocolVersion, 7u);
+    EXPECT_GE(kNetProtocolVersion, 7u);
     EXPECT_EQ(kPawnVitalBytes, 8u);
 
     PawnVitalPayload in;

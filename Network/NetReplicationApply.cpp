@@ -278,6 +278,11 @@ namespace Dark
             return;
         }
         normalizeQuat(p.qw, p.qx, p.qy, p.qz);
+        if (p.weaponSlot >= NetWeaponSlot::Count)
+        {
+            warnDrop("pawn weapon slot");
+            return;
+        }
 
         const Entity e = entityFor(p.netId);
         if (!e.valid())
@@ -317,6 +322,16 @@ namespace Dark
         xf->rotation = Math::Quaternion(p.qw, p.qx, p.qy, p.qz);
         xf->rotation.Normalize();
         rememberPawnPose(p.netId, p.px, p.py, p.pz);
+        if (nc->weaponSlot != p.weaponSlot)
+        {
+            if (nc->weaponSlot == NetWeaponSlot::Projectile)
+            {
+                nc->riflePutAway     = true;
+                nc->riflePutAwayTick = m_serverTick;
+            }
+            nc->weaponSlot     = p.weaponSlot;
+            nc->weaponSlotTick = m_serverTick;
+        }
     }
 
     bool NetworkSystem::buildSnapshot(World& world, uint8_t* buf, uint32_t cap, uint32_t& outSize)
@@ -521,6 +536,7 @@ namespace Dark
         p.qx    = xf->rotation.x;
         p.qy    = xf->rotation.y;
         p.qz    = xf->rotation.z;
+        p.weaponSlot = nc->weaponSlot;
         if (!finite3(p.px, p.py, p.pz) || !finite4(p.qw, p.qx, p.qy, p.qz))
             return false;
         normalizeQuat(p.qw, p.qx, p.qy, p.qz);
