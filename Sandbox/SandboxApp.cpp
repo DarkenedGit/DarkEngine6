@@ -109,12 +109,6 @@ using namespace Math;
 using namespace Terrain;
 using namespace Audio;
 
-static float sandboxSceneGroundY(void* user, float x, float z)
-{
-    const TerrainGrid* terrain = static_cast<const TerrainGrid*>(user);
-    return terrain ? terrain->heightAtWorld(x, z) : 0.0f;
-}
-
 bool useAcesTonemap(const Renderer& r)
 {
     return r.debugState().aces && r.debugState().lightingActive();
