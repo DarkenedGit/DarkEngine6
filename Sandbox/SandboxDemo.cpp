@@ -148,18 +148,21 @@ void SandboxDemo::spawnAnimatedDemo()
     const EntityMaster wiggleMaster = loadEntityMasterType("wiggle");
     const std::string  wiggleGltf = wiggleMaster.gltf.empty() ? std::string("models/wiggle.gltf") : wiggleMaster.gltf;
     const char*        kGltf = wiggleGltf.c_str();
-    AssetRef<Model> model = loadAndUploadModel(app().renderer(), app().assets(), kGltf);
+    // A missing or broken glTF is the interned magenta cube, logged once per path. The cube has no
+    // skeleton, so it is spawned as a static stand-in with no AnimGraphComponent.
+    AssetRef<Model> model = loadAndUploadModelOrFallback(app().renderer(), app().assets(), kGltf);
     if (!model || !model->valid())
     {
         DE_LOG_WARN("SandboxApp: animated glTF '{}' not loaded", kGltf);
         return;
     }
+    const bool placeholder = model == app().assets().missingModel();
     AssetRef<AnimGraphDef> graph;
     if (!wiggleMaster.anim.empty())
         graph = app().assets().loadAnimGraph(wiggleMaster.anim);
     if (!graph)
         graph = app().assets().tryLoadAnimGraphForModel(kGltf);
-    if (!graph)
+    if (!graph && !placeholder)
         DE_LOG_WARN("SandboxApp: '{}' has no anim graph sidecar; clips still play if present", kGltf);
 
     constexpr float x = 8.0f;
@@ -174,22 +177,25 @@ void SandboxDemo::spawnAnimatedDemo()
     mc.castShadow   = model->hasOpaque();
     setModelComponent(app().world(), app().pins(), app().assets(), e, mc);
 
-    AnimGraphComponent ag;
-    ag.model   = model;
-    ag.animSet = model->animationSet();
-    ag.graphDef = graph;
-    if (graph && model->skeleton())
-        ag.graph.bind(graph.get(), model->skeleton());
-    else if (ag.animSet && model->skeleton())
+    if (!placeholder)
     {
-        ag.graph.player().bind(model->skeleton(), ag.animSet.get());
-        if (!ag.graph.player().play("Idle", 0.0f))
-            ag.graph.player().playIndex(0, 0.0f);
+        AnimGraphComponent ag;
+        ag.model   = model;
+        ag.animSet = model->animationSet();
+        ag.graphDef = graph;
+        if (graph && model->skeleton())
+            ag.graph.bind(graph.get(), model->skeleton());
+        else if (ag.animSet && model->skeleton())
+        {
+            ag.graph.player().bind(model->skeleton(), ag.animSet.get());
+            if (!ag.graph.player().play("Idle", 0.0f))
+                ag.graph.player().playIndex(0, 0.0f);
+        }
+        ag.graph.setApplyRootMotion(false);
+        ag.graph.player().addListener(&SandboxDemo::onWiggleNotify, this);
+        app().world().emplace<AnimGraphComponent>(e, std::move(ag));
+        m_wiggle = e;
     }
-    ag.graph.setApplyRootMotion(false);
-    ag.graph.player().addListener(&SandboxDemo::onWiggleNotify, this);
-    app().world().emplace<AnimGraphComponent>(e, std::move(ag));
-    m_wiggle = e;
     DE_LOG_INFO("SandboxApp: spawned Wiggle at ({:.1f},{:.1f},{:.1f}) ground {:.1f} graph={}", x, groundY, z, groundY, graph ? "yes" : "no");
 }
 
