@@ -1,5 +1,4 @@
 #include "Terrain/TerrainGen.h"
-#include "Render/GpuAllocator.h"
 #include "Render/EnhancedBarrierEmitter.h"
 #include "Render/FenceWait.h"
 #include "Core/HrCheck.h"
@@ -471,10 +470,20 @@ namespace Dark::Terrain
             recordTransition(cmd, resource, before, after);
         }
 
-        bool CreateBuffer(ID3D12Device* device, UINT64 bytes, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES state, const wchar_t* name, ComPtr<ID3D12Resource>& out)
+        bool CreateBuffer(ID3D12Device* device, UINT64 bytes, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES state, ComPtr<ID3D12Resource>& out)
         {
-            out = GpuAllocator::createCommittedBuffer(device, bytes, heapType, state, "CreateCommittedResource (terrain bake buffer)", name);
-            return out != nullptr;
+            out.Reset();
+            D3D12_HEAP_PROPERTIES heap{};
+            heap.Type = heapType;
+            D3D12_RESOURCE_DESC desc{};
+            desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
+            desc.Width            = bytes;
+            desc.Height           = 1;
+            desc.DepthOrArraySize = 1;
+            desc.MipLevels        = 1;
+            desc.SampleDesc       = { 1, 0 };
+            desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+            return !FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr, IID_PPV_ARGS(&out)), "CreateCommittedResource (terrain bake buffer)");
         }
 
         FenceWaitStatus WaitFence(ID3D12CommandQueue* queue, ID3D12Fence* fence, UINT64& value, HANDLE& event)
@@ -551,8 +560,8 @@ namespace Dark::Terrain
 
             ComPtr<ID3D12Resource> upload;
             ComPtr<ID3D12Resource> readback;
-            if (!CreateBuffer(device, total, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, L"DE.TerrainBake.Upload", upload) ||
-                !CreateBuffer(device, total, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, L"DE.TerrainBake.Readback", readback))
+            if (!CreateBuffer(device, total, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, upload) ||
+                !CreateBuffer(device, total, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, readback))
                 return false;
 
             uint8_t* mapped = nullptr;
