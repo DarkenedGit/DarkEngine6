@@ -22,6 +22,12 @@ namespace Dark
 
     // Text form. True for "/x", "\x", "\\server\x", "C:/x", drive-relative "C:x", and any ':'
     // (also alternate data streams, "file:stream").
+    // UTF-8 text of a path with '/' separators, for keys, ids and log text. On Windows it encodes
+    // generic_wstring() itself: an unpaired UTF-16 surrogate (NTFS allows one in a file name) becomes
+    // U+FFFD, where path::generic_u8string() throws std::system_error on MSVC and ends the process
+    // with exceptions off. Elsewhere the native bytes. Same result as pathUtf8.
+    std::string genericUtf8Text(const std::filesystem::path& path);
+
     bool isRootedOrDrivePath(std::string_view path);
 
     // '/' separators; drops empty and "." segments; ".." pops a segment and stops at the top.
@@ -48,7 +54,8 @@ namespace Dark
     bool canonicalBelowRoot(const std::filesystem::path& path, const std::filesystem::path& root, PathCase pathCase = PathCase::Exact);
 
     // absolute, weakly_canonical, generic UTF-8, A-Z lowered. Cache keys and mount prefixes.
-    // Uses generic_u8string so a non-ACP Windows filename cannot throw or fold a DBCS trail byte.
+    // Uses genericUtf8Text so a non-ACP Windows filename or an unpaired surrogate cannot throw,
+    // and a DBCS trail byte is not folded as A-Z.
     std::string foldedPathKey(const std::filesystem::path& path);
 
     // rootKey plus '/' is a prefix of fileKey and fileKey is longer. *rest gets the text after it.

@@ -38,8 +38,7 @@ namespace Dark
         // non-UTF-8 byte in an id would make the save writer's dump() reject it.
         std::string genericUtf8(const std::filesystem::path& path)
         {
-            const std::u8string text = path.generic_u8string();
-            return std::string(reinterpret_cast<const char*>(text.data()), text.size());
+            return genericUtf8Text(path);
         }
 
         // A std::string id is UTF-8, but path(std::string) decodes with the Windows ANSI code page,

@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include "Core/ConfinedPath.h"
 
 #include "Core/PathText.h"
 
@@ -65,5 +66,25 @@ TEST(PathText, UnpairedSurrogateInNameBecomesReplacementCharacter)
     EXPECT_EQ(pathUtf8(p), "bad\xEF\xBF\xBDname.txt");
     const std::filesystem::path low(std::wstring(L"x\xDC00"));
     EXPECT_EQ(pathUtf8(low), "x\xEF\xBF\xBD");
+}
+#endif
+
+TEST(PathText, GenericUtf8TextMatchesPathUtf8)
+{
+    const std::filesystem::path p = pathFromText("levels/Caf\xC3\xA9/\xE6\x97\xA5\xE6\x9C\xAC/\xF0\x9F\x8E\xAE.json");
+    EXPECT_EQ(genericUtf8Text(p), pathUtf8(p));
+    EXPECT_EQ(genericUtf8Text(std::filesystem::path{}), "");
+}
+
+#ifdef _WIN32
+TEST(PathText, GenericUtf8TextReplacesUnpairedSurrogates)
+{
+    const std::filesystem::path high(std::wstring(L"bad\xD800name.txt"));
+    EXPECT_EQ(genericUtf8Text(high), "bad\xEF\xBF\xBDname.txt");
+    const std::filesystem::path low(std::wstring(L"x\xDC00"));
+    EXPECT_EQ(genericUtf8Text(low), "x\xEF\xBF\xBD");
+    // A valid pair still encodes as one 4-byte sequence.
+    const std::filesystem::path pair(std::wstring(L"\xD83C\xDFAE"));
+    EXPECT_EQ(genericUtf8Text(pair), "\xF0\x9F\x8E\xAE");
 }
 #endif
