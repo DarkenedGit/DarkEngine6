@@ -308,7 +308,8 @@ TEST(SkinningUploadRing, SamePoseReusesOneSlotPerFrame)
     EXPECT_EQ(ring.alloc(second), secondVa);
 
     // first and second already occupy two slots; more distinct poses fill the ring.
-    constexpr uint32_t    kCap = SkinningUploadRing::kMaxInstances;
+    const uint32_t        kCap = ring.capacity();
+    ASSERT_GE(kCap, 2u);
     std::vector<AnimPose> extra(kCap - 1u);
     for (uint32_t i = 0; i + 2u < kCap; ++i)
     {
@@ -322,5 +323,5 @@ TEST(SkinningUploadRing, SamePoseReusesOneSlotPerFrame)
     const D3D12_GPU_VIRTUAL_ADDRESS nextFrame = ring.alloc(first);
     ASSERT_NE(nextFrame, 0u);
     EXPECT_EQ(ring.alloc(first), nextFrame);
-    EXPECT_EQ(nextFrame, firstVa + static_cast<UINT64>(SkinningUploadRing::kMaxInstances) * sizeof(BonePaletteCB));
+    EXPECT_EQ(nextFrame, firstVa + static_cast<UINT64>(kCap) * sizeof(BonePaletteCB));
 }

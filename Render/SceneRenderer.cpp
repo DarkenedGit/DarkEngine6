@@ -93,7 +93,7 @@ bool SceneRenderer::createCorePipelines(Renderer& renderer, const char* tag)
         DE_LOG_ERROR(LogCategory::Render, "{}: skinned transparent pipeline create failed", tag);
     if (!m_skinnedShadowPipeline.create(renderer.device(), SkinnedMeshPass::Shadow))
         DE_LOG_ERROR(LogCategory::Render, "{}: skinned shadow pipeline create failed", tag);
-    if (!m_skinRing.create(renderer.device()))
+    if (!m_skinRing.create(renderer.device(), &renderer))
         DE_LOG_ERROR(LogCategory::Render, "{}: SkinningUploadRing create failed", tag);
 
     if (!m_shadows.create(renderer.device()))
