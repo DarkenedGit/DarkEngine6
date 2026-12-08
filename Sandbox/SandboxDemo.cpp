@@ -9,6 +9,7 @@
 #include "Core/EntityPins.h"
 #include "Core/Log.h"
 #include "Gameplay/HealthPack.h"
+#include "Render/GpuAllocator.h"
 #include "Render/GpuUpload.h"
 #include "Render/MeshGen.h"
 #include "Render/ModelDraw.h"
@@ -220,24 +221,13 @@ bool SandboxDemo::createSkeletonLineBuffers()
     constexpr uint64_t kMaxVerts = 1024;
     const uint64_t vbBytes = sizeof(Vector3f) * kMaxVerts;
     const uint64_t ibBytes = sizeof(uint32_t) * kMaxVerts;
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Height           = 1;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels        = 1;
-    desc.SampleDesc       = { 1, 0 };
-    desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     for (int i = 0; i < 2; ++i)
     {
-        desc.Width = vbBytes;
-        if (FAILED(device->CreateCommittedResource(
-                &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_skelLineVb[i]))))
-            return false;
-        desc.Width = ibBytes;
-        if (FAILED(device->CreateCommittedResource(
-                &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_skelLineIb[i]))))
+        m_skelLineVb[i] = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource (skeleton lines)",
+                                                              i == 0 ? L"DE.SkeletonLines.VB0" : L"DE.SkeletonLines.VB1");
+        m_skelLineIb[i] = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource (skeleton lines)",
+                                                              i == 0 ? L"DE.SkeletonLines.IB0" : L"DE.SkeletonLines.IB1");
+        if (!m_skelLineVb[i] || !m_skelLineIb[i])
             return false;
         m_skelLineVbv[i].BufferLocation = m_skelLineVb[i]->GetGPUVirtualAddress();
         m_skelLineVbv[i].StrideInBytes  = sizeof(Vector3f);
