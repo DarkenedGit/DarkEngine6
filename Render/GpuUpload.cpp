@@ -23,6 +23,16 @@ namespace Dark
         return renderer.gpuResources().texture(img->id);
     }
 
+    std::shared_ptr<Texture2D> loadAndUploadTextureOrFallback(Renderer& renderer, AssetManager& assets, const std::string& virtualPath)
+    {
+        AssetRef<Image> img = assets.loadImageOrFallback(virtualPath);
+        if (!img || !img->valid())
+            return {};
+        if (!renderer.gpuResources().ensureTexture(img, Color::TextureUsage::Hud))
+            return {};
+        return renderer.gpuResources().texture(img->id);
+    }
+
     AssetRef<Model> loadAndUploadModel(Renderer& renderer, AssetManager& assets, const std::string& virtualPath)
     {
         AssetRef<Model> model = assets.loadModel(virtualPath);

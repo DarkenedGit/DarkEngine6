@@ -405,7 +405,8 @@ namespace Dark
             return false;
         }
 
-        auto tex = loadAndUploadTexture(renderer, assets, texPath);
+        // A missing or broken texture is the interned magenta checker, logged once per path.
+        auto tex = loadAndUploadTextureOrFallback(renderer, assets, texPath);
         if (!tex || !tex->valid())
         {
             DE_LOG_ERROR("SpriteSheet: failed to load texture '{}'", texPath);
@@ -455,7 +456,8 @@ namespace Dark
                 continue;
             }
 
-            auto tex = loadAndUploadTexture(renderer, assets, clip.texture);
+            // A missing or broken texture is the interned magenta checker, logged once per path.
+            auto tex = loadAndUploadTextureOrFallback(renderer, assets, clip.texture);
             if (!tex || !tex->valid())
             {
                 DE_LOG_ERROR("SpriteSheet: clip '{}' failed to load '{}'", clip.name, clip.texture);
