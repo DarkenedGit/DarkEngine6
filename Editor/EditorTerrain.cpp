@@ -1219,17 +1219,17 @@ bool EditorApp::loadTerrainFromScene(const SceneFileData& data, const std::files
             outPath = virt;
             if (virt.empty())
                 return;
-            AssetRef<Image> img = assets().loadImage(virt);
-            if (!img || !img->valid())
+            if (fallbackWhenMissing)
             {
                 // Albedo only: the interned checker must not be uploaded as a normal or ORM map,
                 // because GpuResourceCache keeps the first TextureUsage per image id.
-                if (fallbackWhenMissing)
-                {
-                    outRef = assets().loadImageOrFallback(virt);
-                    anyMap = anyMap || (outRef && outRef->valid());
-                    return;
-                }
+                outRef = assets().loadImageOrFallback(virt);
+                anyMap = anyMap || (outRef && outRef->valid());
+                return;
+            }
+            AssetRef<Image> img = assets().loadImage(virt);
+            if (!img || !img->valid())
+            {
                 DE_LOG_ERROR(LogCategory::Render, "Editor: missing terrain map '{}' — default slot", virt);
                 outRef.reset();
                 return;
