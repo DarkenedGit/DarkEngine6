@@ -28,74 +28,15 @@
 
 namespace Dark
 {
-    unsigned fenceWaitWakeCode(DWORD wait)
-    {
-        if (wait == WAIT_OBJECT_0)
-            return 0;
-        if (wait == WAIT_TIMEOUT)
-            return 1;
-        return 2;
-    }
-
-    // Event is a wake-up only. After WAIT_OBJECT_0, success still requires
-    // fenceValueReached. SetEventOnCompletion is not armed again on this handle
-    // until the previous armed value has completed.
+    // Renderer waits share m_fenceEvent, so the armed state is kept across calls (sharedArm).
     bool waitFenceSignaled(ID3D12Fence* fence, UINT64 value, HANDLE event, ID3D12Fence*& armedFence, UINT64& armedValue, const char* what,
                            ID3D12Device* device = nullptr)
     {
-        if (!fence)
-            return false;
-        auto removed = [&]() { return fenceIndicatesDeviceRemoved(fence->GetCompletedValue(), device && FAILED(device->GetDeviceRemovedReason())); };
-        if (removed())
-            return false;
-        if (fenceValueReached(fence->GetCompletedValue(), value))
-            return true;
-        if (!event)
-        {
-            DE_LOG_ERROR(LogCategory::Render, "Renderer: {} missing fence event", what);
-            return false;
-        }
-
-        const ULONGLONG deadline = GetTickCount64() + kGpuFenceWaitMs;
-        for (;;)
-        {
-            if (removed())
-                return false;
-            if (fenceValueReached(fence->GetCompletedValue(), value))
-                return true;
-            const ULONGLONG now = GetTickCount64();
-            if (now >= deadline)
-            {
-                DE_LOG_ERROR(LogCategory::Render, "Renderer: {} wait timed out", what);
-                return false;
-            }
-            const DWORD remain = static_cast<DWORD>(deadline - now);
-
-            if (fenceEventMayArm(armedFence, armedValue, armedFence ? armedFence->GetCompletedValue() : 0))
-            {
-                const HRESULT hr = fence->SetEventOnCompletion(value, event);
-                if (FAILED(hr))
-                {
-                    DE_LOG_ERROR(LogCategory::Render, "Renderer: {} SetEventOnCompletion failed (0x{:08X})", what, static_cast<unsigned>(hr));
-                    return false;
-                }
-                armedFence = fence;
-                armedValue = value;
-            }
-
-            const DWORD wait = WaitForSingleObjectEx(event, remain, FALSE);
-            const FenceWaitStatus step = fenceWaitStep(
-                fence->GetCompletedValue(), value, fenceWaitWakeCode(wait), GetTickCount64() < deadline);
-            if (step == FenceWaitStatus::Complete)
-                return true;
-            if (step == FenceWaitStatus::KeepWaiting)
-                continue;
-            if (step == FenceWaitStatus::TimedOut)
-                DE_LOG_ERROR(LogCategory::Render, "Renderer: {} wait timed out", what);
-            else
-                DE_LOG_ERROR(LogCategory::Render, "Renderer: {} wait failed ({})", what, static_cast<unsigned>(wait));
-            return false;
-        }
+        FenceEventArm arm{ armedFence, armedValue };
+        const FenceWaitStatus status = waitFenceBounded(fence, value, event, what, device, kGpuFenceWaitMs, &arm);
+        armedFence = arm.fence;
+        armedValue = arm.value;
+        return status == FenceWaitStatus::Complete;
     }
 
 
