@@ -56,3 +56,14 @@ TEST(PathText, LegacyTextIsEmptyOutsideTheAnsiCodePage)
     EXPECT_EQ(pathUtf8(p), "\xD0\x96\xE6\x97\xA5.json");
 }
 #endif
+
+#ifdef _WIN32
+TEST(PathText, UnpairedSurrogateInNameBecomesReplacementCharacter)
+{
+    // NTFS allows a lone surrogate in a file name; path::u8string() throws for it on MSVC.
+    const std::filesystem::path p(std::wstring(L"bad\xD800name.txt"));
+    EXPECT_EQ(pathUtf8(p), "bad\xEF\xBF\xBDname.txt");
+    const std::filesystem::path low(std::wstring(L"x\xDC00"));
+    EXPECT_EQ(pathUtf8(low), "x\xEF\xBF\xBD");
+}
+#endif
