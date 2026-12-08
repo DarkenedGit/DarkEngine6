@@ -1,4 +1,5 @@
 #include "Render/DecalPipeline.h"
+#include "Render/GpuAllocator.h"
 #include "Render/EnhancedBarrierEmitter.h"
 #include "Render/DecalGpuList.h"
 #include "Render/DepthState.h"
@@ -193,18 +194,9 @@ namespace Dark
             return false;
         }
 
-        D3D12_HEAP_PROPERTIES heap{};
-        heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-        D3D12_RESOURCE_DESC desc{};
-        desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-        desc.Width            = static_cast<UINT64>(kCbBytes) * kFrameCount;
-        desc.Height           = 1;
-        desc.DepthOrArraySize = 1;
-        desc.MipLevels        = 1;
-        desc.SampleDesc       = { 1, 0 };
-        desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_cbUpload)),
-                     "CreateCommittedResource decal pass CB"))
+        m_cbUpload = GpuAllocator::createCommittedBuffer(device, static_cast<UINT64>(kCbBytes) * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                         "CreateCommittedResource decal pass CB", L"DE.DecalPass.Constants");
+        if (!m_cbUpload)
         {
             reset();
             return false;

@@ -1,4 +1,5 @@
 #include "Render/InstanceCull.h"
+#include "Render/GpuAllocator.h"
 #include "Render/EnhancedBarrierEmitter.h"
 
 #include "Core/HrCheck.h"
@@ -48,41 +49,14 @@ namespace Dark
             return true;
         }
 
-        ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, UINT64 bytes, const char* what)
+        ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
         {
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-            D3D12_RESOURCE_DESC desc{};
-            desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-            desc.Width            = bytes;
-            desc.Height           = 1;
-            desc.DepthOrArraySize = 1;
-            desc.MipLevels        = 1;
-            desc.SampleDesc       = { 1, 0 };
-            desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-            ComPtr<ID3D12Resource> res;
-            if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&res)), what))
-                return nullptr;
-            return res;
+            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what, name);
         }
 
-        ComPtr<ID3D12Resource> createUavBuffer(ID3D12Device* device, UINT64 bytes, D3D12_RESOURCE_STATES state, const char* what)
+        ComPtr<ID3D12Resource> createUavBuffer(ID3D12Device* device, UINT64 bytes, D3D12_RESOURCE_STATES state, const char* what, const wchar_t* name)
         {
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type                 = D3D12_HEAP_TYPE_DEFAULT;
-            D3D12_RESOURCE_DESC desc{};
-            desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-            desc.Width            = bytes;
-            desc.Height           = 1;
-            desc.DepthOrArraySize = 1;
-            desc.MipLevels        = 1;
-            desc.SampleDesc       = { 1, 0 };
-            desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-            desc.Flags            = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-            ComPtr<ID3D12Resource> res;
-            if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr, IID_PPV_ARGS(&res)), what))
-                return nullptr;
-            return res;
+            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_DEFAULT, state, what, name, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         }
 
         void transitionBuffer(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
@@ -253,10 +227,10 @@ namespace Dark
 
         const UINT64 indexBytes   = static_cast<UINT64>(kMaxStaticViews) * kMaxStaticItems * sizeof(uint32_t);
         const UINT64 counterBytes = static_cast<UINT64>(kMaxStaticViews) * kMaxBatches * sizeof(uint32_t);
-        m_depthIndices[0]  = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list cull depth indices 0)");
-        m_depthIndices[1]  = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list cull depth indices 1)");
-        m_depthCounters[0] = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list cull depth counters 0)");
-        m_depthCounters[1] = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list cull depth counters 1)");
+        m_depthIndices[0]  = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list cull depth indices 0)", L"DrawListCullIndicesDepth0");
+        m_depthIndices[1]  = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list cull depth indices 1)", L"DrawListCullIndicesDepth1");
+        m_depthCounters[0] = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list cull depth counters 0)", L"DrawListBatchCountersDepth0");
+        m_depthCounters[1] = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list cull depth counters 1)", L"DrawListBatchCountersDepth1");
         if (!m_depthIndices[0] || !m_depthIndices[1] || !m_depthCounters[0] || !m_depthCounters[1]
             || m_depthIndices[0].Get() == m_indices[0].Get() || m_depthCounters[0].Get() == m_counters[0].Get())
         {
@@ -269,10 +243,6 @@ namespace Dark
             DE_LOG_WARN(LogCategory::Render, "InstanceCull: depth set unavailable; shadow worker stays on the camera set");
             return;
         }
-        m_depthIndices[0]->SetName(L"DrawListCullIndicesDepth0");
-        m_depthIndices[1]->SetName(L"DrawListCullIndicesDepth1");
-        m_depthCounters[0]->SetName(L"DrawListBatchCountersDepth0");
-        m_depthCounters[1]->SetName(L"DrawListBatchCountersDepth1");
         m_depthIndexState[0] = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         m_depthIndexState[1] = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         m_clearPso           = createClearPso(device, m_root.Get(), "InstanceCull");
@@ -302,16 +272,12 @@ namespace Dark
     {
         const UINT64 indexBytes   = static_cast<UINT64>(kMaxStaticViews) * kMaxStaticItems * sizeof(uint32_t);
         const UINT64 counterBytes = static_cast<UINT64>(kMaxStaticViews) * kMaxBatches * sizeof(uint32_t);
-        m_indices[0]              = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list cull indices 0)");
-        m_indices[1]              = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list cull indices 1)");
-        m_counters[0]             = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list batch counters 0)");
-        m_counters[1]             = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list batch counters 1)");
+        m_indices[0]              = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list cull indices 0)", L"DrawListCullIndices0");
+        m_indices[1]              = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list cull indices 1)", L"DrawListCullIndices1");
+        m_counters[0]             = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list batch counters 0)", L"DrawListBatchCounters0");
+        m_counters[1]             = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (draw list batch counters 1)", L"DrawListBatchCounters1");
         if (!m_indices[0] || !m_indices[1] || !m_counters[0] || !m_counters[1])
             return false;
-        m_indices[0]->SetName(L"DrawListCullIndices0");
-        m_indices[1]->SetName(L"DrawListCullIndices1");
-        m_counters[0]->SetName(L"DrawListBatchCounters0");
-        m_counters[1]->SetName(L"DrawListBatchCounters1");
         m_indexState[0] = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         m_indexState[1] = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         return true;
@@ -677,12 +643,12 @@ namespace Dark
         const UINT64 indexBytes   = static_cast<UINT64>(kMaxStaticViews) * kStride * sizeof(uint32_t);
         const UINT64 counterBytes = static_cast<UINT64>(kMaxStaticViews) * kStride * sizeof(uint32_t);
         const UINT64 argBytes     = static_cast<UINT64>(kMaxStaticViews) * kStride * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
-        m_depthIndices[0]  = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth indices 0)");
-        m_depthIndices[1]  = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth indices 1)");
-        m_depthCounters[0] = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth counters 0)");
-        m_depthCounters[1] = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth counters 1)");
-        m_depthArgs[0]     = createUavBuffer(device, argBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth args 0)");
-        m_depthArgs[1]     = createUavBuffer(device, argBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth args 1)");
+        m_depthIndices[0]  = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth indices 0)", L"DE.Skinned.CullIndicesDepth0");
+        m_depthIndices[1]  = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth indices 1)", L"DE.Skinned.CullIndicesDepth1");
+        m_depthCounters[0] = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth counters 0)", L"DE.Skinned.CullCountersDepth0");
+        m_depthCounters[1] = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth counters 1)", L"DE.Skinned.CullCountersDepth1");
+        m_depthArgs[0]     = createUavBuffer(device, argBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth args 0)", L"DE.Skinned.CullArgsDepth0");
+        m_depthArgs[1]     = createUavBuffer(device, argBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth args 1)", L"DE.Skinned.CullArgsDepth1");
         if (!depthSetReady())
         {
             m_depthHeap.Reset();
@@ -696,12 +662,6 @@ namespace Dark
             DE_LOG_WARN(LogCategory::Render, "SkinnedInstanceCull: depth set unavailable; shadow worker stays on the camera set");
             return;
         }
-        m_depthIndices[0]->SetName(L"DE.Skinned.CullIndicesDepth0");
-        m_depthIndices[1]->SetName(L"DE.Skinned.CullIndicesDepth1");
-        m_depthCounters[0]->SetName(L"DE.Skinned.CullCountersDepth0");
-        m_depthCounters[1]->SetName(L"DE.Skinned.CullCountersDepth1");
-        m_depthArgs[0]->SetName(L"DE.Skinned.CullArgsDepth0");
-        m_depthArgs[1]->SetName(L"DE.Skinned.CullArgsDepth1");
         m_depthArgState[0]   = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         m_depthArgState[1]   = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         m_depthIndexState[0] = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
@@ -733,13 +693,13 @@ namespace Dark
         const UINT64 indexBytes   = static_cast<UINT64>(kMaxStaticViews) * kStride * sizeof(uint32_t);
         const UINT64 counterBytes = static_cast<UINT64>(kMaxStaticViews) * kStride * sizeof(uint32_t);
         const UINT64 argBytes     = static_cast<UINT64>(kMaxStaticViews) * kStride * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
-        m_indices[0]              = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull indices 0)");
-        m_indices[1]              = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull indices 1)");
-        m_counters[0]             = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull counters 0)");
-        m_counters[1]             = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull counters 1)");
-        m_args[0]                 = createUavBuffer(device, argBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull args 0)");
-        m_args[1]                 = createUavBuffer(device, argBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull args 1)");
-        m_upload                  = createUpload(device, kSkinnedSlotBytes * kFrameSlots, "CreateCommittedResource (skinned cull upload)");
+        m_indices[0]              = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull indices 0)", L"DE.Skinned.CullIndices0");
+        m_indices[1]              = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull indices 1)", L"DE.Skinned.CullIndices1");
+        m_counters[0]             = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull counters 0)", L"DE.Skinned.CullCounters0");
+        m_counters[1]             = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull counters 1)", L"DE.Skinned.CullCounters1");
+        m_args[0]                 = createUavBuffer(device, argBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull args 0)", L"DE.Skinned.CullArgs0");
+        m_args[1]                 = createUavBuffer(device, argBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull args 1)", L"DE.Skinned.CullArgs1");
+        m_upload                  = createUpload(device, kSkinnedSlotBytes * kFrameSlots, "CreateCommittedResource (skinned cull upload)", L"DE.Skinned.CullUpload");
         if (!m_indices[0] || !m_indices[1] || !m_counters[0] || !m_counters[1] || !m_args[0] || !m_args[1] || !m_upload)
             return false;
         if (FailedHr(m_upload->Map(0, nullptr, reinterpret_cast<void**>(&m_uploadBytes)), "Map skinned cull upload"))
@@ -748,13 +708,6 @@ namespace Dark
             m_upload.Reset();
             return false;
         }
-        m_indices[0]->SetName(L"DE.Skinned.CullIndices0");
-        m_indices[1]->SetName(L"DE.Skinned.CullIndices1");
-        m_counters[0]->SetName(L"DE.Skinned.CullCounters0");
-        m_counters[1]->SetName(L"DE.Skinned.CullCounters1");
-        m_args[0]->SetName(L"DE.Skinned.CullArgs0");
-        m_args[1]->SetName(L"DE.Skinned.CullArgs1");
-        m_upload->SetName(L"DE.Skinned.CullUpload");
         m_argState[0]   = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         m_argState[1]   = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         m_indexState[0] = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;

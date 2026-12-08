@@ -1,4 +1,5 @@
 #include "Render/SsrPipeline.h"
+#include "Render/GpuAllocator.h"
 #include "Render/GraphTargets.h"
 #include "Render/Profile.h"
 #include "Render/Camera3D.h"
@@ -417,19 +418,9 @@ namespace Dark
         m_cbMapped = nullptr;
         m_cbGpu    = 0;
 
-        D3D12_HEAP_PROPERTIES uploadHeap{};
-        uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
-        D3D12_RESOURCE_DESC cbDesc{};
-        cbDesc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-        cbDesc.Width            = cbUploadBytes();
-        cbDesc.Height           = 1;
-        cbDesc.DepthOrArraySize = 1;
-        cbDesc.MipLevels        = 1;
-        cbDesc.SampleDesc       = { 1, 0 };
-        cbDesc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        if (FailedHr(device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &cbDesc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-                                                     IID_PPV_ARGS(&m_cbUpload)),
-                     "CreateCommittedResource SSR CBV"))
+        m_cbUpload = GpuAllocator::createCommittedBuffer(device, cbUploadBytes(), D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource SSR CBV",
+                                                         L"DE.Ssr.Constants");
+        if (!m_cbUpload)
             return false;
         if (FailedHr(m_cbUpload->Map(0, nullptr, reinterpret_cast<void**>(&m_cbMapped)), "Map SSR CBV"))
         {
