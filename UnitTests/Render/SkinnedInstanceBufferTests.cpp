@@ -12,6 +12,7 @@
 #include "Render/ModelDraw.h"
 #include "Render/ShaderCompile.h"
 #include "Render/SkinnedInstanceBuffer.h"
+#include "Render/SkinningRingConfig.h"
 
 #include "Math/AABox3f.h"
 #include "Math/Matrix4f.h"
@@ -211,31 +212,34 @@ TEST(SkinnedInstance, CapsRejectTheExtraPartAndRollbackDropsTheCharacter)
     Mesh     mesh = Mesh::takeSortIdentity();
     AnimPose shared{};
     SkinnedInstanceBuffer parts;
-    for (uint32_t i = 0; i < kMaxSkinnedParts; ++i)
+    const uint32_t        kPartCap = parts.partCapacity();
+    for (uint32_t i = 0; i < kPartCap; ++i)
     {
         SkinnedPartSubmit part = partOf(&mesh, &shared, 1, StaticPopulation::OpaqueModels, true, false);
         part.color[0]          = static_cast<float>(i);
         ASSERT_TRUE(parts.submit(part));
     }
     EXPECT_FALSE(parts.submit(partOf(&mesh, &shared, 1, StaticPopulation::OpaqueModels, true, false)));
-    EXPECT_EQ(parts.partCount(), kMaxSkinnedParts);
+    EXPECT_EQ(parts.partCount(), kPartCap);
     EXPECT_EQ(parts.paletteCount(), 1u);
 
     SkinnedPartSubmit missing;
     missing.pose = &shared;
     EXPECT_FALSE(parts.submit(missing));
 
-    std::vector<AnimPose> poses(kMaxSkinnedPalettes + 1u);
     SkinnedInstanceBuffer palettes;
-    for (uint32_t i = 0; i < kMaxSkinnedPalettes; ++i)
+    const uint32_t        kCap = palettes.paletteCapacity();
+    ASSERT_GT(kCap, 1u);
+    std::vector<AnimPose> poses(kCap + 1u);
+    for (uint32_t i = 0; i < kCap; ++i)
         ASSERT_TRUE(palettes.submit(partOf(&mesh, &poses[i], 1, StaticPopulation::OpaqueModels, true, false)));
     const uint32_t full = palettes.mark();
-    EXPECT_FALSE(palettes.submit(partOf(&mesh, &poses[kMaxSkinnedPalettes], 1, StaticPopulation::OpaqueModels, true, false)));
+    EXPECT_FALSE(palettes.submit(partOf(&mesh, &poses[kCap], 1, StaticPopulation::OpaqueModels, true, false)));
     EXPECT_EQ(palettes.partCount(), full);
 
     palettes.rollback(full - 1u);
     const uint32_t character = palettes.mark();
-    ASSERT_TRUE(palettes.submit(partOf(&mesh, &poses[kMaxSkinnedPalettes], 1, StaticPopulation::OpaqueModels, true, false)));
+    ASSERT_TRUE(palettes.submit(partOf(&mesh, &poses[kCap], 1, StaticPopulation::OpaqueModels, true, false)));
     ASSERT_TRUE(palettes.submit(partOf(&mesh, &poses[0], 1, StaticPopulation::OpaqueModels, true, false)));
     AnimPose overflow{};
     EXPECT_FALSE(palettes.submit(partOf(&mesh, &overflow, 1, StaticPopulation::OpaqueModels, true, false)));
@@ -466,7 +470,8 @@ TEST(SkinnedInstance, SubmitBakesWorldAndRollsBackTheCharacter)
     Mesh                  filler = Mesh::takeSortIdentity();
     AnimPose              shared{};
     SkinnedInstanceBuffer capped;
-    for (uint32_t i = 0; i < kMaxSkinnedParts - 1u; ++i)
+    ASSERT_GT(capped.partCapacity(), 0u);
+    for (uint32_t i = 0; i < capped.partCapacity() - 1u; ++i)
         ASSERT_TRUE(capped.submit(partOf(&filler, &shared, 1, StaticPopulation::OpaqueModels, true, false)));
     const uint32_t before = capped.partCount();
     EXPECT_FALSE(submitSkinnedModelOpaque(capped, gpu, model, &pose, entity, prevEntity, StaticPopulation::OpaqueModels, true));
@@ -564,8 +569,8 @@ TEST(SkinnedInstance, CullShaderKeepsTheStaticLayout)
     EXPECT_EQ(sizeof(MeshCullAabb), 48u);
     EXPECT_EQ(sizeof(GpuBatchRecord), 16u);
     EXPECT_EQ(sizeof(D3D12_DRAW_INDEXED_ARGUMENTS), 20u);
-    EXPECT_EQ(SkinnedInstanceCull::kStride, kMaxSkinnedParts);
-    EXPECT_NE(SkinnedInstanceCull::kStride, kMaxStaticItems);
+    EXPECT_EQ(skinningRingConfig().initialSkinnedPartsPerFrame, kMaxSkinnedParts);
+    EXPECT_NE(skinningRingConfig().initialSkinnedPartsPerFrame, kMaxStaticItems);
 
     ComPtr<ID3DBlob> compact;
     ComPtr<ID3DBlob> args;
@@ -611,8 +616,8 @@ TEST(SkinnedInstance, GpuCullMatchesTheFrustumOnItsOwnBuffers)
     EXPECT_NE(buffer.cullArgumentResource(0), list.argumentResource(0));
     EXPECT_NE(buffer.cullIndexResource(0), list.cullIndexResource(0));
     ASSERT_NE(buffer.cullIndexResource(0), nullptr);
-    EXPECT_EQ(buffer.cullIndexResource(0)->GetDesc().Width, static_cast<UINT64>(kMaxStaticViews) * kMaxSkinnedParts * sizeof(uint32_t));
-    EXPECT_EQ(buffer.cullArgumentResource(0)->GetDesc().Width, static_cast<UINT64>(kMaxStaticViews) * SkinnedInstanceCull::kStride * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS));
+    EXPECT_EQ(buffer.cullIndexResource(0)->GetDesc().Width, static_cast<UINT64>(kMaxStaticViews) * buffer.partCapacity() * sizeof(uint32_t));
+    EXPECT_EQ(buffer.cullArgumentResource(0)->GetDesc().Width, static_cast<UINT64>(kMaxStaticViews) * buffer.partCapacity() * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS));
 
     Mesh meshA = Mesh::takeSortIdentity();
     Mesh meshB = Mesh::takeSortIdentity();
@@ -723,13 +728,13 @@ TEST(SkinnedInstance, GpuCullMatchesTheFrustumOnItsOwnBuffers)
 
     auto readArg = [&](uint32_t view, uint32_t batch) {
         DrawIndexedArgs out{};
-        const size_t offset = (static_cast<size_t>(view) * SkinnedInstanceCull::kStride + batch) * sizeof(DrawIndexedArgs);
+        const size_t offset = (static_cast<size_t>(view) * buffer.partCapacity() + batch) * sizeof(DrawIndexedArgs);
         std::memcpy(&out, argCopy.data() + offset, sizeof(out));
         return out;
     };
     auto readIndex = [&](uint32_t view, uint32_t element) {
         uint32_t out = 0;
-        const size_t offset = (static_cast<size_t>(view) * SkinnedInstanceCull::kStride + element) * sizeof(uint32_t);
+        const size_t offset = (static_cast<size_t>(view) * buffer.partCapacity() + element) * sizeof(uint32_t);
         std::memcpy(&out, indexCopy.data() + offset, sizeof(out));
         return out;
     };

@@ -91,22 +91,28 @@ namespace Dark
         ComPtr<ID3D12PipelineState> m_clearPso;
     };
 
+    class Renderer;
+
     // Skinned cull. Own arguments, indices, and counters. Not the static 4096-wide lists.
-    // kStride is the part cap. One view owns that many indices and that many batch slots.
+    // One view owns stride() indices and stride() batch slots. stride() starts at
+    // content/render/skinning.json initialSkinnedPartsPerFrame and grows with SkinnedInstanceBuffer.
     class SkinnedInstanceCull
     {
     public:
         static constexpr uint32_t kFrameSlots = 2;
-        static constexpr uint32_t kStride     = kMaxSkinnedParts;
 
         SkinnedInstanceCull();
         ~SkinnedInstanceCull();
         SkinnedInstanceCull(const SkinnedInstanceCull&)            = delete;
         SkinnedInstanceCull& operator=(const SkinnedInstanceCull&) = delete;
 
-        bool create(ID3D12Device* device);
+        bool create(ID3D12Device* device, uint32_t stride);
         bool isReady() const;
         bool depthSetReady() const;
+        uint32_t stride() const { return m_stride; }
+        // Replaces the sized buffers with ones for `stride` parts per view. The old buffers go to
+        // `retireTo` (Renderer::deferRelease); null releases them at once. False keeps the old buffers.
+        bool grow(uint32_t stride, Renderer* retireTo);
 
         bool upload(uint32_t frameSlot, const MeshCullAabb* aabbs, uint32_t aabbCount, const GpuBatchRecord* gbuffer, uint32_t gbufferCount, const GpuBatchRecord* depth, uint32_t depthCount);
         bool dispatch(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, const CullViewDesc* views, uint32_t viewCount, CullResourceSet set = CullResourceSet::Camera);
@@ -115,15 +121,15 @@ namespace Dark
         ID3D12Resource*           indexResource(uint32_t frameSlot) const;
         ID3D12Resource*           argumentResource(uint32_t frameSlot, CullResourceSet set = CullResourceSet::Camera) const;
         ID3D12CommandSignature*   signature() const;
-        static UINT64             argumentOffset(uint32_t viewIndex, uint32_t batchIndex);
+        UINT64                    argumentOffset(uint32_t viewIndex, uint32_t batchIndex) const;
 
         // The depth set as graph-declared buffers, as InstanceCull's (the arguments are this class's own).
         bool            asyncDepthReady() const;
         ID3D12Resource* depthIndexResource(uint32_t frameSlot) const;
         ID3D12Resource* depthCounterResource(uint32_t frameSlot) const;
-        static uint64_t indexBytes();
-        static uint64_t counterBytes();
-        static uint64_t argumentBytes();
+        uint64_t indexBytes() const;
+        uint64_t counterBytes() const;
+        uint64_t argumentBytes() const;
         bool            dispatchDepthDeclared(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, const CullViewDesc* views, uint32_t viewCount);
 
     private:
@@ -133,6 +139,7 @@ namespace Dark
         D3D12_GPU_VIRTUAL_ADDRESS slotBase(uint32_t frameSlot) const;
 
         ComPtr<ID3D12Device>              m_device;
+        uint32_t                          m_stride = 0;
         ComPtr<ID3D12RootSignature>       m_root;
         ComPtr<ID3D12PipelineState>       m_compact;
         ComPtr<ID3D12PipelineState>       m_argsPso;

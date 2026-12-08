@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "note": "initialPosesPerFrame is how many distinct skinned poses per frame the skinning upload ring holds when it is created. initialInstancePalettesPerFrame is the same for SkinnedInstanceBuffer's palette upload, and initialSkinnedPartsPerFrame is how many skinned parts per frame its instance and index uploads and its cull hold. All three grow at the next frame boundary when a frame asks for more. maxPosesPerFrame, maxInstancePalettesPerFrame and maxSkinnedPartsPerFrame are the largest each grows to; 0 means no limit.",
+  "initialPosesPerFrame": 256,
+  "maxPosesPerFrame": 0,
+  "initialInstancePalettesPerFrame": 256,
+  "maxInstancePalettesPerFrame": 0,
+  "initialSkinnedPartsPerFrame": 1024,
+  "maxSkinnedPartsPerFrame": 0
+}

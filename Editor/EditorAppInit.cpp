@@ -148,7 +148,7 @@ void EditorApp::onInit()
         }
         if (!m_drawList.create(renderer().device()))
             DE_LOG_ERROR(LogCategory::Render, "EditorApp: instanced mesh pipeline failed; static draws stay immediate");
-        if (!m_skinnedInstances.create(renderer().device()))
+        if (!m_skinnedInstances.create(renderer().device(), &renderer()))
             DE_LOG_ERROR(LogCategory::Render, "EditorApp: skinned instancing unavailable; skinned draws stay immediate");
         m_foliagePrototypes.create(renderer(), assets());
     }

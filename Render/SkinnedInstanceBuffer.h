@@ -19,6 +19,7 @@ namespace Dark
 
 class GpuResourceCache;
 class Mesh;
+class Renderer;
 class SkinnedInstanceCull;
 struct CullViewDesc;
 
@@ -63,18 +64,25 @@ public:
     static constexpr UINT kDepthIndices   = 2;
     static constexpr UINT kDepthPalettes  = 3;
 
+    // The palette capacity starts at content/render/skinning.json initialInstancePalettesPerFrame,
+    // also for a buffer that is never created on a device.
     SkinnedInstanceBuffer();
     ~SkinnedInstanceBuffer();
     SkinnedInstanceBuffer(const SkinnedInstanceBuffer&)            = delete;
     SkinnedInstanceBuffer& operator=(const SkinnedInstanceBuffer&) = delete;
 
-    bool create(ID3D12Device* device);
+    // `retireTo` takes the old palette upload when it grows; null releases it at once, so it is
+    // only for buffers no GPU work references (tests).
+    bool create(ID3D12Device* device, Renderer* retireTo = nullptr);
     bool isValid() const;
     void setWriteSurfaceTag(bool on);
     bool cullReady() const;
     bool depthResourceSetReady() const;
     void ensureCompiled() const { compile(); }
 
+    // Frame boundary. Grows the palette upload first when the last frame asked for more distinct
+    // poses than it holds. The old upload goes to `retireTo` and is released once the graphics fence
+    // passes this frame's signal, after the in-flight frames that use it.
     void     beginFrame(uint32_t frameIndex);
     uint32_t mark() const;
     void     rollback(uint32_t mark);
@@ -82,6 +90,10 @@ public:
 
     uint32_t partCount() const { return static_cast<uint32_t>(m_parts.size()); }
     uint32_t paletteCount() const;
+    // Distinct poses per frame the palette upload holds now.
+    uint32_t paletteCapacity() const { return m_paletteCapacity; }
+    // Parts per frame the instance and index uploads and the cull hold now.
+    uint32_t partCapacity() const { return m_partCapacity; }
     uint32_t gbufferBatchCount() const;
     uint32_t depthBatchCount() const;
     const GBufferBatch& gbufferBatch(uint32_t index) const;
@@ -146,6 +158,8 @@ private:
     void compile() const;
     void destroy();
     void rebuildPoseKeys();
+    void growPalettesIfNeeded();
+    void growPartsIfNeeded();
     bool indirectFor(uint32_t viewIndex, uint64_t& indexVa, ID3D12Resource*& args, ID3D12CommandSignature*& signature) const;
     enum class ViewKind : uint8_t
     {
@@ -164,6 +178,22 @@ private:
     bool                             m_cullUploadOk = false;
     std::vector<Part>                m_parts;
     std::vector<const AnimPose*>     m_poseKeys;
+    // Distinct poses this frame that submit refused, because the palette upload was full or because
+    // the part cap refused the part before the palette check, and that no later submit stored.
+    std::vector<const AnimPose*>     m_refusedPoses;
+    ID3D12Device*                    m_device   = nullptr;
+    Renderer*                        m_retireTo = nullptr;
+    uint32_t                         m_paletteCapacity = 0;
+    uint32_t                         m_paletteLimit    = 0; // configured maxInstancePalettesPerFrame; 0 = none
+    bool                             m_warnedPaletteLimit = false; // once per session
+    uint32_t                         m_partCapacity = 0;
+    uint32_t                         m_partLimit    = 0; // configured maxSkinnedPartsPerFrame; 0 = none
+    bool                             m_warnedPartLimit = false; // once per session
+    // Parts this frame that submit refused because the part capacity was full, and that no later
+    // submit in the frame stored again (a rollback can free a slot).
+    std::vector<SkinnedPartSubmit>   m_refusedParts;
+    // Parts this frame that were stored and later dropped by a rollback.
+    std::vector<SkinnedPartSubmit>   m_rolledBackParts;
     mutable bool                     m_compiled = false;
     mutable std::vector<SkinnedInstanceGpu> m_instances;
     mutable std::vector<BonePaletteCB>      m_palettes;
