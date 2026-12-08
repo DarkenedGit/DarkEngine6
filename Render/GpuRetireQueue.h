@@ -60,6 +60,9 @@ namespace Dark
         // ready), else kNone.
         // The returned slot is busy until submitted, abandoned, discarded or lost.
         size_t acquire(uint64_t completed);
+        // Current index of the slot holding `list`, or kNone. A slot index taken at acquire can move
+        // when discard, or abandon of a slot that is not ready, erases a lower slot.
+        size_t indexOfList(const ID3D12GraphicsCommandList* list) const;
         // The pair was executed and fenceValue was signaled after it on the slot's fence.
         void submitted(size_t index, uint64_t fenceValue);
         // Nothing was executed. The pair keeps its previous fence value. A slot that is not ready is dropped.

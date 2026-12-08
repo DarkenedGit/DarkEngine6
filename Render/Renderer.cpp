@@ -161,12 +161,12 @@ namespace Dark
             m_commandAllocators[i].Detach();
             m_texUpdateCopyAlloc[i].Detach();
             m_texUpdateCopyList[i].Detach();
-            m_texUpdateDirectAlloc[i].Detach();
-            m_texUpdateDirectList[i].Detach();
             m_shadowAlloc[i].Detach();
             m_shadowList[i].Detach();
             m_computeAlloc[i].Detach();
         }
+        m_texUpdateDirect.alloc.Detach();
+        m_texUpdateDirect.list.Detach();
         m_commandList.Detach();
         m_computeList.Detach();
         m_captureReadback.Detach();
@@ -328,25 +328,13 @@ namespace Dark
 
         for (uint32_t i = 0; i < kFrameCount; ++i)
         {
-            if (!checkHr(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COPY, IID_PPV_ARGS(&m_texUpdateCopyAlloc[i])), "CreateCommandAllocator (tex update copy)")
-                || !checkHr(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_texUpdateDirectAlloc[i])), "CreateCommandAllocator (tex update direct)"))
+            if (!checkHr(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COPY, IID_PPV_ARGS(&m_texUpdateCopyAlloc[i])), "CreateCommandAllocator (tex update copy)"))
                 return false;
             if (!checkHr(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_COPY, m_texUpdateCopyAlloc[i].Get(), nullptr, IID_PPV_ARGS(&m_texUpdateCopyList[i])),
                          "CreateCommandList (tex update copy)"))
                 return false;
-            if (!checkHr(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_texUpdateDirectAlloc[i].Get(), nullptr, IID_PPV_ARGS(&m_texUpdateDirectList[i])),
-                         "CreateCommandList (tex update direct)"))
-            {
-                m_texUpdateCopyList[i]->Close();
-                return false;
-            }
             // CreateCommandList returns a recording list. Close before any Reset.
             if (!checkHr(m_texUpdateCopyList[i]->Close(), "TexUpdate copy list Close (init)"))
-            {
-                m_texUpdateDirectList[i]->Close();
-                return false;
-            }
-            if (!checkHr(m_texUpdateDirectList[i]->Close(), "TexUpdate direct list Close (init)"))
                 return false;
 
             wchar_t listName[48];
@@ -354,10 +342,6 @@ namespace Dark
             nameObject(m_texUpdateCopyAlloc[i].Get(), listName);
             swprintf_s(listName, L"DE.TexUpdateCopyList%u", i);
             nameObject(m_texUpdateCopyList[i].Get(), listName);
-            swprintf_s(listName, L"DE.TexUpdateDirectAlloc%u", i);
-            nameObject(m_texUpdateDirectAlloc[i].Get(), listName);
-            swprintf_s(listName, L"DE.TexUpdateDirectList%u", i);
-            nameObject(m_texUpdateDirectList[i].Get(), listName);
         }
 
         for (uint32_t i = 0; i < kFrameCount; ++i)
@@ -1344,25 +1328,31 @@ namespace Dark
 
     ID3D12GraphicsCommandList* Renderer::beginTexUpdateDirect()
     {
-        if (!m_valid || !m_device || m_frameIndex >= kFrameCount)
+        if (!m_valid || !m_device || !m_texUpdateFence || m_frameIndex >= kFrameCount)
         {
             DE_LOG_ERROR(LogCategory::Render, "beginTexUpdateDirect: device not initialized");
             return nullptr;
         }
-        ID3D12CommandAllocator*    alloc = m_texUpdateDirectAlloc[m_frameIndex].Get();
-        ID3D12GraphicsCommandList* list  = m_texUpdateDirectList[m_frameIndex].Get();
-        if (!alloc || !list)
+        if (m_texUpdateDirectOpen)
         {
-            DE_LOG_ERROR(LogCategory::Render, "beginTexUpdateDirect: list is not ready");
-            return nullptr;
+            // The previous begin was never executed: the GPU never saw that pair. Close it first,
+            // since a list that is still recording cannot be reset.
+            DE_LOG_WARN(LogCategory::Render, "beginTexUpdateDirect: previous list was not executed; dropping it");
+            m_texUpdateDirect.slot = m_directUploadLists.indexOfList(m_texUpdateDirect.list.Get());
+            if (m_texUpdateDirect.slot != UploadListPool::kNone)
+            {
+                if (m_texUpdateDirect.list && SUCCEEDED(m_texUpdateDirect.list->Close()))
+                    m_directUploadLists.abandon(m_texUpdateDirect.slot);
+                else
+                    m_directUploadLists.discard(m_texUpdateDirect.slot);
+            }
+            m_texUpdateDirect     = UploadList{};
+            m_texUpdateDirectOpen = false;
         }
-        // Closed in init, or by the previous execute. On a later visit moveToNextFrame
-        // has waited this slot, so the allocator is idle. Callers record once.
-        if (!checkHr(alloc->Reset(), "TexUpdate direct allocator Reset"))
+        if (!acquireUploadList(m_directUploadLists, m_texUpdateFence.Get(), D3D12_COMMAND_LIST_TYPE_DIRECT, "Upload list (tex update direct)", m_texUpdateDirect))
             return nullptr;
-        if (!checkHr(list->Reset(alloc, nullptr), "TexUpdate direct list Reset"))
-            return nullptr;
-        return list;
+        m_texUpdateDirectOpen = true;
+        return m_texUpdateDirect.list.Get();
     }
 
     bool Renderer::executeTexUpdateDirect()
@@ -1372,14 +1362,30 @@ namespace Dark
             DE_LOG_ERROR(LogCategory::Render, "executeTexUpdateDirect: device not initialized");
             return false;
         }
-        ID3D12GraphicsCommandList* list = m_texUpdateDirectList[m_frameIndex].Get();
-        if (!list)
+        if (!m_texUpdateDirectOpen || !m_texUpdateDirect.list)
+        {
+            DE_LOG_ERROR(LogCategory::Render, "executeTexUpdateDirect: no list from beginTexUpdateDirect");
             return false;
+        }
+        ID3D12GraphicsCommandList* list = m_texUpdateDirect.list.Get();
         if (!checkHr(list->Close(), "TexUpdate direct Close"))
+        {
+            // A failed Close leaves the list unusable: never reset it.
+            m_texUpdateDirect.slot = m_directUploadLists.indexOfList(list);
+            if (m_texUpdateDirect.slot != UploadListPool::kNone)
+                m_directUploadLists.discard(m_texUpdateDirect.slot);
+            m_texUpdateDirect     = UploadList{};
+            m_texUpdateDirectOpen = false;
             return false;
+        }
         ID3D12CommandList* lists[] = { list };
         m_commandQueue->ExecuteCommandLists(1, lists);
-        return signalTexUpdate(m_commandQueue.Get(), "TexUpdate direct Signal");
+        const bool     signaled    = signalTexUpdate(m_commandQueue.Get(), "TexUpdate direct Signal");
+        const uint64_t retireValue = signaled ? m_texUpdateFenceValue : 0;
+        m_texUpdateDirect.slot = m_directUploadLists.indexOfList(list);
+        submitUploadList(m_directUploadLists, m_texUpdateDirect, retireValue);
+        m_texUpdateDirectOpen = false;
+        return signaled;
     }
 
     bool Renderer::submitTextureUpdate(ID3D12Resource* dst, D3D12_RESOURCE_STATES before, ID3D12Resource* upload, const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint)
@@ -1405,21 +1411,13 @@ namespace Dark
             return false;
         }
 
-        const uint32_t             slot        = m_frameIndex;
-        ID3D12CommandAllocator*    directAlloc = m_texUpdateDirectAlloc[slot].Get();
-        ID3D12GraphicsCommandList* directList  = m_texUpdateDirectList[slot].Get();
-        if (!directAlloc || !directList)
+        UploadList ul;
+        if (!acquireUploadList(m_directUploadLists, m_texUpdateFence.Get(), D3D12_COMMAND_LIST_TYPE_DIRECT, "Upload list (texture update)", ul))
         {
             DE_LOG_ERROR(LogCategory::Render, "submitTextureUpdate: upload lists are not ready");
             return false;
         }
-
-        // Closed in init or by the previous visit. This slot's prior GPU work has
-        // finished: moveToNextFrame waited the graphics fence before the slot was reused.
-        if (!checkHr(directAlloc->Reset(), "TexUpdate direct allocator Reset"))
-            return false;
-        if (!checkHr(directList->Reset(directAlloc, nullptr), "TexUpdate direct list Reset"))
-            return false;
+        ID3D12GraphicsCommandList* directList = ul.list.Get();
 
         auto transition = [](ID3D12GraphicsCommandList* list, ID3D12Resource* resource, D3D12_RESOURCE_STATES stateBefore, D3D12_RESOURCE_STATES stateAfter)
         {
@@ -1439,10 +1437,17 @@ namespace Dark
         directList->CopyTextureRegion(&dstLoc, 0, 0, 0, &srcLoc, nullptr);
         transition(directList, dst, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         if (!checkHr(directList->Close(), "TexUpdate direct Close"))
+        {
+            if (ul.slot != UploadListPool::kNone)
+                m_directUploadLists.discard(ul.slot);
             return false;
+        }
         ID3D12CommandList* lists[] = { directList };
         m_commandQueue->ExecuteCommandLists(1, lists);
-        return signalTexUpdate(m_commandQueue.Get(), "TexUpdate direct Signal");
+        const bool     signaled    = signalTexUpdate(m_commandQueue.Get(), "TexUpdate direct Signal");
+        const uint64_t retireValue = signaled ? m_texUpdateFenceValue : 0;
+        submitUploadList(m_directUploadLists, ul, retireValue);
+        return signaled;
     }
 
     bool Renderer::hasSceneBuffers() const

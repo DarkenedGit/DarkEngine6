@@ -221,7 +221,9 @@ namespace Dark
         // Per-frame upload into a texture left in COMMON (first use of the slot) or
         // PIXEL_SHADER_RESOURCE. One graphics list: that state → COPY_DEST, copy,
         // then PIXEL_SHADER_RESOURCE, then signal m_texUpdateFence. Does not signal
-        // m_fenceValues, does not CreateCommandAllocator, and does not wait on the CPU.
+        // m_fenceValues and does not wait on the CPU. The allocator/list pair comes from
+        // m_directUploadLists: a pooled pair is created only when none is free, and is reused only
+        // after m_texUpdateFence passes the value signaled behind it.
         bool submitTextureUpdate(ID3D12Resource* dst, D3D12_RESOURCE_STATES before, ID3D12Resource* upload, const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint);
 
         // Frame capture: the next endFrame copies the back buffer (after every pass, ImGui
@@ -238,12 +240,13 @@ namespace Dark
         // Adapter the device was created on. Zero if the device is not up.
         LUID adapterLuid() const;
 
-        // Reset the current slot's closed upload DIRECT allocator and list. The COPY
-        // list and m_commandList are not touched. One record after this; do not Reset again.
+        // A DIRECT upload list from the pool shared with submitTextureCopies, fenced by
+        // m_texUpdateFence, so repeated tex updates in one frame never reset a list in flight.
+        // One record after this, then executeTexUpdateDirect.
         ID3D12GraphicsCommandList* beginTexUpdateDirect();
 
         // Close the list beginTexUpdateDirect opened, execute it on the graphics queue,
-        // and signal m_texUpdateFence. Does not Reset the allocator.
+        // signal m_texUpdateFence and return the pair to the pool behind that value.
         bool executeTexUpdateDirect();
 
         // Graphics-queue upload fence: submitTextureUpdate, executeTexUpdateDirect and the
@@ -439,6 +442,9 @@ namespace Dark
         GpuRetireQueue                    m_deferredGpu;       // graphics fence values
         UploadListPool                    m_copyUploadLists;   // COPY lists; m_copyFence values
         UploadListPool                    m_directUploadLists; // DIRECT upload lists; m_texUpdateFence values
+        // List beginTexUpdateDirect handed out, until executeTexUpdateDirect submits it.
+        UploadList m_texUpdateDirect;
+        bool       m_texUpdateDirectOpen = false;
         ComPtr<IDXGISwapChain3>           m_swapChain;
         ComPtr<ID3D12DescriptorHeap>      m_rtvHeap;
         // Enhanced-barrier state of the back buffers and every graph target (Phase 6); the main thread's
@@ -451,8 +457,6 @@ namespace Dark
         ComPtr<ID3D12GraphicsCommandList> m_commandList;
         ComPtr<ID3D12CommandAllocator>    m_texUpdateCopyAlloc[kFrameCount];
         ComPtr<ID3D12GraphicsCommandList> m_texUpdateCopyList[kFrameCount];
-        ComPtr<ID3D12CommandAllocator>    m_texUpdateDirectAlloc[kFrameCount];
-        ComPtr<ID3D12GraphicsCommandList> m_texUpdateDirectList[kFrameCount];
         ComPtr<ID3D12CommandAllocator>    m_shadowAlloc[kFrameCount];
         ComPtr<ID3D12GraphicsCommandList> m_shadowList[kFrameCount];
         ComPtr<ID3D12Fence>               m_texUpdateFence;
