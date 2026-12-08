@@ -17,6 +17,12 @@ if(MSVC)
         string(REPLACE "/EHsc" "/EHs-c-" ${_de_flag_var} "${${_de_flag_var}}")
     endforeach()
     unset(_de_flag_var)
+    # /EHs-c- unsets _CPPUNWIND, but the MSVC STL keeps _HAS_EXCEPTIONS at 1 unless the
+    # command line defines it; C++23 <chrono> then has a try that /WX turns into an error.
+    # A command-line /D is seen before any include.
+    if(NOT CMAKE_CXX_FLAGS MATCHES "_HAS_EXCEPTIONS")
+        string(APPEND CMAKE_CXX_FLAGS " /D_HAS_EXCEPTIONS=0")
+    endif()
 endif()
 
 # Emit compile_commands.json for clang-based tools (Sourcetrail, clangd, etc.).
