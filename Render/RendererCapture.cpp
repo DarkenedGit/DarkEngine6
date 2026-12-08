@@ -1,4 +1,5 @@
 #include "Render/Renderer.h"
+#include "Render/GpuAllocator.h"
 #include "Render/EnhancedBarrierEmitter.h"
 #include "Render/FenceWait.h"
 
@@ -56,20 +57,10 @@ namespace Dark
         m_device->GetCopyableFootprints(&desc, 0, 1, 0, &m_captureFootprint, nullptr, nullptr, &bytes);
         // RowPitch * (Height - 1) + rowBytes: the last row's pitch padding is not part of the buffer.
         m_captureBytes = bytes;
-        D3D12_HEAP_PROPERTIES heap{};
-        heap.Type = D3D12_HEAP_TYPE_READBACK;
-        D3D12_RESOURCE_DESC buffer{};
-        buffer.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-        buffer.Width            = bytes;
-        buffer.Height           = 1;
-        buffer.DepthOrArraySize = 1;
-        buffer.MipLevels        = 1;
-        buffer.SampleDesc.Count = 1;
-        buffer.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        if (!captureHr(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
-                                                        IID_PPV_ARGS(&m_captureReadback)), "create readback buffer"))
+        m_captureReadback = GpuAllocator::createCommittedBuffer(m_device.Get(), bytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, "Frame capture: create readback buffer",
+                                                                L"DE.FrameCapture.Readback");
+        if (!m_captureReadback)
             return;
-        m_captureReadback->SetName(L"DE.FrameCapture.Readback");
 
         recordTransitionTo(m_commandList.Get(), backBuffer, D3D12_RESOURCE_STATE_COPY_SOURCE);
         D3D12_TEXTURE_COPY_LOCATION src{};

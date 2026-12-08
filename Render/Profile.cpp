@@ -1,4 +1,5 @@
 #include "Render/Profile.h"
+#include "Render/GpuAllocator.h"
 
 #if !defined(DE_GPU_MARKERS)
 #define DE_GPU_MARKERS 1
@@ -425,27 +426,16 @@ bool profileTimersInit(ID3D12Device* device, ID3D12CommandQueue* queue)
         swprintf_s(heapName, L"DE.ProfileTimestamps%u", i);
         g_slots[i].heap->SetName(heapName);
 
-        D3D12_HEAP_PROPERTIES heap{};
-        heap.Type                 = D3D12_HEAP_TYPE_READBACK;
-        D3D12_RESOURCE_DESC desc{};
-        desc.Dimension            = D3D12_RESOURCE_DIMENSION_BUFFER;
-        desc.Width                = static_cast<UINT64>(kMaxQueries) * sizeof(uint64_t);
-        desc.Height               = 1;
-        desc.DepthOrArraySize     = 1;
-        desc.MipLevels            = 1;
-        desc.Format               = DXGI_FORMAT_UNKNOWN;
-        desc.SampleDesc.Count     = 1;
-        desc.Layout               = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        if (FAILED(device->CreateCommittedResource(
-                &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&g_slots[i].readback))))
+        wchar_t readName[40];
+        swprintf_s(readName, L"DE.ProfileReadback%u", i);
+        g_slots[i].readback = GpuAllocator::createCommittedBuffer(device, static_cast<UINT64>(kMaxQueries) * sizeof(uint64_t), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST,
+                                                                  "CreateCommittedResource timestamp readback", readName);
+        if (!g_slots[i].readback)
         {
             DE_LOG_WARN(LogCategory::Render, "Profile: timestamp readback failed");
             profileTimersShutdown();
             return false;
         }
-        wchar_t readName[40];
-        swprintf_s(readName, L"DE.ProfileReadback%u", i);
-        g_slots[i].readback->SetName(readName);
         g_slots[i].queryCount = 0;
     }
 
@@ -466,20 +456,10 @@ bool createSlotHeaps(ID3D12Device* device, GpuSlot& slot, const wchar_t* heapNam
     if (FAILED(device->CreateQueryHeap(&heapDesc, IID_PPV_ARGS(&slot.heap))))
         return false;
     slot.heap->SetName(heapName);
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_READBACK;
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width            = static_cast<UINT64>(kMaxQueries) * sizeof(uint64_t);
-    desc.Height           = 1;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels        = 1;
-    desc.Format           = DXGI_FORMAT_UNKNOWN;
-    desc.SampleDesc.Count = 1;
-    desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&slot.readback))))
+    slot.readback = GpuAllocator::createCommittedBuffer(device, static_cast<UINT64>(kMaxQueries) * sizeof(uint64_t), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST,
+                                                        "CreateCommittedResource timestamp readback", readName);
+    if (!slot.readback)
         return false;
-    slot.readback->SetName(readName);
     slot.queryCount = 0;
     slot.resolved   = 0;
     return true;
