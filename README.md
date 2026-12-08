@@ -157,6 +157,7 @@ A spawner's `unit` string is the archetype id. Known unit names stay short in th
 | `content/items/*.items.json` | Item catalog. `type` is `weapon`, `consumable`, `armor`, `key`, `tool`, `quest`, or `resource`. `slot` is `none`, `head`, `chest`, `arms`, `legs`, or `light`. A later file with the same id replaces that row |
 | `content/items/throwables.json` | Throwable belt (`rock`, `bottle`). Separate from the item catalog |
 | `content/player/loadout.json` | New-game grants. The shipped file is sword 1, rifle 1, medkit 2 |
+| `content/weapons/weapons.json` | Sword and rifle tuning and the host's co-op attack checks. `weapons` has a `sword` and a `rifle` entry: `damage`, `range`, `reachSlack`, and `flightTicks` on the rifle (host ticks a Ranged request may still pass the weapon check after the hand left the rifle). `hostAttack` has `damageTolerance`, `weaponSwitchGraceTicks`, `sharedCooldownTicks`, `chargedSpacingTicks` and `chargedScale`. A missing or unusable field keeps the built-in default in `Weapons/WeaponTuning.h`; the shipped file holds the same values |
 | `content/combat/statuses.json` | Tunes the compiled status rows. It does not add status effects |
 | `content/upgrades.json` | Body upgrades. Each row may use `effect` plus `value`, or a `mods` array of `{ "stat", "op", "value" }` (`op` is `mul` or `add`). `body.health` adds, `move.speed` multiplies. The shipped rows use `effect`: `breath`, `quiet`, `health`, `speed`, `exposure` |
 

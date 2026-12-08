@@ -108,6 +108,20 @@ namespace Dark
         m_rules.rangedReach = m_weapons.rangedRange + m_rules.rangedReachSlack;
     }
 
+    void HostAttackGate::setTuning(const WeaponTuning& tuning)
+    {
+        m_rules.meleeReachSlack         = tuning.swordReachSlack;
+        m_rules.rangedReachSlack        = tuning.rifleReachSlack;
+        m_rules.meleeCooldownTicks      = tuning.sharedCooldownTicks;
+        m_rules.rangedCooldownTicks     = tuning.sharedCooldownTicks;
+        m_rules.chargedCooldownTicks    = tuning.chargedSpacingTicks;
+        m_rules.damageTolerance         = tuning.damageTolerance;
+        m_rules.weaponSwitchGraceTicks  = tuning.weaponSwitchGraceTicks;
+        m_rules.rangedFlightTicks       = tuning.rifleFlightTicks;
+        m_rules.meleeReach              = m_weapons.meleeRange + m_rules.meleeReachSlack;
+        m_rules.rangedReach             = m_weapons.rangedRange + m_rules.rangedReachSlack;
+    }
+
     AttackVerdict HostAttackGate::check(const AttackCheck& c)
     {
         const NetAttackKind kind = c.request.kind;

@@ -30,7 +30,7 @@ namespace
         c.request.kind     = NetAttackKind::Melee;
         c.request.aimDir   = Vector3f{ 0.0f, 0.0f, 1.0f };
         c.request.hitPoint = Vector3f{ 0.0f, 1.4f, distance - 0.3f };
-        c.request.amount   = 16.0f;
+        c.request.amount   = HostWeaponStats{}.meleeDamage;
         c.request.tick     = tick;
         c.hostTick         = tick + 2;
         return c;

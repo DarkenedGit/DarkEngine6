@@ -3,6 +3,7 @@
 #include "ECS/Entity.h"
 #include "Math/Vector3f.h"
 #include "Network/Replication.h"
+#include "Weapons/WeaponTuning.h"
 
 #include <cstdint>
 #include <unordered_map>
@@ -16,15 +17,15 @@ namespace Dark
     }
 
     // The host's own weapon numbers. Damage and reach come from here, never from a request.
-    // Defaults match MeleeWeaponDesc, ProjectileWeaponDesc and PlayerChargeSettings; PlaySession
-    // fills them from the host's weapon descs before each check.
+    // The defaults are the WeaponTuning defaults; PlaySession fills them from the host's weapon
+    // descs before each check, which carry the weapons JSON values.
     struct HostWeaponStats
     {
-        float meleeDamage  = 16.0f; // MeleeWeaponDesc::damage
-        float meleeRange   = 2.7f;  // MeleeWeaponDesc::range
-        float rangedDamage = 24.0f; // ProjectileWeaponDesc::damage
-        float rangedRange  = 90.0f; // ProjectileWeaponDesc::maxRange
-        float chargedScale = 1.85f; // PlayerChargeSettings::attackDamageScale
+        float meleeDamage  = WeaponTuning{}.swordDamage;
+        float meleeRange   = WeaponTuning{}.swordRange;
+        float rangedDamage = WeaponTuning{}.rifleDamage;
+        float rangedRange  = WeaponTuning{}.rifleRange;
+        float chargedScale = WeaponTuning{}.chargedScale;
     };
 
     // Host-side limits for client attack requests. Distances are metres between body centres;
@@ -33,10 +34,10 @@ namespace Dark
     // offset (under one tick of NPC motion, about 0.3 m at a run) and pose quantisation.
     struct HostAttackRules
     {
-        float    meleeReachSlack  = 0.8f;  // added to the weapon's range: body radius and pose quantisation
-        float    rangedReachSlack = 2.0f;
-        float    meleeReach      = 3.5f;  // meleeRange + meleeReachSlack; set by setWeapons
-        float    rangedReach     = 92.0f; // rangedRange + rangedReachSlack; set by setWeapons
+        float    meleeReachSlack  = WeaponTuning{}.swordReachSlack;  // added to the weapon's range: body radius and pose quantisation
+        float    rangedReachSlack = WeaponTuning{}.rifleReachSlack;
+        float    meleeReach      = WeaponTuning{}.swordRange + WeaponTuning{}.swordReachSlack; // set by setWeapons
+        float    rangedReach     = WeaponTuning{}.rifleRange + WeaponTuning{}.rifleReachSlack; // set by setWeapons
         float    takedownReach   = 3.25f; // pick range 2.5 + remote slack 0.75; measured in the XZ plane
         float    takedownHeight  = 1.2f;  // |dy| cap, same as EntityCombat::takedownHeight
         float    parryReach      = 4.0f;
@@ -46,25 +47,25 @@ namespace Dark
         uint32_t rewindTicks     = 5;     // 250 ms: older view ticks are clamped to this
         // One clock for melee and ranged: a client alternating weapons gets no faster than one that
         // keeps one. Both are below the weapon cooldowns (0.45 s sword, 0.40 s rifle) to absorb jitter.
-        uint32_t meleeCooldownTicks    = 6; // 0.30 s
-        uint32_t rangedCooldownTicks   = 6; // 0.30 s
+        uint32_t meleeCooldownTicks    = WeaponTuning{}.sharedCooldownTicks;
+        uint32_t rangedCooldownTicks   = WeaponTuning{}.sharedCooldownTicks;
         // A charged attack follows a hold of PlayerChargeSettings::attackWindowSeconds (0.40 s), so
         // it cannot follow the previous attack sooner than that, less jitter.
-        uint32_t chargedCooldownTicks  = 7; // 0.35 s
+        uint32_t chargedCooldownTicks  = WeaponTuning{}.chargedSpacingTicks;
         uint32_t takedownCooldownTicks = 20;
         uint32_t parryWindowTicks      = 20; // a parry must follow a host hit from that attacker
         // A claimed amount above the host's own value by more than this fraction refuses the request.
         // An honest client sends the host's value; the margin covers float rounding and a tuning
         // difference of a few percent. The host applies its own value either way.
-        float    damageTolerance = 0.10f;
+        float    damageTolerance = WeaponTuning{}.damageTolerance;
         // A request whose weapon is not in the owner's reported hand is refused, unless the report
         // changed this recently: the hit of a swing that started before a switch, or a shot
         // sent before the switch report arrives.
-        uint32_t weaponSwitchGraceTicks = 10; // 0.50 s
+        uint32_t weaponSwitchGraceTicks = WeaponTuning{}.weaponSwitchGraceTicks;
         // Ranged only: a request is sent when the round lands, and a rifle round lives up to
         // ProjectileWeaponDesc::maxLife (2.5 s, 50 ticks). A round fired before a switch away from the
         // rifle is allowed for that long after the switch report, plus the rewind window (5 ticks).
-        uint32_t rangedFlightTicks = 55; // 2.75 s
+        uint32_t rangedFlightTicks = WeaponTuning{}.rifleFlightTicks;
     };
 
     enum class AttackVerdict : uint8_t
@@ -117,6 +118,10 @@ namespace Dark
         // The host's weapon numbers: damage and reach for melee and ranged. Non-finite or non-positive
         // values keep the previous ones.
         void                    setWeapons(const HostWeaponStats& stats);
+        // Host-attack tuning from the weapons JSON: reach slack, cooldowns, damage tolerance and the
+        // switch and flight windows. Damage, range and charged scale are set by setWeapons, which the
+        // caller runs after this so the reach follows the slack.
+        void                    setTuning(const WeaponTuning& tuning);
         const HostWeaponStats&  weapons() const { return m_weapons; }
 
         // Accepted melee and ranged requests start the shared weapon cooldown; an accepted parry uses

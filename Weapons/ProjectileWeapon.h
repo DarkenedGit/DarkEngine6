@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Weapons/Weapon.h"
+#include "Weapons/WeaponTuning.h"
 #include "Assets/AssetHandle.h"
 #include "Audio/AudioSystem.h"
 #include "ECS/Entity.h"
@@ -45,14 +46,14 @@ namespace Dark
     struct ProjectileWeaponDesc
     {
         const char* name     = "Rifle";
-        float       damage   = 24.0f;
+        float       damage   = WeaponTuning{}.rifleDamage;
         float       cooldown = 0.40f;
         // Instant (hitscan) ignores speed and gravity. speed <= 0 also means instant.
         bool  instant  = false;
         float speed    = 42.0f; // metres / second when travelling over time
         float gravity  = 6.0f;  // downward m/s^2; 0 = flat flight
         float radius   = 0.10f;
-        float maxRange = 90.0f;
+        float maxRange = WeaponTuning{}.rifleRange;
         float maxLife  = 2.5f;
         uint32_t maxLive      = 16;
         uint32_t impactBurst  = 16;

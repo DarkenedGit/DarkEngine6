@@ -121,6 +121,7 @@ namespace Dark
             runtime.offhand.shield.setSettings(shield);
             runtime.chargeSettings.parryStunSeconds        = combat.parryStun;
             runtime.chargeSettings.chargedParryStunSeconds = combat.chargedParryStun;
+            runtime.chargeSettings.attackDamageScale       = weaponTuning().chargedScale;
         }
 
         void publishWeaponBlocks(PlayRuntime& runtime, FacilityState& facility, const PlayHost& host)
@@ -730,6 +731,7 @@ namespace Dark
         if (!atkHp || !atkHp->health.alive())
             return AttackVerdict::TargetDead;
         publishWeaponBlocks(m_rt, m_facility, m_host);
+        m_attackGate.setTuning(weaponTuning());
         m_attackGate.setWeapons(hostWeaponStats());
         AttackCheck check;
         check.attacker    = attacker.id();
