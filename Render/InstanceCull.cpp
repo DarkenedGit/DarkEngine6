@@ -568,9 +568,49 @@ namespace Dark
 
     namespace
     {
-        constexpr UINT64 kSkinnedAabbBytes   = static_cast<UINT64>(SkinnedInstanceCull::kStride) * sizeof(MeshCullAabb);
-        constexpr UINT64 kSkinnedRecordBytes = static_cast<UINT64>(SkinnedInstanceCull::kStride) * sizeof(GpuBatchRecord);
-        constexpr UINT64 kSkinnedSlotBytes   = kSkinnedAabbBytes + 2u * kSkinnedRecordBytes;
+        UINT64 skinnedAabbBytes(uint32_t stride)
+        {
+            return static_cast<UINT64>(stride) * sizeof(MeshCullAabb);
+        }
+        UINT64 skinnedRecordBytes(uint32_t stride)
+        {
+            return static_cast<UINT64>(stride) * sizeof(GpuBatchRecord);
+        }
+        UINT64 skinnedSlotBytes(uint32_t stride)
+        {
+            return skinnedAabbBytes(stride) + 2u * skinnedRecordBytes(stride);
+        }
+
+        // The buffers whose size follows the stride. Growth builds a new set, then swaps.
+        struct SkinnedCullBuffers
+        {
+            ComPtr<ID3D12Resource> indices[SkinnedInstanceCull::kFrameSlots];
+            ComPtr<ID3D12Resource> counters[SkinnedInstanceCull::kFrameSlots];
+            ComPtr<ID3D12Resource> args[SkinnedInstanceCull::kFrameSlots];
+        };
+
+        bool createCullSet(ID3D12Device* device, uint32_t stride, SkinnedCullBuffers& out, const wchar_t* const names[6])
+        {
+            const UINT64 indexBytes   = static_cast<UINT64>(kMaxStaticViews) * stride * sizeof(uint32_t);
+            const UINT64 counterBytes = static_cast<UINT64>(kMaxStaticViews) * stride * sizeof(uint32_t);
+            const UINT64 argBytes     = static_cast<UINT64>(kMaxStaticViews) * stride * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
+            out.indices[0]  = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull indices 0)", names[0]);
+            out.indices[1]  = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull indices 1)", names[1]);
+            out.counters[0] = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull counters 0)", names[2]);
+            out.counters[1] = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull counters 1)", names[3]);
+            out.args[0]     = createUavBuffer(device, argBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull args 0)", names[4]);
+            out.args[1]     = createUavBuffer(device, argBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull args 1)", names[5]);
+            return out.indices[0] && out.indices[1] && out.counters[0] && out.counters[1] && out.args[0] && out.args[1];
+        }
+
+        constexpr const wchar_t* kCameraSetNames[6] = {
+            L"DE.Skinned.CullIndices0", L"DE.Skinned.CullIndices1", L"DE.Skinned.CullCounters0",
+            L"DE.Skinned.CullCounters1", L"DE.Skinned.CullArgs0", L"DE.Skinned.CullArgs1",
+        };
+        constexpr const wchar_t* kDepthSetNames[6] = {
+            L"DE.Skinned.CullIndicesDepth0", L"DE.Skinned.CullIndicesDepth1", L"DE.Skinned.CullCountersDepth0",
+            L"DE.Skinned.CullCountersDepth1", L"DE.Skinned.CullArgsDepth0", L"DE.Skinned.CullArgsDepth1",
+        };
     }
 
     SkinnedInstanceCull::SkinnedInstanceCull() = default;
@@ -640,15 +680,16 @@ namespace Dark
         m_depthCpuStart    = m_depthCpuHeap->GetCPUDescriptorHandleForHeapStart();
         m_depthGpuStart    = m_depthHeap->GetGPUDescriptorHandleForHeapStart();
 
-        const UINT64 indexBytes   = static_cast<UINT64>(kMaxStaticViews) * kStride * sizeof(uint32_t);
-        const UINT64 counterBytes = static_cast<UINT64>(kMaxStaticViews) * kStride * sizeof(uint32_t);
-        const UINT64 argBytes     = static_cast<UINT64>(kMaxStaticViews) * kStride * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
-        m_depthIndices[0]  = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth indices 0)", L"DE.Skinned.CullIndicesDepth0");
-        m_depthIndices[1]  = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth indices 1)", L"DE.Skinned.CullIndicesDepth1");
-        m_depthCounters[0] = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth counters 0)", L"DE.Skinned.CullCountersDepth0");
-        m_depthCounters[1] = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth counters 1)", L"DE.Skinned.CullCountersDepth1");
-        m_depthArgs[0]     = createUavBuffer(device, argBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth args 0)", L"DE.Skinned.CullArgsDepth0");
-        m_depthArgs[1]     = createUavBuffer(device, argBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull depth args 1)", L"DE.Skinned.CullArgsDepth1");
+        SkinnedCullBuffers depth;
+        if (createCullSet(device, m_stride, depth, kDepthSetNames))
+        {
+            for (uint32_t slot = 0; slot < kFrameSlots; ++slot)
+            {
+                m_depthIndices[slot]  = depth.indices[slot];
+                m_depthCounters[slot] = depth.counters[slot];
+                m_depthArgs[slot]     = depth.args[slot];
+            }
+        }
         if (!depthSetReady())
         {
             m_depthHeap.Reset();
@@ -688,18 +729,19 @@ namespace Dark
         return true;
     }
 
+
     bool SkinnedInstanceCull::createBuffers(ID3D12Device* device)
     {
-        const UINT64 indexBytes   = static_cast<UINT64>(kMaxStaticViews) * kStride * sizeof(uint32_t);
-        const UINT64 counterBytes = static_cast<UINT64>(kMaxStaticViews) * kStride * sizeof(uint32_t);
-        const UINT64 argBytes     = static_cast<UINT64>(kMaxStaticViews) * kStride * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
-        m_indices[0]              = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull indices 0)", L"DE.Skinned.CullIndices0");
-        m_indices[1]              = createUavBuffer(device, indexBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull indices 1)", L"DE.Skinned.CullIndices1");
-        m_counters[0]             = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull counters 0)", L"DE.Skinned.CullCounters0");
-        m_counters[1]             = createUavBuffer(device, counterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull counters 1)", L"DE.Skinned.CullCounters1");
-        m_args[0]                 = createUavBuffer(device, argBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull args 0)", L"DE.Skinned.CullArgs0");
-        m_args[1]                 = createUavBuffer(device, argBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource (skinned cull args 1)", L"DE.Skinned.CullArgs1");
-        m_upload                  = createUpload(device, kSkinnedSlotBytes * kFrameSlots, "CreateCommittedResource (skinned cull upload)", L"DE.Skinned.CullUpload");
+        SkinnedCullBuffers camera;
+        if (!createCullSet(device, m_stride, camera, kCameraSetNames))
+            return false;
+        for (uint32_t slot = 0; slot < kFrameSlots; ++slot)
+        {
+            m_indices[slot]  = camera.indices[slot];
+            m_counters[slot] = camera.counters[slot];
+            m_args[slot]     = camera.args[slot];
+        }
+        m_upload = createUpload(device, skinnedSlotBytes(m_stride) * kFrameSlots, "CreateCommittedResource (skinned cull upload)", L"DE.Skinned.CullUpload");
         if (!m_indices[0] || !m_indices[1] || !m_counters[0] || !m_counters[1] || !m_args[0] || !m_args[1] || !m_upload)
             return false;
         if (FailedHr(m_upload->Map(0, nullptr, reinterpret_cast<void**>(&m_uploadBytes)), "Map skinned cull upload"))
@@ -715,8 +757,9 @@ namespace Dark
         return true;
     }
 
-    bool SkinnedInstanceCull::create(ID3D12Device* device)
+    bool SkinnedInstanceCull::create(ID3D12Device* device, uint32_t stride)
     {
+        m_stride = stride;
         m_device.Reset();
         m_root.Reset();
         m_compact.Reset();
@@ -745,7 +788,6 @@ namespace Dark
         if (!device)
             return false;
         static_assert(Renderer::kFrameCount == kFrameSlots, "skinned cull frame slots");
-        static_assert(kStride == kMaxSkinnedParts, "skinned cull stride");
 
         D3D12_INDIRECT_ARGUMENT_DESC argument{};
         argument.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
@@ -821,11 +863,75 @@ namespace Dark
         return true;
     }
 
+    bool SkinnedInstanceCull::grow(uint32_t stride, Renderer* retireTo)
+    {
+        if (stride <= m_stride)
+            return true;
+        ID3D12Device* device = m_device.Get();
+        if (!device)
+            return false;
+
+        SkinnedCullBuffers camera;
+        if (!createCullSet(device, stride, camera, kCameraSetNames))
+            return false;
+        ComPtr<ID3D12Resource> upload = createUpload(device, skinnedSlotBytes(stride) * kFrameSlots, "CreateCommittedResource (skinned cull upload)", L"DE.Skinned.CullUpload");
+        uint8_t*               uploadBytes = nullptr;
+        if (!upload || FailedHr(upload->Map(0, nullptr, reinterpret_cast<void**>(&uploadBytes)), "Map skinned cull upload"))
+            return false;
+
+        // The depth set is optional; grow it only when it exists.
+        const bool         hadDepth = depthSetReady();
+        SkinnedCullBuffers depth;
+        if (hadDepth && !createCullSet(device, stride, depth, kDepthSetNames))
+        {
+            upload->Unmap(0, nullptr);
+            return false;
+        }
+
+        // The old buffers may still be read by in-flight frames. deferRelease holds them until the
+        // graphics fence passes this frame's signal.
+        const auto releaseOld = [&](ID3D12Resource* old) {
+            if (!old)
+                return;
+            if (retireTo)
+                retireTo->deferRelease(old);
+        };
+        for (uint32_t slot = 0; slot < kFrameSlots; ++slot)
+        {
+            releaseOld(m_indices[slot].Get());
+            releaseOld(m_counters[slot].Get());
+            releaseOld(m_args[slot].Get());
+            m_indices[slot]  = camera.indices[slot];
+            m_counters[slot] = camera.counters[slot];
+            m_args[slot]     = camera.args[slot];
+            m_argState[slot]   = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+            m_indexState[slot] = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+            if (hadDepth)
+            {
+                releaseOld(m_depthIndices[slot].Get());
+                releaseOld(m_depthCounters[slot].Get());
+                releaseOld(m_depthArgs[slot].Get());
+                m_depthIndices[slot]  = depth.indices[slot];
+                m_depthCounters[slot] = depth.counters[slot];
+                m_depthArgs[slot]     = depth.args[slot];
+                m_depthArgState[slot]   = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+                m_depthIndexState[slot] = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+            }
+        }
+        releaseOld(m_upload.Get());
+        if (!retireTo && m_upload && m_uploadBytes)
+            m_upload->Unmap(0, nullptr);
+        m_upload      = upload;
+        m_uploadBytes = uploadBytes;
+        m_stride      = stride;
+        return true;
+    }
+
     D3D12_GPU_VIRTUAL_ADDRESS SkinnedInstanceCull::slotBase(uint32_t frameSlot) const
     {
         if (!m_upload || frameSlot >= kFrameSlots)
             return 0;
-        return m_upload->GetGPUVirtualAddress() + static_cast<UINT64>(frameSlot) * kSkinnedSlotBytes;
+        return m_upload->GetGPUVirtualAddress() + static_cast<UINT64>(frameSlot) * skinnedSlotBytes(m_stride);
     }
 
     bool SkinnedInstanceCull::upload(uint32_t frameSlot, const MeshCullAabb* aabbs, uint32_t aabbCount,
@@ -833,18 +939,18 @@ namespace Dark
     {
         if (!m_uploadBytes || frameSlot >= kFrameSlots)
             return false;
-        if (aabbCount > kStride || gbufferCount > kStride || depthCount > kStride)
+        if (aabbCount > m_stride || gbufferCount > m_stride || depthCount > m_stride)
             return false;
         if ((aabbCount > 0 && !aabbs) || (gbufferCount > 0 && !gbuffer) || (depthCount > 0 && !depth))
             return false;
 
-        uint8_t* base = m_uploadBytes + static_cast<size_t>(frameSlot) * static_cast<size_t>(kSkinnedSlotBytes);
+        uint8_t* base = m_uploadBytes + static_cast<size_t>(frameSlot) * static_cast<size_t>(skinnedSlotBytes(m_stride));
         if (aabbCount > 0)
             std::memcpy(base, aabbs, sizeof(MeshCullAabb) * aabbCount);
         if (gbufferCount > 0)
-            std::memcpy(base + kSkinnedAabbBytes, gbuffer, sizeof(GpuBatchRecord) * gbufferCount);
+            std::memcpy(base + skinnedAabbBytes(m_stride), gbuffer, sizeof(GpuBatchRecord) * gbufferCount);
         if (depthCount > 0)
-            std::memcpy(base + kSkinnedAabbBytes + kSkinnedRecordBytes, depth, sizeof(GpuBatchRecord) * depthCount);
+            std::memcpy(base + skinnedAabbBytes(m_stride) + skinnedRecordBytes(m_stride), depth, sizeof(GpuBatchRecord) * depthCount);
         return true;
     }
 
@@ -857,7 +963,7 @@ namespace Dark
         ID3D12Resource* indices = (set == CullResourceSet::Depth) ? m_depthIndices[frameSlot].Get() : m_indices[frameSlot].Get();
         if (!indices)
             return 0;
-        return indices->GetGPUVirtualAddress() + static_cast<UINT64>(viewIndex) * kStride * sizeof(uint32_t);
+        return indices->GetGPUVirtualAddress() + static_cast<UINT64>(viewIndex) * m_stride * sizeof(uint32_t);
     }
 
     ID3D12Resource* SkinnedInstanceCull::indexResource(uint32_t frameSlot) const
@@ -881,9 +987,9 @@ namespace Dark
         return m_signature.Get();
     }
 
-    UINT64 SkinnedInstanceCull::argumentOffset(uint32_t viewIndex, uint32_t batchIndex)
+    UINT64 SkinnedInstanceCull::argumentOffset(uint32_t viewIndex, uint32_t batchIndex) const
     {
-        return (static_cast<UINT64>(viewIndex) * kStride + batchIndex) * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
+        return (static_cast<UINT64>(viewIndex) * m_stride + batchIndex) * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
     }
 
     bool SkinnedInstanceCull::asyncDepthReady() const
@@ -901,19 +1007,19 @@ namespace Dark
         return frameSlot < kFrameSlots ? m_depthCounters[frameSlot].Get() : nullptr;
     }
 
-    uint64_t SkinnedInstanceCull::indexBytes()
+    uint64_t SkinnedInstanceCull::indexBytes() const
     {
-        return static_cast<uint64_t>(kMaxStaticViews) * kStride * sizeof(uint32_t);
+        return static_cast<uint64_t>(kMaxStaticViews) * m_stride * sizeof(uint32_t);
     }
 
-    uint64_t SkinnedInstanceCull::counterBytes()
+    uint64_t SkinnedInstanceCull::counterBytes() const
     {
-        return static_cast<uint64_t>(kMaxStaticViews) * kStride * sizeof(uint32_t);
+        return static_cast<uint64_t>(kMaxStaticViews) * m_stride * sizeof(uint32_t);
     }
 
-    uint64_t SkinnedInstanceCull::argumentBytes()
+    uint64_t SkinnedInstanceCull::argumentBytes() const
     {
-        return static_cast<uint64_t>(kMaxStaticViews) * kStride * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
+        return static_cast<uint64_t>(kMaxStaticViews) * m_stride * sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
     }
 
     bool SkinnedInstanceCull::dispatchDepthDeclared(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, const CullViewDesc* views, uint32_t viewCount)
@@ -932,10 +1038,10 @@ namespace Dark
         r.counters    = m_depthCounters[frameSlot].Get();
         r.args        = m_depthArgs[frameSlot].Get();
         r.aabbs       = base;
-        r.gbuffer     = base + kSkinnedAabbBytes;
-        r.depth       = base + kSkinnedAabbBytes + kSkinnedRecordBytes;
-        r.indexStride = kStride;
-        r.batchStride = kStride;
+        r.gbuffer     = base + skinnedAabbBytes(m_stride);
+        r.depth       = base + skinnedAabbBytes(m_stride) + skinnedRecordBytes(m_stride);
+        r.indexStride = m_stride;
+        r.batchStride = m_stride;
         if (!recordDeclaredCull(cmd, r, views, viewCount))
             return false;
         // The legacy depth dispatch starts from the states the shadow passes left: their declared reads.
@@ -954,7 +1060,7 @@ namespace Dark
         bool any = false;
         for (uint32_t i = 0; i < viewCount; ++i)
         {
-            if (views[i].batchCount > 0 && views[i].batchCount <= kStride && views[i].viewIndex < kMaxStaticViews)
+            if (views[i].batchCount > 0 && views[i].batchCount <= m_stride && views[i].viewIndex < kMaxStaticViews)
                 any = true;
         }
         if (!any)
@@ -1011,7 +1117,7 @@ namespace Dark
         for (uint32_t i = 0; i < viewCount; ++i)
         {
             const CullViewDesc& view = views[i];
-            if (view.batchCount == 0 || view.batchCount > kStride || view.viewIndex >= kMaxStaticViews)
+            if (view.batchCount == 0 || view.batchCount > m_stride || view.viewIndex >= kMaxStaticViews)
                 continue;
 
             const UINT descriptor = frameSlot * kMaxStaticViews + view.viewIndex;
@@ -1025,7 +1131,7 @@ namespace Dark
             D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
             uav.Format                      = DXGI_FORMAT_R32_UINT;
             uav.ViewDimension               = D3D12_UAV_DIMENSION_BUFFER;
-            uav.Buffer.FirstElement         = static_cast<UINT64>(view.viewIndex) * kStride;
+            uav.Buffer.FirstElement         = static_cast<UINT64>(view.viewIndex) * m_stride;
             uav.Buffer.NumElements          = view.batchCount;
             m_device->CreateUnorderedAccessView(counters, nullptr, &uav, gpuCpu);
             m_device->CreateUnorderedAccessView(counters, nullptr, &uav, cpu);
@@ -1044,12 +1150,12 @@ namespace Dark
             }
             constants.itemCount     = view.itemCount;
             constants.batchCount    = view.batchCount;
-            constants.indexBase     = view.viewIndex * kStride;
-            constants.argBase       = view.viewIndex * kStride;
-            constants.counterBase   = view.viewIndex * kStride;
+            constants.indexBase     = view.viewIndex * m_stride;
+            constants.argBase       = view.viewIndex * m_stride;
+            constants.counterBase   = view.viewIndex * m_stride;
             constants.useDepthBatch = view.useDepthBatch;
             cmd->SetComputeRoot32BitConstants(kRootConstants, 32, &constants, 0);
-            const D3D12_GPU_VIRTUAL_ADDRESS records = view.useDepthBatch != 0 ? base + kSkinnedAabbBytes + kSkinnedRecordBytes : base + kSkinnedAabbBytes;
+            const D3D12_GPU_VIRTUAL_ADDRESS records = view.useDepthBatch != 0 ? base + skinnedAabbBytes(m_stride) + skinnedRecordBytes(m_stride) : base + skinnedAabbBytes(m_stride);
             cmd->SetComputeRootShaderResourceView(kRootBatches, records);
 
             cmd->SetPipelineState(m_compact.Get());

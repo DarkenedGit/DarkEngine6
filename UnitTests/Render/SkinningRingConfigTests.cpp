@@ -97,3 +97,30 @@ TEST(SkinningRingConfig, InstancePaletteInitialAboveTheLimitStartsAtTheLimit)
     EXPECT_EQ(c.initialInstancePalettesPerFrame, 40u);
     EXPECT_EQ(c.maxInstancePalettesPerFrame, 40u);
 }
+
+TEST(SkinningRingConfig, SkinnedPartsDefaultsAre1024WithNoLimit)
+{
+    const SkinningRingConfig c;
+    EXPECT_EQ(c.initialSkinnedPartsPerFrame, 1024u);
+    EXPECT_EQ(c.maxSkinnedPartsPerFrame, 0u);
+}
+
+TEST(SkinningRingConfig, ParsesSkinnedPartsFieldsApartFromTheOthers)
+{
+    SkinningRingConfig c;
+    ASSERT_TRUE(Dark::parseSkinningRingConfig(R"({"initialSkinnedPartsPerFrame":64,"maxSkinnedPartsPerFrame":4096})", c));
+    EXPECT_EQ(c.initialSkinnedPartsPerFrame, 64u);
+    EXPECT_EQ(c.maxSkinnedPartsPerFrame, 4096u);
+    EXPECT_EQ(c.initialPosesPerFrame, 256u);
+    EXPECT_EQ(c.initialInstancePalettesPerFrame, 256u);
+}
+
+TEST(SkinningRingConfig, SkinnedPartsInitialAboveTheLimitStartsAtTheLimit)
+{
+    SkinningRingConfig c;
+    ASSERT_TRUE(Dark::parseSkinningRingConfig(R"({"initialSkinnedPartsPerFrame":100,"maxSkinnedPartsPerFrame":40})", c));
+    EXPECT_EQ(c.initialSkinnedPartsPerFrame, 40u);
+    EXPECT_EQ(c.maxSkinnedPartsPerFrame, 40u);
+    ASSERT_TRUE(Dark::parseSkinningRingConfig(R"({"initialSkinnedPartsPerFrame":0})", c));
+    EXPECT_EQ(c.initialSkinnedPartsPerFrame, 40u);
+}

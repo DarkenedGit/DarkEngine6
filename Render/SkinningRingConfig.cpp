@@ -59,6 +59,14 @@ namespace Dark
                             parsed.initialInstancePalettesPerFrame, parsed.maxInstancePalettesPerFrame);
             parsed.initialInstancePalettesPerFrame = parsed.maxInstancePalettesPerFrame;
         }
+        takeCount(root, "initialSkinnedPartsPerFrame", 1, parsed.initialSkinnedPartsPerFrame);
+        takeCount(root, "maxSkinnedPartsPerFrame", 0, parsed.maxSkinnedPartsPerFrame);
+        if (parsed.maxSkinnedPartsPerFrame != 0 && parsed.initialSkinnedPartsPerFrame > parsed.maxSkinnedPartsPerFrame)
+        {
+            DE_LOG_WARN(LogCategory::Render, "SkinningRingConfig: initialSkinnedPartsPerFrame {} is above maxSkinnedPartsPerFrame {}; starting at the limit",
+                            parsed.initialSkinnedPartsPerFrame, parsed.maxSkinnedPartsPerFrame);
+            parsed.initialSkinnedPartsPerFrame = parsed.maxSkinnedPartsPerFrame;
+        }
         out = parsed;
         return true;
     }

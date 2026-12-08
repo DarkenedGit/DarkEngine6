@@ -366,6 +366,8 @@ namespace Dark
         const SkinningRingConfig& config = skinningRingConfig();
         m_paletteCapacity = config.initialInstancePalettesPerFrame;
         m_paletteLimit    = config.maxInstancePalettesPerFrame;
+        m_partCapacity    = config.initialSkinnedPartsPerFrame;
+        m_partLimit       = config.maxSkinnedPartsPerFrame;
     }
 
     SkinnedInstanceBuffer::~SkinnedInstanceBuffer()
@@ -392,6 +394,24 @@ namespace Dark
 
     namespace
     {
+        bool createMappedUpload(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name, ComPtr<ID3D12Resource>& buffer, uint8_t*& mapped)
+        {
+            buffer.Reset();
+            mapped = nullptr;
+            buffer = CreateUpload(device, bytes, what, name);
+            if (!buffer)
+                return false;
+            void* m = nullptr;
+            if (FailedHr(buffer->Map(0, nullptr, &m), what))
+            {
+                buffer.Reset();
+                return false;
+            }
+            mapped = static_cast<uint8_t*>(m);
+            std::memset(mapped, 0, static_cast<size_t>(bytes));
+            return true;
+        }
+
         bool createPaletteUpload(ID3D12Device* device, uint32_t capacity, ComPtr<ID3D12Resource>& buffer, uint8_t*& mapped)
         {
             buffer.Reset();
@@ -424,12 +444,14 @@ namespace Dark
         }
 
         m_gpu = std::make_unique<Gpu>();
-        const UINT64 instanceBytes = static_cast<UINT64>(kFrameSlots) * kMaxSkinnedParts * sizeof(SkinnedInstanceGpu);
+        const UINT64 instanceBytes = static_cast<UINT64>(kFrameSlots) * m_partCapacity * sizeof(SkinnedInstanceGpu);
         const SkinningRingConfig& config = skinningRingConfig();
         m_paletteLimit    = config.maxInstancePalettesPerFrame;
         m_paletteCapacity = config.initialInstancePalettesPerFrame;
+        m_partLimit       = config.maxSkinnedPartsPerFrame;
+        m_partCapacity    = config.initialSkinnedPartsPerFrame;
         const UINT64 paletteBytes  = static_cast<UINT64>(kFrameSlots) * m_paletteCapacity * sizeof(BonePaletteCB);
-        const UINT64 indexBytes    = static_cast<UINT64>(kFrameSlots) * kMaxSkinnedParts * 2u * sizeof(uint32_t);
+        const UINT64 indexBytes    = static_cast<UINT64>(kFrameSlots) * m_partCapacity * 2u * sizeof(uint32_t);
         m_gpu->instances = CreateUpload(device, instanceBytes, "CreateCommittedResource skinned instances", L"DE.Skinned.Instances");
         m_gpu->palettes  = CreateUpload(device, paletteBytes, "CreateCommittedResource skinned palettes", L"DE.Skinned.Palettes");
         m_gpu->indices   = CreateUpload(device, indexBytes, "CreateCommittedResource skinned indices", L"DE.Skinned.Indices");
@@ -477,13 +499,14 @@ namespace Dark
         }
 
         m_cull = std::make_unique<SkinnedInstanceCull>();
-        if (!m_cull->create(device))
+        if (!m_cull->create(device, m_partCapacity))
         {
             m_cull.reset();
             DE_LOG_ERROR(LogCategory::Render, "SkinnedInstanceBuffer: skinned cull unavailable; draws stay direct");
         }
 
-        DE_LOG_INFO(LogCategory::Render, "SkinnedInstanceBuffer: ready (gbuffer 47 DWORDs, depth 26 DWORDs, {} palettes, limit {}, 1024 parts)", m_paletteCapacity, m_paletteLimit);
+        DE_LOG_INFO(LogCategory::Render, "SkinnedInstanceBuffer: ready (gbuffer 47 DWORDs, depth 26 DWORDs, {} palettes, limit {}, {} parts, parts limit {})", m_paletteCapacity, m_paletteLimit,
+                    m_partCapacity, m_partLimit);
         return true;
     }
 
@@ -555,9 +578,65 @@ namespace Dark
         m_paletteCapacity = next;
     }
 
+    void SkinnedInstanceBuffer::growPartsIfNeeded()
+    {
+        const size_t   demand64 = m_parts.size() + m_refusedParts.size() + m_rolledBackParts.size();
+        const uint32_t demand   = demand64 > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(demand64);
+        const uint32_t next     = nextSkinningRingCapacity(m_partCapacity, demand, m_partLimit);
+        if (next <= m_partCapacity)
+            return;
+
+        // The instance and index uploads and the cull buffers are all sized by the part capacity.
+        // Build the new uploads first; if the cull cannot grow, drop them and keep the current size.
+        ComPtr<ID3D12Resource> instances;
+        ComPtr<ID3D12Resource> indices;
+        uint8_t*               instancesMapped = nullptr;
+        uint8_t*               indicesMapped   = nullptr;
+        const bool             onDevice        = m_gpu && m_device;
+        if (onDevice)
+        {
+            const UINT64 instanceBytes = static_cast<UINT64>(kFrameSlots) * next * sizeof(SkinnedInstanceGpu);
+            const UINT64 indexBytes    = static_cast<UINT64>(kFrameSlots) * next * 2u * sizeof(uint32_t);
+            if (!createMappedUpload(m_device, instanceBytes, "CreateCommittedResource skinned instances", L"DE.Skinned.Instances", instances, instancesMapped)
+                || !createMappedUpload(m_device, indexBytes, "CreateCommittedResource skinned indices", L"DE.Skinned.Indices", indices, indicesMapped))
+            {
+                DE_LOG_ERROR(LogCategory::Render, "SkinnedInstanceBuffer: could not grow the part uploads from {} to {} parts per frame; keeping the current size",
+                                 m_partCapacity, next);
+                return;
+            }
+            if (m_cull && !m_cull->grow(next, m_retireTo))
+            {
+                DE_LOG_ERROR(LogCategory::Render, "SkinnedInstanceBuffer: could not grow the skinned cull from {} to {} parts per frame; keeping the current size",
+                                 m_partCapacity, next);
+                return;
+            }
+            // The old uploads may still be read by in-flight frames. deferRelease holds them until the
+            // graphics fence passes this frame's signal.
+            if (m_retireTo)
+            {
+                m_retireTo->deferRelease(m_gpu->instances.Get());
+                m_retireTo->deferRelease(m_gpu->indices.Get());
+            }
+            else
+            {
+                if (m_gpu->instances && m_gpu->instancesMapped)
+                    m_gpu->instances->Unmap(0, nullptr);
+                if (m_gpu->indices && m_gpu->indicesMapped)
+                    m_gpu->indices->Unmap(0, nullptr);
+            }
+            m_gpu->instances       = instances;
+            m_gpu->instancesMapped = instancesMapped;
+            m_gpu->indices         = indices;
+            m_gpu->indicesMapped   = indicesMapped;
+        }
+        DE_LOG_INFO(LogCategory::Render, "SkinnedInstanceBuffer: parts grew from {} to {} per frame (last frame asked for {})", m_partCapacity, next, demand);
+        m_partCapacity = next;
+    }
+
     void SkinnedInstanceBuffer::beginFrame(uint32_t frameIndex)
     {
         growPalettesIfNeeded();
+        growPartsIfNeeded();
         m_frameIndex   = frameIndex;
         m_culledMask   = 0;
         m_cullUploaded = false;
@@ -566,6 +645,8 @@ namespace Dark
         m_parts.clear();
         m_poseKeys.clear();
         m_refusedPoses.clear();
+        m_refusedParts.clear();
+        m_rolledBackParts.clear();
         m_compiled = false;
         m_instances.clear();
         m_palettes.clear();
@@ -585,6 +666,21 @@ namespace Dark
     {
         if (mark > m_parts.size())
             mark = static_cast<uint32_t>(m_parts.size());
+        for (size_t i = mark; i < m_parts.size(); ++i)
+        {
+            const Part&       dropped = m_parts[i];
+            SkinnedPartSubmit kept;
+            kept.mesh       = dropped.mesh;
+            kept.material   = dropped.material;
+            kept.world      = dropped.world;
+            kept.prevWorld  = dropped.prevWorld;
+            kept.population = dropped.population;
+            kept.alphaMask  = dropped.alphaMask;
+            kept.castShadow = dropped.castShadow;
+            kept.pose       = dropped.pose;
+            std::memcpy(kept.color, dropped.color, sizeof(kept.color));
+            m_rolledBackParts.push_back(kept);
+        }
         m_parts.resize(mark);
         rebuildPoseKeys();
         m_compiled   = false;
@@ -611,6 +707,32 @@ namespace Dark
         }
     }
 
+    namespace
+    {
+        // Two submits are the same part when every field matches. A rollback drops stored parts and
+        // the caller may submit them again; a part refused for capacity may be submitted again later
+        // in the frame. Matching by content counts such a part once.
+        bool samePart(const SkinnedPartSubmit& a, const SkinnedPartSubmit& b)
+        {
+            return a.mesh == b.mesh && a.material == b.material && a.pose == b.pose && a.population == b.population && a.alphaMask == b.alphaMask
+                && a.castShadow == b.castShadow && std::memcmp(a.world.m_afEntry, b.world.m_afEntry, sizeof(a.world.m_afEntry)) == 0
+                && std::memcmp(a.prevWorld.m_afEntry, b.prevWorld.m_afEntry, sizeof(a.prevWorld.m_afEntry)) == 0 && std::memcmp(a.color, b.color, sizeof(a.color)) == 0;
+        }
+
+        bool takeSamePart(std::vector<SkinnedPartSubmit>& list, const SkinnedPartSubmit& part)
+        {
+            for (size_t i = 0; i < list.size(); ++i)
+            {
+                if (samePart(list[i], part))
+                {
+                    list.erase(list.begin() + static_cast<std::ptrdiff_t>(i));
+                    return true;
+                }
+            }
+            return false;
+        }
+    } // namespace
+
     bool SkinnedInstanceBuffer::submit(const SkinnedPartSubmit& part)
     {
         static bool loggedMissing = false;
@@ -621,9 +743,25 @@ namespace Dark
             logOnce(loggedMissing, "SkinnedInstanceBuffer: part missing mesh or pose");
             return false;
         }
-        if (m_parts.size() >= kMaxSkinnedParts)
+        if (m_parts.size() >= m_partCapacity)
         {
-            logOnce(loggedParts, "SkinnedInstanceBuffer: skinned part cap reached");
+            bool seen = false;
+            for (const SkinnedPartSubmit& refused : m_refusedParts)
+            {
+                if (samePart(refused, part))
+                {
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen)
+            {
+                m_refusedParts.push_back(part);
+                // Without a limit the next frame boundary grows the buffers, which logs. At the limit
+                // they cannot grow, so say so once.
+                if (m_partLimit != 0 && m_partCapacity >= m_partLimit)
+                    logOnce(loggedParts, "SkinnedInstanceBuffer: skinned parts are at their configured limit");
+            }
             return false;
         }
 
@@ -670,6 +808,9 @@ namespace Dark
         stored.worldAabb  = part.worldAabb;
         std::memcpy(stored.color, part.color, sizeof(stored.color));
         m_parts.push_back(stored);
+        // Stored again after a refusal or a rollback: it is already in the demand.
+        if (!takeSamePart(m_refusedParts, part))
+            takeSamePart(m_rolledBackParts, part);
         m_culledMask = 0;
         m_depthCulledMask.store(0, std::memory_order_relaxed);
         if (!known)
@@ -784,7 +925,7 @@ namespace Dark
             const uint32_t slot = m_frameIndex % kFrameSlots;
             if (!m_instances.empty())
             {
-                auto* dst = reinterpret_cast<SkinnedInstanceGpu*>(m_gpu->instancesMapped) + static_cast<size_t>(slot) * kMaxSkinnedParts;
+                auto* dst = reinterpret_cast<SkinnedInstanceGpu*>(m_gpu->instancesMapped) + static_cast<size_t>(slot) * m_partCapacity;
                 std::memcpy(dst, m_instances.data(), m_instances.size() * sizeof(SkinnedInstanceGpu));
             }
             if (!m_palettes.empty())
@@ -792,11 +933,11 @@ namespace Dark
                 auto* dst = reinterpret_cast<BonePaletteCB*>(m_gpu->palettesMapped) + static_cast<size_t>(slot) * m_paletteCapacity;
                 std::memcpy(dst, m_palettes.data(), m_palettes.size() * sizeof(BonePaletteCB));
             }
-            auto* indices = reinterpret_cast<uint32_t*>(m_gpu->indicesMapped) + static_cast<size_t>(slot) * kMaxSkinnedParts * 2u;
+            auto* indices = reinterpret_cast<uint32_t*>(m_gpu->indicesMapped) + static_cast<size_t>(slot) * m_partCapacity * 2u;
             if (!m_gbufferIndices.empty())
                 std::memcpy(indices, m_gbufferIndices.data(), m_gbufferIndices.size() * sizeof(uint32_t));
             if (!m_depthIndices.empty())
-                std::memcpy(indices + kMaxSkinnedParts, m_depthIndices.data(), m_depthIndices.size() * sizeof(uint32_t));
+                std::memcpy(indices + m_partCapacity, m_depthIndices.data(), m_depthIndices.size() * sizeof(uint32_t));
         }
 
         m_cullAabbs.resize(m_parts.size());
@@ -883,7 +1024,7 @@ namespace Dark
         compile();
         if (!m_gpu || !m_gpu->instancesMapped || frameSlot >= kFrameSlots)
             return nullptr;
-        return reinterpret_cast<const SkinnedInstanceGpu*>(m_gpu->instancesMapped) + static_cast<size_t>(frameSlot) * kMaxSkinnedParts;
+        return reinterpret_cast<const SkinnedInstanceGpu*>(m_gpu->instancesMapped) + static_cast<size_t>(frameSlot) * m_partCapacity;
     }
 
     const MeshCullAabb* SkinnedInstanceBuffer::cullAabbs() const
@@ -1009,7 +1150,7 @@ namespace Dark
             if ((kind == ViewKind::Camera && depth) || (kind == ViewKind::Depth && !depth))
                 continue;
             const uint32_t batches = depth ? db : gb;
-            if (batches == 0 || batches > SkinnedInstanceCull::kStride)
+            if (batches == 0 || batches > m_partCapacity)
                 continue;
             const uint32_t bit = 1u << views[i].viewIndex;
             if ((mask & bit) != 0)
@@ -1053,9 +1194,9 @@ namespace Dark
         if (!asyncShadowCullReady())
             return out;
         const uint32_t slot = m_frameIndex % kFrameSlots;
-        out.args            = { m_cull->argumentResource(slot, CullResourceSet::Depth), SkinnedInstanceCull::argumentBytes() };
-        out.indices         = { m_cull->depthIndexResource(slot), SkinnedInstanceCull::indexBytes() };
-        out.counters        = { m_cull->depthCounterResource(slot), SkinnedInstanceCull::counterBytes() };
+        out.args            = { m_cull->argumentResource(slot, CullResourceSet::Depth), m_cull->argumentBytes() };
+        out.indices         = { m_cull->depthIndexResource(slot), m_cull->indexBytes() };
+        out.counters        = { m_cull->depthCounterResource(slot), m_cull->counterBytes() };
         return out;
     }
 
@@ -1128,8 +1269,8 @@ namespace Dark
             return;
 
         const uint32_t                  slot       = m_frameIndex % kFrameSlots;
-        const D3D12_GPU_VIRTUAL_ADDRESS instances = m_gpu->instances->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * kMaxSkinnedParts * sizeof(SkinnedInstanceGpu);
-        D3D12_GPU_VIRTUAL_ADDRESS       indices   = m_gpu->indices->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * kMaxSkinnedParts * 2u * sizeof(uint32_t);
+        const D3D12_GPU_VIRTUAL_ADDRESS instances = m_gpu->instances->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * m_partCapacity * sizeof(SkinnedInstanceGpu);
+        D3D12_GPU_VIRTUAL_ADDRESS       indices   = m_gpu->indices->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * m_partCapacity * 2u * sizeof(uint32_t);
         const D3D12_GPU_VIRTUAL_ADDRESS palettes  = m_gpu->palettes->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * m_paletteCapacity * sizeof(BonePaletteCB);
         uint64_t                        culled    = 0;
         ID3D12Resource*                 args      = nullptr;
@@ -1154,7 +1295,7 @@ namespace Dark
             m_gpu->setGBufferConstants(cmd, cb);
             gpu.bindMaterial(cmd, batch.key.material, SkinnedInstanceBuffer::kGbMaterial);
             if (indirect)
-                batch.mesh->drawIndirect(cmd, sig, args, SkinnedInstanceCull::argumentOffset(0, i));
+                batch.mesh->drawIndirect(cmd, sig, args, m_cull->argumentOffset(0, i));
             else
                 batch.mesh->drawInstanced(cmd, batch.itemCount);
         }
@@ -1178,8 +1319,8 @@ namespace Dark
             return;
 
         const uint32_t                  slot      = m_frameIndex % kFrameSlots;
-        const D3D12_GPU_VIRTUAL_ADDRESS instances = m_gpu->instances->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * kMaxSkinnedParts * sizeof(SkinnedInstanceGpu);
-        D3D12_GPU_VIRTUAL_ADDRESS       indices   = m_gpu->indices->GetGPUVirtualAddress() + (static_cast<UINT64>(slot) * kMaxSkinnedParts * 2u + kMaxSkinnedParts) * sizeof(uint32_t);
+        const D3D12_GPU_VIRTUAL_ADDRESS instances = m_gpu->instances->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * m_partCapacity * sizeof(SkinnedInstanceGpu);
+        D3D12_GPU_VIRTUAL_ADDRESS       indices   = m_gpu->indices->GetGPUVirtualAddress() + (static_cast<UINT64>(slot) * m_partCapacity * 2u + m_partCapacity) * sizeof(uint32_t);
         const D3D12_GPU_VIRTUAL_ADDRESS palettes  = m_gpu->palettes->GetGPUVirtualAddress() + static_cast<UINT64>(slot) * m_paletteCapacity * sizeof(BonePaletteCB);
         uint64_t                        culled    = 0;
         ID3D12Resource*                 args      = nullptr;
@@ -1200,7 +1341,7 @@ namespace Dark
             cb.pad[0] = cb.pad[1] = cb.pad[2] = 0u;
             m_gpu->setDepthConstants(cmd, cb);
             if (indirect)
-                batch.mesh->drawIndirect(cmd, sig, args, SkinnedInstanceCull::argumentOffset(viewIndex, i));
+                batch.mesh->drawIndirect(cmd, sig, args, m_cull->argumentOffset(viewIndex, i));
             else
                 batch.mesh->drawInstanced(cmd, batch.itemCount);
         }

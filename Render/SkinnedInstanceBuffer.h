@@ -92,6 +92,8 @@ public:
     uint32_t paletteCount() const;
     // Distinct poses per frame the palette upload holds now.
     uint32_t paletteCapacity() const { return m_paletteCapacity; }
+    // Parts per frame the instance and index uploads and the cull hold now.
+    uint32_t partCapacity() const { return m_partCapacity; }
     uint32_t gbufferBatchCount() const;
     uint32_t depthBatchCount() const;
     const GBufferBatch& gbufferBatch(uint32_t index) const;
@@ -157,6 +159,7 @@ private:
     void destroy();
     void rebuildPoseKeys();
     void growPalettesIfNeeded();
+    void growPartsIfNeeded();
     bool indirectFor(uint32_t viewIndex, uint64_t& indexVa, ID3D12Resource*& args, ID3D12CommandSignature*& signature) const;
     enum class ViewKind : uint8_t
     {
@@ -182,6 +185,14 @@ private:
     uint32_t                         m_paletteCapacity = 0;
     uint32_t                         m_paletteLimit    = 0; // configured maxInstancePalettesPerFrame; 0 = none
     bool                             m_warnedPaletteLimit = false; // once per session
+    uint32_t                         m_partCapacity = 0;
+    uint32_t                         m_partLimit    = 0; // configured maxSkinnedPartsPerFrame; 0 = none
+    bool                             m_warnedPartLimit = false; // once per session
+    // Parts this frame that submit refused because the part capacity was full, and that no later
+    // submit in the frame stored again (a rollback can free a slot).
+    std::vector<SkinnedPartSubmit>   m_refusedParts;
+    // Parts this frame that were stored and later dropped by a rollback.
+    std::vector<SkinnedPartSubmit>   m_rolledBackParts;
     mutable bool                     m_compiled = false;
     mutable std::vector<SkinnedInstanceGpu> m_instances;
     mutable std::vector<BonePaletteCB>      m_palettes;

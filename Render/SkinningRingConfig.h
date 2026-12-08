@@ -19,6 +19,10 @@ namespace Dark
         uint32_t initialInstancePalettesPerFrame = 256;
         // Largest size that palette upload grows to, in distinct poses per frame. 0 means no limit.
         uint32_t maxInstancePalettesPerFrame = 0;
+        // Parts per frame SkinnedInstanceBuffer's instance and index uploads and its cull hold when created.
+        uint32_t initialSkinnedPartsPerFrame = 1024;
+        // Largest size those grow to, in parts per frame. 0 means no limit.
+        uint32_t maxSkinnedPartsPerFrame = 0;
     };
 
     constexpr const char* kSkinningRingConfigPath = "render/skinning.json";
