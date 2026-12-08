@@ -96,9 +96,9 @@ namespace Dark
         bool createBuffer(uint64_t bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES initial, D3D12_RESOURCE_FLAGS flags, const wchar_t* name, GpuResource& out);
         // Committed buffer for code that holds only the device. It is outside D3D12MA, so it is not
         // in stats() or the budget; use createBuffer where an allocator is reachable. Null (logged
-        // with `what`) on failure. name may be null.
+        // with `what`) on failure. name is the PIX and debug-layer name; null only in tests.
         static Microsoft::WRL::ComPtr<ID3D12Resource> createCommittedBuffer(ID3D12Device* device, uint64_t bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES initial, const char* what,
-                                                                            const wchar_t* name = nullptr, D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE);
+                                                                            const wchar_t* name, D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE);
 
         // True when one heap may hold buffers, render targets and other textures together
         // (Resource Heap Tier 2): the precondition of allocatePlacementMemory.

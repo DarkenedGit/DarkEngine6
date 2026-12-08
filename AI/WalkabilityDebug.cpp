@@ -142,10 +142,10 @@ namespace Dark
         const uint64_t                         vbBytes  = cpu.vertices.size() * sizeof(DebugColorVertex);
         const uint64_t ibBytes = cpu.indices.size() * sizeof(uint32_t);
         // A default-heap buffer is created in COMMON. COPY_DEST is ignored and warns (#1328).
-        Microsoft::WRL::ComPtr<ID3D12Resource> vb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource walk mesh");
-        Microsoft::WRL::ComPtr<ID3D12Resource> ib = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource walk mesh");
-        Microsoft::WRL::ComPtr<ID3D12Resource> uploadVb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource walk mesh");
-        Microsoft::WRL::ComPtr<ID3D12Resource> uploadIb = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource walk mesh");
+        Microsoft::WRL::ComPtr<ID3D12Resource> vb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource walk mesh", L"DE.Walkability.VB");
+        Microsoft::WRL::ComPtr<ID3D12Resource> ib = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource walk mesh", L"DE.Walkability.IB");
+        Microsoft::WRL::ComPtr<ID3D12Resource> uploadVb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource walk mesh", L"DE.Walkability.UploadVB");
+        Microsoft::WRL::ComPtr<ID3D12Resource> uploadIb = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource walk mesh", L"DE.Walkability.UploadIB");
         if (!vb || !ib || !uploadVb || !uploadIb)
         {
             m_serial = source.serial;

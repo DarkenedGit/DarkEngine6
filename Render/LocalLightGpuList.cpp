@@ -32,9 +32,9 @@ namespace Dark
         static_assert(sizeof(GpuLocalLight) == 336, "light stride");
         static_assert(sizeof(Math::Matrix4f) == 64, "volumeWorld stride");
 
-        m_lights      = GpuAllocator::createCommittedBuffer(device, kLightStride * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource local lights");
-        m_volumeWorld = GpuAllocator::createCommittedBuffer(device, kWorldStride * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource local volumeWorld");
-        m_dummy       = GpuAllocator::createCommittedBuffer(device, 64, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource local light dummy");
+        m_lights      = GpuAllocator::createCommittedBuffer(device, kLightStride * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource local lights", L"DE.LocalLights");
+        m_volumeWorld = GpuAllocator::createCommittedBuffer(device, kWorldStride * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource local volumeWorld", L"DE.LocalLights.VolumeWorld");
+        m_dummy       = GpuAllocator::createCommittedBuffer(device, 64, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource local light dummy", L"DE.LocalLights.Dummy");
         if (!m_lights || !m_volumeWorld || !m_dummy)
         {
             m_lights.Reset();
