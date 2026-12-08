@@ -23,6 +23,41 @@ namespace Dark
         return renderer.gpuResources().texture(img->id);
     }
 
+    namespace
+    {
+        constexpr const char* kMissingHudImageKey = "missing:image:hud";
+
+        // A Hud copy of the checker with its own asset id. GpuResourceCache keeps the first
+        // TextureUsage per image id; a Hud upload of missingImage() would take the slot that a
+        // missing albedo needs, and ensureMaterial then drops that model.
+        AssetRef<Image> missingHudImage(AssetManager& assets)
+        {
+            const AssetRef<Image> src = assets.missingImage();
+            if (!src || !src->valid() || !src->pixels() || src->format() != ImageFormat::RGBA8)
+                return {};
+            auto copy = std::make_shared<Image>();
+            if (!copy->createFromRGBA(src->pixels(), src->width(), src->height(), src->rowPitchBytes()))
+                return {};
+            return assets.internImage(std::move(copy), kMissingHudImageKey);
+        }
+    }
+
+    std::shared_ptr<Texture2D> loadAndUploadTextureOrFallback(Renderer& renderer, AssetManager& assets, const std::string& virtualPath)
+    {
+        AssetRef<Image> img = assets.loadImageOrFallback(virtualPath);
+        if (!img || !img->valid())
+            return {};
+        if (img == assets.missingImage())
+        {
+            img = missingHudImage(assets);
+            if (!img || !img->valid())
+                return {};
+        }
+        if (!renderer.gpuResources().ensureTexture(img, Color::TextureUsage::Hud))
+            return {};
+        return renderer.gpuResources().texture(img->id);
+    }
+
     AssetRef<Model> loadAndUploadModel(Renderer& renderer, AssetManager& assets, const std::string& virtualPath)
     {
         AssetRef<Model> model = assets.loadModel(virtualPath);

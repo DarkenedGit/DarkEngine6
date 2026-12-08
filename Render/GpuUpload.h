@@ -20,6 +20,8 @@ namespace Dark
 
     // loadImage + ensureTexture. SpriteSheet / 2D hosts.
     std::shared_ptr<Texture2D> loadAndUploadTexture(Renderer& renderer, AssetManager& assets, const std::string& virtualPath);
+    // As loadAndUploadTexture, but a missing or broken file gives the interned magenta checker.
+    std::shared_ptr<Texture2D> loadAndUploadTextureOrFallback(Renderer& renderer, AssetManager& assets, const std::string& virtualPath);
     AssetRef<Model>            loadAndUploadModel(Renderer& renderer, AssetManager& assets, const std::string& virtualPath);
     // As loadAndUploadModel, but a missing or broken file gives the magenta placeholder cube.
     AssetRef<Model>            loadAndUploadModelOrFallback(Renderer& renderer, AssetManager& assets, const std::string& virtualPath);
