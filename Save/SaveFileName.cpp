@@ -1,4 +1,5 @@
 #include "Save/SavePaths.h"
+#include "Core/ConfinedPath.h"
 
 #include <mutex>
 
@@ -59,8 +60,7 @@ namespace Dark::Save
 
     std::string fileNameUtf8(const std::filesystem::path& path)
     {
-        const std::u8string u8 = path.filename().generic_u8string();
-        return std::string(u8.begin(), u8.end());
+        return genericUtf8Text(path.filename());
     }
 
     unsigned nextSaveNameSuffix(uint64_t secondKey, unsigned randomStart)

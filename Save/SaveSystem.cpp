@@ -4,6 +4,7 @@
 #include "ContentDb/ContentDb.h"
 
 #include "Core/Log.h"
+#include "Core/ConfinedPath.h"
 #include "Core/Version.h"
 #include "ECS/Persist.h"
 #include "ECS/World.h"
@@ -971,9 +972,9 @@ namespace Dark::Save
             std::filesystem::rename(path, corrupt, ec);
             if (ec)
             {
-                // generic_u8string: path::string() throws on a non-ACP Windows character.
-                const std::u8string u8 = path.generic_u8string();
-                const std::string utf8(reinterpret_cast<const char*>(u8.data()), u8.size());
+                // genericUtf8Text: path::string() throws on a non-ACP Windows character, and
+                // generic_u8string() on an unpaired UTF-16 surrogate.
+                const std::string utf8 = genericUtf8Text(path);
                 DE_LOG_ERROR("Save: could not move {} aside ({})", utf8, ec.message());
                 return;
             }

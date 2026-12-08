@@ -104,6 +104,57 @@ namespace Dark
         return true;
     }
 
+    std::string genericUtf8Text(const std::filesystem::path& path)
+    {
+#ifdef _WIN32
+        const std::wstring wide = path.generic_wstring();
+        std::string        out;
+        out.reserve(wide.size());
+        for (size_t i = 0; i < wide.size(); ++i)
+        {
+            char32_t cp = static_cast<char32_t>(static_cast<uint16_t>(wide[i]));
+            if (cp >= 0xD800 && cp <= 0xDBFF)
+            {
+                const char32_t low = i + 1 < wide.size() ? static_cast<char32_t>(static_cast<uint16_t>(wide[i + 1])) : 0;
+                if (low >= 0xDC00 && low <= 0xDFFF)
+                {
+                    cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                    ++i;
+                }
+                else
+                    cp = 0xFFFD;
+            }
+            else if (cp >= 0xDC00 && cp <= 0xDFFF)
+                cp = 0xFFFD;
+
+            if (cp < 0x80)
+                out.push_back(static_cast<char>(cp));
+            else if (cp < 0x800)
+            {
+                out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+                out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            }
+            else if (cp < 0x10000)
+            {
+                out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+                out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            }
+            else
+            {
+                out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+                out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+                out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            }
+        }
+        return out;
+#else
+        const std::u8string u8 = path.generic_u8string();
+        return std::string(u8.begin(), u8.end());
+#endif
+    }
+
     bool isRootedOrDrivePath(std::string_view path)
     {
         if (path.empty())
@@ -223,8 +274,7 @@ namespace Dark
         // generic_string() on MSVC converts UTF-16 through the ANSI code page and throws
         // std::system_error when a character does not fit; nothing catches that. A DBCS
         // trail byte folded as A-Z would also change the mount-prefix key.
-        const std::u8string utf8 = canonical.generic_u8string();
-        std::string         s(reinterpret_cast<const char*>(utf8.data()), utf8.size());
+        std::string s = genericUtf8Text(canonical);
         for (char& c : s)
             c = foldAscii(c);
         return s;

@@ -2,6 +2,7 @@
 
 #include "Core/Log.h"
 #include "Core/Paths.h"
+#include "Core/ConfinedPath.h"
 #include "Core/UUID.h"
 #include "Save/AtomicFile.h"
 
@@ -114,8 +115,7 @@ namespace Dark::Save
             }
             else
             {
-                const std::u8string u8 = dir.generic_u8string();
-                DE_LOG_INFO("Save: using {}", std::string(reinterpret_cast<const char*>(u8.data()), u8.size()));
+                DE_LOG_INFO("Save: using {}", genericUtf8Text(dir));
                 deleteStaleTempsIn(dir);
             }
             ready = true;

@@ -15,6 +15,7 @@
 #include "Core/Window.h"
 #include "Core/HrCheck.h"
 #include "Core/Log.h"
+#include "Core/ConfinedPath.h"
 
 #include <filesystem>
 #include <string>
@@ -1536,9 +1537,7 @@ namespace Dark
         else
         {
             const std::filesystem::path& cache = loadedUser ? userCache : legacyCache;
-            const std::u8string          u8    = cache.generic_u8string();
-            DE_LOG_INFO(LogCategory::Render, "Ibl: loaded BRDF LUT cache '{}'",
-                        std::string(reinterpret_cast<const char*>(u8.data()), u8.size()));
+            DE_LOG_INFO(LogCategory::Render, "Ibl: loaded BRDF LUT cache '{}'", genericUtf8Text(cache));
         }
         if (!m_iblBrdfLut)
             m_iblBrdfLut = std::make_unique<Texture2D>();
