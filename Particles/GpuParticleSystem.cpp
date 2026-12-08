@@ -91,22 +91,22 @@ namespace Dark
             return want && childCapacity != desc.secondary.maxParticles;
         }
 
-        ComPtr<ID3D12Resource> createDefaultBuffer(ID3D12Device* device, UINT64 bytes, D3D12_RESOURCE_STATES state, const char* what)
+        ComPtr<ID3D12Resource> createDefaultBuffer(ID3D12Device* device, UINT64 bytes, D3D12_RESOURCE_STATES state, const char* what, const wchar_t* name)
         {
             if (g_testHook)
                 return hookedResource(bytes);
             if (!device)
                 return nullptr;
-            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_DEFAULT, state, what, nullptr, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_DEFAULT, state, what, name, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         }
 
-        ComPtr<ID3D12Resource> createUploadBuffer(ID3D12Device* device, UINT64 bytes, const char* what)
+        ComPtr<ID3D12Resource> createUploadBuffer(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
         {
             if (g_testHook)
                 return hookedResource(bytes);
             if (!device)
                 return nullptr;
-            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what);
+            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what, name);
         }
 
         void transitionResource(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES& state, D3D12_RESOURCE_STATES after)
@@ -378,7 +378,7 @@ namespace Dark
 
         m_dummyDepth  = createDummyTexture(device, DXGI_FORMAT_R32_FLOAT, "CreateCommittedResource particle dummy depth");
         m_dummyAttrib = createDummyTexture(device, DXGI_FORMAT_R8G8B8A8_UNORM, "CreateCommittedResource particle dummy attrib");
-        m_dummyUav    = createDefaultBuffer(device, kCounterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource particle dummy uav");
+        m_dummyUav    = createDefaultBuffer(device, kCounterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource particle dummy uav", L"DE.Particle.DummyUav");
         if (!m_dummyDepth || !m_dummyAttrib || !m_dummyUav)
         {
             destroyGpuViews();
@@ -386,7 +386,6 @@ namespace Dark
         }
         m_dummyDepth->SetName(L"DE.Particle.DummyDepth");
         m_dummyAttrib->SetName(L"DE.Particle.DummyAttrib");
-        m_dummyUav->SetName(L"DE.Particle.DummyUav");
 
         createTextureSrv(device, m_dummyDepth.Get(), DXGI_FORMAT_R32_FLOAT, viewCpu(0));
         createTextureSrv(device, m_dummyAttrib.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, viewCpu(1));
@@ -499,7 +498,7 @@ namespace Dark
         ComPtr<ID3D12Resource> childHead;
         for (uint32_t slot = 0; slot < kFrameCount; ++slot)
         {
-            particles[slot] = createDefaultBuffer(device, particleBytes, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource gpu particles");
+            particles[slot] = createDefaultBuffer(device, particleBytes, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource gpu particles", L"DE.Particle.Pool");
             if (!particles[slot])
             {
                 freeDescSlot(newSlot);
@@ -513,16 +512,16 @@ namespace Dark
             const UINT64 childBytes = static_cast<UINT64>(childCap) * sizeof(GpuParticle);
             for (uint32_t slot = 0; slot < kFrameCount; ++slot)
             {
-                events[slot]   = createDefaultBuffer(device, eventBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource gpu particle events");
-                counters[slot] = createDefaultBuffer(device, kCounterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource gpu particle counter");
-                child[slot]    = createDefaultBuffer(device, childBytes, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource gpu particle child");
+                events[slot]   = createDefaultBuffer(device, eventBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource gpu particle events", L"DE.Particle.Events");
+                counters[slot] = createDefaultBuffer(device, kCounterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource gpu particle counter", L"DE.Particle.Counter");
+                child[slot]    = createDefaultBuffer(device, childBytes, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource gpu particle child", L"DE.Particle.Child");
                 if (!events[slot] || !counters[slot] || !child[slot])
                 {
                     freeDescSlot(newSlot);
                     return false;
                 }
             }
-            childHead = createDefaultBuffer(device, kCounterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource gpu particle child head");
+            childHead = createDefaultBuffer(device, kCounterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource gpu particle child head", L"DE.Particle.ChildHead");
             if (!childHead)
             {
                 freeDescSlot(newSlot);
@@ -538,7 +537,7 @@ namespace Dark
             createCounterUav(device, childHead.Get(), viewCpu(headIndex));
         }
 
-        ComPtr<ID3D12Resource> cb = createUploadBuffer(device, static_cast<UINT64>(kCbStride) * kFrameCount, "CreateCommittedResource gpu particle cb");
+        ComPtr<ID3D12Resource> cb = createUploadBuffer(device, static_cast<UINT64>(kCbStride) * kFrameCount, "CreateCommittedResource gpu particle cb", L"DE.Particle.Constants");
         if (!cb)
         {
             freeDescSlot(newSlot);
