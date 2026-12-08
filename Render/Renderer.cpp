@@ -164,6 +164,7 @@ namespace Dark
                 m_fenceEventArmedFence = nullptr;
                 m_fenceEventArmedValue = 0;
             }
+            abandonGpuObjects();
             return;
         }
         profileTimersShutdown();
@@ -189,6 +190,59 @@ namespace Dark
             m_fenceEventArmedFence = nullptr;
             m_fenceEventArmedValue = 0;
         }
+    }
+
+    void Renderer::abandonGpuObjects()
+    {
+        // Member destructors run after this returns and release whatever is still held, so every
+        // owner of a GPU object gives it up here. unique_ptr objects (which own D3D12MA allocations
+        // and cached GPU resources) are leaked whole.
+        profileTimersAbandon();
+        m_deferredGpu.detachAll();
+        m_copyUploadLists.detachAll();
+        m_directUploadLists.detachAll();
+        (void)m_gpuResources.release();
+        (void)m_mipGen.release();
+        (void)m_sceneBuffers.release();
+        (void)m_targets.release();
+        (void)m_descriptorRing.release();
+        (void)m_fogHeightDummy.release();
+        (void)m_iblBrdfLut.release();
+        (void)m_iblDummyLut.release();
+        (void)m_ssrDummy.release();
+
+        m_swapChain.Detach();
+        m_rtvHeap.Detach();
+        for (uint32_t i = 0; i < kFrameCount; ++i)
+        {
+            m_renderTargets[i].Detach();
+            m_commandAllocators[i].Detach();
+            m_texUpdateCopyAlloc[i].Detach();
+            m_texUpdateCopyList[i].Detach();
+            m_texUpdateDirectAlloc[i].Detach();
+            m_texUpdateDirectList[i].Detach();
+            m_shadowAlloc[i].Detach();
+            m_shadowList[i].Detach();
+            m_computeAlloc[i].Detach();
+        }
+        m_commandList.Detach();
+        m_computeList.Detach();
+        m_captureReadback.Detach();
+        m_iblDummyCube.Detach();
+        m_iblDummyCubeCpuHeap.Detach();
+        m_texUpdateFence.Detach();
+        m_fence.Detach();
+        m_computeFence.Detach();
+        m_graphicsSyncFence.Detach();
+        m_copyFence.Detach();
+        m_computeQueue.Detach();
+        m_copyQueue.Detach();
+        m_commandQueue.Detach();
+        m_infoQueue.Detach();
+        // Queues and resources hold the device; it goes last.
+        m_device.Detach();
+        if (frameStateTracker() == &m_stateTracker)
+            setFrameStateTracker(nullptr);
     }
 
     bool Renderer::initD3D12(Window& window)

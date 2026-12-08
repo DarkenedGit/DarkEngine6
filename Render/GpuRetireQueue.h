@@ -20,6 +20,8 @@ namespace Dark
         void collect(uint64_t completed);
         // Drops everything. Only after the fence has drained or the device is gone.
         void clear();
+        // Drops every reference without Release: the GPU may still be using these objects.
+        void detachAll();
         size_t size() const
         {
             return m_entries.size();
@@ -79,6 +81,8 @@ namespace Dark
         {
             m_slots.clear();
         }
+        // Drops every pair without Release: the GPU may still be using them.
+        void detachAll();
 
     private:
         std::vector<Slot> m_slots;
