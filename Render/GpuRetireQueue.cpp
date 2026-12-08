@@ -62,6 +62,18 @@ namespace Dark
         return m_slots.size() - 1;
     }
 
+    size_t UploadListPool::indexOfList(const ID3D12GraphicsCommandList* list) const
+    {
+        if (!list)
+            return kNone;
+        for (size_t i = 0; i < m_slots.size(); ++i)
+        {
+            if (m_slots[i].list.Get() == list)
+                return i;
+        }
+        return kNone;
+    }
+
     void UploadListPool::submitted(size_t index, uint64_t fenceValue)
     {
         if (index >= m_slots.size())

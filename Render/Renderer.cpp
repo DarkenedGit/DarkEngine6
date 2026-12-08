@@ -1396,6 +1396,7 @@ namespace Dark
             // The previous begin was never executed: the GPU never saw that pair. Close it first,
             // since a list that is still recording cannot be reset.
             DE_LOG_WARN(LogCategory::Render, "beginTexUpdateDirect: previous list was not executed; dropping it");
+            m_texUpdateDirect.slot = m_directUploadLists.indexOfList(m_texUpdateDirect.list.Get());
             if (m_texUpdateDirect.slot != UploadListPool::kNone)
             {
                 if (m_texUpdateDirect.list && SUCCEEDED(m_texUpdateDirect.list->Close()))
@@ -1406,8 +1407,6 @@ namespace Dark
             m_texUpdateDirect     = UploadList{};
             m_texUpdateDirectOpen = false;
         }
-        // Pool pairs are reset only after the tex-update fence passed their last use, so a second
-        // tex update in the same frame gets another pair instead of resetting one in flight.
         if (!acquireUploadList(m_directUploadLists, m_texUpdateFence.Get(), D3D12_COMMAND_LIST_TYPE_DIRECT, "Upload list (tex update direct)", m_texUpdateDirect))
             return nullptr;
         m_texUpdateDirectOpen = true;
@@ -1430,6 +1429,7 @@ namespace Dark
         if (!checkHr(list->Close(), "TexUpdate direct Close"))
         {
             // A failed Close leaves the list unusable: never reset it.
+            m_texUpdateDirect.slot = m_directUploadLists.indexOfList(list);
             if (m_texUpdateDirect.slot != UploadListPool::kNone)
                 m_directUploadLists.discard(m_texUpdateDirect.slot);
             m_texUpdateDirect     = UploadList{};
@@ -1440,6 +1440,7 @@ namespace Dark
         m_commandQueue->ExecuteCommandLists(1, lists);
         const bool     signaled    = signalTexUpdate(m_commandQueue.Get(), "TexUpdate direct Signal");
         const uint64_t retireValue = signaled ? m_texUpdateFenceValue : 0;
+        m_texUpdateDirect.slot = m_directUploadLists.indexOfList(list);
         submitUploadList(m_directUploadLists, m_texUpdateDirect, retireValue);
         m_texUpdateDirectOpen = false;
         return signaled;

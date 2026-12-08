@@ -221,7 +221,9 @@ namespace Dark
         // Per-frame upload into a texture left in COMMON (first use of the slot) or
         // PIXEL_SHADER_RESOURCE. One graphics list: that state → COPY_DEST, copy,
         // then PIXEL_SHADER_RESOURCE, then signal m_texUpdateFence. Does not signal
-        // m_fenceValues, does not CreateCommandAllocator, and does not wait on the CPU.
+        // m_fenceValues and does not wait on the CPU. The allocator/list pair comes from
+        // m_directUploadLists: a pooled pair is created only when none is free, and is reused only
+        // after m_texUpdateFence passes the value signaled behind it.
         bool submitTextureUpdate(ID3D12Resource* dst, D3D12_RESOURCE_STATES before, ID3D12Resource* upload, const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint);
 
         // Frame capture: the next endFrame copies the back buffer (after every pass, ImGui
