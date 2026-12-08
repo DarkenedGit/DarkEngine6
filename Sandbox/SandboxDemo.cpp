@@ -98,7 +98,8 @@ bool SandboxDemo::createSandboxModels(int step)
 void SandboxDemo::spawnGltfDemo(int step)
 {
     auto spawn = [&](const char* virtualPath, const char* tag, float x, float z, float scale) {
-        AssetRef<Model> model = loadAndUploadModel(app().renderer(), app().assets(), virtualPath);
+        // A missing or broken glTF is the interned magenta cube, logged once per path.
+        AssetRef<Model> model = loadAndUploadModelOrFallback(app().renderer(), app().assets(), virtualPath);
         if (!model || !model->valid())
         {
             DE_LOG_WARN("SandboxApp: glTF '{}' not loaded", virtualPath);
