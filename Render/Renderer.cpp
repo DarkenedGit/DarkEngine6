@@ -219,12 +219,12 @@ namespace Dark
             m_commandAllocators[i].Detach();
             m_texUpdateCopyAlloc[i].Detach();
             m_texUpdateCopyList[i].Detach();
-            m_texUpdateDirectAlloc[i].Detach();
-            m_texUpdateDirectList[i].Detach();
             m_shadowAlloc[i].Detach();
             m_shadowList[i].Detach();
             m_computeAlloc[i].Detach();
         }
+        m_texUpdateDirect.alloc.Detach();
+        m_texUpdateDirect.list.Detach();
         m_commandList.Detach();
         m_computeList.Detach();
         m_captureReadback.Detach();
