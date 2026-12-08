@@ -178,7 +178,8 @@ private:
     bool                             m_cullUploadOk = false;
     std::vector<Part>                m_parts;
     std::vector<const AnimPose*>     m_poseKeys;
-    // Distinct poses this frame that submit refused because the palette upload was full.
+    // Distinct poses this frame that submit refused, because the palette upload was full or because
+    // the part cap refused the part before the palette check, and that no later submit stored.
     std::vector<const AnimPose*>     m_refusedPoses;
     ID3D12Device*                    m_device   = nullptr;
     Renderer*                        m_retireTo = nullptr;

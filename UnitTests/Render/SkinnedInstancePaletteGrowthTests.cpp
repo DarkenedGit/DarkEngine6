@@ -78,6 +78,50 @@ TEST(SkinnedInstancePaletteGrowth, ARefusedPoseAcceptedAfterRollbackCountsOnce)
     EXPECT_EQ(buffer.paletteCapacity(), nextSkinningRingCapacity(initial, initial + 1u, skinningRingConfig().maxInstancePalettesPerFrame));
 }
 
+TEST(SkinnedInstancePaletteGrowth, PosesDroppedByRollbackStillCount)
+{
+    Mesh mesh = Mesh::takeSortIdentity();
+    SkinnedInstanceBuffer buffer;
+    const uint32_t        initial = buffer.paletteCapacity();
+    ASSERT_GT(initial, 0u);
+
+    buffer.beginFrame(0);
+    std::vector<AnimPose> poses(static_cast<size_t>(initial) + 1u);
+    EXPECT_EQ(submitDistinct(buffer, mesh, poses), initial);
+    // Drop the whole frame's parts, as a character rollback can.
+    buffer.rollback(0);
+
+    buffer.beginFrame(1);
+    // Demand: initial stored poses dropped by the rollback, plus the refused pose.
+    EXPECT_EQ(buffer.paletteCapacity(), nextSkinningRingCapacity(initial, initial + 1u, skinningRingConfig().maxInstancePalettesPerFrame));
+}
+
+TEST(SkinnedInstancePaletteGrowth, ANewPoseOnAPartRefusedForThePartCapCounts)
+{
+    Mesh mesh = Mesh::takeSortIdentity();
+    SkinnedInstanceBuffer buffer;
+    const uint32_t        palettes = buffer.paletteCapacity();
+    const uint32_t        parts    = buffer.partCapacity();
+    ASSERT_GT(palettes, 0u);
+    ASSERT_GE(parts, palettes);
+
+    buffer.beginFrame(0);
+    // One part per distinct pose fills the palettes; repeats of the first pose fill the parts.
+    std::vector<AnimPose> poses(static_cast<size_t>(palettes) + 1u);
+    for (uint32_t i = 0; i < palettes; ++i)
+        ASSERT_TRUE(buffer.submit(partFor(&mesh, &poses[i])));
+    for (uint32_t i = palettes; i < parts; ++i)
+        ASSERT_TRUE(buffer.submit(partFor(&mesh, &poses.front())));
+    EXPECT_EQ(buffer.mark(), parts);
+    // poses.back() was never submitted. The part cap refuses this part before the palette check
+    // sees its new pose.
+    EXPECT_FALSE(buffer.submit(partFor(&mesh, &poses.back())));
+
+    buffer.beginFrame(1);
+    EXPECT_EQ(buffer.partCapacity(), nextSkinningRingCapacity(parts, parts + 1u, skinningRingConfig().maxSkinnedPartsPerFrame));
+    EXPECT_EQ(buffer.paletteCapacity(), nextSkinningRingCapacity(palettes, palettes + 1u, skinningRingConfig().maxInstancePalettesPerFrame));
+}
+
 TEST(SkinnedInstancePaletteGrowth, KeepsItsSizeWhenTheFrameFits)
 {
     Mesh mesh = Mesh::takeSortIdentity();

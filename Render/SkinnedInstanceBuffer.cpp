@@ -29,6 +29,26 @@ namespace Dark
     namespace
     {
 
+        bool hasPose(const std::vector<const AnimPose*>& poses, const AnimPose* pose)
+        {
+            return std::find(poses.begin(), poses.end(), pose) != poses.end();
+        }
+
+        bool hasPoseBefore(const std::vector<const AnimPose*>& poses, size_t end, const AnimPose* pose)
+        {
+            for (size_t i = 0; i < end; ++i)
+            {
+                if (poses[i] == pose)
+                    return true;
+            }
+            return false;
+        }
+
+        void forgetPose(std::vector<const AnimPose*>& poses, const AnimPose* pose)
+        {
+            poses.erase(std::remove(poses.begin(), poses.end(), pose), poses.end());
+        }
+
         void logOnce(bool& logged, const char* message)
         {
             if (logged)
@@ -533,20 +553,22 @@ namespace Dark
 
     void SkinnedInstanceBuffer::growPalettesIfNeeded()
     {
-        // A refused pose can be submitted again after a rollback freed a slot, so count it once.
+        // Palette demand is every distinct pose this frame asked for: poses of stored parts, poses
+        // refused for the palette, and poses of parts a rollback dropped. One count per pose pointer.
         size_t demand64 = m_poseKeys.size();
-        for (const AnimPose* refused : m_refusedPoses)
+        for (size_t i = 0; i < m_refusedPoses.size(); ++i)
         {
-            bool accepted = false;
-            for (const AnimPose* pose : m_poseKeys)
-            {
-                if (pose == refused)
-                {
-                    accepted = true;
-                    break;
-                }
-            }
-            if (!accepted)
+            const AnimPose* refused = m_refusedPoses[i];
+            if (!hasPose(m_poseKeys, refused) && !hasPoseBefore(m_refusedPoses, i, refused))
+                ++demand64;
+        }
+        for (size_t i = 0; i < m_rolledBackParts.size(); ++i)
+        {
+            const AnimPose* dropped = m_rolledBackParts[i].pose;
+            bool counted            = !dropped || hasPose(m_poseKeys, dropped) || hasPose(m_refusedPoses, dropped);
+            for (size_t j = 0; !counted && j < i; ++j)
+                counted = m_rolledBackParts[j].pose == dropped;
+            if (!counted)
                 ++demand64;
         }
         const uint32_t demand = demand64 > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(demand64);
@@ -762,6 +784,10 @@ namespace Dark
                 if (m_partLimit != 0 && m_partCapacity >= m_partLimit)
                     logOnce(loggedParts, "SkinnedInstanceBuffer: skinned parts are at their configured limit");
             }
+            // A part refused for the part cap can carry a pose no stored part uses. That pose counts
+            // toward palette demand, so the palette grows at the same frame boundary as the parts.
+            if (!hasPose(m_poseKeys, part.pose) && !hasPose(m_refusedPoses, part.pose))
+                m_refusedPoses.push_back(part.pose);
             return false;
         }
 
@@ -815,6 +841,8 @@ namespace Dark
         m_depthCulledMask.store(0, std::memory_order_relaxed);
         if (!known)
             m_poseKeys.push_back(part.pose);
+        // A stored pose is counted through m_poseKeys; a refusal recorded for it earlier is spent.
+        forgetPose(m_refusedPoses, part.pose);
         m_compiled = false;
         return true;
     }
