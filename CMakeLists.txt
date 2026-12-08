@@ -9,6 +9,22 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Must be set before engine and third-party targets are created.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 
+# CMake adds /EHsc to the MSVC C++ flags. Replace it before any target is created so the
+# engine, tests and third-party targets (RmlUi, Dear ImGui, Box2D, Box3D, D3D12MA) build with
+# exceptions off and MSVC does not warn D9025 about an overridden /EH option.
+if(MSVC)
+    foreach(_de_flag_var CMAKE_CXX_FLAGS CMAKE_CXX_FLAGS_DEBUG CMAKE_CXX_FLAGS_RELEASE CMAKE_CXX_FLAGS_RELWITHDEBINFO CMAKE_CXX_FLAGS_MINSIZEREL)
+        string(REPLACE "/EHsc" "/EHs-c-" ${_de_flag_var} "${${_de_flag_var}}")
+    endforeach()
+    unset(_de_flag_var)
+    # /EHs-c- unsets _CPPUNWIND, but the MSVC STL keeps _HAS_EXCEPTIONS at 1 unless the
+    # command line defines it; C++23 <chrono> then has a try that /WX turns into an error.
+    # A command-line /D is seen before any include.
+    if(NOT CMAKE_CXX_FLAGS MATCHES "_HAS_EXCEPTIONS")
+        string(APPEND CMAKE_CXX_FLAGS " /D_HAS_EXCEPTIONS=0")
+    endif()
+endif()
+
 # Emit compile_commands.json for clang-based tools (Sourcetrail, clangd, etc.).
 # Note: Visual Studio generators do not write this file; use the Ninja configure
 # in scripts/setup-sourcetrail.ps1 (build-sourcetrail/) for a working database.
@@ -286,7 +302,7 @@ if(DE_ENABLE_FREETYPE)
 endif()
 
 # RmlUi is the player UI. Dear ImGui stays the editor and debug layer.
-# Same exception mode as the engine: do not pass /EHs- and do not turn exceptions on.
+# Same exception mode as the engine: no C++ exceptions (/EHs-c- on MSVC).
 # The sample DX12 backend creates its own device, so the host implements RenderInterface.
 if(NOT TARGET freetype)
     set(FT_DISABLE_ZLIB ON CACHE BOOL "" FORCE)
@@ -356,6 +372,13 @@ unset(_de_rml_shared_before)
 foreach(_de_rml_target rmlui_core rmlui_debugger rmlui)
     if(TARGET ${_de_rml_target})
         set_target_properties(${_de_rml_target} PROPERTIES FOLDER "ThirdParty")
+        get_target_property(_de_rml_type ${_de_rml_target} TYPE)
+        if(NOT _de_rml_type STREQUAL "INTERFACE_LIBRARY")
+            target_compile_options(${_de_rml_target} PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/EHs-c->)
+            # RmlUi's bundled itlib flat_map throws std::out_of_range from at(); with this it asserts.
+            target_compile_definitions(${_de_rml_target} PUBLIC ITLIB_FLAT_MAP_NO_THROW)
+        endif()
+        unset(_de_rml_type)
     endif()
 endforeach()
 unset(_de_rml_target)
