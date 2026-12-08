@@ -5,7 +5,7 @@
 
 #include "Audio/MasterVolumePref.h"
 #include "ContentDb/ArchetypeParams.h"
-#include "Network/ArchetypeNet.h"
+#include "ContentDb/ArchetypeNet.h"
 #include "Core/EntityPins.h"
 #include "Core/Log.h"
 #include "ECS/Components.h"

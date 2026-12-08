@@ -7,7 +7,7 @@
 #include "ContentDb/ArchetypeSpawn.h"
 #include "ContentDb/ContentDb.h"
 #include "ContentDb/SceneObjectSpawn.h"
-#include "Network/ArchetypeNet.h"
+#include "ContentDb/ArchetypeNet.h"
 #include "Play/SpawnHost.h"
 #include "Physics/PhysicsBind.h"
 #include "Physics/PhysicsComponent.h"

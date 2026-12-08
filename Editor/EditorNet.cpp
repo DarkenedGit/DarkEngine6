@@ -4,7 +4,7 @@
 #include "Editor/EditorObject.h"
 #include "Scene/SceneFile.h"
 #include "ECS/Components.h"
-#include "Network/ArchetypeNet.h"
+#include "ContentDb/ArchetypeNet.h"
 #include "Network/Replication.h"
 #include "Play/HostAttack.h"
 #include "Play/ReplicatedActors.h"

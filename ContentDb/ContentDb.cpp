@@ -1000,10 +1000,10 @@ namespace Dark
         return loadContentDatabase(err);
     }
 
-    bool pollContentChanges()
+    bool contentFilesChanged()
     {
         if (!gDb.loaded)
-            return loadContentDatabase(nullptr);
+            return false;
         bool changed = gDb.watched.empty();
         for (const std::filesystem::path& path : gDb.watched)
         {
@@ -1021,7 +1021,14 @@ namespace Dark
                 break;
             }
         }
-        if (!changed)
+        return changed;
+    }
+
+    bool pollContentChanges()
+    {
+        if (!gDb.loaded)
+            return loadContentDatabase(nullptr);
+        if (!contentFilesChanged())
             return false;
         return reloadContentDatabase(nullptr);
     }
