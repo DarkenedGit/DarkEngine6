@@ -99,7 +99,7 @@ bool SandboxDemo::createSandboxModels(int step)
 void SandboxDemo::spawnGltfDemo(int step)
 {
     auto spawn = [&](const char* virtualPath, const char* tag, float x, float z, float scale) {
-        AssetRef<Model> model = loadAndUploadModel(app().renderer(), app().assets(), virtualPath);
+        AssetRef<Model> model = loadAndUploadModelOrFallback(app().renderer(), app().assets(), virtualPath);
         if (!model || !model->valid())
         {
             DE_LOG_WARN("SandboxApp: glTF '{}' not loaded", virtualPath);
