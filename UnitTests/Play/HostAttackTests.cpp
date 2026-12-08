@@ -289,6 +289,77 @@ TEST(HostAttackGate, ASwitchReportInTheGraceWindowAllowsEitherWeapon)
     EXPECT_EQ(gate.check(early), AttackVerdict::WrongWeapon);
 }
 
+TEST(HostAttackGate, ARangedRoundThatLandedAfterASwitchAwayFromTheRifleIsAllowed)
+{
+    HostAttackGate gate;
+    const uint32_t flight = gate.rules().rangedFlightTicks;
+    ASSERT_GT(flight, gate.rules().weaponSwitchGraceTicks);
+
+    // Fired with the rifle, swapped to the sword, lands 1.5 s later (30 ticks): past the 0.5 s grace.
+    AttackCheck shot = rangedAt(40.0f, 100); // hostTick 102
+    shot.weaponSlot        = NetWeaponSlot::Melee;
+    shot.weaponSlotTick    = 102 - 30;
+    shot.riflePutAway      = true;
+    shot.riflePutAwayTick  = 102 - 30;
+    EXPECT_EQ(gate.check(shot), AttackVerdict::Accepted);
+
+    // The end of the flight window.
+    AttackCheck edge = rangedAt(40.0f, 200);
+    edge.weaponSlot       = NetWeaponSlot::Throwable;
+    edge.riflePutAway     = true;
+    edge.riflePutAwayTick = 202 - flight;
+    EXPECT_EQ(gate.check(edge), AttackVerdict::Accepted);
+
+    AttackCheck past = rangedAt(40.0f, 300);
+    past.weaponSlot       = NetWeaponSlot::Throwable;
+    past.riflePutAway     = true;
+    past.riflePutAwayTick = 302 - flight - 1;
+    EXPECT_EQ(gate.check(past), AttackVerdict::WrongWeapon);
+}
+
+TEST(HostAttackGate, TheFlightWindowIsForRangedOnlyAndNeedsTheRifleToHaveBeenHeld)
+{
+    HostAttackGate gate;
+    // A sword-holder who never reported the rifle gets no flight window.
+    AttackCheck never = rangedAt(40.0f, 100);
+    never.weaponSlot = NetWeaponSlot::Melee;
+    EXPECT_EQ(gate.check(never), AttackVerdict::WrongWeapon);
+
+    // A melee request after the rifle was put away is not covered by the flight window.
+    AttackCheck swing = meleeAt(2.0f, 100); // hostTick 102
+    swing.weaponSlot       = NetWeaponSlot::Projectile;
+    swing.weaponSlotTick   = 102 - 30;
+    swing.riflePutAway     = true;
+    swing.riflePutAwayTick = 102 - 30;
+    EXPECT_EQ(gate.check(swing), AttackVerdict::WrongWeapon);
+
+    // A tick in the future (out of order) opens nothing.
+    AttackCheck future = rangedAt(40.0f, 200);
+    future.weaponSlot       = NetWeaponSlot::Melee;
+    future.riflePutAway     = true;
+    future.riflePutAwayTick = 203;
+    EXPECT_EQ(gate.check(future), AttackVerdict::WrongWeapon);
+}
+
+TEST(HostAttackGate, AChargedRifleClaimWithoutTheFlagIsRefusedAndThePlainValueIsAccepted)
+{
+    HostAttackGate        gate;
+    const HostWeaponStats w{};
+    // What the client used to send for a charged rifle shot: the charged amount, flag clear.
+    AttackCheck stale = rangedAt(30.0f, 100);
+    stale.request.amount = w.rangedDamage * w.chargedScale;
+    EXPECT_EQ(gate.check(stale), AttackVerdict::DamageMismatch);
+
+    AttackCheck flagged = rangedAt(30.0f, 200);
+    flagged.request.flags  = NetAttackFlags::Charged;
+    flagged.request.amount = w.rangedDamage * w.chargedScale;
+    EXPECT_EQ(gate.check(flagged), AttackVerdict::Accepted);
+
+    AttackCheck plain = rangedAt(30.0f, 300);
+    plain.request.amount = w.rangedDamage;
+    EXPECT_EQ(gate.check(plain), AttackVerdict::Accepted);
+}
+
 TEST(HostAttackGate, ChargedAttacksNeedTheHoldTimeSinceTheLastAttack)
 {
     HostAttackGate gate;

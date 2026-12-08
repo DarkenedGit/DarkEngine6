@@ -324,6 +324,11 @@ namespace Dark
         rememberPawnPose(p.netId, p.px, p.py, p.pz);
         if (nc->weaponSlot != p.weaponSlot)
         {
+            if (nc->weaponSlot == NetWeaponSlot::Projectile)
+            {
+                nc->riflePutAway     = true;
+                nc->riflePutAwayTick = m_serverTick;
+            }
             nc->weaponSlot     = p.weaponSlot;
             nc->weaponSlotTick = m_serverTick;
         }

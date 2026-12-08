@@ -743,6 +743,8 @@ namespace Dark
         {
             check.weaponSlot     = nc->weaponSlot;
             check.weaponSlotTick = nc->weaponSlotTick;
+            check.riflePutAway     = nc->riflePutAway;
+            check.riflePutAwayTick = nc->riflePutAwayTick;
         }
         check.solids      = m_rt.weaponBlocks;
         check.solidCount  = m_rt.weaponBlockCount;

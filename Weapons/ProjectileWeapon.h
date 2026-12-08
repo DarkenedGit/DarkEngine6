@@ -78,6 +78,7 @@ namespace Dark
         float          age         = 0.0f;
         float          traveled    = 0.0f;
         float          damageScale = 1.0f;
+        bool           charged     = false; // fired by a charged release
         bool           alive       = false;
     };
 
@@ -117,10 +118,10 @@ namespace Dark
         const ParticleEmitter&             impactEmitter() const { return m_impact; }
 
     private:
-        bool resolveHitscan(const Math::Vector3f& origin, const Math::Vector3f& dir, const WeaponWorldQuery& world, float damageScale);
-        bool spawnShot(const Math::Vector3f& origin, const Math::Vector3f& velocity, float damageScale);
+        bool resolveHitscan(const Math::Vector3f& origin, const Math::Vector3f& dir, const WeaponWorldQuery& world, float damageScale, bool charged);
+        bool spawnShot(const Math::Vector3f& origin, const Math::Vector3f& velocity, float damageScale, bool charged);
         void tickShot(LiveProjectile& shot, float dt, const WeaponWorldQuery& world);
-        void applyHit(const WeaponHit& hit, const Math::Vector3f& fallbackDir, float damageScale);
+        void applyHit(const WeaponHit& hit, const Math::Vector3f& fallbackDir, float damageScale, bool charged);
         void playFire(const Math::Vector3f& origin, const Math::Vector3f& aim);
         void playHit(const Math::Vector3f& point);
 

@@ -106,12 +106,13 @@ namespace Dark
         m_audio->play(clip, desc);
     }
 
-    void ProjectileWeapon::applyHit(const WeaponHit& hit, const Vector3f& fallbackDir, float damageScale)
+    void ProjectileWeapon::applyHit(const WeaponHit& hit, const Vector3f& fallbackDir, float damageScale, bool charged)
     {
         const float scale = damageScale > 0.0f ? damageScale : 1.0f;
         WeaponHit out = hit;
         out.damage    = m_desc.damage * scale;
         out.weapon    = WeaponKind::Projectile;
+        out.charged   = charged;
         out.direction = normalizeOr(fallbackDir, Vector3f{ 0.0f, 0.0f, 1.0f });
         if (out.normal.MagnitudeSqrd() < 1.0e-8f)
             out.normal = normalizeOr(-fallbackDir, Vector3f{ 0.0f, 1.0f, 0.0f });
@@ -123,17 +124,17 @@ namespace Dark
         emitHit(out);
     }
 
-    bool ProjectileWeapon::resolveHitscan(const Vector3f& origin, const Vector3f& dir, const WeaponWorldQuery& world, float damageScale)
+    bool ProjectileWeapon::resolveHitscan(const Vector3f& origin, const Vector3f& dir, const WeaponWorldQuery& world, float damageScale, bool charged)
     {
         const float range = m_desc.maxRange > 0.0f ? m_desc.maxRange : world.maxRange;
         WeaponHit   hit{};
         if (!weaponRaycastClosest(world, Math::Ray3f{ origin, dir }, range, hit))
             return false;
-        applyHit(hit, dir, damageScale);
+        applyHit(hit, dir, damageScale, charged);
         return true;
     }
 
-    bool ProjectileWeapon::spawnShot(const Vector3f& origin, const Vector3f& velocity, float damageScale)
+    bool ProjectileWeapon::spawnShot(const Vector3f& origin, const Vector3f& velocity, float damageScale, bool charged)
     {
         int free = -1;
         int oldest = 0;
@@ -160,6 +161,7 @@ namespace Dark
         s.age          = 0.0f;
         s.traveled     = 0.0f;
         s.damageScale  = damageScale > 0.0f ? damageScale : 1.0f;
+        s.charged      = charged;
         s.alive        = true;
         return true;
     }
@@ -183,11 +185,11 @@ namespace Dark
 
         if (isInstant())
         {
-            resolveHitscan(req.origin, dir, world, scale);
+            resolveHitscan(req.origin, dir, world, scale, req.charged);
             return true;
         }
 
-        spawnShot(req.origin, dir * m_desc.speed, scale);
+        spawnShot(req.origin, dir * m_desc.speed, scale, req.charged);
         return true;
     }
 
@@ -230,7 +232,7 @@ namespace Dark
         if (weaponSweepClosest(world, shot.position, delta, m_desc.radius, hit))
         {
             shot.alive = false;
-            applyHit(hit, shot.velocity, shot.damageScale);
+            applyHit(hit, shot.velocity, shot.damageScale, shot.charged);
             return;
         }
 

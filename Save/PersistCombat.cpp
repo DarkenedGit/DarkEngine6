@@ -303,6 +303,7 @@ namespace Dark
             item.f32("traveled", shot.traveled);
             item.f32("damageScale", shot.damageScale);
             item.boolean("alive", shot.alive);
+            item.boolean("charged", shot.charged);
         }
 
         constexpr int kMaxThrowCounts = 64;
@@ -369,7 +370,7 @@ namespace Dark
         void readShot(SaveReader& item, int, void* user)
         {
             LiveProjectile shot{};
-            if (!item.vec3("pos", shot.position, Save::kMaxAbsPosition) || !item.vec3("prev", shot.prevPosition, Save::kMaxAbsPosition) || !item.vec3("vel", shot.velocity, Save::kMaxAbsPosition) || !item.f32("age", shot.age, 0.0f, Save::kMaxTimerSeconds) || !item.f32("traveled", shot.traveled, 0.0f, Save::kMaxAbsPosition) || !item.f32("damageScale", shot.damageScale, 0.0f, 100.0f) || !item.boolean("alive", shot.alive))
+            if (!item.vec3("pos", shot.position, Save::kMaxAbsPosition) || !item.vec3("prev", shot.prevPosition, Save::kMaxAbsPosition) || !item.vec3("vel", shot.velocity, Save::kMaxAbsPosition) || !item.f32("age", shot.age, 0.0f, Save::kMaxTimerSeconds) || !item.f32("traveled", shot.traveled, 0.0f, Save::kMaxAbsPosition) || !item.f32("damageScale", shot.damageScale, 0.0f, 100.0f) || !item.boolean("alive", shot.alive) || !item.boolean("charged", shot.charged))
                 return;
             static_cast<ShotRead*>(user)->shots->push_back(shot);
         }

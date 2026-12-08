@@ -146,3 +146,39 @@ TEST(PawnWeapon, HostDropsAPawnStateWithAnUnknownSlot)
     s.pump(6);
     EXPECT_EQ(s.hostNc().weaponSlot, NetWeaponSlot::Projectile);
 }
+
+TEST(PawnWeapon, HostRemembersWhenTheHandLastLeftTheRifle)
+{
+    Session s;
+    ASSERT_TRUE(s.ready());
+    EXPECT_FALSE(s.hostNc().riflePutAway);
+
+    // Sword to rifle: not a change away from the rifle.
+    s.clientNc().weaponSlot = NetWeaponSlot::Projectile;
+    s.pump(4);
+    ASSERT_EQ(s.hostNc().weaponSlot, NetWeaponSlot::Projectile);
+    EXPECT_FALSE(s.hostNc().riflePutAway);
+
+    // Rifle to sword.
+    s.clientNc().weaponSlot = NetWeaponSlot::Melee;
+    s.pump(4);
+    ASSERT_EQ(s.hostNc().weaponSlot, NetWeaponSlot::Melee);
+    EXPECT_TRUE(s.hostNc().riflePutAway);
+    const uint32_t left = s.hostNc().riflePutAwayTick;
+    EXPECT_GT(left, 0u);
+
+    // Sword to throwable: still the earlier departure from the rifle.
+    s.clientNc().weaponSlot = NetWeaponSlot::Throwable;
+    s.pump(6);
+    ASSERT_EQ(s.hostNc().weaponSlot, NetWeaponSlot::Throwable);
+    EXPECT_TRUE(s.hostNc().riflePutAway);
+    EXPECT_EQ(s.hostNc().riflePutAwayTick, left);
+
+    // Back to the rifle and away again: the latest departure.
+    s.clientNc().weaponSlot = NetWeaponSlot::Projectile;
+    s.pump(4);
+    s.clientNc().weaponSlot = NetWeaponSlot::Melee;
+    s.pump(4);
+    EXPECT_TRUE(s.hostNc().riflePutAway);
+    EXPECT_GT(s.hostNc().riflePutAwayTick, left);
+}

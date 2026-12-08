@@ -162,6 +162,7 @@ namespace Dark
                 hit.targetEntity = world.targetEntityAt(world.targetUser, i);
             hit.hitTarget   = true;
             hit.weapon      = WeaponKind::Melee;
+            hit.charged     = req.charged;
             emitHit(hit);
         }
     }

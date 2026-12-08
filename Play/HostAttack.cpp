@@ -120,7 +120,16 @@ namespace Dark
             const uint8_t held = kind == NetAttackKind::Melee ? NetWeaponSlot::Melee : NetWeaponSlot::Projectile;
             const int32_t since        = static_cast<int32_t>(c.hostTick - c.weaponSlotTick);
             const bool    recentSwitch = c.weaponSlotTick != 0 && since >= 0 && since <= static_cast<int32_t>(m_rules.weaponSwitchGraceTicks);
-            if (c.weaponSlot != held && !recentSwitch)
+            // A ranged request is sent when the round lands. The round may have left while the rifle was
+            // in hand and landed after a switch, so a Ranged request also passes for the flight time
+            // after the hand last left the rifle. A melee request does not get that window.
+            bool inFlight = false;
+            if (kind == NetAttackKind::Ranged && c.riflePutAway)
+            {
+                const int32_t sinceLeft = static_cast<int32_t>(c.hostTick - c.riflePutAwayTick);
+                inFlight                = sinceLeft >= 0 && sinceLeft <= static_cast<int32_t>(m_rules.rangedFlightTicks);
+            }
+            if (c.weaponSlot != held && !recentSwitch && !inFlight)
                 return AttackVerdict::WrongWeapon;
             // Negated so a NaN claim fails too.
             const bool charged = (c.request.flags & NetAttackFlags::Charged) != 0;

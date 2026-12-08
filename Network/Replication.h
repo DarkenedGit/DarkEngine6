@@ -25,6 +25,10 @@ namespace Dark
         // the host stores the owner's report. Nothing else writes it on the host.
         uint8_t   weaponSlot     = 0; // NetWeaponSlot
         uint32_t  weaponSlotTick = 0; // host tick the slot last changed
+        // Host only: the last reported change away from the rifle. A round fired before it can still
+        // be in the air (ProjectileWeaponDesc::maxLife), so a Ranged request is allowed until then.
+        bool      riflePutAway     = false;
+        uint32_t  riflePutAwayTick = 0;
     };
 
     // The weapon in a pawn owner's hand, as reported in PawnState. Matches WeaponLoadout::slot().

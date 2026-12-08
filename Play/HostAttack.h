@@ -61,6 +61,10 @@ namespace Dark
         // changed this recently: the hit of a swing that started before a switch, or a shot
         // sent before the switch report arrives.
         uint32_t weaponSwitchGraceTicks = 10; // 0.50 s
+        // Ranged only: a request is sent when the round lands, and a rifle round lives up to
+        // ProjectileWeaponDesc::maxLife (2.5 s, 50 ticks). A round fired before a switch away from the
+        // rifle is allowed for that long after the switch report, plus the rewind window (5 ticks).
+        uint32_t rangedFlightTicks = 55; // 2.75 s
     };
 
     enum class AttackVerdict : uint8_t
@@ -94,6 +98,8 @@ namespace Dark
         uint32_t         hostTick = 0;
         uint8_t          weaponSlot     = NetWeaponSlot::Melee; // the attacker's reported hand (NetworkedComponent)
         uint32_t         weaponSlotTick = 0;                    // host tick that report last changed; 0 = never
+        bool             riflePutAway     = false;              // the reported hand left the rifle at least once
+        uint32_t         riflePutAwayTick = 0;                  // host tick of the latest such change
         const Math::AABox3f*  solids      = nullptr;
         int                   solidCount  = 0;
         const Math::Sphere3f* spheres     = nullptr;
