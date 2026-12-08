@@ -156,11 +156,15 @@ void SandboxDemo::spawnAnimatedDemo()
         return;
     }
     const bool placeholder = model == app().assets().missingModel();
+    // The placeholder cube has no skeleton, so no graph can bind.
     AssetRef<AnimGraphDef> graph;
-    if (!wiggleMaster.anim.empty())
-        graph = app().assets().loadAnimGraph(wiggleMaster.anim);
-    if (!graph)
-        graph = app().assets().tryLoadAnimGraphForModel(kGltf);
+    if (!placeholder)
+    {
+        if (!wiggleMaster.anim.empty())
+            graph = app().assets().loadAnimGraph(wiggleMaster.anim);
+        if (!graph)
+            graph = app().assets().tryLoadAnimGraphForModel(kGltf);
+    }
     if (!graph && !placeholder)
         DE_LOG_WARN("SandboxApp: '{}' has no anim graph sidecar; clips still play if present", kGltf);
 
