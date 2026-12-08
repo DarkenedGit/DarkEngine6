@@ -1,4 +1,5 @@
 #include "Terrain/GrassPipeline.h"
+#include "Render/GpuAllocator.h"
 
 #include "Core/HrCheck.h"
 #include "Core/Log.h"
@@ -20,41 +21,15 @@ namespace Dark
 
         constexpr uint64_t kCbStride = Terrain::kGrassFrameCbStride;
 
-        ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, UINT64 bytes, const char* what)
+        ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
         {
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-            D3D12_RESOURCE_DESC desc{};
-            desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-            desc.Width            = bytes;
-            desc.Height           = 1;
-            desc.DepthOrArraySize = 1;
-            desc.MipLevels        = 1;
-            desc.SampleDesc       = { 1, 0 };
-            desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-            ComPtr<ID3D12Resource> res;
-            if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&res)), what))
-                return nullptr;
-            return res;
+            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what, name);
         }
 
-        ComPtr<ID3D12Resource> createDefault(ID3D12Device* device, UINT64 bytes, const char* what)
+        ComPtr<ID3D12Resource> createDefault(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
         {
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-            D3D12_RESOURCE_DESC desc{};
-            desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-            desc.Width            = bytes;
-            desc.Height           = 1;
-            desc.DepthOrArraySize = 1;
-            desc.MipLevels        = 1;
-            desc.SampleDesc       = { 1, 0 };
-            desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-            ComPtr<ID3D12Resource> res;
             // Buffers are created in COMMON; any other initial state is ignored with a warning.
-            if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&res)), what))
-                return nullptr;
-            return res;
+            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, what, name);
         }
 
         constexpr D3D12_RESOURCE_STATES kBladeRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
@@ -214,10 +189,10 @@ namespace Dark
             return fail("grass region budget is empty");
 
         // Blades live once in GPU memory. Only the staging ring, wind and constants are CPU-visible.
-        m_blades = createDefault(device, m_bladeSlice, "CreateCommittedResource grass blades");
-        m_stage  = createUpload(device, kUploadBytesPerFrame * Renderer::kFrameCount, "CreateCommittedResource grass staging");
-        m_wind   = createUpload(device, m_windSlice * Renderer::kFrameCount, "CreateCommittedResource grass wind");
-        m_cb     = createUpload(device, kCbStride * Renderer::kFrameCount, "CreateCommittedResource grass constants");
+        m_blades = createDefault(device, m_bladeSlice, "CreateCommittedResource grass blades", L"DE.Grass.Blades");
+        m_stage  = createUpload(device, kUploadBytesPerFrame * Renderer::kFrameCount, "CreateCommittedResource grass staging", L"DE.Grass.Staging");
+        m_wind   = createUpload(device, m_windSlice * Renderer::kFrameCount, "CreateCommittedResource grass wind", L"DE.Grass.Wind");
+        m_cb     = createUpload(device, kCbStride * Renderer::kFrameCount, "CreateCommittedResource grass constants", L"DE.Grass.Constants");
         if (!m_blades || !m_stage || !m_wind || !m_cb)
             return fail("grass buffers");
         m_bladeState = D3D12_RESOURCE_STATE_COMMON;
@@ -238,15 +213,10 @@ namespace Dark
         m_windGpu  = m_wind->GetGPUVirtualAddress();
         m_cbGpu    = m_cb->GetGPUVirtualAddress();
 
-        m_blades->SetName(L"DE.Grass.Blades");
-        m_stage->SetName(L"DE.Grass.Staging");
-        m_wind->SetName(L"DE.Grass.Wind");
-        m_cb->SetName(L"DE.Grass.Constants");
-
         // LOD-local 0,1,2,... inside each span. The vertex shader adds baseIndex, so a global identity is wrong for LOD 1+.
         const UINT64 identityBytes = static_cast<UINT64>(m_bladeCap) * sizeof(uint32_t);
-        m_identity      = createDefault(device, identityBytes, "CreateCommittedResource grass identity");
-        m_identityStage = createUpload(device, identityBytes, "CreateCommittedResource grass identity staging");
+        m_identity      = createDefault(device, identityBytes, "CreateCommittedResource grass identity", L"DE.Grass.Identity");
+        m_identityStage = createUpload(device, identityBytes, "CreateCommittedResource grass identity staging", L"DE.Grass.IdentityStaging");
         if (!m_identity || !m_identityStage)
             return fail("identity indices");
         uint32_t* identity = nullptr;
@@ -263,7 +233,6 @@ namespace Dark
         m_identityStage->Unmap(0, nullptr);
         DE_ASSERT(cursor == m_bladeCap);
         m_identityGpu = m_identity->GetGPUVirtualAddress();
-        m_identity->SetName(L"DE.Grass.Identity");
 
         DE_ASSERT(m_mesh[0].indexCount() == 24u);
         DE_ASSERT(m_mesh[1].indexCount() == 12u);

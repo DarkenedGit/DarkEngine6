@@ -1,4 +1,5 @@
 #include "Render/Texture2D.h"
+#include "Render/GpuAllocator.h"
 #include "Assets/Image.h"
 #include "Render/EnhancedBarrierEmitter.h"
 #include "Render/MipGenPlan.h"
@@ -569,22 +570,9 @@ namespace Dark
             }
         }
 
-        D3D12_HEAP_PROPERTIES uploadHeap{};
-        uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
-
-        D3D12_RESOURCE_DESC uploadDesc{};
-        uploadDesc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-        uploadDesc.Width            = uploadBytes;
-        uploadDesc.Height           = 1;
-        uploadDesc.DepthOrArraySize = 1;
-        uploadDesc.MipLevels        = 1;
-        uploadDesc.Format           = DXGI_FORMAT_UNKNOWN;
-        uploadDesc.SampleDesc       = { 1, 0 };
-        uploadDesc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
-        ComPtr<ID3D12Resource> upload;
-        if (FailedHr(device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &uploadDesc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)),
-                     "CreateCommittedResource texture upload"))
+        ComPtr<ID3D12Resource> upload = GpuAllocator::createCommittedBuffer(device, uploadBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                                            "CreateCommittedResource texture upload", L"DE.Texture2D.Upload");
+        if (!upload)
         {
             m_resource.Reset();
             return false;

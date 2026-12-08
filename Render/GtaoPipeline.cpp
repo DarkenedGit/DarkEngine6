@@ -1,4 +1,5 @@
 #include "Render/GtaoPipeline.h"
+#include "Render/GpuAllocator.h"
 #include "Render/Profile.h"
 #include "Render/Camera3D.h"
 #include "Render/GraphTargets.h"
@@ -380,19 +381,9 @@ namespace Dark
         m_cbMapped = nullptr;
         m_cbGpu    = 0;
 
-        D3D12_HEAP_PROPERTIES uploadHeap{};
-        uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
-        D3D12_RESOURCE_DESC cbDesc{};
-        cbDesc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-        cbDesc.Width            = static_cast<UINT64>(kCbBytes) * kFrameCount;
-        cbDesc.Height           = 1;
-        cbDesc.DepthOrArraySize = 1;
-        cbDesc.MipLevels        = 1;
-        cbDesc.SampleDesc       = { 1, 0 };
-        cbDesc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        if (FailedHr(device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &cbDesc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-                                                     IID_PPV_ARGS(&m_cbUpload)),
-                     "CreateCommittedResource GTAO CBV"))
+        m_cbUpload = GpuAllocator::createCommittedBuffer(device, static_cast<UINT64>(kCbBytes) * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                         "CreateCommittedResource GTAO CBV", L"DE.Gtao.Constants");
+        if (!m_cbUpload)
             return false;
         if (FailedHr(m_cbUpload->Map(0, nullptr, reinterpret_cast<void**>(&m_cbMapped)), "Map GTAO CBV"))
         {

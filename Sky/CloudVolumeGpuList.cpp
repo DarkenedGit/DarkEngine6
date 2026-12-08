@@ -26,8 +26,8 @@ namespace Dark
             return false;
         }
 
-        m_volumes = GpuAllocator::createCommittedBuffer(device, kStride * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource cloud volumes");
-        m_dummy   = GpuAllocator::createCommittedBuffer(device, sizeof(GpuCloudVolume), D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource cloud dummy");
+        m_volumes = GpuAllocator::createCommittedBuffer(device, kStride * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource cloud volumes", L"DE.CloudVolumes");
+        m_dummy   = GpuAllocator::createCommittedBuffer(device, sizeof(GpuCloudVolume), D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource cloud dummy", L"DE.CloudVolumes.Dummy");
         if (!m_volumes || !m_dummy)
         {
             m_volumes.Reset();
