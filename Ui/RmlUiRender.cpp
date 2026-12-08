@@ -1,4 +1,5 @@
 #include "Ui/RmlUiRender.h"
+#include "Render/GpuAllocator.h"
 #include "Ui/RmlUiPlatform.h"
 
 #include "Assets/Image.h"
@@ -71,18 +72,8 @@ namespace RmlUiDetail
                 return resource;
             const char* what = "RmlUi upload page";
 
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type                 = D3D12_HEAP_TYPE_UPLOAD;
-            D3D12_RESOURCE_DESC desc{};
-            desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-            desc.Width            = size;
-            desc.Height           = 1;
-            desc.DepthOrArraySize = 1;
-            desc.MipLevels        = 1;
-            desc.SampleDesc.Count = 1;
-            desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
-            if (failedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&resource)), what))
+            resource = Dark::GpuAllocator::createCommittedBuffer(device, size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what, L"DE.RmlUiUploadPage");
+            if (!resource)
             {
                 resource.Reset();
                 return resource;
@@ -95,7 +86,6 @@ namespace RmlUiDetail
                 resource.Reset();
                 return resource;
             }
-            resource->SetName(L"DE.RmlUiUploadPage");
             *mappedOut = static_cast<uint8_t*>(mapped);
             return resource;
         }

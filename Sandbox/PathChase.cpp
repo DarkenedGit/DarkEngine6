@@ -1,4 +1,5 @@
 #include "PathChase.h"
+#include "Render/GpuAllocator.h"
 
 #include "Play/HunterTick.h"
 #include "Scene/WalkObstacles.h"
@@ -40,22 +41,9 @@ namespace
         m.store(dst);
     }
 
-    ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, uint64_t bytes)
+    ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, uint64_t bytes, const wchar_t* name)
     {
-        D3D12_HEAP_PROPERTIES heap{};
-        heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-        D3D12_RESOURCE_DESC desc{};
-        desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-        desc.Width            = bytes;
-        desc.Height           = 1;
-        desc.DepthOrArraySize = 1;
-        desc.MipLevels        = 1;
-        desc.SampleDesc       = { 1, 0 };
-        desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        ComPtr<ID3D12Resource> res;
-        if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&res))))
-            return {};
-        return res;
+        return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource (path chase lines)", name);
     }
 } // namespace
 
@@ -66,8 +54,8 @@ bool PathChase::createLineBuffers(Renderer& renderer)
     const uint64_t ibBytes = sizeof(uint32_t) * kMaxLineVerts * 2;
     for (int i = 0; i < 2; ++i)
     {
-        m_lineVb[i] = createUpload(device, vbBytes);
-        m_lineIb[i] = createUpload(device, ibBytes);
+        m_lineVb[i] = createUpload(device, vbBytes, i == 0 ? L"DE.PathChase.LineVB0" : L"DE.PathChase.LineVB1");
+        m_lineIb[i] = createUpload(device, ibBytes, i == 0 ? L"DE.PathChase.LineIB0" : L"DE.PathChase.LineIB1");
         if (!m_lineVb[i] || !m_lineIb[i])
             return false;
         m_lineVbv[i].BufferLocation = m_lineVb[i]->GetGPUVirtualAddress();

@@ -14,6 +14,27 @@
 
 namespace Dark
 {
+    std::string pathUtf8(const std::filesystem::path& path)
+    {
+#ifdef _WIN32
+        // WideCharToMultiByte to CP_UTF8 with flags 0 writes U+FFFD for an unpaired surrogate and
+        // succeeds. WC_NO_BEST_FIT_CHARS is not allowed with CP_UTF8.
+        const std::wstring wide = path.generic_wstring();
+        if (wide.empty())
+            return {};
+        const int bytes = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+        if (bytes <= 0)
+            return {};
+        std::string out(static_cast<size_t>(bytes), '\0');
+        if (WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), out.data(), bytes, nullptr, nullptr) != bytes)
+            return {};
+        return out;
+#else
+        const std::u8string u8 = path.generic_u8string();
+        return std::string(u8.begin(), u8.end());
+#endif
+    }
+
     std::filesystem::path pathFromText(std::string_view text)
     {
         std::filesystem::path out;

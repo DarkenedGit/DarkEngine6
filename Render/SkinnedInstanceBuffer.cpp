@@ -1,4 +1,5 @@
 #include "Render/SkinnedInstanceBuffer.h"
+#include "Render/GpuAllocator.h"
 
 #include "Animation/Pose.h"
 #include "Assets/Material.h"
@@ -35,22 +36,9 @@ namespace Dark
             logged = true;
         }
 
-        ComPtr<ID3D12Resource> CreateUpload(ID3D12Device* device, UINT64 size, const char* what)
+        ComPtr<ID3D12Resource> CreateUpload(ID3D12Device* device, UINT64 size, const char* what, const wchar_t* name)
         {
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-            D3D12_RESOURCE_DESC desc{};
-            desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-            desc.Width            = size;
-            desc.Height           = 1;
-            desc.DepthOrArraySize = 1;
-            desc.MipLevels        = 1;
-            desc.SampleDesc       = { 1, 0 };
-            desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-            ComPtr<ID3D12Resource> res;
-            if (FailedHr(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&res)), what))
-                return nullptr;
-            return res;
+            return GpuAllocator::createCommittedBuffer(device, size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what, name);
         }
 
         bool serializeRoot(const D3D12_ROOT_SIGNATURE_DESC& desc, const char* label, ComPtr<ID3DBlob>& blob)
@@ -409,9 +397,9 @@ namespace Dark
         const UINT64 instanceBytes = static_cast<UINT64>(kFrameSlots) * kMaxSkinnedParts * sizeof(SkinnedInstanceGpu);
         const UINT64 paletteBytes  = static_cast<UINT64>(kFrameSlots) * kMaxSkinnedPalettes * sizeof(BonePaletteCB);
         const UINT64 indexBytes    = static_cast<UINT64>(kFrameSlots) * kMaxSkinnedParts * 2u * sizeof(uint32_t);
-        m_gpu->instances = CreateUpload(device, instanceBytes, "CreateCommittedResource skinned instances");
-        m_gpu->palettes  = CreateUpload(device, paletteBytes, "CreateCommittedResource skinned palettes");
-        m_gpu->indices   = CreateUpload(device, indexBytes, "CreateCommittedResource skinned indices");
+        m_gpu->instances = CreateUpload(device, instanceBytes, "CreateCommittedResource skinned instances", L"DE.Skinned.Instances");
+        m_gpu->palettes  = CreateUpload(device, paletteBytes, "CreateCommittedResource skinned palettes", L"DE.Skinned.Palettes");
+        m_gpu->indices   = CreateUpload(device, indexBytes, "CreateCommittedResource skinned indices", L"DE.Skinned.Indices");
         if (!m_gpu->instances || !m_gpu->palettes || !m_gpu->indices)
         {
             destroy();
@@ -447,9 +435,6 @@ namespace Dark
         std::memset(m_gpu->instancesMapped, 0, static_cast<size_t>(instanceBytes));
         std::memset(m_gpu->palettesMapped, 0, static_cast<size_t>(paletteBytes));
         std::memset(m_gpu->indicesMapped, 0, static_cast<size_t>(indexBytes));
-        m_gpu->instances->SetName(L"DE.Skinned.Instances");
-        m_gpu->palettes->SetName(L"DE.Skinned.Palettes");
-        m_gpu->indices->SetName(L"DE.Skinned.Indices");
 
         if (!m_gpu->createPipelines(device))
         {

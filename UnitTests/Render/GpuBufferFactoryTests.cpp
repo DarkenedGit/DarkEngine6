@@ -25,7 +25,7 @@ TEST(GpuBufferFactory, BufferDescIsRowMajorWithTheGivenWidthAndFlags)
 
 TEST(GpuBufferFactory, CommittedBufferWithoutADeviceIsNull)
 {
-    EXPECT_EQ(Dark::GpuAllocator::createCommittedBuffer(nullptr, 256, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "test buffer"), nullptr);
+    EXPECT_EQ(Dark::GpuAllocator::createCommittedBuffer(nullptr, 256, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "test buffer", L"DE.Test.NoDevice"), nullptr);
 }
 
 TEST(GpuBufferFactory, CommittedUploadAndDefaultBuffersHaveTheRequestedSize)
@@ -42,7 +42,7 @@ TEST(GpuBufferFactory, CommittedUploadAndDefaultBuffersHaveTheRequestedSize)
     EXPECT_NE(mapped, nullptr);
     upload->Unmap(0, nullptr);
 
-    ComPtr<ID3D12Resource> uav = Dark::GpuAllocator::createCommittedBuffer(device.Get(), 2048, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "test uav", nullptr,
+    ComPtr<ID3D12Resource> uav = Dark::GpuAllocator::createCommittedBuffer(device.Get(), 2048, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "test uav", L"DE.Test.Uav",
                                                                            D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     ASSERT_NE(uav, nullptr);
     EXPECT_EQ(uav->GetDesc().Width, 2048u);

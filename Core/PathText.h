@@ -8,12 +8,9 @@ namespace Dark
 {
     // UTF-8 text of a path, for logs and messages. On MSVC path::string() converts through the ANSI
     // code page and fails (std::system_error, which ends the process with exceptions off) for
-    // characters outside it. Open files with the path itself, not with this text.
-    inline std::string pathUtf8(const std::filesystem::path& path)
-    {
-        const std::u8string u8 = path.generic_u8string();
-        return std::string(u8.begin(), u8.end());
-    }
+    // characters outside it, and path::u8string() fails the same way for an unpaired UTF-16
+    // surrogate, which NTFS allows in a file name. Open files with the path itself, not with this text.
+    std::string pathUtf8(const std::filesystem::path& path);
 
     // Text from data and the path it names. This build writes path text as UTF-8 (pathUtf8);
     // older builds wrote path::string(), which on Windows is the ANSI code page. Valid UTF-8 is read

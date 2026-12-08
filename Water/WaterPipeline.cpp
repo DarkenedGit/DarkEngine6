@@ -1,4 +1,5 @@
 #include "Water/WaterPipeline.h"
+#include "Render/GpuAllocator.h"
 #include "Render/EnhancedBarrierEmitter.h"
 #include "Render/Camera3D.h"
 #include "Render/DepthState.h"
@@ -313,31 +314,16 @@ bool WaterPipeline::create(ID3D12Device* device, DXGI_FORMAT colorFormat)
 
 bool WaterPipeline::createConstantBuffers(ID3D12Device* device)
 {
-    D3D12_HEAP_PROPERTIES uploadHeap{};
-    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
-
-    D3D12_RESOURCE_DESC cbDesc{};
-    cbDesc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-    cbDesc.Width            = static_cast<UINT64>(cbBytes()) * kBufferedFrames * kMaxWaterDrawsPerFrame;
-    cbDesc.Height           = 1;
-    cbDesc.DepthOrArraySize = 1;
-    cbDesc.MipLevels        = 1;
-    cbDesc.SampleDesc       = { 1, 0 };
-    cbDesc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    if (FailedHr(
-            device->CreateCommittedResource(
-                &uploadHeap, D3D12_HEAP_FLAG_NONE, &cbDesc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_cbUpload)),
-            "CreateCommittedResource water CBV"))
+    m_cbUpload = GpuAllocator::createCommittedBuffer(device, static_cast<UINT64>(cbBytes()) * kBufferedFrames * kMaxWaterDrawsPerFrame, D3D12_HEAP_TYPE_UPLOAD,
+                                                     D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource water CBV", L"DE.Water.Constants");
+    if (!m_cbUpload)
     {
         return false;
     }
 
-    D3D12_RESOURCE_DESC dummyDesc = cbDesc;
-    dummyDesc.Width               = 64;
-    if (FailedHr(
-            device->CreateCommittedResource(
-                &uploadHeap, D3D12_HEAP_FLAG_NONE, &dummyDesc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_dummyLights)),
-            "CreateCommittedResource water dummy lights"))
+    m_dummyLights = GpuAllocator::createCommittedBuffer(device, 64, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource water dummy lights",
+                                                        L"DE.Water.DummyLights");
+    if (!m_dummyLights)
     {
         m_cbUpload.Reset();
         return false;

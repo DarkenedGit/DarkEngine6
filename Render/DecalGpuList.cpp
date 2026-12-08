@@ -35,7 +35,7 @@ namespace Dark
         static_assert(sizeof(DecalGpuInstance) == 224, "decal instance bytes");
         static_assert(DecalGpuList::kCapacity == DecalPool::kCapacity, "decal upload cap");
 
-        m_buffer = GpuAllocator::createCommittedBuffer(device, kFrameBytes * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource decal instances");
+        m_buffer = GpuAllocator::createCommittedBuffer(device, kFrameBytes * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource decal instances", L"DE.Decals.Instances");
         if (!m_buffer)
             return false;
 

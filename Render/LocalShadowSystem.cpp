@@ -1,4 +1,5 @@
 #include "Render/LocalShadowSystem.h"
+#include "Render/GpuAllocator.h"
 #include "Render/EnhancedBarrierEmitter.h"
 #include "Render/FenceWait.h"
 
@@ -176,22 +177,9 @@ bool LocalShadowSystem::createDummy(ID3D12Device* device)
     UINT64                             uploadBytes = 0;
     device->GetCopyableFootprints(&desc, 0, 1, 0, &footprint, &rows, &rowSize, &uploadBytes);
 
-    D3D12_HEAP_PROPERTIES uploadHeap{};
-    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
-    D3D12_RESOURCE_DESC uploadDesc{};
-    uploadDesc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-    uploadDesc.Width            = uploadBytes;
-    uploadDesc.Height           = 1;
-    uploadDesc.DepthOrArraySize = 1;
-    uploadDesc.MipLevels        = 1;
-    uploadDesc.SampleDesc       = { 1, 0 };
-    uploadDesc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
-    ComPtr<ID3D12Resource> upload;
-    if (FailedHr(
-            device->CreateCommittedResource(
-                &uploadHeap, D3D12_HEAP_FLAG_NONE, &uploadDesc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)),
-            "CreateCommittedResource local shadow dummy upload"))
+    ComPtr<ID3D12Resource> upload = GpuAllocator::createCommittedBuffer(device, uploadBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                                        "CreateCommittedResource local shadow dummy upload", L"DE.LocalShadow.DummyUpload");
+    if (!upload)
     {
         m_dummy.Reset();
         return false;
@@ -295,20 +283,9 @@ bool LocalShadowSystem::createRecords(ID3D12Device* device)
     m_recordsMap = nullptr;
     m_cpu.recordsSrv = {};
 
-    D3D12_HEAP_PROPERTIES uploadHeap{};
-    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width            = sizeof(GpuLocalShadowRecord) * kLocalShadowRecordCount;
-    desc.Height           = 1;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels        = 1;
-    desc.SampleDesc       = { 1, 0 };
-    desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    if (FailedHr(
-            device->CreateCommittedResource(
-                &uploadHeap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_records)),
-            "CreateCommittedResource local shadow records"))
+    m_records = GpuAllocator::createCommittedBuffer(device, sizeof(GpuLocalShadowRecord) * kLocalShadowRecordCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                    "CreateCommittedResource local shadow records", L"DE.LocalShadow.Records");
+    if (!m_records)
         return false;
 
     if (FailedHr(m_records->Map(0, nullptr, reinterpret_cast<void**>(&m_recordsMap)), "Map local shadow records"))
