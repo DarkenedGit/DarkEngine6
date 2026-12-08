@@ -120,11 +120,17 @@ bool useAcesTonemap(const Renderer& r)
     return r.debugState().aces && r.debugState().lightingActive();
 }
 
-AssetRef<Image> loadTerrainLayerMap(AssetManager& assets, const std::string& virtualPath, Dark::Color::ColorSpace space)
+AssetRef<Image> loadTerrainLayerMap(AssetManager& assets, const std::string& virtualPath, Dark::Color::ColorSpace space, bool fallbackWhenMissing = false)
 {
     AssetRef<Image> img = assets.loadImage(virtualPath);
     if (!img || !img->valid())
-        return {};
+    {
+        // Albedo only: the interned checker must not be uploaded as a normal or ORM map, because
+        // GpuResourceCache keeps the first TextureUsage per image id.
+        if (!fallbackWhenMissing)
+            return {};
+        return assets.loadImageOrFallback(virtualPath);
+    }
     img->setColorSpace(space);
     return img;
 }
@@ -139,7 +145,7 @@ bool tryCreateTerrainFromContent(Renderer& renderer, AssetManager& assets, const
     {
         desc.layers[i].tiling      = kTiling[i];
         const std::string prefix   = std::string("terrain/") + kLayerNames[i] + "/";
-        desc.albedo[i]             = loadTerrainLayerMap(assets, prefix + "albedo.png", Dark::Color::ColorSpace::sRGB);
+        desc.albedo[i]             = loadTerrainLayerMap(assets, prefix + "albedo.png", Dark::Color::ColorSpace::sRGB, /*fallbackWhenMissing*/ true);
         desc.normal[i]             = loadTerrainLayerMap(assets, prefix + "normal.png", Dark::Color::ColorSpace::Linear);
         desc.orm[i]                = loadTerrainLayerMap(assets, prefix + "orm.png", Dark::Color::ColorSpace::Linear);
         if (!desc.albedo[i] || !desc.albedo[i]->valid())
