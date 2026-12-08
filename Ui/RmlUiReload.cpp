@@ -101,109 +101,109 @@ void RmlUiHost::pollUiFiles(bool emit, std::vector<std::string>& rml, std::vecto
 {
     if (!m_impl || m_impl->watchRoot.empty())
         return;
-        namespace fs = std::filesystem;
-        std::error_code ec;
-        fs::recursive_directory_iterator it(m_impl->watchRoot / "ui", fs::directory_options::skip_permission_denied, ec);
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::recursive_directory_iterator it(m_impl->watchRoot / "ui", fs::directory_options::skip_permission_denied, ec);
+    if (ec)
+        return;
+    for (UiWatchFile& file : m_impl->watchFiles)
+        file.seen = false;
+
+    const auto now = std::chrono::steady_clock::now();
+    const fs::recursive_directory_iterator end;
+    for (; it != end; it.increment(ec))
+    {
         if (ec)
-            return;
+            break;
+        std::error_code fec;
+        if (!it->is_regular_file(fec) || fec)
+            continue;
+        const fs::path path = it->path();
+        const std::string ext = Dark::pathUtf8(path.extension());
+        const bool isRml = endsWithIgnoreCase(ext, ".rml");
+        const bool isRcss = endsWithIgnoreCase(ext, ".rcss");
+        if (!isRml && !isRcss)
+            continue;
+        fec.clear();
+        const auto stamp = fs::last_write_time(path, fec);
+        if (fec)
+            continue;
+        const auto bytes = fs::file_size(path, fec);
+        if (fec)
+            continue;
+        const std::string virtualPath = virtualUiPath(m_impl->watchRoot, path);
+        if (virtualPath.empty())
+            continue;
+
+        UiWatchFile* slot = nullptr;
         for (UiWatchFile& file : m_impl->watchFiles)
-            file.seen = false;
-
-        const auto now = std::chrono::steady_clock::now();
-        const fs::recursive_directory_iterator end;
-        for (; it != end; it.increment(ec))
         {
-            if (ec)
+            if (equalsIgnoreCase(file.virtualPath, virtualPath))
+            {
+                slot = &file;
                 break;
-            std::error_code fec;
-            if (!it->is_regular_file(fec) || fec)
-                continue;
-            const fs::path path = it->path();
-            const std::string ext = Dark::pathUtf8(path.extension());
-            const bool isRml = endsWithIgnoreCase(ext, ".rml");
-            const bool isRcss = endsWithIgnoreCase(ext, ".rcss");
-            if (!isRml && !isRcss)
-                continue;
-            fec.clear();
-            const auto stamp = fs::last_write_time(path, fec);
-            if (fec)
-                continue;
-            const auto bytes = fs::file_size(path, fec);
-            if (fec)
-                continue;
-            const std::string virtualPath = virtualUiPath(m_impl->watchRoot, path);
-            if (virtualPath.empty())
-                continue;
-
-            UiWatchFile* slot = nullptr;
-            for (UiWatchFile& file : m_impl->watchFiles)
-            {
-                if (equalsIgnoreCase(file.virtualPath, virtualPath))
-                {
-                    slot = &file;
-                    break;
-                }
             }
-            if (!slot)
-            {
-                UiWatchFile created;
-                created.virtualPath = virtualPath;
-                created.seen = true;
-                if (!emit)
-                {
-                    created.stamp = stamp;
-                    created.bytes = bytes;
-                }
-                else
-                {
-                    created.pending = true;
-                    created.pendingStamp = stamp;
-                    created.pendingBytes = bytes;
-                    created.pendingAt = now;
-                }
-                m_impl->watchFiles.push_back(std::move(created));
-                continue;
-            }
-            slot->seen = true;
+        }
+        if (!slot)
+        {
+            UiWatchFile created;
+            created.virtualPath = virtualPath;
+            created.seen = true;
             if (!emit)
             {
-                slot->stamp = stamp;
-                slot->bytes = bytes;
-                slot->pending = false;
-                continue;
+                created.stamp = stamp;
+                created.bytes = bytes;
             }
-            if (slot->stamp == stamp && slot->bytes == bytes)
+            else
             {
-                slot->pending = false;
-                continue;
+                created.pending = true;
+                created.pendingStamp = stamp;
+                created.pendingBytes = bytes;
+                created.pendingAt = now;
             }
-            if (!slot->pending || slot->pendingStamp != stamp || slot->pendingBytes != bytes)
-            {
-                slot->pending = true;
-                slot->pendingStamp = stamp;
-                slot->pendingBytes = bytes;
-                slot->pendingAt = now;
-                continue;
-            }
-            const double age = std::chrono::duration<double>(now - slot->pendingAt).count();
-            if (age < kUiWatchSettleSeconds)
-                continue;
+            m_impl->watchFiles.push_back(std::move(created));
+            continue;
+        }
+        slot->seen = true;
+        if (!emit)
+        {
             slot->stamp = stamp;
             slot->bytes = bytes;
             slot->pending = false;
-            if (isRcss)
-                rcss.push_back(slot->virtualPath);
-            else
-                rml.push_back(slot->virtualPath);
+            continue;
         }
-
-        std::vector<UiWatchFile> kept;
-        kept.reserve(m_impl->watchFiles.size());
-        for (UiWatchFile& file : m_impl->watchFiles)
+        if (slot->stamp == stamp && slot->bytes == bytes)
         {
-            if (file.seen)
-                kept.push_back(std::move(file));
+            slot->pending = false;
+            continue;
         }
+        if (!slot->pending || slot->pendingStamp != stamp || slot->pendingBytes != bytes)
+        {
+            slot->pending = true;
+            slot->pendingStamp = stamp;
+            slot->pendingBytes = bytes;
+            slot->pendingAt = now;
+            continue;
+        }
+        const double age = std::chrono::duration<double>(now - slot->pendingAt).count();
+        if (age < kUiWatchSettleSeconds)
+            continue;
+        slot->stamp = stamp;
+        slot->bytes = bytes;
+        slot->pending = false;
+        if (isRcss)
+            rcss.push_back(slot->virtualPath);
+        else
+            rml.push_back(slot->virtualPath);
+    }
+
+    std::vector<UiWatchFile> kept;
+    kept.reserve(m_impl->watchFiles.size());
+    for (UiWatchFile& file : m_impl->watchFiles)
+    {
+        if (file.seen)
+            kept.push_back(std::move(file));
+    }
     m_impl->watchFiles.swap(kept);
 }
 
