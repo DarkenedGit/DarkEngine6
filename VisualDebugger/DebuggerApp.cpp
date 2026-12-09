@@ -80,7 +80,13 @@ DebuggerApp::DebuggerApp(const AppConfig& cfg, Address autoJoin, const char* tok
     , m_autoJoin(autoJoin)
 {
     if (token && token[0])
+    {
+#if defined(_MSC_VER)
+        strncpy_s(m_token, token, _TRUNCATE);
+#else
         std::strncpy(m_token, token, kDebugTokenBytes - 1);
+#endif
+    }
     for (int i = 0; i < static_cast<int>(LogCategory::Count); ++i)
         m_catEnabled[i] = true;
 }

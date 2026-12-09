@@ -21,7 +21,11 @@ namespace Dark
         std::memset(m_token, 0, sizeof(m_token));
         if (!token)
             return;
+#if defined(_MSC_VER)
+        strncpy_s(m_token, token, _TRUNCATE);
+#else
         std::strncpy(m_token, token, kDebugTokenBytes - 1);
+#endif
     }
 
     void DebugClient::setStream(IByteStream* stream)

@@ -93,7 +93,11 @@ namespace Dark
                     continue;
                 }
                 std::memset(result.token, 0, sizeof(result.token));
+#if defined(_MSC_VER)
+                strncpy_s(result.token, tokenStr, _TRUNCATE);
+#else
                 std::strncpy(result.token, tokenStr, kDebugTokenBytes - 1);
+#endif
             }
         }
         if (!result.ok)

@@ -174,8 +174,8 @@ namespace Dark
             }
             char16_t  units[2];
             const int n = appendUtf16(cp, units);
-            for (int i = 0; i < n; ++i)
-                out.push_back(units[i]);
+            for (int iter = 0; iter < n; ++iter)
+                out.push_back(units[iter]);
             i += len;
         }
         return out;
