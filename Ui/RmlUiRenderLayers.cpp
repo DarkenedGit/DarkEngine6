@@ -1,4 +1,5 @@
 #include "Ui/RmlUiRender.h"
+#include "Render/GpuAllocator.h"
 
 #include "Core/Log.h"
 #include "Render/EnhancedBarrierEmitter.h"
@@ -625,8 +626,6 @@ namespace RmlUiDetail
             return 0;
 
         ID3D12Device* device = m_renderer->device();
-        D3D12_HEAP_PROPERTIES heapProps{};
-        heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
         D3D12_RESOURCE_DESC desc{};
         desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         desc.Width            = w;
@@ -637,12 +636,10 @@ namespace RmlUiDetail
         desc.SampleDesc.Count = 1;
         desc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 
-        ComPtr<ID3D12Resource> copy;
-        if (failedHr(Dark::createCommittedResource(device, heapProps, D3D12_HEAP_FLAG_NONE, desc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&copy)),
-                "RmlUi box shadow texture"))
+        ComPtr<ID3D12Resource> copy = Dark::GpuAllocator::createCommittedTexture(device, desc, D3D12_RESOURCE_STATE_COMMON, nullptr, "RmlUi box shadow texture", L"DE.RmlUiBoxShadow");
+        if (!copy)
             return 0;
         Dark::trackResource(copy.Get(), D3D12_RESOURCE_STATE_COMMON);
-        copy->SetName(L"DE.RmlUiBoxShadow");
 
         D3D12_DESCRIPTOR_HEAP_DESC srvHeapDesc{};
         srvHeapDesc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
@@ -972,8 +969,6 @@ namespace RmlUiDetail
             layer.res.Reset();
         }
 
-        D3D12_HEAP_PROPERTIES heap{};
-        heap.Type = D3D12_HEAP_TYPE_DEFAULT;
         D3D12_RESOURCE_DESC desc{};
         desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         desc.Width            = w;
@@ -988,13 +983,12 @@ namespace RmlUiDetail
         // Transparent black. PushLayer clears to the same color, which keeps warning #820 quiet.
         D3D12_CLEAR_VALUE clear{};
         clear.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        if (failedHr(Dark::createCommittedResource(device, heap, D3D12_HEAP_FLAG_NONE, desc, D3D12_RESOURCE_STATE_RENDER_TARGET, &clear, IID_PPV_ARGS(&layer.res)),
-                "RmlUi layer target"))
-            return false;
-        Dark::trackResource(layer.res.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET);
         wchar_t name[32] = {};
         swprintf_s(name, L"DE.RmlUiLayer%u", static_cast<unsigned>(slot));
-        layer.res->SetName(name);
+        layer.res = Dark::GpuAllocator::createCommittedTexture(device, desc, D3D12_RESOURCE_STATE_RENDER_TARGET, &clear, "RmlUi layer target", name);
+        if (!layer.res)
+            return false;
+        Dark::trackResource(layer.res.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET);
 
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_layerRtvHeap->GetCPUDescriptorHandleForHeapStart();
         D3D12_CPU_DESCRIPTOR_HANDLE srv = m_layerSrvHeap->GetCPUDescriptorHandleForHeapStart();

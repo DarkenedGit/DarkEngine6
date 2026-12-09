@@ -391,11 +391,8 @@ namespace Dark
         texDesc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         texDesc.Flags            = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 
-        D3D12_HEAP_PROPERTIES defaultHeap{};
-        defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
-
-        if (FailedHr(createCommittedResource(device, defaultHeap, D3D12_HEAP_FLAG_NONE, texDesc, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&m_resource)),
-                     "CreateCommittedResource UAV bake"))
+        m_resource = GpuAllocator::createCommittedTexture(device, texDesc, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, "CreateCommittedResource UAV bake", L"DE.Texture2D.UavBake");
+        if (!m_resource)
             return false;
 
         // Slot 0 SRV, slot 1 UAV — FLAG_NONE so CopyDescriptors into the bake heap is legal.
@@ -535,12 +532,9 @@ namespace Dark
         texDesc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         texDesc.Flags            = gpuGen ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_NONE;
 
-        D3D12_HEAP_PROPERTIES defaultHeap{};
-        defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
-
         // COMMON. submitTextureCopies transitions COPY_DEST, copies, then SRV.
-        if (FailedHr(device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &texDesc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&m_resource)),
-                     "CreateCommittedResource texture"))
+        m_resource = GpuAllocator::createCommittedTexture(device, texDesc, D3D12_RESOURCE_STATE_COMMON, nullptr, "CreateCommittedResource texture", L"DE.Texture2D");
+        if (!m_resource)
         {
             return false;
         }

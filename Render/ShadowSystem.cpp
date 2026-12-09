@@ -50,9 +50,6 @@ bool ShadowSystem::createResources(ID3D12Device* device)
     m_cbUpload.Reset();
     m_cbMapped = nullptr;
 
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     desc.Width            = m_settings.mapSize;
@@ -68,10 +65,8 @@ bool ShadowSystem::createResources(ID3D12Device* device)
     clear.Format             = DXGI_FORMAT_D32_FLOAT;
     clear.DepthStencil.Depth = kDepthClear;
 
-    if (FailedHr(
-            createCommittedResource(
-                device, heap, D3D12_HEAP_FLAG_NONE, desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, IID_PPV_ARGS(&m_resource)),
-            "CreateCommittedResource shadow map"))
+    m_resource = GpuAllocator::createCommittedTexture(device, desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, "CreateCommittedResource shadow map", L"DE.Shadow.Map");
+    if (!m_resource)
     {
         return false;
     }

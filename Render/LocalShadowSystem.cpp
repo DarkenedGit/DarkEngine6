@@ -154,8 +154,6 @@ bool LocalShadowSystem::createDummy(ID3D12Device* device)
     m_dummy.Reset();
     m_dummyHeap.Reset();
 
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     desc.Width            = 1;
@@ -166,9 +164,8 @@ bool LocalShadowSystem::createDummy(ID3D12Device* device)
     desc.SampleDesc       = { 1, 0 };
     desc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 
-    if (FailedHr(
-            createCommittedResource(device, heap, D3D12_HEAP_FLAG_NONE, desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&m_dummy)),
-            "CreateCommittedResource local shadow dummy"))
+    m_dummy = GpuAllocator::createCommittedTexture(device, desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, "CreateCommittedResource local shadow dummy", L"DE.LocalShadow.Dummy");
+    if (!m_dummy)
         return false;
 
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
@@ -339,8 +336,6 @@ bool LocalShadowSystem::createArray(ID3D12Device* device)
     m_resource.Reset();
     m_dsvHeap.Reset();
 
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     desc.Width            = m_settings.mapSize;
@@ -356,10 +351,8 @@ bool LocalShadowSystem::createArray(ID3D12Device* device)
     clear.Format             = DXGI_FORMAT_D32_FLOAT;
     clear.DepthStencil.Depth = kDepthClear;
 
-    if (FailedHr(
-            createCommittedResource(
-                device, heap, D3D12_HEAP_FLAG_NONE, desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, IID_PPV_ARGS(&m_resource)),
-            "CreateCommittedResource local shadow map"))
+    m_resource = GpuAllocator::createCommittedTexture(device, desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, "CreateCommittedResource local shadow map", L"DE.LocalShadow.Map");
+    if (!m_resource)
         return false;
 
     D3D12_DESCRIPTOR_HEAP_DESC dsvHeapDesc{};

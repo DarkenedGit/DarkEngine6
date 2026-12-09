@@ -48,3 +48,56 @@ TEST(GpuBufferFactory, CommittedUploadAndDefaultBuffersHaveTheRequestedSize)
     EXPECT_EQ(uav->GetDesc().Width, 2048u);
     EXPECT_EQ(uav->GetDesc().Flags, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
 }
+
+namespace
+{
+    D3D12_RESOURCE_DESC smallTextureDesc(D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE)
+    {
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        desc.Width            = 16;
+        desc.Height           = 8;
+        desc.DepthOrArraySize = 1;
+        desc.MipLevels        = 1;
+        desc.Format           = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.SampleDesc       = { 1, 0 };
+        desc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+        desc.Flags            = flags;
+        return desc;
+    }
+} // namespace
+
+TEST(GpuTextureFactory, CommittedTextureWithoutADeviceIsNull)
+{
+    EXPECT_EQ(Dark::GpuAllocator::createCommittedTexture(nullptr, smallTextureDesc(), D3D12_RESOURCE_STATE_COMMON, nullptr, "test texture", L"DE.Test.NoDevice"), nullptr);
+}
+
+TEST(GpuTextureFactory, BufferDescIsRefused)
+{
+    ComPtr<ID3D12Device> device = Dark::createWarpTestDevice();
+    if (!device)
+        GTEST_SKIP() << "no D3D12 device (WARP or hardware)";
+
+    EXPECT_EQ(Dark::GpuAllocator::createCommittedTexture(device.Get(), Dark::bufferResourceDesc(256), D3D12_RESOURCE_STATE_COMMON, nullptr, "test buffer as texture", L"DE.Test.NotATexture"),
+              nullptr);
+}
+
+TEST(GpuTextureFactory, CommittedTexturesKeepTheirDesc)
+{
+    ComPtr<ID3D12Device> device = Dark::createWarpTestDevice();
+    if (!device)
+        GTEST_SKIP() << "no D3D12 device (WARP or hardware)";
+
+    ComPtr<ID3D12Resource> common = Dark::GpuAllocator::createCommittedTexture(device.Get(), smallTextureDesc(), D3D12_RESOURCE_STATE_COMMON, nullptr, "test common", L"DE.Test.Common");
+    ASSERT_NE(common, nullptr);
+    EXPECT_EQ(common->GetDesc().Width, 16u);
+    EXPECT_EQ(common->GetDesc().Height, 8u);
+    EXPECT_EQ(common->GetDesc().Format, DXGI_FORMAT_R8G8B8A8_UNORM);
+
+    D3D12_CLEAR_VALUE clear{};
+    clear.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    ComPtr<ID3D12Resource> target = Dark::GpuAllocator::createCommittedTexture(device.Get(), smallTextureDesc(D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET), D3D12_RESOURCE_STATE_RENDER_TARGET,
+                                                                               &clear, "test target", L"DE.Test.Target");
+    ASSERT_NE(target, nullptr);
+    EXPECT_EQ(target->GetDesc().Flags, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+}
