@@ -2,6 +2,7 @@
 
 #include "Math/AABox3f.h"
 #include "Render/EnhancedBarrierEmitter.h"
+#include "Render/GpuAllocator.h"
 #include "Math/Matrix4f.h"
 #include "Math/Sphere3f.h"
 #include "Render/Camera3D.h"
@@ -76,18 +77,9 @@ bool cbufferBytes(ID3DBlob* blob, const char* name, UINT& outBytes)
 
 ComPtr<ID3D12Resource> uploadBuffer(ID3D12Device* device, const void* bytes, UINT64 size)
 {
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width            = size;
-    desc.Height           = 1;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels        = 1;
-    desc.SampleDesc       = { 1, 0 };
-    desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    ComPtr<ID3D12Resource> res;
-    if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&res))))
+    ComPtr<ID3D12Resource> res = Dark::GpuAllocator::createCommittedBuffer(device, size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource test upload",
+                                                                           L"DE.Test.Upload");
+    if (!res)
         return nullptr;
     void* mapped = nullptr;
     if (FAILED(res->Map(0, nullptr, &mapped)))
@@ -99,20 +91,7 @@ ComPtr<ID3D12Resource> uploadBuffer(ID3D12Device* device, const void* bytes, UIN
 
 ComPtr<ID3D12Resource> readbackBuffer(ID3D12Device* device, UINT64 size)
 {
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_READBACK;
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width            = size;
-    desc.Height           = 1;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels        = 1;
-    desc.SampleDesc       = { 1, 0 };
-    desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    ComPtr<ID3D12Resource> res;
-    if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&res))))
-        return nullptr;
-    return res;
+    return Dark::GpuAllocator::createCommittedBuffer(device, size, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, "CreateCommittedResource test readback", L"DE.Test.Readback");
 }
 
 struct IndexedArgs

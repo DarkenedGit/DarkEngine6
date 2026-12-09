@@ -2,6 +2,7 @@
 
 #include "Math/Matrix4f.h"
 #include "Render/EnhancedBarrierEmitter.h"
+#include "Render/GpuAllocator.h"
 #include "Math/Vector3f.h"
 #include "Math/Vector4f.h"
 #include "Particles/GpuParticleSystem.h"
@@ -57,21 +58,7 @@ bool cbufferBytes(ID3DBlob* blob, const char* name, UINT& outBytes)
 
 ComPtr<ID3D12Resource> makeBuffer(ID3D12Device* device, UINT64 bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES state, D3D12_RESOURCE_FLAGS flags)
 {
-    D3D12_HEAP_PROPERTIES props{};
-    props.Type = heap;
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width            = bytes;
-    desc.Height           = 1;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels        = 1;
-    desc.SampleDesc       = { 1, 0 };
-    desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-    desc.Flags            = flags;
-    ComPtr<ID3D12Resource> res;
-    if (FAILED(device->CreateCommittedResource(&props, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr, IID_PPV_ARGS(&res))))
-        return nullptr;
-    return res;
+    return Dark::GpuAllocator::createCommittedBuffer(device, bytes, heap, state, "CreateCommittedResource test particle buffer", L"DE.Test.ParticleBuffer", flags);
 }
 
 void transition(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
@@ -283,19 +270,19 @@ TEST(ParticleDepthWarp, FiniteDifferenceMatchesCpu)
             row[x] = depthValue;
     }
 
-    D3D12_HEAP_PROPERTIES defaultHeap{};
-    defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
-    ComPtr<ID3D12Resource> depthTex;
-    // Created with an explicit public layout (CreateCommittedResource3): a texture created in a
-    // legacy COPY_DEST / NON_PIXEL_SHADER_RESOURCE state sits in an internal LEGACY_* layout that
-    // the enhanced barriers recorded by transition() cannot name.
-    ASSERT_TRUE(SUCCEEDED(createCommittedResource(device.Get(), defaultHeap, D3D12_HEAP_FLAG_NONE, texDesc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&depthTex))));
+    // The texture factory creates with an explicit public layout (CreateCommittedResource3): a
+    // texture created in a legacy COPY_DEST / NON_PIXEL_SHADER_RESOURCE state sits in an internal
+    // LEGACY_* layout that the enhanced barriers recorded by transition() cannot name.
+    ComPtr<ID3D12Resource> depthTex = Dark::GpuAllocator::createCommittedTexture(device.Get(), texDesc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                                                "CreateCommittedResource test depth texture", L"DE.Test.DepthTexture");
+    ASSERT_TRUE(depthTex);
     D3D12_RESOURCE_DESC attribDesc = texDesc;
     attribDesc.Width               = 1;
     attribDesc.Height              = 1;
     attribDesc.Format              = DXGI_FORMAT_R8G8B8A8_UNORM;
-    ComPtr<ID3D12Resource> attribTex;
-    ASSERT_TRUE(SUCCEEDED(createCommittedResource(device.Get(), defaultHeap, D3D12_HEAP_FLAG_NONE, attribDesc, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, nullptr, IID_PPV_ARGS(&attribTex))));
+    ComPtr<ID3D12Resource> attribTex = Dark::GpuAllocator::createCommittedTexture(device.Get(), attribDesc, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, nullptr,
+                                                                                  "CreateCommittedResource test attrib texture", L"DE.Test.AttribTexture");
+    ASSERT_TRUE(attribTex);
 
     ComPtr<ID3D12Resource> depthUpload = makeBuffer(device.Get(), texBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE);
     ASSERT_TRUE(depthUpload);
