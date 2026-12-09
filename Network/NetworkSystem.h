@@ -97,9 +97,6 @@ namespace Dark
         // Host: the current net tick. Client: 0.
         uint32_t serverTick() const { return m_role == NetRole::Host ? m_serverTick : 0u; }
         uint32_t peerCount() const;
-        // Host: every peer slot, including one that passed the content-hash check but has not
-        // echoed its token yet. Other roles: 0.
-        uint32_t hostPeerSlotCount() const;
         bool     isConnected(ClientId id) const;
         bool     isValid() const;
 

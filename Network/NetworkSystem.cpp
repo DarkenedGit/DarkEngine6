@@ -140,16 +140,6 @@ namespace Dark
         return n;
     }
 
-    uint32_t NetworkSystem::hostPeerSlotCount() const
-    {
-        if (m_role != NetRole::Host)
-            return 0;
-        uint32_t n = 0;
-        for (const auto& p : m_peers)
-            n += p ? 1u : 0u;
-        return n;
-    }
-
     bool NetworkSystem::isConnected(ClientId id) const
     {
         if (m_role == NetRole::Idle || m_role == NetRole::Joining)
