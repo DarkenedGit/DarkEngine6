@@ -6,6 +6,7 @@
 #include "Render/Frustum3f.h"
 #include "Render/GpuModel.h"
 #include "Render/GpuResourceCache.h"
+#include "Render/GpuAllocator.h"
 #include "Render/RhiDevice.h"
 
 #include <d3d12.h>
@@ -685,19 +686,8 @@ TEST(DrawList, ComputeCullMatchesCpuOracle)
     const UINT64 indexBytes = indices->GetDesc().Width;
 
     auto makeReadback = [&](UINT64 bytes) {
-        D3D12_HEAP_PROPERTIES heap{};
-        heap.Type = D3D12_HEAP_TYPE_READBACK;
-        D3D12_RESOURCE_DESC desc{};
-        desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-        desc.Width            = bytes;
-        desc.Height           = 1;
-        desc.DepthOrArraySize = 1;
-        desc.MipLevels        = 1;
-        desc.SampleDesc       = { 1, 0 };
-        desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-        ComPtr<ID3D12Resource> res;
-        EXPECT_TRUE(SUCCEEDED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&res))));
-        return res;
+        return Dark::GpuAllocator::createCommittedBuffer(device.Get(), bytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, "CreateCommittedResource test readback",
+                                                         L"DE.Test.Readback");
     };
     ComPtr<ID3D12Resource> argRead   = makeReadback(argBytes);
     ComPtr<ID3D12Resource> indexRead = makeReadback(indexBytes);

@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include "Media/MovieFrameTexture.h"
+#include "Render/GpuAllocator.h"
 #include "Render/RhiDevice.h"
 
 #include <d3d12.h>
@@ -37,9 +38,8 @@ namespace
         texDesc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         texDesc.Flags            = flags;
 
-        D3D12_HEAP_PROPERTIES heap{};
-        heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-        return device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &texDesc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&out));
+        out = Dark::GpuAllocator::createCommittedTexture(device, texDesc, D3D12_RESOURCE_STATE_COMMON, nullptr, "CreateCommittedResource test movie frame", L"DE.Test.MovieFrame");
+        return out ? S_OK : E_FAIL;
     }
 
 } // namespace
