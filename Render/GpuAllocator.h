@@ -45,6 +45,10 @@ namespace Dark
             return m_allocation.Get();
         }
         void reset();
+        // Moves everything this holds into one reference that releases it in reset() order when
+        // the last reference goes, so a deferred-release queue can hold it as a single entry.
+        // Null when this is empty or the holder cannot be allocated (then this is left untouched).
+        Microsoft::WRL::ComPtr<IUnknown> detachForRetire();
 
     private:
         friend class GpuAllocator;

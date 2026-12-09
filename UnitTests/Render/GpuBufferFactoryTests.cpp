@@ -101,3 +101,32 @@ TEST(GpuTextureFactory, CommittedTexturesKeepTheirDesc)
     ASSERT_NE(target, nullptr);
     EXPECT_EQ(target->GetDesc().Flags, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
 }
+
+TEST(GpuResourceRetire, EmptyResourceGivesNoHolder)
+{
+    Dark::GpuResource empty;
+    EXPECT_EQ(empty.detachForRetire(), nullptr);
+}
+
+TEST(GpuResourceRetire, HolderOwnsTheAllocationUntilItsLastRelease)
+{
+    ComPtr<ID3D12Device> device = Dark::createWarpTestDevice();
+    if (!device)
+        GTEST_SKIP() << "no D3D12 device (WARP or hardware)";
+    Dark::GpuAllocator allocator;
+    ASSERT_TRUE(allocator.init(device.Get()));
+
+    Dark::GpuResource buffer;
+    ASSERT_TRUE(allocator.createBuffer(4096, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.Test.Retire", buffer));
+    ASSERT_NE(buffer.get(), nullptr);
+
+    ComPtr<IUnknown> held = buffer.detachForRetire();
+    ASSERT_NE(held, nullptr);
+    EXPECT_FALSE(buffer);
+    EXPECT_EQ(buffer.allocation(), nullptr);
+    EXPECT_EQ(allocator.stats().allocations, 1u);
+
+    // The allocator may shut down first: the holder keeps its own allocator reference.
+    allocator.shutdown();
+    held.Reset();
+}

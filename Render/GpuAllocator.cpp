@@ -6,7 +6,9 @@
 #include "Core/Log.h"
 
 #include <D3D12MemAlloc.h>
+#include <atomic>
 #include <dxgi1_6.h>
+#include <new>
 #include <utility>
 
 namespace Dark
@@ -78,6 +80,59 @@ namespace Dark
         m_pool.Reset();
         m_allocator.Reset();
         m_bytes = 0;
+    }
+
+    namespace
+    {
+        // Owns one GpuResource behind IUnknown; the last Release drops it in GpuResource::reset order.
+        class RetiredGpuResource final : public IUnknown
+        {
+        public:
+            explicit RetiredGpuResource(GpuResource&& r) :
+                m_held(std::move(r))
+            {
+            }
+            HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override
+            {
+                if (!out)
+                    return E_POINTER;
+                if (riid == __uuidof(IUnknown))
+                {
+                    *out = static_cast<IUnknown*>(this);
+                    AddRef();
+                    return S_OK;
+                }
+                *out = nullptr;
+                return E_NOINTERFACE;
+            }
+            ULONG STDMETHODCALLTYPE AddRef() override
+            {
+                return ++m_refs;
+            }
+            ULONG STDMETHODCALLTYPE Release() override
+            {
+                const ULONG left = --m_refs;
+                if (left == 0)
+                    delete this;
+                return left;
+            }
+
+        private:
+            ~RetiredGpuResource() = default;
+            std::atomic<ULONG> m_refs{ 1 };
+            GpuResource        m_held;
+        };
+    } // namespace
+
+    Microsoft::WRL::ComPtr<IUnknown> GpuResource::detachForRetire()
+    {
+        Microsoft::WRL::ComPtr<IUnknown> out;
+        if (!m_resource && !m_allocation)
+            return out;
+        RetiredGpuResource* holder = new (std::nothrow) RetiredGpuResource(std::move(*this));
+        if (holder)
+            out.Attach(holder);
+        return out;
     }
 
     // ---------------------------------------------------------------- GpuAllocator

@@ -1075,6 +1075,26 @@ namespace Dark
         m_deferredGpu.retire(obj, nextGraphicsSignal());
     }
 
+    void Renderer::deferRelease(GpuResource&& r)
+    {
+        if (!r && !r.allocation())
+            return;
+        if (Microsoft::WRL::ComPtr<IUnknown> held = r.detachForRetire())
+        {
+            deferRelease(held.Get());
+            return;
+        }
+        // No holder: queue the parts. The allocation keeps its own resource reference.
+        deferRelease(r.get());
+        deferRelease(r.allocation());
+        r.reset();
+    }
+
+    GpuAllocator* Renderer::gpuAllocator() const
+    {
+        return m_targets && m_targets->valid() ? &m_targets->allocator() : nullptr;
+    }
+
     void Renderer::pumpDeferredReleases()
     {
         m_deferredGpu.collect(completedGraphicsFence());
