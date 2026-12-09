@@ -581,10 +581,10 @@ void EditorApp::handleEditorCommands(float dt)
         if (m_contentPoll >= 1.0f)
         {
             m_contentPoll = 0.0f;
-            // Peers agree on the replication table through the content hash sent at connect. A host
-            // holds the reload back until its last peer slot is gone, counting a slot that has not
-            // echoed its token yet; Joining and Client hold it back until they disconnect.
-            const bool inSession = contentReloadHeldBySession(network().role(), network().hostPeerSlotCount());
+            // A reload rebuilds the replication table and the content hash, so content reload waits
+            // until the network session ends. Any role other than Idle holds it back, including a
+            // host with no peers.
+            const bool inSession = netSceneLocked();
             if (!inSession)
                 m_contentReloadBlockedLogged = false;
             if (inSession && contentFilesChanged())
@@ -592,7 +592,7 @@ void EditorApp::handleEditorCommands(float dt)
                 if (!m_contentReloadBlockedLogged)
                 {
                     m_contentReloadBlockedLogged = true;
-                    DE_LOG_WARN("Editor: content changed on disk during a network session ({}); reload deferred until no peer holds the session",
+                    DE_LOG_WARN("Editor: content changed on disk during a network session ({}); content reload waits until the session ends",
                                 netRoleName(network().role()));
                 }
             }
@@ -603,14 +603,6 @@ void EditorApp::handleEditorCommands(float dt)
                 AI::reloadMotiveTables();
                 reloadCueStimuli();
                 remountAssetRoots();
-                // Spawn sends the index stored on the entity. The rebuilt table can renumber it,
-                // so each registered editor object takes its index from the new table.
-                world().each<NetworkedComponent>([&](Entity e, NetworkedComponent& nc) {
-                    const EditorObjectComponent* so = world().get<EditorObjectComponent>(e);
-                    if (!so)
-                        return;
-                    nc.archetypeIndex = replicationIndex(sceneArchetypeId(so->source));
-                });
                 network().setContentHash(contentSetHash());
                 DE_LOG_INFO("Editor: content reloaded");
             }
