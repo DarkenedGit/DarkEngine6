@@ -112,7 +112,8 @@ namespace Dark
         // Unmap, Host-queue Despawn if netId!=0, NetDespawnFn, destroyEntity.
         // No-op if !has<NetworkedComponent>. Apps do not also destroyEntity.
         void unregisterEntity(World& world, Entity e);
-        // Same unmap as unregisterEntity, but the entity stays alive in the world.
+        // Same unmap as unregisterEntity, but the entity stays alive in the world and the
+        // despawn callback (NetDespawnFn) is not called.
         void unregisterEntityKeepAlive(World& world, Entity e);
 
         Entity entityFor(NetId id) const; // Entity{} if unknown
