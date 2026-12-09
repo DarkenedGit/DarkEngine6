@@ -16,6 +16,17 @@ namespace Dark
         m_entries.push_back(std::move(e));
     }
 
+    void GpuRetireQueue::retire(GpuResource&& r, uint64_t fenceValue)
+    {
+        // Placement memory has no resource of its own, so emptiness is "no resource and no allocation".
+        if (!r && !r.allocation())
+            return;
+        Entry e;
+        e.resource   = std::move(r);
+        e.fenceValue = fenceValue;
+        m_entries.push_back(std::move(e));
+    }
+
     void GpuRetireQueue::collect(uint64_t completed)
     {
         std::erase_if(m_entries, [completed](const Entry& e) { return e.fenceValue <= completed; });
@@ -29,7 +40,10 @@ namespace Dark
     void GpuRetireQueue::detachAll()
     {
         for (Entry& e : m_entries)
+        {
             e.obj.Detach();
+            e.resource.detachWithoutRelease();
+        }
         m_entries.clear();
     }
 

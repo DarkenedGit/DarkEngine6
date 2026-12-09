@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 namespace Dark
 {
@@ -218,14 +219,9 @@ void AutoExposurePipeline::resetReadbacks()
         if (m_readback[i] && m_readbackMapped[i])
             m_readback[i].get()->Unmap(0, nullptr);
         m_readbackMapped[i] = nullptr;
-        // The GPU may still copy into it: Renderer defers the release (resource and its D3D12MA
-        // allocation) behind the frame fence.
-        if (m_renderer && m_readback[i])
-        {
-            m_renderer->deferRelease(m_readback[i].get());
-            if (IUnknown* allocation = m_readback[i].allocation())
-                m_renderer->deferRelease(allocation);
-        }
+        // The GPU may still copy into it: released behind the frame fence.
+        if (m_renderer)
+            m_renderer->deferRelease(std::move(m_readback[i]));
         m_readback[i].reset();
         m_slotWritten[i]   = false;
         m_slotHistogram[i] = false;

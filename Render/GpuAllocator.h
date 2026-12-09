@@ -45,6 +45,8 @@ namespace Dark
             return m_allocation.Get();
         }
         void reset();
+        // Gives up every reference without Release: the GPU may still be using them.
+        void detachWithoutRelease();
 
     private:
         friend class GpuAllocator;
