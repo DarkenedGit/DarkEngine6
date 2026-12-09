@@ -605,12 +605,21 @@ void EditorApp::handleEditorCommands(float dt)
                 remountAssetRoots();
                 // Spawn sends the index stored on the entity. The rebuilt table can renumber it,
                 // so each registered editor object takes its index from the new table.
+                std::vector<Entity> unreplicated;
                 world().each<NetworkedComponent>([&](Entity e, NetworkedComponent& nc) {
                     const EditorObjectComponent* so = world().get<EditorObjectComponent>(e);
                     if (!so)
                         return;
-                    nc.archetypeIndex = replicationIndex(sceneArchetypeId(so->source));
+                    const uint16_t index = replicationIndex(sceneArchetypeId(so->source));
+                    // Index 0 on an entity that had one: its archetype is no longer replicated.
+                    // A legacy prefab registered with index 0 keeps 0 and stays registered.
+                    if (index == 0 && nc.archetypeIndex != 0)
+                        unreplicated.push_back(e);
+                    else
+                        nc.archetypeIndex = index;
                 });
+                for (Entity e : unreplicated)
+                    network().unregisterEntityKeepAlive(world(), e);
                 network().setContentHash(contentSetHash());
                 DE_LOG_INFO("Editor: content reloaded");
             }

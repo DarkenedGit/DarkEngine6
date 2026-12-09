@@ -209,7 +209,7 @@ namespace Dark
         acc.has           = true;
     }
 
-    void NetworkSystem::teardownEntity(World& world, Entity e, NetId id, bool queueDespawn)
+    void NetworkSystem::teardownEntity(World& world, Entity e, NetId id, bool queueDespawn, bool destroyEntity)
     {
         if (queueDespawn && m_role == NetRole::Host && id != NULL_NET_ID)
             queueDespawnAllPeers(id);
@@ -229,10 +229,12 @@ namespace Dark
         if (world.has<NetworkedComponent>(e))
             world.remove<NetworkedComponent>(e);
 
-        if (m_despawnFn)
+        // The despawn callback releases the entity's asset pins, which is only right when the
+        // entity itself goes away.
+        if (destroyEntity && m_despawnFn)
             m_despawnFn(world, e, id, m_despawnUser);
 
-        if (world.alive(e))
+        if (destroyEntity && world.alive(e))
             world.destroyEntity(e);
     }
 
@@ -294,7 +296,17 @@ namespace Dark
             return;
         const NetworkedComponent* nc = world.get<NetworkedComponent>(e);
         const NetId id = nc ? nc->netId : netIdFor(e);
-        teardownEntity(world, e, id, true);
+        teardownEntity(world, e, id, true, true);
+    }
+
+    void NetworkSystem::unregisterEntityKeepAlive(World& world, Entity e)
+    {
+        bindWorld(world);
+        if (!world.has<NetworkedComponent>(e))
+            return;
+        const NetworkedComponent* nc = world.get<NetworkedComponent>(e);
+        const NetId id = nc ? nc->netId : netIdFor(e);
+        teardownEntity(world, e, id, true, false);
     }
 
     Entity NetworkSystem::entityFor(NetId id) const

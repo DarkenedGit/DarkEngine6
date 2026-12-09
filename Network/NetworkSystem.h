@@ -112,6 +112,8 @@ namespace Dark
         // Unmap, Host-queue Despawn if netId!=0, NetDespawnFn, destroyEntity.
         // No-op if !has<NetworkedComponent>. Apps do not also destroyEntity.
         void unregisterEntity(World& world, Entity e);
+        // Same unmap as unregisterEntity, but the entity stays alive in the world.
+        void unregisterEntityKeepAlive(World& world, Entity e);
 
         Entity entityFor(NetId id) const; // Entity{} if unknown
         NetId  netIdFor(Entity e) const;  // NULL_NET_ID if unknown
@@ -266,7 +268,7 @@ namespace Dark
         void pushInterpSlot(NetId id, uint32_t tick, float px, float py, float pz, float qw, float qx, float qy, float qz);
         bool sampleInterp(const InterpTrack& tr, double renderTick, InterpPose& out) const;
         void rememberPawnPose(NetId id, float px, float py, float pz);
-        void teardownEntity(World& world, Entity e, NetId id, bool queueDespawn);
+        void teardownEntity(World& world, Entity e, NetId id, bool queueDespawn, bool destroyEntity = true);
 
         void dropPeer(Peer& peer, bool notifyLeft, bool sendDisconnect, uint8_t disconnectReason);
         void failJoin(const char* why);
