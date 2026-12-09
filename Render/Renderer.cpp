@@ -1077,17 +1077,7 @@ namespace Dark
 
     void Renderer::deferRelease(GpuResource&& r)
     {
-        if (!r && !r.allocation())
-            return;
-        if (Microsoft::WRL::ComPtr<IUnknown> held = r.detachForRetire())
-        {
-            deferRelease(held.Get());
-            return;
-        }
-        // No holder: queue the parts. The allocation keeps its own resource reference.
-        deferRelease(r.get());
-        deferRelease(r.allocation());
-        r.reset();
+        m_deferredGpu.retire(std::move(r), nextGraphicsSignal());
     }
 
     GpuAllocator* Renderer::gpuAllocator() const

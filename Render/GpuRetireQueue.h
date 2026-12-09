@@ -6,6 +6,8 @@
 #include <vector>
 #include <wrl/client.h>
 
+#include "Render/GpuAllocator.h"
+
 namespace Dark
 {
 
@@ -16,6 +18,10 @@ namespace Dark
     public:
         // Takes a reference; a null obj is ignored.
         void retire(IUnknown* obj, uint64_t fenceValue);
+        // Takes the resource, its allocation, its pool and its allocator reference as one entry; an
+        // empty resource is ignored. Leaves r empty. When the entry is dropped it releases them in
+        // GpuResource::reset order.
+        void retire(GpuResource&& r, uint64_t fenceValue);
         // Drops every object whose value is <= completed. Objects past completed stay held.
         void collect(uint64_t completed);
         // Drops everything. Only after the fence has drained or the device is gone.
@@ -31,6 +37,7 @@ namespace Dark
         struct Entry
         {
             Microsoft::WRL::ComPtr<IUnknown> obj;
+            GpuResource                      resource;
             uint64_t                         fenceValue = 0;
         };
         std::vector<Entry> m_entries;

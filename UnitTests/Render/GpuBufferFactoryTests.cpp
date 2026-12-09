@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "Render/GpuRetireQueue.h"
 #include "Render/GpuAllocator.h"
 #include "Render/RhiDevice.h"
 
@@ -102,13 +103,15 @@ TEST(GpuTextureFactory, CommittedTexturesKeepTheirDesc)
     EXPECT_EQ(target->GetDesc().Flags, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
 }
 
-TEST(GpuResourceRetire, EmptyResourceGivesNoHolder)
+TEST(GpuResourceRetire, EmptyResourceIsNotQueued)
 {
-    Dark::GpuResource empty;
-    EXPECT_EQ(empty.detachForRetire(), nullptr);
+    Dark::GpuRetireQueue queue;
+    Dark::GpuResource    empty;
+    queue.retire(std::move(empty), 1);
+    EXPECT_EQ(queue.size(), 0u);
 }
 
-TEST(GpuResourceRetire, HolderOwnsTheAllocationUntilItsLastRelease)
+TEST(GpuResourceRetire, QueueOwnsTheAllocationUntilItsFenceCompletes)
 {
     ComPtr<ID3D12Device> device = Dark::createWarpTestDevice();
     if (!device)
@@ -120,13 +123,17 @@ TEST(GpuResourceRetire, HolderOwnsTheAllocationUntilItsLastRelease)
     ASSERT_TRUE(allocator.createBuffer(4096, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.Test.Retire", buffer));
     ASSERT_NE(buffer.get(), nullptr);
 
-    ComPtr<IUnknown> held = buffer.detachForRetire();
-    ASSERT_NE(held, nullptr);
+    Dark::GpuRetireQueue queue;
+    queue.retire(std::move(buffer), 5);
     EXPECT_FALSE(buffer);
     EXPECT_EQ(buffer.allocation(), nullptr);
+    EXPECT_EQ(queue.size(), 1u);
+    queue.collect(4);
+    EXPECT_EQ(queue.size(), 1u);
     EXPECT_EQ(allocator.stats().allocations, 1u);
 
-    // The allocator may shut down first: the holder keeps its own allocator reference.
+    // The allocator may shut down first: the queued entry keeps its own allocator reference.
     allocator.shutdown();
-    held.Reset();
+    queue.collect(5);
+    EXPECT_EQ(queue.size(), 0u);
 }
