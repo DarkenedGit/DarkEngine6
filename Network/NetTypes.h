@@ -47,6 +47,23 @@ namespace Dark
         }
     }
 
+    // True when a content hot reload must wait: the replication table is shared with a host.
+    // A host holds it back only while at least one peer is connected. Joining and Client are always held back.
+    inline bool contentReloadHeldBySession(NetRole role, uint32_t connectedPeers)
+    {
+        switch (role)
+        {
+        case NetRole::Host:
+            return connectedPeers > 0;
+        case NetRole::Joining:
+        case NetRole::Client:
+            return true;
+        case NetRole::Idle:
+        default:
+            return false;
+        }
+    }
+
     inline uint32_t pawnPaletteColor(ClientId id)
     {
         static constexpr uint32_t kPalette[8] = {

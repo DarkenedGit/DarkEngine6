@@ -582,9 +582,10 @@ void EditorApp::handleEditorCommands(float dt)
         {
             m_contentPoll = 0.0f;
             // Peers agree on the replication table through the content hash sent at connect. A
-            // reload while hosting, joining or joined would move that table, so it waits until the
-            // session ends; the pending change is then picked up by the next poll.
-            const bool inSession = netSceneLocked();
+            // reload while hosting with a peer connected, joining or joined would move that table,
+            // so it waits until the session ends; the pending change is then picked up by the next
+            // poll. A host with no peers connected reloads.
+            const bool inSession = contentReloadHeldBySession(network().role(), network().peerCount());
             if (!inSession)
                 m_contentReloadBlockedLogged = false;
             if (inSession && contentFilesChanged())
