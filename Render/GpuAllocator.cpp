@@ -80,6 +80,15 @@ namespace Dark
         m_bytes = 0;
     }
 
+    void GpuResource::detachWithoutRelease()
+    {
+        (void)m_resource.Detach();
+        (void)m_allocation.Detach();
+        (void)m_pool.Detach();
+        (void)m_allocator.Detach();
+        m_bytes = 0;
+    }
+
     // ---------------------------------------------------------------- GpuAllocator
 
     GpuAllocator::~GpuAllocator()

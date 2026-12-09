@@ -1075,6 +1075,16 @@ namespace Dark
         m_deferredGpu.retire(obj, nextGraphicsSignal());
     }
 
+    void Renderer::deferRelease(GpuResource&& r)
+    {
+        m_deferredGpu.retire(std::move(r), nextGraphicsSignal());
+    }
+
+    GpuAllocator* Renderer::gpuAllocator() const
+    {
+        return m_targets && m_targets->valid() ? &m_targets->allocator() : nullptr;
+    }
+
     void Renderer::pumpDeferredReleases()
     {
         m_deferredGpu.collect(completedGraphicsFence());

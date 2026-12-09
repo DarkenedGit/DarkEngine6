@@ -23,6 +23,8 @@ namespace Dark
     class Window;
     class DescriptorRingHeap;
     class GraphTargets;
+    class GpuAllocator;
+    class GpuResource;
     class SceneBuffers;
     class Texture2D;
     class GpuResourceCache;
@@ -265,6 +267,9 @@ namespace Dark
         // held until the graphics fence passes this frame's signal (nextGraphicsSignal()).
         // Copy-queue work recorded before that signal is waited on by the graphics queue.
         void deferRelease(IUnknown* obj);
+        // Same fence rule for a GpuAllocator resource (resource, allocation, pool, allocator).
+        // Leaves r empty.
+        void deferRelease(GpuResource&& r);
         // Releases what the graphics fence has passed. Does not depend on frames advancing.
         void pumpDeferredReleases();
         // The value this frame's graphics-queue Signal will use. 0 without a device.
@@ -327,6 +332,8 @@ namespace Dark
         D3D12_CPU_DESCRIPTOR_HANDLE depthReadOnlyDsv() const;
         // Graph-owned persistent targets (render-graph plan Phase 5). Null on a test shell.
         GraphTargets*               targets() const { return m_targets.get(); }
+        // The D3D12MA allocator persistent resources come from. Null on a test shell or before init.
+        GpuAllocator*               gpuAllocator() const;
         // The shader-visible descriptor ring (render-graph plan §3.9); null when it failed to create.
         DescriptorRingHeap*         descriptorRing() const { return m_descriptorRing.get(); }
         // GPU drains taken by resize(); the Phase 5 gate expects exactly one per resize.
