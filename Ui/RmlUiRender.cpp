@@ -973,9 +973,6 @@ namespace RmlUiDetail
             m_stencil.Reset();
         }
 
-        D3D12_HEAP_PROPERTIES heapProps{};
-        heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
-
         D3D12_RESOURCE_DESC desc{};
         desc.Dimension          = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         desc.Width              = w;
@@ -992,15 +989,13 @@ namespace RmlUiDetail
         clear.DepthStencil.Depth   = 1.0f;
         clear.DepthStencil.Stencil = 0;
 
-        if (failedHr(device->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear,
-                IID_PPV_ARGS(&m_stencil)),
-                "RmlUi clip mask stencil"))
+        m_stencil = Dark::GpuAllocator::createCommittedTexture(device, desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, "RmlUi clip mask stencil", L"DE.RmlUiClipStencil");
+        if (!m_stencil)
         {
             m_stencilFailW = w;
             m_stencilFailH = h;
             return false;
         }
-        m_stencil->SetName(L"DE.RmlUiClipStencil");
 
         D3D12_DEPTH_STENCIL_VIEW_DESC dsv{};
         dsv.Format        = DXGI_FORMAT_D24_UNORM_S8_UINT;

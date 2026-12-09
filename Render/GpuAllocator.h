@@ -100,6 +100,14 @@ namespace Dark
         static Microsoft::WRL::ComPtr<ID3D12Resource> createCommittedBuffer(ID3D12Device* device, uint64_t bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES initial, const char* what,
                                                                             const wchar_t* name, D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE);
 
+        // DEFAULT-heap texture for code that holds only the device. It is outside D3D12MA, so it is
+        // not in stats() or the budget; use createTexture where an allocator is reachable. A texture is
+        // created in the enhanced layout `initial` maps to (Dark::createCommittedResource), so its first
+        // Barrier() is not a legacy interop. Null (logged with `what`) on failure, a null device or a
+        // buffer desc. name is the PIX and debug-layer name; null only in tests.
+        static Microsoft::WRL::ComPtr<ID3D12Resource> createCommittedTexture(ID3D12Device* device, const D3D12_RESOURCE_DESC& desc, D3D12_RESOURCE_STATES initial,
+                                                                             const D3D12_CLEAR_VALUE* clear, const char* what, const wchar_t* name);
+
         // True when one heap may hold buffers, render targets and other textures together
         // (Resource Heap Tier 2): the precondition of allocatePlacementMemory.
         bool supportsMixedHeaps() const

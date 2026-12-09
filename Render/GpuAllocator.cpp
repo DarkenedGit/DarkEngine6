@@ -211,6 +211,29 @@ namespace Dark
         return res;
     }
 
+    Microsoft::WRL::ComPtr<ID3D12Resource> GpuAllocator::createCommittedTexture(ID3D12Device* device, const D3D12_RESOURCE_DESC& desc, D3D12_RESOURCE_STATES initial,
+                                                                                 const D3D12_CLEAR_VALUE* clear, const char* what, const wchar_t* name)
+    {
+        Microsoft::WRL::ComPtr<ID3D12Resource> res;
+        if (!device)
+        {
+            DE_LOG_ERROR(LogCategory::Render, "{}: no device", what);
+            return res;
+        }
+        if (desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE1D && desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D && desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE3D)
+        {
+            DE_LOG_ERROR(LogCategory::Render, "{}: not a texture desc", what);
+            return res;
+        }
+        D3D12_HEAP_PROPERTIES heapProps{};
+        heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
+        if (FailedHr(createCommittedResource(device, heapProps, D3D12_HEAP_FLAG_NONE, desc, initial, clear, IID_PPV_ARGS(&res)), what))
+            return nullptr;
+        if (name)
+            res->SetName(name);
+        return res;
+    }
+
     bool GpuAllocator::createBuffer(uint64_t bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES initial, D3D12_RESOURCE_FLAGS flags, const wchar_t* name, GpuResource& out)
     {
         const D3D12_RESOURCE_DESC desc = bufferResourceDesc(bytes, flags);

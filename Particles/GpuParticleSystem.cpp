@@ -145,10 +145,8 @@ namespace Dark
             return false;
         }
 
-        ComPtr<ID3D12Resource> createDummyTexture(ID3D12Device* device, DXGI_FORMAT format, const char* what)
+        ComPtr<ID3D12Resource> createDummyTexture(ID3D12Device* device, DXGI_FORMAT format, const char* what, const wchar_t* name)
         {
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type = D3D12_HEAP_TYPE_DEFAULT;
             D3D12_RESOURCE_DESC desc{};
             desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
             desc.Width            = 1;
@@ -158,10 +156,7 @@ namespace Dark
             desc.Format           = format;
             desc.SampleDesc       = { 1, 0 };
             desc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-            ComPtr<ID3D12Resource> res;
-            if (FailedHr(createCommittedResource(device, heap, D3D12_HEAP_FLAG_NONE, desc, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, nullptr, IID_PPV_ARGS(&res)), what))
-                return nullptr;
-            return res;
+            return GpuAllocator::createCommittedTexture(device, desc, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, nullptr, what, name);
         }
 
         void createTextureSrv(ID3D12Device* device, ID3D12Resource* resource, DXGI_FORMAT format, D3D12_CPU_DESCRIPTOR_HANDLE dest)
@@ -376,16 +371,14 @@ namespace Dark
             return false;
         m_viewInc = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
-        m_dummyDepth  = createDummyTexture(device, DXGI_FORMAT_R32_FLOAT, "CreateCommittedResource particle dummy depth");
-        m_dummyAttrib = createDummyTexture(device, DXGI_FORMAT_R8G8B8A8_UNORM, "CreateCommittedResource particle dummy attrib");
+        m_dummyDepth  = createDummyTexture(device, DXGI_FORMAT_R32_FLOAT, "CreateCommittedResource particle dummy depth", L"DE.Particle.DummyDepth");
+        m_dummyAttrib = createDummyTexture(device, DXGI_FORMAT_R8G8B8A8_UNORM, "CreateCommittedResource particle dummy attrib", L"DE.Particle.DummyAttrib");
         m_dummyUav    = createDefaultBuffer(device, kCounterBytes, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, "CreateCommittedResource particle dummy uav", L"DE.Particle.DummyUav");
         if (!m_dummyDepth || !m_dummyAttrib || !m_dummyUav)
         {
             destroyGpuViews();
             return false;
         }
-        m_dummyDepth->SetName(L"DE.Particle.DummyDepth");
-        m_dummyAttrib->SetName(L"DE.Particle.DummyAttrib");
 
         createTextureSrv(device, m_dummyDepth.Get(), DXGI_FORMAT_R32_FLOAT, viewCpu(0));
         createTextureSrv(device, m_dummyAttrib.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, viewCpu(1));

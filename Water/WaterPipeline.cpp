@@ -365,9 +365,6 @@ bool WaterPipeline::createSsrDummies(ID3D12Device* device)
     if (!device)
         return false;
 
-    D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-
     D3D12_RESOURCE_DESC rd{};
     rd.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     rd.Width            = 1;
@@ -379,22 +376,20 @@ bool WaterPipeline::createSsrDummies(ID3D12Device* device)
     rd.Flags            = D3D12_RESOURCE_FLAG_NONE;
 
     rd.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-    if (FailedHr(
-            createCommittedResource(device, heap, D3D12_HEAP_FLAG_NONE, rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, IID_PPV_ARGS(&m_dummySsrColor)),
-            "CreateCommittedResource water SSR color dummy"))
+    m_dummySsrColor = GpuAllocator::createCommittedTexture(device, rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, "CreateCommittedResource water SSR color dummy",
+                                                           L"DE.Water.SsrDummyColor");
+    if (!m_dummySsrColor)
     {
         return false;
     }
     rd.Format = DXGI_FORMAT_R32_FLOAT;
-    if (FailedHr(
-            createCommittedResource(device, heap, D3D12_HEAP_FLAG_NONE, rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, IID_PPV_ARGS(&m_dummySsrDepth)),
-            "CreateCommittedResource water SSR depth dummy"))
+    m_dummySsrDepth = GpuAllocator::createCommittedTexture(device, rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, "CreateCommittedResource water SSR depth dummy",
+                                                           L"DE.Water.SsrDummyDepth");
+    if (!m_dummySsrDepth)
     {
         m_dummySsrColor.Reset();
         return false;
     }
-    m_dummySsrColor->SetName(L"DE.Water.SsrDummyColor");
-    m_dummySsrDepth->SetName(L"DE.Water.SsrDummyDepth");
     writeTex2dSrv(device, m_dummySsrColor.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, ssrDummyColorCpu());
     writeTex2dSrv(device, m_dummySsrDepth.Get(), DXGI_FORMAT_R32_FLOAT, ssrDummyDepthCpu());
     return true;

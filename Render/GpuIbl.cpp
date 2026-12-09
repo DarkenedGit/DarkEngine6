@@ -63,9 +63,6 @@ namespace Dark
             desc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
             desc.Flags            = flags;
 
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-
             D3D12_CLEAR_VALUE  clear{};
             D3D12_CLEAR_VALUE* clearPtr = nullptr;
             if (flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)
@@ -74,11 +71,8 @@ namespace Dark
                 clearPtr     = &clear;
             }
 
-            if (FailedHr(createCommittedResource(device, heap, D3D12_HEAP_FLAG_NONE, desc, state, clearPtr, IID_PPV_ARGS(&out)), "CreateCommittedResource (ibl cube)"))
-                return false;
-            if (name)
-                out->SetName(name);
-            return true;
+            out = GpuAllocator::createCommittedTexture(device, desc, state, clearPtr, "CreateCommittedResource (ibl cube)", name);
+            return out != nullptr;
         }
 
         void Transition(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)

@@ -231,18 +231,15 @@ namespace Dark
         texDesc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         texDesc.Flags            = movieFrameResourceFlags(hardware);
 
-        D3D12_HEAP_PROPERTIES defaultHeap{};
-        defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
-
         for (uint32_t i = 0; i < kSlotCount; ++i)
         {
-            if (FailedHr(device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &texDesc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&m_frame[i])),
-                         "CreateCommittedResource movie frame"))
+            m_frame[i] = GpuAllocator::createCommittedTexture(device, texDesc, D3D12_RESOURCE_STATE_COMMON, nullptr, "CreateCommittedResource movie frame",
+                                                              i == 0 ? L"DE.MovieFrame0" : L"DE.MovieFrame1");
+            if (!m_frame[i])
             {
                 clear();
                 return false;
             }
-            m_frame[i]->SetName(i == 0 ? L"DE.MovieFrame0" : L"DE.MovieFrame1");
             m_state[i] = D3D12_RESOURCE_STATE_COMMON;
         }
 
