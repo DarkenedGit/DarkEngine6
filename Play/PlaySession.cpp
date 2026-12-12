@@ -227,6 +227,7 @@ namespace Dark
         PlayRuntime& r = m_rt;
         r.crouchLatch       = false;
         r.footstepAcc       = 0.0f;
+        r.swingSide         = 1;
         r.jumpAttackBuffer  = 0.0f;
         r.swingLock         = 0.0f;
         r.lean              = 0.0f;
@@ -1034,12 +1035,16 @@ namespace Dark
             rt.steadyMeter           = hold.meter01;
             rt.showSteady            = rifleOut && hold.showMeter;
             const float    holdScale = rifleOut ? hold.swayScale : 1.0f;
+            const float    bodyScale = stance * holdScale;
             // A full walk keeps the authored sway. Slower movement shrinks and slows it.
             // Faster movement does the opposite. The stance bucket still multiplies.
             const float swayDt = (std::isfinite(dt) && dt > 0.0f) ? dt * gait.timeScale : dt;
-            const AimAngles sway = sampleSway(rt.sway, tune.sway, rt.aim.alpha(), stance * holdScale * gait.amplitude, swayDt);
-            rt.swayYaw   = sway.yaw;
-            rt.swayPitch = sway.pitch;
+            const AimAngles sway = sampleSway(rt.sway, tune.sway, rt.aim.alpha(), bodyScale * gait.amplitude, swayDt);
+            const bool striding = posture.horizontalSpeed >= kAimStrideSpeed
+                                && (posture.state == PlayerMoveState::Grounded || posture.state == PlayerMoveState::Swimming);
+            const AimAngles swing = sampleArmSwing(tune.swing, rt.footstepAcc, rt.swingSide, posture.horizontalSpeed, striding, rt.aim.alpha(), bodyScale);
+            rt.swayYaw   = sway.yaw + swing.yaw;
+            rt.swayPitch = sway.pitch + swing.pitch;
         }
     } // namespace
 
@@ -1534,7 +1539,7 @@ namespace Dark
             m_rt.footstepAcc = 0.0f;
 
         const float stepSpeed = Math::Vector3f{ delta.x, 0.0f, delta.z }.Magnitude() / Math::Max(dt, 1.0e-4f);
-        const bool  stepping  = motor && (motor->state() == PlayerMoveState::Grounded || motor->state() == PlayerMoveState::Swimming) && stepSpeed > 2.0f;
+        const bool  stepping  = motor && (motor->state() == PlayerMoveState::Grounded || motor->state() == PlayerMoveState::Swimming) && stepSpeed > kAimStrideSpeed;
         if (stepping)
         {
             const float cadence = motor->state() == PlayerMoveState::Swimming ? playerCombat.footstepSwim : playerCombat.footstepWalk;
@@ -1542,6 +1547,7 @@ namespace Dark
             if (m_rt.footstepAcc >= 1.0f)
             {
                 m_rt.footstepAcc = 0.0f;
+                m_rt.swingSide   = -m_rt.swingSide;
                 if (motor->state() == PlayerMoveState::Swimming)
                 {
                     if (m_host.audio && m_host.assets)

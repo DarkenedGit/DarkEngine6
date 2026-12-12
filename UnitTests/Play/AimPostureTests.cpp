@@ -2,6 +2,7 @@
 
 #include "Play/AimPosture.h"
 
+#include <cmath>
 #include <limits>
 
 using namespace Dark;
@@ -50,9 +51,9 @@ TEST(AimPosture, AirAndMappedStates)
 TEST(AimPosture, Scales)
 {
     const StanceTuning tuning;
-    EXPECT_FLOAT_EQ(stanceScale(AimPosture::Still, tuning), 0.55f);
+    EXPECT_FLOAT_EQ(stanceScale(AimPosture::Still, tuning), 0.75f);
     EXPECT_FLOAT_EQ(stanceScale(AimPosture::Walk, tuning), 1.0f);
-    EXPECT_FLOAT_EQ(stanceScale(AimPosture::Run, tuning), 1.65f);
+    EXPECT_FLOAT_EQ(stanceScale(AimPosture::Run, tuning), 2.0f);
     EXPECT_FLOAT_EQ(stanceScale(AimPosture::Crouch, tuning), 0.40f);
     EXPECT_FLOAT_EQ(stanceScale(AimPosture::Air, tuning), 1.85f);
 }
@@ -75,4 +76,23 @@ TEST(AimPosture, GaitFollowsSpeed)
     EXPECT_LT(walk.timeScale, sprint.timeScale);
     EXPECT_FLOAT_EQ(bad.amplitude, idle.amplitude);
     EXPECT_FLOAT_EQ(bad.timeScale, idle.timeScale);
+}
+
+TEST(AimPosture, FasterSwingWidensYaw)
+{
+    const SwingTuning tuning;
+    const AimAngles walk = sampleArmSwing(tuning, 0.0f, 1, kAimWalkSpeed, true, 0.0f, 1.0f);
+    const AimAngles sprint = sampleArmSwing(tuning, 0.0f, 1, kAimWalkSpeed * 2.0f, true, 0.0f, 1.0f);
+    const AimAngles walkHigh = sampleArmSwing(tuning, 0.5f, 1, kAimWalkSpeed, true, 0.0f, 1.0f);
+    const AimAngles sprintHigh = sampleArmSwing(tuning, 0.5f, 1, kAimWalkSpeed * 2.0f, true, 0.0f, 1.0f);
+    EXPECT_GT(std::fabs(sprint.yaw), std::fabs(walk.yaw));
+    EXPECT_NEAR(sprintHigh.pitch, walkHigh.pitch, 1.0e-4f);
+    EXPECT_NEAR(std::fabs(sprint.yaw), std::fabs(walk.yaw) * tuning.yawSpeed, 1.0e-4f);
+
+    const AimAngles aimed = sampleArmSwing(tuning, 0.5f, 1, kAimWalkSpeed, true, 1.0f, 1.0f);
+    EXPECT_NEAR(aimed.pitch, walkHigh.pitch * tuning.adsScale, 1.0e-4f);
+
+    const AimAngles idle = sampleArmSwing(tuning, 0.5f, 1, 0.0f, false, 0.0f, 1.0f);
+    EXPECT_FLOAT_EQ(idle.yaw, 0.0f);
+    EXPECT_FLOAT_EQ(idle.pitch, 0.0f);
 }

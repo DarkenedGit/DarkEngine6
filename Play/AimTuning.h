@@ -27,6 +27,7 @@ namespace Dark
         AimRecoilTuning recoil;
         AimViewTuning   view;
         SwayTuning      sway;
+        SwingTuning     swing;
         StanceTuning    stance;
         HoldTuning      hold;
     };

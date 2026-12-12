@@ -73,6 +73,23 @@ TEST(AimTuning, ParsesSway)
     EXPECT_FLOAT_EQ(bad.sway.ampYawDeg, defaults.ampYawDeg);
 }
 
+TEST(AimTuning, ParsesSwing)
+{
+    std::string text;
+    ASSERT_TRUE(readShipped(text));
+    AimTuning shipped;
+    ASSERT_TRUE(parseAimTuning(text, shipped, nullptr));
+    const SwingTuning defaults;
+    EXPECT_FLOAT_EQ(shipped.swing.yawDeg, defaults.yawDeg);
+    EXPECT_FLOAT_EQ(shipped.swing.pitchDeg, defaults.pitchDeg);
+    EXPECT_FLOAT_EQ(shipped.swing.yawSpeed, defaults.yawSpeed);
+    EXPECT_FLOAT_EQ(shipped.swing.adsScale, defaults.adsScale);
+
+    AimTuning bad;
+    ASSERT_TRUE(parseAimTuning(R"({"swing":{"yawDeg":-1}})", bad, nullptr));
+    EXPECT_FLOAT_EQ(bad.swing.yawDeg, defaults.yawDeg);
+}
+
 TEST(AimTuning, ParsesStance)
 {
     std::string text;

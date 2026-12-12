@@ -126,3 +126,26 @@ TEST(AimSway, StanceScalesAmplitude)
     EXPECT_NEAR(low.pitch, full.pitch * 0.40f, 1.0e-5f);
     EXPECT_FLOAT_EQ(fullState.t, lowState.t);
 }
+
+TEST(AimSway, ArmArcIsUpperHalf)
+{
+    const ArmArc plant = sampleArmArc(0.0f, 1);
+    EXPECT_NEAR(plant.yaw, -1.0f, 1.0e-5f);
+    EXPECT_NEAR(plant.pitch, 0.0f, 1.0e-5f);
+
+    const ArmArc push = sampleArmArc(0.5f, 1);
+    EXPECT_NEAR(push.yaw, 0.0f, 1.0e-5f);
+    EXPECT_NEAR(push.pitch, 1.0f, 1.0e-5f);
+
+    const ArmArc next = sampleArmArc(1.0f, 1);
+    EXPECT_NEAR(next.yaw, 1.0f, 1.0e-5f);
+    EXPECT_NEAR(next.pitch, 0.0f, 1.0e-5f);
+
+    const ArmArc cont = sampleArmArc(0.0f, -1);
+    EXPECT_NEAR(cont.yaw, next.yaw, 1.0e-5f);
+    EXPECT_NEAR(cont.pitch, next.pitch, 1.0e-5f);
+
+    const ArmArc pushBack = sampleArmArc(0.5f, -1);
+    EXPECT_NEAR(pushBack.yaw, 0.0f, 1.0e-5f);
+    EXPECT_NEAR(pushBack.pitch, 1.0f, 1.0e-5f);
+}

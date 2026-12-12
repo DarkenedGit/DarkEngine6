@@ -11,6 +11,12 @@
     "breathAmpDeg": 0.5,
     "adsScale": 0.45
   },
+  "swing": {
+    "yawDeg": 1.1,
+    "pitchDeg": 0.45,
+    "yawSpeed": 1.8,
+    "adsScale": 0.45
+  },
   "stance": { "still": 0.75, "walk": 1.0, "run": 2.0, "crouch": 0.40, "air": 1.85 },
   "hold": {
     "seconds": 4.0,

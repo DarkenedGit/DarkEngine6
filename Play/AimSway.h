@@ -10,13 +10,23 @@ namespace Dark
 
     struct SwayTuning
     {
-        float ampYawDeg    = 0.35f;
-        float ampPitchDeg  = 0.22f;
-        float freqHz       = 0.35f;
+        float ampYawDeg    = 1.0f;
+        float ampPitchDeg  = 0.5f;
+        float freqHz       = 0.50f;
         int   octaves      = 2;
         float breathHz     = 0.25f;
-        float breathAmpDeg = 0.12f;
+        float breathAmpDeg = 0.5f;
         float adsScale     = 0.45f;
+    };
+
+    // Arm arc while steps are playing. Degrees at a full walk. yawSpeed is the
+    // horizontal multiplier at twice walk speed. Pitch does not grow past a walk.
+    struct SwingTuning
+    {
+        float yawDeg   = 1.1f;
+        float pitchDeg = 0.45f;
+        float yawSpeed = 1.8f;
+        float adsScale = 0.45f;
     };
 
     struct SwayState
@@ -140,6 +150,30 @@ namespace Dark
         out.yaw   = yawDeg * scale * Math::DegToRad;
         out.pitch = pitchDeg * scale * Math::DegToRad;
         return out;
+    }
+
+    // One step traces the upper half of a circle. u is 0 at a footstep and 1 at the next.
+    // side +1 travels left to right. side -1 travels back. Pitch is 0 at the footstep and 1 on the push-off.
+    struct ArmArc
+    {
+        float yaw   = 0.0f;
+        float pitch = 0.0f;
+    };
+
+    inline ArmArc sampleArmArc(float stepU, int side)
+    {
+        float u = stepU;
+        if (!std::isfinite(u))
+            u = 0.0f;
+        if (u < 0.0f)
+            u = 0.0f;
+        if (u > 1.0f)
+            u = 1.0f;
+        const float p = Math::Pi * u;
+        ArmArc      arc;
+        arc.yaw   = side < 0 ? std::cos(p) : -std::cos(p);
+        arc.pitch = std::sin(p);
+        return arc;
     }
 
 } // namespace Dark

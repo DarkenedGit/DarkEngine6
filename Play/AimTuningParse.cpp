@@ -116,6 +116,13 @@ namespace Dark
             takeFloat(*sway, "breathAmpDeg", parsed.sway.breathAmpDeg, 0.0f, 5.0f, false, error);
             takeFloat(*sway, "adsScale", parsed.sway.adsScale, 0.0f, 2.0f, false, error);
         }
+        if (const json* swing = childObject(root, "swing", error))
+        {
+            takeFloat(*swing, "yawDeg", parsed.swing.yawDeg, 0.0f, 8.0f, false, error);
+            takeFloat(*swing, "pitchDeg", parsed.swing.pitchDeg, 0.0f, 5.0f, false, error);
+            takeFloat(*swing, "yawSpeed", parsed.swing.yawSpeed, 0.0f, 4.0f, false, error);
+            takeFloat(*swing, "adsScale", parsed.swing.adsScale, 0.0f, 2.0f, false, error);
+        }
         if (const json* stance = childObject(root, "stance", error))
         {
             takeFloat(*stance, "still", parsed.stance.still, 0.0f, 3.0f, true, error);

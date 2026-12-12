@@ -98,6 +98,7 @@ namespace Dark
         bool  sprintApplied    = false;
 
         float footstepAcc      = 0.0f;
+        int   swingSide        = 1; // arm arc direction, flips on each footstep
         float jumpAttackBuffer = 0.0f;
         float swingLock        = 0.0f;
         float comboWindow      = 0.0f;

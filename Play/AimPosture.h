@@ -1,12 +1,16 @@
 #pragma once
 
 #include "Character/PlayerMotor.h"
+#include "Play/AimSway.h"
 
 namespace Dark
 {
 
     // Below a real step (walk is 3.6 m/s) and above velocity noise.
     inline constexpr float kAimStillSpeed = 0.25f;
+
+    // Footstep clock starts here. The arm arc uses the same gate.
+    inline constexpr float kAimStrideSpeed = 2.0f;
 
     enum class AimPosture
     {
@@ -26,9 +30,9 @@ namespace Dark
 
     struct StanceTuning
     {
-        float still  = 0.55f;
+        float still  = 0.75f;
         float walk   = 1.0f;
-        float run    = 1.65f;
+        float run    = 2.0f;
         float crouch = 0.40f;
         float air    = 1.85f;
     };
@@ -104,6 +108,61 @@ namespace Dark
         AimGait out;
         out.amplitude = 0.40f + 0.60f * capped;
         out.timeScale = rate;
+        return out;
+    }
+
+    // Upper-half arm arc. Pitch caps at a full walk. Extra speed widens yaw by yawSpeed at twice walk speed.
+    // Below kAimStrideSpeed, or when striding is false, the result is zero.
+    inline AimAngles sampleArmSwing(const SwingTuning& tuning, float stepU, int side, float horizontalSpeed, bool striding, float adsAlpha, float bodyScale)
+    {
+        AimAngles out;
+        if (!striding)
+            return out;
+        float speed = horizontalSpeed;
+        if (!(speed > 0.0f) || speed != speed)
+            return out;
+        const float span = kAimWalkSpeed - kAimStrideSpeed;
+        float       presence = span > 1.0e-4f ? (speed - kAimStrideSpeed) / span : 1.0f;
+        if (!(presence > 0.0f))
+            return out;
+        if (presence > 1.0f)
+            presence = 1.0f;
+
+        float gait = speed / kAimWalkSpeed;
+        if (gait > 2.2f)
+            gait = 2.2f;
+        float yawSpeed = tuning.yawSpeed;
+        if (!std::isfinite(yawSpeed))
+            yawSpeed = 1.0f;
+        float yawFactor = gait;
+        if (gait > 1.0f)
+            yawFactor = 1.0f + (yawSpeed - 1.0f) * (gait - 1.0f);
+        if (yawFactor < 0.0f)
+            yawFactor = 0.0f;
+        const float pitchFactor = gait < 1.0f ? gait : 1.0f;
+
+        float ads = adsAlpha;
+        if (!std::isfinite(ads))
+            ads = 0.0f;
+        ads = Math::Clamp(ads, 0.0f, 1.0f);
+        float adsScale = tuning.adsScale;
+        if (!std::isfinite(adsScale))
+            adsScale = 1.0f;
+        float body = bodyScale;
+        if (!std::isfinite(body))
+            body = 1.0f;
+        const float scale = Math::Lerp(1.0f, adsScale, ads) * body * presence;
+
+        float yawDeg = tuning.yawDeg;
+        float pitchDeg = tuning.pitchDeg;
+        if (!std::isfinite(yawDeg) || yawDeg < 0.0f)
+            yawDeg = 0.0f;
+        if (!std::isfinite(pitchDeg) || pitchDeg < 0.0f)
+            pitchDeg = 0.0f;
+
+        const ArmArc arc = sampleArmArc(stepU, side);
+        out.yaw   = arc.yaw * yawDeg * yawFactor * scale * Math::DegToRad;
+        out.pitch = arc.pitch * pitchDeg * pitchFactor * scale * Math::DegToRad;
         return out;
     }
 
