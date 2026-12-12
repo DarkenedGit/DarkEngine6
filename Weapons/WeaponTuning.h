@@ -28,6 +28,10 @@ namespace Dark
         uint32_t sharedCooldownTicks    = 6;     // 0.30 s: one clock for melee and ranged
         uint32_t chargedSpacingTicks    = 7;     // 0.35 s: a charged attack needs this since the last attack
         float    chargedScale           = 1.85f; // charged damage multiplier
+        // Rifle recoil scale after the skill scalar and the scope multiply. Wider than the Shoot
+        // skill floor so an authored scoped scale of 0.35 is not lifted back up.
+        float recoilScaleMin = 0.10f;
+        float recoilScaleMax = 1.0f;
     };
 
     constexpr const char* kWeaponTuningPath = "weapons/weapons.json";

@@ -66,6 +66,8 @@ TEST(WeaponTuning, ShippedFileHoldsTheBuiltInDefaults)
     EXPECT_EQ(loaded.sharedCooldownTicks, defaults.sharedCooldownTicks);
     EXPECT_EQ(loaded.chargedSpacingTicks, defaults.chargedSpacingTicks);
     EXPECT_FLOAT_EQ(loaded.chargedScale, defaults.chargedScale);
+    EXPECT_FLOAT_EQ(loaded.recoilScaleMin, defaults.recoilScaleMin);
+    EXPECT_FLOAT_EQ(loaded.recoilScaleMax, defaults.recoilScaleMax);
 }
 
 TEST(WeaponTuning, WeaponDescsStartFromTheSameDefaults)
@@ -166,4 +168,22 @@ TEST(WeaponTuning, NonDefaultToleranceAndCooldownInTheJsonChangeTheGate)
     // The same claim against the built-in sword damage and 10% tolerance is refused.
     HostAttackGate builtIn;
     EXPECT_EQ(builtIn.check(swing(300, WeaponTuning{}.swordDamage * 1.4f)), AttackVerdict::DamageMismatch);
+}
+
+TEST(WeaponTuning, RecoilClampAppliesBothOrNeither)
+{
+    WeaponTuning tuned;
+    ASSERT_TRUE(parseWeaponTuning(R"({"recoilClamp":{"min":0.25,"max":0.9}})", tuned));
+    EXPECT_FLOAT_EQ(tuned.recoilScaleMin, 0.25f);
+    EXPECT_FLOAT_EQ(tuned.recoilScaleMax, 0.9f);
+
+    WeaponTuning inverted;
+    ASSERT_TRUE(parseWeaponTuning(R"({"recoilClamp":{"min":1.5,"max":0.2}})", inverted));
+    EXPECT_FLOAT_EQ(inverted.recoilScaleMin, 0.10f);
+    EXPECT_FLOAT_EQ(inverted.recoilScaleMax, 1.0f);
+
+    WeaponTuning partial;
+    ASSERT_TRUE(parseWeaponTuning(R"({"recoilClamp":{"min":0.2}})", partial));
+    EXPECT_FLOAT_EQ(partial.recoilScaleMin, 0.10f);
+    EXPECT_FLOAT_EQ(partial.recoilScaleMax, 1.0f);
 }

@@ -628,6 +628,7 @@ private:
     std::vector<Dark::QuestBanner> m_questBanners;
     Physics::PhysicsSurfaceCatalog m_surfaces;
     bool                      m_playMode = false;
+    bool                      m_steadyAim = false;
     SandboxPlayState          m_vision;
     // Gold tracer sphere for a live rifle shot.
     AssetID                   m_tracerModelId = NULL_ASSET;

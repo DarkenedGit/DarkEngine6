@@ -34,7 +34,10 @@
 #include "Play/ImpactFx.h"
 #include "Play/ReplicatedActors.h"
 #include "Play/ThrowableHost.h"
+#include "Play/AimOffset.h"
+#include "Play/AimTuning.h"
 #include "Play/WeaponFire.h"
+#include "Weapons/AimCone.h"
 #include "Render/Camera3D.h"
 #include "Scene/EntityCombat.h"
 #include "Terrain/TerrainGrid.h"
@@ -260,6 +263,9 @@ namespace Dark
         const bool rifle = wFire && wFire->activeKind() == WeaponKind::Projectile;
         if (rifle)
         {
+            const AimViewFire aim = composeAimOffset(runtime.aimOffset.yaw.x, runtime.aimOffset.pitch.x, runtime.swayYaw, runtime.swayPitch,
+                                                     aimTuning().view.offsetFraction);
+            req.direction     = deflectAimDirection(req.direction, aim.fireYaw, aim.firePitch);
             req.spreadRadians = runtime.aim.spreadRadians();
             req.recoilScale *= runtime.aim.recoilScale();
         }
@@ -301,8 +307,11 @@ namespace Dark
             if (host.onMuzzle)
                 host.onMuzzle(playHookUser(host));
             const RecoilKick kick = wFire->projectile().takeRecoil();
-            runtime.lookYaw += kick.yaw;
-            runtime.lookPitch += kick.pitch;
+            const AimKickSplit split = splitKick(kick.yaw, kick.pitch, aimTuning().recoil.climbFraction);
+            runtime.lookYaw += split.climbYaw;
+            runtime.lookPitch += split.climbPitch;
+            impulseAimSpring(runtime.aimOffset.yaw, split.springYaw);
+            impulseAimSpring(runtime.aimOffset.pitch, split.springPitch);
             runtime.lookYaw   = Math::WrapPi(runtime.lookYaw);
             runtime.lookPitch = Math::Clamp(runtime.lookPitch, -0.96f, 0.96f);
             if (hooks.refreshCamera)

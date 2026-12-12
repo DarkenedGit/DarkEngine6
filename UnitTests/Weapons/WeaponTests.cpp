@@ -17,6 +17,7 @@
 #include "Math/Vector3f.h"
 #include "Play/WeaponTargets.h"
 #include "Weapons/HittableComponent.h"
+#include "Weapons/WeaponTuning.h"
 
 #include <cmath>
 #include <limits>
@@ -454,13 +455,40 @@ TEST(ProjectileWeapon, ScaleBelowMinClampsUp)
     req.cooldownScale = 0.50f;
     ASSERT_TRUE(w.fire(req, q));
     const RecoilKick k = w.takeRecoil();
-    EXPECT_NEAR(k.pitch, 10.0f * kRecoilScaleMin * DegToRad, 1.0e-5f);
-    EXPECT_GT(k.pitch, 10.0f * 0.50f * DegToRad + 1.0e-3f);
+    EXPECT_NEAR(k.pitch, 10.0f * 0.50f * DegToRad, 1.0e-5f);
     w.tick(0.60f, q);
     EXPECT_FALSE(w.canFire());
     w.tick(0.30f, q);
     EXPECT_TRUE(w.canFire());
     EXPECT_FLOAT_EQ(w.desc().cooldown, 1.0f);
+}
+
+TEST(ProjectileWeapon, ScopedScaleIsNotLiftedToSkillFloor)
+{
+    FakeWorld world;
+    ProjectileWeaponDesc d{};
+    d.instant        = true;
+    d.cooldown       = 0.0f;
+    d.recoilPitchDeg = 10.0f;
+    d.recoilYawDeg   = 0.0f;
+    ProjectileWeapon w{ d };
+    const WeaponWorldQuery q = world.query();
+    WeaponFireRequest req = aim(Vector3f{ 0, 5, 0 }, Vector3f{ 0, -1, 0 }, Vector3f{ 0, 0.5f, 0 });
+
+    auto pitchFor = [&](float scale) {
+        w.clear();
+        req.recoilScale = scale;
+        EXPECT_TRUE(w.fire(req, q));
+        return w.takeRecoil().pitch;
+    };
+
+    const WeaponTuning& tune = weaponTuning();
+    EXPECT_NEAR(pitchFor(0.35f), 10.0f * 0.35f * DegToRad, 1.0e-5f);
+    EXPECT_NEAR(pitchFor(0.50f), 10.0f * 0.50f * DegToRad, 1.0e-5f);
+    EXPECT_NEAR(pitchFor(0.05f), 10.0f * tune.recoilScaleMin * DegToRad, 1.0e-5f);
+    EXPECT_NEAR(pitchFor(2.0f), 10.0f * tune.recoilScaleMax * DegToRad, 1.0e-5f);
+    EXPECT_NEAR(pitchFor(std::numeric_limits<float>::quiet_NaN()), 10.0f * DegToRad, 1.0e-5f);
+    EXPECT_LT(tune.recoilScaleMin, kRecoilScaleMin);
 }
 
 TEST(ProjectileWeapon, NonFiniteScaleIsIdentityNotLowCap)

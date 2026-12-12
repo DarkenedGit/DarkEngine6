@@ -67,6 +67,40 @@ TEST(PlaySession, ResetPawnKeepsLookAndClearsHitStop)
     EXPECT_FLOAT_EQ(play.runtime().hitStop, 0.0f);
 }
 
+TEST(PlaySession, ResetClearsOffsetKeepsLook)
+{
+    PlaySession play;
+    play.runtime().lookYaw            = 1.25f;
+    play.runtime().aimOffset.yaw.x    = 0.20f;
+    play.runtime().aimOffset.pitch.v  = -0.10f;
+    play.runtime().sway.t             = 3.0f;
+    play.runtime().sway.seed          = 1;
+    play.runtime().swayYaw            = 0.05f;
+    play.runtime().swayPitch          = -0.04f;
+    play.runtime().aimHold.meter      = 0.20f;
+    play.runtime().aimHold.exhale     = 0.40f;
+    play.runtime().aimHold.holding    = true;
+    play.runtime().steadyAim          = true;
+    play.runtime().steadyMeter        = 0.20f;
+    play.runtime().showSteady         = true;
+    play.resetPawn();
+    EXPECT_FLOAT_EQ(play.runtime().lookYaw, 1.25f);
+    EXPECT_FLOAT_EQ(play.runtime().aimOffset.yaw.x, 0.0f);
+    EXPECT_FLOAT_EQ(play.runtime().aimOffset.yaw.v, 0.0f);
+    EXPECT_FLOAT_EQ(play.runtime().aimOffset.pitch.x, 0.0f);
+    EXPECT_FLOAT_EQ(play.runtime().aimOffset.pitch.v, 0.0f);
+    EXPECT_FLOAT_EQ(play.runtime().sway.t, 0.0f);
+    EXPECT_EQ(play.runtime().sway.seed, 1u);
+    EXPECT_FLOAT_EQ(play.runtime().swayYaw, 0.0f);
+    EXPECT_FLOAT_EQ(play.runtime().swayPitch, 0.0f);
+    EXPECT_FLOAT_EQ(play.runtime().aimHold.meter, 1.0f);
+    EXPECT_FLOAT_EQ(play.runtime().aimHold.exhale, 0.0f);
+    EXPECT_FALSE(play.runtime().aimHold.holding);
+    EXPECT_TRUE(play.runtime().steadyAim);
+    EXPECT_FLOAT_EQ(play.runtime().steadyMeter, 1.0f);
+    EXPECT_FALSE(play.runtime().showSteady);
+}
+
 TEST(PlaySession, TickPawnWithoutHostIsSafe)
 {
     PlaySession play;

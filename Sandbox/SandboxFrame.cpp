@@ -1177,20 +1177,16 @@ void SandboxFrame::render()
         app().m_hud.drawDialogue();
         app().m_hud.drawArmorHud();
         if (!movieBlocks)
-            drawAimVignette(app().m_play.runtime().aim.alpha());
+        {
+            const ImGuiViewport* aimVp = ImGui::GetMainViewport();
+            const float          vpW   = aimVp ? aimVp->Size.x : 0.0f;
+            const float          vpH   = aimVp ? aimVp->Size.y : 0.0f;
+            AimHudState          aim   = app().m_play.aimHud(app().m_sceneWorld.camera, vpW, vpH);
+            aim.showReticle           = showCrosshair;
+            drawAimHud(aim);
+        }
         if (showHealth)
             drawHealthBar(hudHp->ratio());
-        if (showCrosshair)
-        {
-            bool throwableSlot = false;
-            if (hudBody.valid())
-            {
-                if (const ThrowableBeltComponent* carried = app().world().get<ThrowableBeltComponent>(hudBody))
-                    throwableSlot = carried->belt.any();
-            }
-            const WeaponKind hudKind = app().localWeapons() ? app().localWeapons()->activeKind() : WeaponKind::Melee;
-            drawCrosshair(hudKind, throwableSlot, app().m_play.runtime().aim.alpha());
-        }
         app().m_hud.drawStaminaBar();
         app().m_hud.drawQuestHud();
         app().m_hud.drawUpgradeHint();
@@ -1205,6 +1201,7 @@ void SandboxFrame::render()
             app().m_hud.drawPauseOverlay();
         if (app().m_showDevTools)
             app().m_hud.drawDevTools();
+        app().m_play.setSteadyAim(app().m_steadyAim);
         if (app().m_hud.m_showJournal)
             app().m_hud.drawJournal();
         if (app().m_hud.m_showUpgrades)

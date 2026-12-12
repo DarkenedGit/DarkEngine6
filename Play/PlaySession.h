@@ -10,7 +10,11 @@
 #include "Gameplay/Inventory.h"
 #include "Gameplay/Item.h"
 #include "Gameplay/QuestRuntime.h"
+#include "Play/AimHold.h"
+#include "Play/AimHudState.h"
+#include "Play/AimOffset.h"
 #include "Play/AimStance.h"
+#include "Play/AimSway.h"
 #include "Play/HitPrediction.h"
 #include "Play/HostAttack.h"
 #include "Play/Facility.h"
@@ -136,6 +140,14 @@ namespace Dark
 
         Combat::OffhandState         offhand{};
         AimStance                    aim{};
+        AimOffset                    aimOffset{};
+        SwayState                    sway{};
+        float                        swayYaw     = 0.0f; // last rifle sample, radians
+        float                        swayPitch   = 0.0f;
+        HoldState                    aimHold{};
+        bool                         steadyAim   = false; // debug want; resetPawn does not clear it
+        float                        steadyMeter = 1.0f;
+        bool                         showSteady  = false;
         Combat::HoldCharge           attackCharge{};
         Combat::HoldCharge           blockCharge{};
         Combat::PlayerChargeSettings chargeSettings{};
@@ -265,6 +277,10 @@ namespace Dark
 
         PlayRuntime&        runtime() { return m_rt; }
         const PlayRuntime&  runtime() const { return m_rt; }
+        // Debug steady-aim. The tick reads the flag. There is no input binding.
+        void setSteadyAim(bool want) { m_rt.steadyAim = want; }
+        // Viewport-local reticle. Width and height are the pixels WorldToScreen uses, not ImGui Pos.
+        AimHudState aimHud(const Camera3D& camera, float viewportW, float viewportH) const;
         QuestRuntime&       quest() { return m_rt.quest; }
         Combat::CombatSystem& combat() { return m_combat; }
         ThrowableFlights&   throws() { return m_rt.throws; }

@@ -84,6 +84,7 @@ SRC+=( Core/ConfinedPath.cpp Core/PathText.cpp Scene/SceneText.cpp )
 SRC+=( scripts/linux-tests/LogStub.cpp scripts/linux-tests/Stubs.cpp )
 SRC+=( Core/Utf16.cpp )
 SRC+=( Render/SkinningRingConfig.cpp )
+SRC+=( Play/AimTuningParse.cpp )
 
 TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/StaticCollisionTests.cpp
         UnitTests/Collision/SweptSphereBoxTests.cpp UnitTests/Collision/SweptThinObstacleTests.cpp
@@ -106,6 +107,8 @@ TESTS+=( UnitTests/Core/Utf16Tests.cpp )
 CXXFLAGS="-std=c++20 -g -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-missing-field-initializers -Werror $SAN -fno-exceptions -include $ROOT/Core/JsonThrowConfig.h -I$ROOT -I$ROOT/UnitTests -I$B3/include -I$ROOT/third_party"
 TESTS+=( UnitTests/Core/PathTextTests.cpp UnitTests/Scene/SceneTextTests.cpp )
 TESTS+=( UnitTests/Render/SkinningRingConfigTests.cpp )
+TESTS+=( UnitTests/Play/AimOffsetTests.cpp UnitTests/Play/AimSwayTests.cpp UnitTests/Play/AimPostureTests.cpp
+         UnitTests/Play/AimHoldTests.cpp UnitTests/Play/AimTuningTests.cpp )
 : > "$OUT/cxx.cmds"
 OBJS=()
 for f in "${SRC[@]}" "${TESTS[@]}"; do

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "recoil": { "climbFraction": 0.0, "recoveryHalfLifeSeconds": 0.12 },
+  "view": { "offsetFraction": 0.0 },
+  "sway": {
+    "ampYawDeg": 1.0,
+    "ampPitchDeg": 0.5,
+    "freqHz": 0.50,
+    "octaves": 2,
+    "breathHz": 0.25,
+    "breathAmpDeg": 0.5,
+    "adsScale": 0.45
+  },
+  "stance": { "still": 0.75, "walk": 1.0, "run": 2.0, "crouch": 0.40, "air": 1.85 },
+  "hold": {
+    "seconds": 4.0,
+    "swayScale": 0.25,
+    "exhaleSeconds": 1.2,
+    "exhaleScale": 1.5,
+    "regenPerSecond": 0.35,
+    "minToStart": 0.25
+  }
+}

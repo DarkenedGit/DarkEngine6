@@ -1312,6 +1312,9 @@ void SandboxHud::drawDevTools()
         DE_LOG_INFO("Sandbox: god mode = {}", app().m_godMode);
     }
     ImGui::SetItemTooltip("Player takes no damage and plays no hit reaction.");
+    if (ImGui::Checkbox("Steady aim", &app().m_steadyAim))
+        app().m_play.setSteadyAim(app().m_steadyAim);
+    ImGui::SetItemTooltip("Steadies rifle sway while the meter lasts. Not the swim breath bar.");
     if (ImGui::Checkbox("Reaper Mode", &app().m_reaperMode))
     {
         app().syncPlayerMode();

@@ -6,6 +6,7 @@
 
 #include "Core/UiPalette.h"
 #include "Math/MathHelper.h"
+#include "Play/AimHudState.h"
 #include "Ui/ImGuiHost.h"
 #include "Ui/ImGuiTheme.h"
 #include "Weapons/Weapon.h"
@@ -93,9 +94,9 @@ namespace Dark
         list->AddRectFilledMultiColor(ImVec2(x, y + h - band), ImVec2(x + w, y + h), clear, clear, edge, edge);
     }
 
-    // Screen-center reticle plus the melee / gun / throwable cells under it.
+    // Reticle plus the melee / gun / throwable cells under it. cx/cy are screen pixels.
     // aimAlpha tightens the reticle as the scope comes up.
-    inline void drawCrosshair(WeaponKind active, bool throwableSlot, float aimAlpha = 0.0f)
+    inline void drawCrosshair(WeaponKind active, bool throwableSlot, float cx, float cy, float aimAlpha = 0.0f)
     {
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         if (!vp)
@@ -103,9 +104,6 @@ namespace Dark
         ImDrawList* list = ImGui::GetForegroundDrawList(const_cast<ImGuiViewport*>(vp));
         if (!list)
             return;
-
-        const float cx = vp->Pos.x + vp->Size.x * 0.5f;
-        const float cy = vp->Pos.y + vp->Size.y * 0.5f;
 
         UiColor accent = UiPalette::kText;
         if (active == WeaponKind::Projectile)
@@ -143,6 +141,45 @@ namespace Dark
         fillHudRect(list, cx - uiPx(18.0f), slotY, cell, cell, toImU32(meleeCol.withAlpha(meleeA)));
         fillHudRect(list, cx, slotY, cell, cell, toImU32(gunCol.withAlpha(gunA)));
         fillHudRect(list, cx + uiPx(18.0f), slotY, cell, cell, toImU32(throwCol.withAlpha(throwA)));
+    }
+
+    // Thin bar to the right of the crosshair. Filled from the bottom. Not the swim breath meter.
+    inline void drawSteadyMeter(float cx, float cy, float meter01)
+    {
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        if (!vp)
+            return;
+        ImDrawList* list = ImGui::GetForegroundDrawList(const_cast<ImGuiViewport*>(vp));
+        if (!list)
+            return;
+        const float h = uiPx(36.0f);
+        const float w = uiPx(4.0f);
+        const float x0 = cx + uiPx(18.0f);
+        const float y1 = cy + h * 0.5f;
+        const float y0 = y1 - h;
+        const float fill = Math::Clamp(meter01, 0.0f, 1.0f);
+        list->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + w, y1), toImU32(UiPalette::kInset.withAlpha(0.85f)));
+        if (fill > 1.0e-4f)
+        {
+            const float top = y1 - h * fill;
+            list->AddRectFilled(ImVec2(x0, top), ImVec2(x0 + w, y1), toImU32(UiPalette::kWarn.withAlpha(0.92f)));
+        }
+    }
+
+    // Vignette stays on the viewport edges. Crosshair, weapon cells, and the steady bar follow the reticle.
+    inline void drawAimHud(const AimHudState& hud)
+    {
+        drawAimVignette(hud.adsAlpha);
+        if (!hud.showReticle)
+            return;
+        const ImGuiViewport* vp = ImGui::GetMainViewport();
+        if (!vp)
+            return;
+        const float cx = vp->Pos.x + hud.reticleX;
+        const float cy = vp->Pos.y + hud.reticleY;
+        drawCrosshair(hud.weapon, hud.throwableSlot, cx, cy, hud.adsAlpha);
+        if (hud.showSteady)
+            drawSteadyMeter(cx, cy, hud.steadyMeter);
     }
 
 } // namespace Dark

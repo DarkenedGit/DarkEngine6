@@ -58,7 +58,10 @@
 #include "Physics/FoliageCollision.h"
 #include "Physics/PhysicsBodyComponent.h"
 #include "Physics/PhysicsWorld.h"
+#include "Play/AimPosture.h"
+#include "Play/AimTuning.h"
 #include "Play/AttachedLights.h"
+#include "Weapons/AimCone.h"
 #include "Play/Carry.h"
 #include "Play/ContactGrind.h"
 #include "Play/Crow.h"
@@ -264,6 +267,13 @@ namespace Dark
         r.lowerBodyYaw      = 0.0f;
         r.offhand.reset();
         r.aim.reset();
+        r.aimOffset   = {};
+        r.sway.t      = 0.0f;
+        r.swayYaw     = 0.0f;
+        r.swayPitch   = 0.0f;
+        r.aimHold     = {};
+        r.steadyMeter = 1.0f;
+        r.showSteady  = false;
         applyPlayerShieldSettings(r, m_host.world, m_host.player);
         r.attackCharge.reset();
         r.blockCharge.reset();
@@ -992,6 +1002,47 @@ namespace Dark
         }
     }
 
+    namespace
+    {
+        bool rifleInHand(World* world, Entity body)
+        {
+            if (!world || !body.valid())
+                return false;
+            const WeaponLoadoutComponent* wlc = world->get<WeaponLoadoutComponent>(body);
+            return wlc && wlc->loadout && wlc->loadout->activeKind() == WeaponKind::Projectile;
+        }
+
+        // Spring, sway, stance, and the steady meter share this pawn dt. The sample is stored so fire
+        // and the reticle do not advance sway time again.
+        void stepAimFeel(PlayRuntime& rt, float dt, const PlayerMotor* motor, bool rifleOut)
+        {
+            const AimTuning& tune = aimTuning();
+            stepAimSpring(rt.aimOffset.yaw, tune.recoil.recoveryHalfLifeSeconds, dt);
+            stepAimSpring(rt.aimOffset.pitch, tune.recoil.recoveryHalfLifeSeconds, dt);
+
+            AimPostureInput posture;
+            if (motor)
+            {
+                posture.state  = motor->state();
+                posture.sprint = rt.sprintApplied;
+                const Math::Vector3f vel = motor->velocity();
+                posture.horizontalSpeed  = std::sqrt(vel.x * vel.x + vel.z * vel.z);
+            }
+            const float    stance    = stanceScale(classifyAimPosture(posture), tune.stance);
+            const AimGait  gait      = aimGait(posture.horizontalSpeed);
+            const HoldStep hold      = stepAimHold(rt.aimHold, tune.hold, rifleOut && rt.steadyAim, dt);
+            rt.steadyMeter           = hold.meter01;
+            rt.showSteady            = rifleOut && hold.showMeter;
+            const float    holdScale = rifleOut ? hold.swayScale : 1.0f;
+            // A full walk keeps the authored sway. Slower movement shrinks and slows it.
+            // Faster movement does the opposite. The stance bucket still multiplies.
+            const float swayDt = (std::isfinite(dt) && dt > 0.0f) ? dt * gait.timeScale : dt;
+            const AimAngles sway = sampleSway(rt.sway, tune.sway, rt.aim.alpha(), stance * holdScale * gait.amplitude, swayDt);
+            rt.swayYaw   = sway.yaw;
+            rt.swayPitch = sway.pitch;
+        }
+    } // namespace
+
     void PlaySession::tickPawn(float dt)
     {
         pull();
@@ -1514,6 +1565,8 @@ namespace Dark
 
         if (SoundEmitterComponent* se = world->get<SoundEmitterComponent>(body))
             se->play = m_rt.wet;
+
+        stepAimFeel(m_rt, dt, motor, rifleInHand(world, body));
     }
 
     Collision::RayHit3D shoulderBoomRay(void* user, const Math::Ray3f& ray, float maxDistance)
@@ -1566,7 +1619,10 @@ namespace Dark
         if (m_host.physics && m_host.player.valid())
             rays.ignore = m_host.physics->bodyOf(m_host.player);
         const bool rayOk = rays.terrain != nullptr || (rays.physics && rays.physics->valid());
-        ShoulderView view = solveShoulderCamera(xf->position, m_rt.lookYaw, m_rt.lookPitch, crouched, m_rt.shake, m_rt.shakeTime, surface, m_host.waterLevel,
+        const AimViewFire aimView = composeAimOffset(m_rt.aimOffset.yaw.x, m_rt.aimOffset.pitch.x, m_rt.swayYaw, m_rt.swayPitch, aimTuning().view.offsetFraction);
+        const float camYaw   = m_rt.lookYaw + aimView.cameraYaw;
+        const float camPitch = Math::Clamp(m_rt.lookPitch + aimView.cameraPitch, -0.96f, 0.96f);
+        ShoulderView view = solveShoulderCamera(xf->position, camYaw, camPitch, crouched, m_rt.shake, m_rt.shakeTime, surface, m_host.waterLevel,
                                                 rayOk ? &shoulderBoomRay : nullptr, rayOk ? &rays : nullptr, m_rt.aim.alpha());
         const Math::Vector3f pivot{ xf->position.x, xf->position.y + 1.15f, xf->position.z };
         const Math::Vector3f playRight = playBasis(m_rt.lookYaw, 0.0f, 0.0f, 0.0f).right;
@@ -1586,6 +1642,53 @@ namespace Dark
         if (TransformComponent* cxf = m_host.cameraEntity.valid() ? world->get<TransformComponent>(m_host.cameraEntity) : nullptr)
             cxf->position = camera.GetPosition();
         syncPlayerFlashlight(*world, m_host.player, camera.GetPosition(), camera.GetLook(), camera.GetRight(), camera.GetUp(), m_rt.offhand.lightOn);
+    }
+
+    AimHudState PlaySession::aimHud(const Camera3D& camera, float viewportW, float viewportH) const
+    {
+        AimHudState hud;
+        hud.adsAlpha    = m_rt.aim.alpha();
+        hud.steadyMeter = m_rt.steadyMeter;
+        hud.showSteady  = m_rt.showSteady;
+        hud.valid       = true;
+        hud.reticleX    = viewportW * 0.5f;
+        hud.reticleY    = viewportH * 0.5f;
+
+        World* world = m_host.world;
+        if (world && m_host.player.valid())
+        {
+            if (const WeaponLoadoutComponent* wlc = world->get<WeaponLoadoutComponent>(m_host.player))
+            {
+                if (wlc->loadout)
+                    hud.weapon = wlc->loadout->activeKind();
+            }
+            if (const ThrowableBeltComponent* carried = world->get<ThrowableBeltComponent>(m_host.player))
+                hud.throwableSlot = carried->belt.any();
+        }
+        if (!(viewportW > 0.0f) || !(viewportH > 0.0f))
+            return hud;
+
+        // The recoil spring is the rifle kick. Sway follows the body on every weapon.
+        float springYaw   = 0.0f;
+        float springPitch = 0.0f;
+        if (hud.weapon == WeaponKind::Projectile)
+        {
+            springYaw   = m_rt.aimOffset.yaw.x;
+            springPitch = m_rt.aimOffset.pitch.x;
+        }
+        const float swayYaw   = m_rt.swayYaw;
+        const float swayPitch = m_rt.swayPitch;
+        const AimViewFire fired = composeAimOffset(springYaw, springPitch, swayYaw, swayPitch, aimTuning().view.offsetFraction);
+        const Math::Vector3f look = camera.GetLook();
+        const Math::Vector3f fire = deflectAimDirection(look, fired.fireYaw, fired.firePitch);
+        if (!(fire.Dot(look) > 0.0f))
+            return hud;
+        const Math::Vector3f screen = camera.WorldToScreen(camera.GetPosition() + fire * 30.0f, viewportW, viewportH);
+        if (!std::isfinite(screen.x) || !std::isfinite(screen.y))
+            return hud;
+        hud.reticleX = screen.x;
+        hud.reticleY = screen.y;
+        return hud;
     }
 
     void PlaySession::tickCombat(float dt)

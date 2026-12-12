@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "recoilClamp": { "min": 0.10, "max": 1.0 },
   "hostAttack": {
     "damageTolerance": 0.10,
     "weaponSwitchGraceTicks": 10,

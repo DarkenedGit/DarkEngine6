@@ -1,6 +1,7 @@
 #include "Weapons/ProjectileWeapon.h"
 
 #include "Weapons/AimCone.h"
+#include "Weapons/WeaponTuning.h"
 #include "Assets/AssetManager.h"
 #include "Audio/SoundClip.h"
 #include "Character/SkillLimits.h"
@@ -209,7 +210,9 @@ namespace Dark
     void ProjectileWeapon::punchRecoil(float recoilScale)
     {
         // Per shot. m_desc stays authored so the next scale-1 shot is not permanently reduced.
-        const float kick     = clampSkill(recoilScale, kRecoilScaleMin, kRecoilScaleMax);
+        // The weapon clamp is wider than the Shoot skill floor. Skill still clamps before this.
+        const WeaponTuning& tune = weaponTuning();
+        const float         kick = clampSkill(recoilScale, tune.recoilScaleMin, tune.recoilScaleMax);
         const float pitchDeg = m_desc.recoilPitchDeg * kick;
         const float yawDeg   = m_desc.recoilYawDeg * kick;
         m_pendingRecoil.pitch = pitchDeg * Math::DegToRad;

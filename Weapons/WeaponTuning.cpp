@@ -106,6 +106,35 @@ namespace Dark
                 takeFloat(*host, "chargedScale", parsed.chargedScale, false);
             }
         }
+        if (const auto clamp = root.find("recoilClamp"); clamp != root.end())
+        {
+            float minScale = 0.0f;
+            float maxScale = 0.0f;
+            bool  both     = false;
+            if (clamp->is_object())
+            {
+                const auto minIt = clamp->find("min");
+                const auto maxIt = clamp->find("max");
+                if (minIt != clamp->end() && maxIt != clamp->end() && minIt->is_number() && maxIt->is_number())
+                {
+                    const double minN = minIt->get<double>();
+                    const double maxN = maxIt->get<double>();
+                    if (std::isfinite(minN) && std::isfinite(maxN))
+                    {
+                        minScale = static_cast<float>(minN);
+                        maxScale = static_cast<float>(maxN);
+                        both     = true;
+                    }
+                }
+            }
+            if (!both || !(minScale > 0.0f) || minScale > maxScale || maxScale > 2.0f)
+                DE_LOG_WARN(LogCategory::Core, "WeaponTuning: ignoring 'recoilClamp'");
+            else
+            {
+                parsed.recoilScaleMin = minScale;
+                parsed.recoilScaleMax = maxScale;
+            }
+        }
         if (const auto weapons = root.find("weapons"); weapons != root.end())
         {
             if (!weapons->is_array())

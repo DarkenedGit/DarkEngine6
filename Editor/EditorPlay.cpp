@@ -700,6 +700,8 @@ void EditorApp::setPlayMode(bool play)
         m_dragging         = false;
         ensurePlayMuzzle(world(), m_play.muzzle(), m_play.feedback().muzzleTimer);
         bindPlayFeedback();
+        m_steadyAim = false;
+        m_play.setSteadyAim(false);
         m_playMode = true;
         m_propGesture.cancel(); // drop a mid-drag so clear does not leave a pending after-value
         m_undo.clear();
@@ -781,6 +783,8 @@ void EditorApp::setPlayMode(bool play)
         resetBuildingFixtures();
         respawnThrowablePickups(world(), pins(), assets(), renderer(), m_sceneWorld.physics, keptThrowables);
         clearThrowablePlayVisuals(world(), pins());
+        m_steadyAim = false;
+        m_play.setSteadyAim(false);
         m_playMode   = false;
         m_playPlayer = {};
         world().bumpGeneration();
@@ -1231,23 +1235,28 @@ void EditorApp::drawPlayHud()
     if (!m_playMode || !m_imgui.isReady())
         return;
 
+    const ImGuiViewport* steadyVp = ImGui::GetMainViewport();
+    if (steadyVp)
+        ImGui::SetNextWindowPos(ImVec2(steadyVp->WorkPos.x + steadyVp->WorkSize.x * 0.5f, steadyVp->WorkPos.y + uiPx(8.0f)), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.45f);
+    const ImGuiWindowFlags steadyFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove
+        | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings;
+    if (ImGui::Begin("##steadyaim", nullptr, steadyFlags))
+        ImGui::Checkbox("Steady aim", &m_steadyAim);
+    ImGui::End();
+    m_play.setSteadyAim(m_steadyAim);
+
     if (!m_movie.blocksWorld())
     {
-        const float aim = m_play.runtime().aim.alpha();
-        drawAimVignette(aim);
+        const ImGuiViewport* aimVp = ImGui::GetMainViewport();
+        const float          vpW   = aimVp ? aimVp->Size.x : 0.0f;
+        const float          vpH   = aimVp ? aimVp->Size.y : 0.0f;
+        AimHudState          aim   = m_play.aimHud(m_camera, vpW, vpH);
         const HealthComponent* hp = m_playPlayer.valid() ? world().get<HealthComponent>(m_playPlayer) : nullptr;
+        aim.showReticle = hp && hp->health.alive() && !m_dialogue.locksWorld();
+        drawAimHud(aim);
         if (hp)
             drawHealthBar(hp->health.ratio());
-        if (hp && hp->health.alive() && !m_dialogue.locksWorld())
-        {
-            bool throwableSlot = false;
-            if (const ThrowableBeltComponent* carried = world().get<ThrowableBeltComponent>(m_playPlayer))
-                throwableSlot = carried->belt.any();
-            WeaponKind kind = WeaponKind::Melee;
-            if (const WeaponLoadout* weapons = playWeapons())
-                kind = weapons->activeKind();
-            drawCrosshair(kind, throwableSlot, aim);
-        }
     }
 
     if (m_defenseTextLeft > 0.0f && !m_defenseText.empty())

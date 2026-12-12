@@ -245,6 +245,7 @@ private:
     uint32_t      m_browseLogCount = ~0u;
     bool          m_netBrowsing    = false;
     bool          m_godMode        = false;
+    bool          m_steadyAim     = false;
     bool          m_reaperMode     = false;
     float         m_flySpeed       = 18.0f;
     bool          m_showShadowMaps = false;
