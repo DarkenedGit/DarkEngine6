@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "Animation/AnimSampler.h"
 #include "Animation/Pose.h"
 #include "Assets/GltfLoader.h"
 #include "Math/MathHelper.h"
@@ -407,6 +408,9 @@ TEST(GltfLoader, ParsesOpaqueCube)
     EXPECT_EQ(model.primitives[0].mesh.positions.size(), 8u);
     EXPECT_EQ(model.primitives[0].mesh.indices.size(), 36u);
     EXPECT_EQ(model.primitives[0].mesh.normals.size(), 8u);
+    EXPECT_TRUE(model.primitives[0].mesh.morphs.empty());
+    EXPECT_TRUE(model.primitives[0].mesh.morphWeights.empty());
+    EXPECT_EQ(model.primitives[0].morphNode, 0);
     EXPECT_NEAR(model.primitives[0].baseColor[0], 1.0f, 1.0e-4f);
     EXPECT_NEAR(model.primitives[0].metallic, 0.1f, 1.0e-4f);
     EXPECT_NEAR(model.primitives[0].roughness, 0.4f, 1.0e-4f);
@@ -452,6 +456,7 @@ TEST(GltfLoader, ParsesSkinAndClip)
     EXPECT_TRUE(model.primitives[0].skinned);
     EXPECT_EQ(model.primitives[0].mesh.jointPacked.size(), 3u);
     EXPECT_EQ(model.primitives[0].mesh.weights.size(), 3u);
+    EXPECT_TRUE(model.primitives[0].mesh.morphs.empty());
     EXPECT_NEAR(model.skeleton.joints[0].restT.x, 0.0f, 1.0e-4f);
     EXPECT_NEAR(model.skeleton.joints[0].restT.y, 0.0f, 1.0e-4f);
     EXPECT_GT(std::fabs(model.skeleton.joints[0].ancestorBindWorld.GetTranslation().y), 3.0f);
@@ -990,4 +995,115 @@ TEST(GltfLoader, BareFilenameLoadsFromTheWorkingDirectory)
     GltfCpuModel model;
     ASSERT_TRUE(parseGltfFile(path.filename(), model));
     EXPECT_FALSE(model.primitives.empty());
+}
+
+namespace
+{
+    std::string makeMorphFaceGltf(bool nodeWeights)
+    {
+        std::vector<uint8_t> buf;
+        const float pos[] = { 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
+        for (float v : pos)
+            appendF32(buf, v);
+        appendU16(buf, 0);
+        appendU16(buf, 1);
+        appendU16(buf, 2);
+        appendU16(buf, 0);
+        const float dpos[] = { 0.0f, 0.0f, 0.1f, 0.0f, 0.0f, 0.1f, 0.0f, 0.0f, 0.2f };
+        for (float v : dpos)
+            appendF32(buf, v);
+        const float dnrm[] = { 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f };
+        for (float v : dnrm)
+            appendF32(buf, v);
+        appendF32(buf, 0.0f);
+        appendF32(buf, 1.0f);
+        appendF32(buf, 0.0f);
+        appendF32(buf, 1.0f);
+
+        const std::string uri = "data:application/octet-stream;base64," + base64Encode(buf);
+        std::string json;
+        json += "{\n  \"asset\": { \"version\": \"2.0\" },\n  \"scene\": 0,\n";
+        json += "  \"scenes\": [{ \"nodes\": [0] }],\n  \"nodes\": [\n    { \"name\": \"Head\", \"mesh\": 0";
+        if (nodeWeights)
+            json += ", \"weights\": [0.5]";
+        json += " }\n  ],\n";
+        json += "  \"meshes\": [{ \"name\": \"Face\", \"weights\": [0.25], \"extras\": { \"targetNames\": [\"jawOpen\"] },\n";
+        json += "    \"primitives\": [{ \"attributes\": { \"POSITION\": 0 }, \"indices\": 1,\n";
+        json += "      \"targets\": [{ \"POSITION\": 2, \"NORMAL\": 3 }] }] }],\n";
+        json += "  \"animations\": [{ \"name\": \"Talk\", \"channels\": [{ \"sampler\": 0, \"target\": { \"node\": 0, \"path\": \"weights\" } }],\n";
+        json += "    \"samplers\": [{ \"input\": 4, \"interpolation\": \"LINEAR\", \"output\": 5 }] }],\n";
+        json += "  \"accessors\": [\n";
+        json += "    { \"bufferView\": 0, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\" },\n";
+        json += "    { \"bufferView\": 1, \"componentType\": 5123, \"count\": 3, \"type\": \"SCALAR\" },\n";
+        json += "    { \"bufferView\": 2, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\" },\n";
+        json += "    { \"bufferView\": 3, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\" },\n";
+        json += "    { \"bufferView\": 4, \"componentType\": 5126, \"count\": 2, \"type\": \"SCALAR\" },\n";
+        json += "    { \"bufferView\": 5, \"componentType\": 5126, \"count\": 2, \"type\": \"SCALAR\" }\n";
+        json += "  ],\n  \"bufferViews\": [\n";
+        json += "    { \"buffer\": 0, \"byteOffset\": 0, \"byteLength\": 36 },\n";
+        json += "    { \"buffer\": 0, \"byteOffset\": 36, \"byteLength\": 6 },\n";
+        json += "    { \"buffer\": 0, \"byteOffset\": 44, \"byteLength\": 36 },\n";
+        json += "    { \"buffer\": 0, \"byteOffset\": 80, \"byteLength\": 36 },\n";
+        json += "    { \"buffer\": 0, \"byteOffset\": 116, \"byteLength\": 8 },\n";
+        json += "    { \"buffer\": 0, \"byteOffset\": 124, \"byteLength\": 8 }\n  ],\n";
+        json += "  \"buffers\": [{ \"byteLength\": ";
+        json += std::to_string(buf.size());
+        json += ", \"uri\": \"";
+        json += uri;
+        json += "\" }]\n}\n";
+        return json;
+    }
+}
+
+TEST(GltfLoader, LoadsMorphTargetsAndWeightCurve)
+{
+    const auto path = writeTempGltf("morph.gltf", makeMorphFaceGltf(true));
+    GltfCpuModel model;
+    ASSERT_TRUE(parseGltfFile(path, model));
+    ASSERT_EQ(model.primitives.size(), 1u);
+    const auto& prim = model.primitives[0];
+    EXPECT_EQ(prim.morphNode, 0);
+    EXPECT_EQ(prim.meshName, "Face");
+    ASSERT_EQ(prim.mesh.positions.size(), 3u);
+    EXPECT_NEAR(prim.mesh.positions[2].y, 1.0f, 1.0e-5f);
+    EXPECT_NEAR(prim.mesh.positions[2].z, 0.0f, 1.0e-5f);
+    EXPECT_TRUE(prim.mesh.weights.empty());
+    ASSERT_EQ(prim.mesh.morphs.size(), 1u);
+    EXPECT_EQ(prim.mesh.morphs[0].name, "jawOpen");
+    ASSERT_EQ(prim.mesh.morphs[0].positions.size(), 3u);
+    EXPECT_NEAR(prim.mesh.morphs[0].positions[2].z, 0.2f, 1.0e-5f);
+    ASSERT_EQ(prim.mesh.morphs[0].normals.size(), 3u);
+    EXPECT_NEAR(prim.mesh.morphs[0].normals[0].z, 1.0f, 1.0e-5f);
+    EXPECT_TRUE(prim.mesh.morphs[0].tangents.empty());
+    ASSERT_EQ(prim.mesh.morphWeights.size(), 1u);
+    EXPECT_NEAR(prim.mesh.morphWeights[0], 0.5f, 1.0e-5f);
+
+    ASSERT_EQ(model.clips.size(), 1u);
+    EXPECT_EQ(model.clips[0].name, "Talk");
+    EXPECT_NEAR(model.clips[0].duration, 1.0f, 1.0e-5f);
+    ASSERT_EQ(model.clips[0].channels.size(), 1u);
+    const Dark::AnimChannel& channel = model.clips[0].channels[0];
+    EXPECT_EQ(channel.path, Dark::AnimPath::Weights);
+    EXPECT_EQ(channel.node, prim.morphNode);
+    ASSERT_EQ(channel.times.size(), 2u);
+    ASSERT_EQ(channel.values.size(), 2u);
+
+    float weight = -1.0f;
+    ASSERT_TRUE(Dark::sampleMorphWeights(model.clips[0], prim.morphNode, 0.0f, &weight, 1));
+    EXPECT_NEAR(weight, 0.0f, 1.0e-5f);
+    ASSERT_TRUE(Dark::sampleMorphWeights(model.clips[0], prim.morphNode, 0.5f, &weight, 1));
+    EXPECT_NEAR(weight, 0.5f, 1.0e-5f);
+    ASSERT_TRUE(Dark::sampleMorphWeights(model.clips[0], prim.morphNode, 1.0f, &weight, 1));
+    EXPECT_NEAR(weight, 1.0f, 1.0e-5f);
+}
+
+TEST(GltfLoader, MorphDefaultsComeFromTheMeshWhenTheNodeOmitsThem)
+{
+    const auto path = writeTempGltf("morph-mesh-weights.gltf", makeMorphFaceGltf(false));
+    GltfCpuModel model;
+    ASSERT_TRUE(parseGltfFile(path, model));
+    ASSERT_EQ(model.primitives.size(), 1u);
+    ASSERT_EQ(model.primitives[0].mesh.morphWeights.size(), 1u);
+    EXPECT_NEAR(model.primitives[0].mesh.morphWeights[0], 0.25f, 1.0e-5f);
+    EXPECT_EQ(model.primitives[0].mesh.morphs[0].name, "jawOpen");
 }

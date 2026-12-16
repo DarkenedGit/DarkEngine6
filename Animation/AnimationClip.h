@@ -10,7 +10,8 @@ namespace Dark
 	{
 		Translation,
 		Rotation,
-		Scale
+		Scale,
+		Weights
 	};
 
 	enum class AnimInterp : uint8_t
@@ -31,6 +32,7 @@ namespace Dark
 	struct AnimChannel
 	{
 		uint32_t           joint = 0;
+		int32_t            node = -1; // glTF node index when path is Weights
 		AnimPath           path = AnimPath::Translation;
 		AnimInterp         interp = AnimInterp::Linear;
 		std::vector<float> times;

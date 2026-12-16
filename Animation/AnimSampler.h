@@ -20,6 +20,11 @@ namespace Dark
 		Math::Quaternion* outR,
 		Math::Vector3f* outS);
 
+	// Sample morph weights for one glTF node. Writes min(outCount, channel components) floats
+	// and leaves any tail untouched. Later channels that target the same node overwrite earlier ones.
+	// Returns false when no Weights channel targets nodeIndex, or a matching channel is malformed.
+	bool sampleMorphWeights(const AnimationClip& clip, int32_t nodeIndex, float timeSec, float* outWeights, uint32_t outCount);
+
 	void localToJointWorlds(
 		const Skeleton& skeleton,
 		const Math::Vector3f* T,

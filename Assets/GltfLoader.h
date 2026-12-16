@@ -56,6 +56,9 @@ namespace Dark
         int               materialIndex    = -1;
         std::string       materialName;
         std::string       meshName;
+        // glTF node that instances this primitive, or -1 when the mesh was not reached through a node.
+        // Morph weight channels store the same index on AnimChannel::node.
+        int32_t           morphNode = -1;
     };
 
     struct GltfCpuModel

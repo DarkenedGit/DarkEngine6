@@ -261,3 +261,51 @@ TEST(AnimSampler, TranslateJointMultiplyOrder)
 	const Vector3f out = xformPoint(pose.palette[0], p);
 	EXPECT_TRUE(Near(out, p));
 }
+
+TEST(AnimSampler, WeightChannelDoesNotAffectJoints)
+{
+	Skeleton sk;
+	Joint joint;
+	joint.restT = Vector3f(1.0f, 2.0f, 3.0f);
+	sk.joints.push_back(joint);
+
+	AnimationClip clip;
+	AnimChannel tr;
+	tr.joint = 0;
+	tr.path = AnimPath::Translation;
+	tr.interp = AnimInterp::Linear;
+	tr.times = { 0.0f, 1.0f };
+	tr.values = { 0.0f, 0.0f, 0.0f, 4.0f, 0.0f, 0.0f };
+	clip.channels.push_back(tr);
+
+	AnimChannel weights;
+	weights.path = AnimPath::Weights;
+	weights.node = 3;
+	weights.interp = AnimInterp::Linear;
+	weights.times = { 0.0f, 1.0f };
+	weights.values = { 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+	clip.channels.push_back(weights);
+
+	Vector3f T[1];
+	Quaternion R[1];
+	Vector3f S[1];
+	ASSERT_TRUE(sampleClipLocal(clip, sk, 0.5f, T, R, S));
+	EXPECT_NEAR(T[0].x, 2.0f, 1.0e-4f);
+	EXPECT_NEAR(T[0].y, 0.0f, 1.0e-4f);
+	EXPECT_NEAR(R[0].w, 1.0f, 1.0e-4f);
+	EXPECT_NEAR(R[0].x, 0.0f, 1.0e-4f);
+	EXPECT_NEAR(S[0].x, 1.0f, 1.0e-4f);
+
+	float sampled[4] = {};
+	ASSERT_TRUE(sampleMorphWeights(clip, 3, 0.5f, sampled, 4));
+	for (float weight : sampled)
+		EXPECT_NEAR(weight, 0.5f, 1.0e-4f);
+	EXPECT_FALSE(sampleMorphWeights(clip, 1, 0.5f, sampled, 4));
+
+	AnimationClip faceOnly;
+	faceOnly.channels.push_back(weights);
+	ASSERT_TRUE(sampleClipLocal(faceOnly, sk, 0.5f, T, R, S));
+	EXPECT_NEAR(T[0].x, 1.0f, 1.0e-4f);
+	EXPECT_NEAR(T[0].y, 2.0f, 1.0e-4f);
+	EXPECT_NEAR(R[0].w, 1.0f, 1.0e-4f);
+}

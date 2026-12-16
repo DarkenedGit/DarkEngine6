@@ -35,6 +35,9 @@ namespace Dark
         }
 
         constexpr cgltf_size kMaxAnimKeys = 4096;
+        // Face libraries (ARKit and viseme sets) fit. Extra targets are dropped, curves repacked to match.
+        constexpr cgltf_size kMaxMorphTargets = 256;
+        constexpr cgltf_size kMaxMorphTargetsInFile = 4096;
 
         // File is strictly under root, part by part. A trailing separator on root is ignored.
         bool pathBelowRoot(const std::filesystem::path& file, const std::filesystem::path& root)
@@ -202,6 +205,16 @@ namespace Dark
             {
                 if (prim.attributes[i].type == type && prim.attributes[i].index == index)
                     return prim.attributes[i].data;
+            }
+            return nullptr;
+        }
+
+        const cgltf_accessor* findTargetAttr(const cgltf_morph_target& target, cgltf_attribute_type type)
+        {
+            for (cgltf_size i = 0; i < target.attributes_count; ++i)
+            {
+                if (target.attributes[i].type == type && target.attributes[i].index == 0)
+                    return target.attributes[i].data;
             }
             return nullptr;
         }
@@ -609,7 +622,170 @@ namespace Dark
             return true;
         }
 
-        bool loadClips(const cgltf_data* data, const Skeleton& skel, std::vector<AnimationClip>& clips)
+        void warnMorphOnce(bool& warned, const char* message)
+        {
+            if (warned)
+                return;
+            DE_LOG_WARN("{}", message);
+            warned = true;
+        }
+
+        bool finiteVec3s(const std::vector<Math::Vector3f>& v)
+        {
+            for (const Math::Vector3f& p : v)
+            {
+                if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+                    return false;
+            }
+            return true;
+        }
+
+        // True when the accessor is a finite VEC3 of vertexCount. Clears out on failure.
+        bool readMorphVec3(const cgltf_accessor* acc, uint32_t vertexCount, std::vector<Math::Vector3f>& out)
+        {
+            out.clear();
+            if (!acc)
+                return false;
+            if (acc->type != cgltf_type_vec3 || acc->count != vertexCount)
+                return false;
+            if (!unpackVec3(acc, out) || out.size() != vertexCount || !finiteVec3s(out))
+            {
+                out.clear();
+                return false;
+            }
+            return true;
+        }
+
+        void loadMorphTargets(const cgltf_node* node, const cgltf_mesh* mesh, const cgltf_primitive& gp, uint32_t vertexCount, MeshData& outMesh, bool& warned)
+        {
+            outMesh.morphs.clear();
+            outMesh.morphWeights.clear();
+            if (!mesh || !gp.targets || gp.targets_count == 0 || vertexCount == 0)
+                return;
+
+            cgltf_size keep = gp.targets_count;
+            if (keep > kMaxMorphTargets)
+            {
+                warnMorphOnce(warned, "GltfLoader: morph targets capped at 256");
+                keep = kMaxMorphTargets;
+            }
+
+            outMesh.morphs.resize(keep);
+            outMesh.morphWeights.assign(keep, 0.0f);
+            for (cgltf_size i = 0; i < keep; ++i)
+            {
+                if (node && node->weights && i < node->weights_count && std::isfinite(node->weights[i]))
+                    outMesh.morphWeights[i] = node->weights[i];
+                else if (mesh->weights && i < mesh->weights_count && std::isfinite(mesh->weights[i]))
+                    outMesh.morphWeights[i] = mesh->weights[i];
+
+                if (mesh->target_names && i < mesh->target_names_count && mesh->target_names[i] && mesh->target_names[i][0])
+                    outMesh.morphs[i].name = mesh->target_names[i];
+
+                const cgltf_morph_target& target = gp.targets[i];
+                const cgltf_accessor* pos = findTargetAttr(target, cgltf_attribute_type_position);
+                const cgltf_accessor* nrm = findTargetAttr(target, cgltf_attribute_type_normal);
+                const cgltf_accessor* tan = findTargetAttr(target, cgltf_attribute_type_tangent);
+                if (pos && !readMorphVec3(pos, vertexCount, outMesh.morphs[i].positions))
+                    warnMorphOnce(warned, "GltfLoader: morph POSITION skipped");
+                if (nrm && !readMorphVec3(nrm, vertexCount, outMesh.morphs[i].normals))
+                    warnMorphOnce(warned, "GltfLoader: morph NORMAL skipped");
+                if (tan && !readMorphVec3(tan, vertexCount, outMesh.morphs[i].tangents))
+                    warnMorphOnce(warned, "GltfLoader: morph TANGENT skipped");
+            }
+        }
+
+        void pushMorphWeightChannel(const cgltf_data* data, const cgltf_animation_channel* ch, AnimationClip& clip, bool& warned)
+        {
+            if (!ch || !ch->target_node || !ch->target_node->mesh || !ch->sampler || !ch->sampler->input || !ch->sampler->output)
+            {
+                warnMorphOnce(warned, "GltfLoader: morph weight channel skipped");
+                return;
+            }
+            const cgltf_mesh* mesh = ch->target_node->mesh;
+            if (mesh->primitives_count == 0 || mesh->primitives[0].targets_count == 0 || mesh->primitives[0].targets_count > kMaxMorphTargetsInFile)
+            {
+                warnMorphOnce(warned, "GltfLoader: morph weight channel skipped");
+                return;
+            }
+            const cgltf_size fileTargets = mesh->primitives[0].targets_count;
+
+            AnimChannel ac;
+            ac.path = AnimPath::Weights;
+            ac.node = static_cast<int32_t>(cgltf_node_index(data, ch->target_node));
+            if (ch->sampler->interpolation == cgltf_interpolation_type_step)
+                ac.interp = AnimInterp::Step;
+            else if (ch->sampler->interpolation == cgltf_interpolation_type_cubic_spline)
+                ac.interp = AnimInterp::CubicSpline;
+            else
+                ac.interp = AnimInterp::Linear;
+
+            const cgltf_accessor* inAcc = ch->sampler->input;
+            const cgltf_accessor* outAcc = ch->sampler->output;
+            if (inAcc->count == 0 || inAcc->count > kMaxAnimKeys)
+            {
+                DE_LOG_ERROR("GltfLoader: channel has {} keys, max {} — skipping", static_cast<uint32_t>(inAcc->count), static_cast<uint32_t>(kMaxAnimKeys));
+                return;
+            }
+            ac.times.resize(inAcc->count);
+            if (cgltf_accessor_unpack_floats(inAcc, ac.times.data(), ac.times.size()) != ac.times.size())
+            {
+                DE_LOG_WARN("GltfLoader: skipped channel with bad times");
+                return;
+            }
+            bool timesOk = true;
+            for (size_t k = 0; k < ac.times.size() && timesOk; ++k)
+                timesOk = std::isfinite(ac.times[k]) && ac.times[k] >= 0.0f && (k == 0 || ac.times[k] > ac.times[k - 1]);
+            if (!timesOk)
+            {
+                DE_LOG_WARN("GltfLoader: skipped channel whose key times are not finite and strictly increasing");
+                return;
+            }
+
+            const cgltf_size groups = (ac.interp == AnimInterp::CubicSpline) ? 3u : 1u;
+            const cgltf_size expected = inAcc->count * groups * fileTargets;
+            std::vector<float> raw(expected);
+            if (cgltf_accessor_unpack_floats(outAcc, raw.data(), raw.size()) != raw.size())
+            {
+                if (ac.interp == AnimInterp::CubicSpline)
+                    DE_LOG_ERROR("GltfLoader: CUBICSPLINE output count mismatch — skipping channel");
+                else
+                    DE_LOG_WARN("GltfLoader: skipped channel with bad values");
+                return;
+            }
+            for (const float v : raw)
+            {
+                if (!std::isfinite(v))
+                {
+                    DE_LOG_WARN("GltfLoader: skipped channel with non-finite values");
+                    return;
+                }
+            }
+
+            const cgltf_size keep = (fileTargets > kMaxMorphTargets) ? kMaxMorphTargets : fileTargets;
+            if (keep < fileTargets)
+            {
+                warnMorphOnce(warned, "GltfLoader: morph targets capped at 256");
+                std::vector<float> packed(static_cast<size_t>(inAcc->count * groups * keep));
+                for (cgltf_size key = 0; key < inAcc->count; ++key)
+                {
+                    for (cgltf_size g = 0; g < groups; ++g)
+                    {
+                        const size_t src = static_cast<size_t>((key * groups + g) * fileTargets);
+                        const size_t dst = static_cast<size_t>((key * groups + g) * keep);
+                        std::memcpy(&packed[dst], &raw[src], sizeof(float) * static_cast<size_t>(keep));
+                    }
+                }
+                raw.swap(packed);
+            }
+
+            ac.values = std::move(raw);
+            if (!ac.times.empty())
+                clip.duration = Math::Max(clip.duration, ac.times.back());
+            clip.channels.push_back(std::move(ac));
+        }
+
+        bool loadClips(const cgltf_data* data, const Skeleton& skel, std::vector<AnimationClip>& clips, bool& warnedMorph)
         {
             clips.clear();
             if (!data)
@@ -623,7 +799,6 @@ namespace Dark
                     nodeToJoint[skin->joints[i]] = static_cast<uint32_t>(i);
             }
 
-            bool warnedMorph = false;
             for (cgltf_size a = 0; a < data->animations_count; ++a)
             {
                 const cgltf_animation* ga = &data->animations[a];
@@ -634,11 +809,7 @@ namespace Dark
                     const cgltf_animation_channel* ch = &ga->channels[c];
                     if (ch->target_path == cgltf_animation_path_type_weights)
                     {
-                        if (!warnedMorph)
-                        {
-                            DE_LOG_WARN("GltfLoader: morph weight channels ignored");
-                            warnedMorph = true;
-                        }
+                        pushMorphWeightChannel(data, ch, clip, warnedMorph);
                         continue;
                     }
                     if (!ch->target_node || !ch->sampler || !ch->sampler->input || !ch->sampler->output)
@@ -784,7 +955,7 @@ namespace Dark
             }
         }
 
-        bool extractPrimitive(const cgltf_primitive& gp, const Math::Matrix4f& localToRoot, const std::filesystem::path& gltfPath, const cgltf_data* data, std::vector<GltfImageBytes>& decodedImages, bool skinned, uint32_t jointCount, bool& warnedJoints1, GltfCpuPrimitive& out)
+        bool extractPrimitive(const cgltf_primitive& gp, const Math::Matrix4f& localToRoot, const std::filesystem::path& gltfPath, const cgltf_data* data, std::vector<GltfImageBytes>& decodedImages, bool skinned, uint32_t jointCount, bool& warnedJoints1, const cgltf_node* node, const cgltf_mesh* sourceMesh, bool& warnedMorph, GltfCpuPrimitive& out)
         {
             if (gp.type != cgltf_primitive_type_triangles)
             {
@@ -881,10 +1052,12 @@ namespace Dark
             // Generated normals follow the file winding, so a flip would reverse a mesh that was already clockwise.
             if (authoredNormals)
                 windEngineFront(out.mesh);
+            out.morphNode = (node && data) ? static_cast<int32_t>(cgltf_node_index(data, node)) : -1;
+            loadMorphTargets(node, sourceMesh, gp, static_cast<uint32_t>(out.mesh.positions.size()), out.mesh, warnedMorph);
             return true;
         }
 
-        void walkNode(const cgltf_node* node, const std::filesystem::path& gltfPath, const cgltf_data* data, std::vector<GltfImageBytes>& decodedImages, const cgltf_skin* primarySkin, uint32_t jointCount, bool& warnedJoints1, bool& warnedExtraSkin, GltfCpuModel& out)
+        void walkNode(const cgltf_node* node, const std::filesystem::path& gltfPath, const cgltf_data* data, std::vector<GltfImageBytes>& decodedImages, const cgltf_skin* primarySkin, uint32_t jointCount, bool& warnedJoints1, bool& warnedExtraSkin, bool& warnedMorph, GltfCpuModel& out)
         {
             if (!node)
                 return;
@@ -919,7 +1092,7 @@ namespace Dark
                     for (cgltf_size i = 0; i < node->mesh->primitives_count; ++i)
                     {
                         GltfCpuPrimitive prim;
-                        if (extractPrimitive(node->mesh->primitives[i], localToRoot, gltfPath, data, decodedImages, skinned, jointCount, warnedJoints1, prim))
+                        if (extractPrimitive(node->mesh->primitives[i], localToRoot, gltfPath, data, decodedImages, skinned, jointCount, warnedJoints1, node, node->mesh, warnedMorph, prim))
                         {
                             if (node->mesh->name && node->mesh->name[0])
                                 prim.meshName = node->mesh->name;
@@ -931,7 +1104,7 @@ namespace Dark
                 }
             }
             for (cgltf_size i = 0; i < node->children_count; ++i)
-                walkNode(node->children[i], gltfPath, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, out);
+                walkNode(node->children[i], gltfPath, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, warnedMorph, out);
         }
     } // namespace
 
@@ -996,19 +1169,20 @@ namespace Dark
         const uint32_t jointCount = static_cast<uint32_t>(out.skeleton.joints.size());
         bool warnedJoints1 = false;
         bool warnedExtraSkin = false;
+        bool warnedMorph = false;
         std::vector<GltfImageBytes> decodedImages(data->images_count);
 
         if (data->scene)
         {
             for (cgltf_size i = 0; i < data->scene->nodes_count; ++i)
-                walkNode(data->scene->nodes[i], path, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, out);
+                walkNode(data->scene->nodes[i], path, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, warnedMorph, out);
         }
         else
         {
             for (cgltf_size i = 0; i < data->nodes_count; ++i)
             {
                 if (!data->nodes[i].parent)
-                    walkNode(&data->nodes[i], path, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, out);
+                    walkNode(&data->nodes[i], path, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, warnedMorph, out);
             }
         }
 
@@ -1021,13 +1195,13 @@ namespace Dark
                 for (cgltf_size p = 0; p < data->meshes[m].primitives_count; ++p)
                 {
                     GltfCpuPrimitive prim;
-                    if (extractPrimitive(data->meshes[m].primitives[p], identity, path, data, decodedImages, false, 0, dummy, prim))
+                    if (extractPrimitive(data->meshes[m].primitives[p], identity, path, data, decodedImages, false, 0, dummy, nullptr, &data->meshes[m], warnedMorph, prim))
                         out.primitives.push_back(std::move(prim));
                 }
             }
         }
 
-        if (!loadClips(data, out.skeleton, out.clips))
+        if (!loadClips(data, out.skeleton, out.clips, warnedMorph))
         {
             cgltf_free(data);
             out = GltfCpuModel{};

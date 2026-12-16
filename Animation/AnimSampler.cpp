@@ -3,6 +3,7 @@
 #include "Math/MathHelper.h"
 #include "Core/Log.h"
 #include <cmath>
+#include <vector>
 
 namespace Dark
 {
@@ -133,6 +134,9 @@ namespace Dark
 
 		for (const AnimChannel& ch : clip.channels)
 		{
+			// Face curves are not joint channels. sampleMorphWeights reads them.
+			if (ch.path == AnimPath::Weights)
+				continue;
 			if (ch.joint >= n || ch.times.empty() || ch.values.empty())
 				return false;
 			if (ch.path == AnimPath::Translation)
@@ -177,6 +181,32 @@ namespace Dark
 			}
 		}
 		return true;
+	}
+
+	bool sampleMorphWeights(const AnimationClip& clip, int32_t nodeIndex, float timeSec, float* outWeights, uint32_t outCount)
+	{
+		if (!outWeights || outCount == 0)
+			return false;
+		bool found = false;
+		for (const AnimChannel& ch : clip.channels)
+		{
+			if (ch.path != AnimPath::Weights || ch.node != nodeIndex)
+				continue;
+			const uint32_t keys = static_cast<uint32_t>(ch.times.size());
+			const uint32_t pack = (ch.interp == AnimInterp::CubicSpline) ? 3u : 1u;
+			if (keys == 0 || ch.values.empty() || (ch.values.size() % (static_cast<size_t>(keys) * pack)) != 0)
+				return false;
+			const uint32_t comps = static_cast<uint32_t>(ch.values.size() / (static_cast<size_t>(keys) * pack));
+			if (comps == 0)
+				return false;
+			std::vector<float> tmp(comps);
+			sampleVec3(ch, timeSec, static_cast<int>(comps), tmp.data());
+			const uint32_t nwrite = (outCount < comps) ? outCount : comps;
+			for (uint32_t i = 0; i < nwrite; ++i)
+				outWeights[i] = tmp[i];
+			found = true;
+		}
+		return found;
 	}
 
 	void localToJointWorlds(

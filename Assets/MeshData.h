@@ -3,10 +3,22 @@
 #include "Math/DarkMath.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace Dark
 {
+
+    // One glTF morph target: displacements from the base primitive, not a replacement mesh.
+    // An empty attribute means that attribute is not displaced. Tangent deltas are VEC3;
+    // the base tangent's w is not morphed. Not uploaded with the GPU vertex.
+    struct MorphTarget
+    {
+        std::string                 name;
+        std::vector<Math::Vector3f> positions;
+        std::vector<Math::Vector3f> normals;
+        std::vector<Math::Vector3f> tangents;
+    };
 
     // CPU triangle mesh (SoA). No D3D12 types — upload via Mesh::tryCreate.
     struct MeshData
@@ -18,7 +30,11 @@ namespace Dark
         std::vector<uint32_t>       indices;
         // Empty = static. If non-empty, size == positions.size().
         std::vector<uint32_t>       jointPacked; // 4x uint8 in a uint32 (j0 in byte 0)
-        std::vector<Math::Vector4f> weights;
+        std::vector<Math::Vector4f> weights;     // skin JOINTS_0 weights, not morph weights
+        // Empty when the primitive has no morph targets. Index matches glTF target order
+        // and AnimPath::Weights curves. morphWeights are the instance defaults (node, else mesh).
+        std::vector<MorphTarget>    morphs;
+        std::vector<float>          morphWeights;
     };
 
     // CPU line-list (pairs). Upload via LineMesh::Create.
