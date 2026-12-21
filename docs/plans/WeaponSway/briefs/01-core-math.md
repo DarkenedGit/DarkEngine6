@@ -19,7 +19,7 @@ Add the pure, header-only building blocks every later PR uses: exact critically 
 
 - No spring, noise or clock type exists. `Play/AimStance.h` (102 lines) is the only aim code. `Math/MathHelper.h` has `Lerp`, `Clamp`, `WrapPi`, `DegToRad`, `RandF` (uses `rand()`).
 - `Play/SimTicks.h` / `SimTicks.cpp`: `planSimTicks(wallDt, scale)` returns `{ticks, tickDt, total, clamped}`; `kSimFrameMaxSeconds 0.25`, `kSimTickMaxSeconds 1/30`, `kSimTicksMax 8`.
-- Linux harness compiles with `-std=c++20 -Wall -Wextra -Werror -fno-exceptions` (scripts/linux-tests/run.sh). Keep both new headers C++20-clean: no `std::expected`, no `std::print`.
+- Linux harness compiles with `-std=c++23 -Wall -Wextra -Werror -fno-exceptions` (scripts/linux-tests/run.sh). Keep both new headers C++23-clean: no `std::expected`, no `std::print`.
 
 ## Changes
 
@@ -92,7 +92,7 @@ float cappedSensitivityMultiplier(float playerOverReal, const FastPlayerCaps&);
 ## Repo rules (apply to every brief)
 
 - **Repo:** `DarkenedGit/DarkEngine6`, Windows, MSVC, D3D12. Work on a branch named in the header, based on the base shown there. Read `AGENTS.md` before you start.
-- **Language:** CMake sets C++23 (`CMAKE_CXX_STANDARD 23`, required, no extensions; MSVC flags `/W4 /WX /permissive- /EHs-c- /D_HAS_EXCEPTIONS=0`). The Linux test harness (`scripts/linux-tests/run.sh`) compiles at **C++20** with `-Wall -Wextra -Werror -fno-exceptions`, so any header or `.cpp` you add to that harness must stay C++20-clean: no `std::expected`, `std::print`, `std::unreachable`, `if consteval`. Return `bool` plus an out-parameter or `std::string* error`.
+- **Language:** CMake sets C++23 (`CMAKE_CXX_STANDARD 23`, required, no extensions; MSVC flags `/W4 /WX /permissive- /EHs-c- /D_HAS_EXCEPTIONS=0`). The Linux test harness (`scripts/linux-tests/run.sh`) compiles at **C++23** with `-Wall -Wextra -Werror -fno-exceptions`, so any header or `.cpp` you add to that harness must stay C++23-clean: no `std::expected`, `std::print`, `std::unreachable`, `if consteval`. Return `bool` plus an out-parameter or `std::string* error`.
 - **No exceptions** (no `try`/`catch`/`throw`); log with `DE_LOG_*(LogCategory::...)`; `DE_ASSERT` for invariants. Read JSON through the `Core/Json.h` helpers (`jsonFloatOr` etc.), not raw `value()`/`get<T>()`. Paths: `pathUtf8` / `pathFromText`, never `path::string()`.
 - **Style:** Allman braces, 4 spaces, `.clang-format`. Includes follow types. Comments say what and why, not history.
 - **Engine owns behavior.** Sandbox and Editor are wrappers: any shared behavior (including HUD drawing) goes in the engine once, never duplicated between `Sandbox/` and `Editor/`. If a change touches one app's play path, check the other.
