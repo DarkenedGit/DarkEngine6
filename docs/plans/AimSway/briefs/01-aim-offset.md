@@ -62,7 +62,7 @@ A rifle kick stops moving the shoulder camera. It offsets the shot and the cross
 - Look intent changes only from look input and from `climbFraction`. Shipped fraction is 0, so a shot does not change `lookYaw` or `lookPitch`.
 - The spring is not fed sway. Step 2 adds sway beside it.
 - Sword and throwable paths do not deflect and do not take a recoil impulse.
-- No `try` / `catch` / `throw`. No `std::expected`. The new headers stay C++20-clean for the Linux harness.
+- No `try` / `catch` / `throw`. No `std::expected`. The new headers stay C++23-clean for the Linux harness.
 - Do not include `CombatHud.h` from a `.cpp` in `Play/`. Do not include `Facility.h` from the new headers.
 
 ## Tests
