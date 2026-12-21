@@ -1,6 +1,7 @@
 #include "AI/WalkabilityMesh.h"
 
 #include "AI/Walkability.h"
+#include "Core/GridAt.h"
 #include "Core/Log.h"
 #include "Terrain/HeightMap.h"
 
@@ -78,8 +79,7 @@ namespace Dark::AI
         {
             for (int x = 0; x < cellsX; ++x)
             {
-                const size_t start = static_cast<size_t>(z) * static_cast<size_t>(cellsX) + static_cast<size_t>(x);
-                if (used[start] || !walk.walkable(x, z))
+                if (gridAt(used.data(), cellsX, x, z) || !walk.walkable(x, z))
                     continue;
                 if (quads >= kQuadCap)
                 {
@@ -90,8 +90,7 @@ namespace Dark::AI
                 int w = 1;
                 while (x + w < cellsX && w < kWalkabilityMeshSpan)
                 {
-                    const size_t at = static_cast<size_t>(z) * static_cast<size_t>(cellsX) + static_cast<size_t>(x + w);
-                    if (used[at] || !walk.walkable(x + w, z) || walk.island(x + w, z) != id)
+                    if (gridAt(used.data(), cellsX, x + w, z) || !walk.walkable(x + w, z) || walk.island(x + w, z) != id)
                         break;
                     ++w;
                 }
@@ -101,8 +100,7 @@ namespace Dark::AI
                     bool row = true;
                     for (int k = 0; k < w; ++k)
                     {
-                        const size_t at = static_cast<size_t>(z + h) * static_cast<size_t>(cellsX) + static_cast<size_t>(x + k);
-                        if (used[at] || !walk.walkable(x + k, z + h) || walk.island(x + k, z + h) != id)
+                        if (gridAt(used.data(), cellsX, x + k, z + h) || !walk.walkable(x + k, z + h) || walk.island(x + k, z + h) != id)
                         {
                             row = false;
                             break;
@@ -116,8 +114,7 @@ namespace Dark::AI
                 {
                     for (int dx = 0; dx < w; ++dx)
                     {
-                        const size_t at = static_cast<size_t>(z + dz) * static_cast<size_t>(cellsX) + static_cast<size_t>(x + dx);
-                        used[at] = 1;
+                        gridAt(used.data(), cellsX, x + dx, z + dz) = 1;
                     }
                 }
                 float r = 0.0f;

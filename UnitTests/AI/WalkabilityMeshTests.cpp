@@ -130,6 +130,32 @@ TEST(WalkabilityMesh, WetGapAndBlockedCellStayOpen)
     EXPECT_FALSE(sameColor);
 }
 
+TEST(WalkabilityMesh, WideShortIslandCoversTheFarColumn)
+{
+    HeightMap hm;
+    ASSERT_TRUE(hm.create(6, 3, 1.0f, 1.0f));
+    hm.setOrigin(Vector3f{ 0.0f, 0.0f, 0.0f });
+    for (int z = 0; z < 3; ++z)
+    {
+        for (int x = 0; x < 6; ++x)
+            hm.setHeight(x, z, 10.0f);
+    }
+    Walkability w;
+    WalkabilityDesc d;
+    d.heightMap  = &hm;
+    d.waterLevel = -10.0f;
+    ASSERT_TRUE(w.bake(d));
+    EXPECT_EQ(w.cellsX(), 5);
+    EXPECT_EQ(w.cellsZ(), 2);
+
+    WalkabilityMeshData mesh;
+    ASSERT_TRUE(buildWalkabilityMesh(w, mesh));
+    EXPECT_TRUE(quadCovers(mesh, w.cellCenterX(0), w.cellCenterZ(0)));
+    EXPECT_TRUE(quadCovers(mesh, w.cellCenterX(4), w.cellCenterZ(0)));
+    EXPECT_TRUE(quadCovers(mesh, w.cellCenterX(0), w.cellCenterZ(1)));
+    EXPECT_TRUE(quadCovers(mesh, w.cellCenterX(4), w.cellCenterZ(1)));
+}
+
 TEST(WalkabilityMesh, QuadSpanStaysShort)
 {
     HeightMap hm = MakeFlat(21, 1.0f, 2.0f);

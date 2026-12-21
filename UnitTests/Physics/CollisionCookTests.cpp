@@ -33,6 +33,7 @@ using Dark::Physics::PhysicsSurfaceCatalog;
 using Dark::Physics::cookCollisionShape;
 using Dark::Physics::internCollisionShape;
 using Dark::Physics::kPawnCapsuleRadius;
+using Dark::Physics::kPawnDefaultHeight;
 using Dark::Physics::parseCollisionSidecar;
 
 namespace

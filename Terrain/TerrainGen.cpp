@@ -2,6 +2,7 @@
 #include "Render/GpuAllocator.h"
 #include "Render/EnhancedBarrierEmitter.h"
 #include "Render/FenceWait.h"
+#include "Core/GridAt.h"
 #include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
@@ -322,7 +323,7 @@ namespace Dark::Terrain
                 {
                     const float u = static_cast<float>(originX + x) * invW;
                     const float v = static_cast<float>(originZ + z) * invH;
-                    dst[static_cast<size_t>(z) * dstW + x] = SampleEroded(u, v, desc.erosion, samplesAcross);
+                    gridAt(dst, dstW, x, z) = SampleEroded(u, v, desc.erosion, samplesAcross);
                 }
             }
         }
@@ -423,10 +424,10 @@ namespace Dark::Terrain
             const int   z1   = z0 < h - 1 ? z0 + 1 : z0;
             const float tx   = fx - static_cast<float>(x0);
             const float tz   = fz - static_cast<float>(z0);
-            const float h00  = s[static_cast<size_t>(z0) * w + x0];
-            const float h10  = s[static_cast<size_t>(z0) * w + x1];
-            const float h01  = s[static_cast<size_t>(z1) * w + x0];
-            const float h11  = s[static_cast<size_t>(z1) * w + x1];
+            const float h00 = gridAt(s, w, x0, z0);
+            const float h10 = gridAt(s, w, x1, z0);
+            const float h01 = gridAt(s, w, x0, z1);
+            const float h11 = gridAt(s, w, x1, z1);
             return Lerp(Lerp(h00, h10, tx), Lerp(h01, h11, tx), tz);
         }
 
@@ -442,11 +443,11 @@ namespace Dark::Terrain
             const int   z1   = z0 < h - 1 ? z0 + 1 : z0;
             const float tx   = fx - static_cast<float>(x0);
             const float tz   = fz - static_cast<float>(z0);
-            const float h00  = s[static_cast<size_t>(z0) * w + x0];
-            const float h10  = s[static_cast<size_t>(z0) * w + x1];
-            const float h01  = s[static_cast<size_t>(z1) * w + x0];
-            const float h11  = s[static_cast<size_t>(z1) * w + x1];
-            gx               = Lerp(h10 - h00, h11 - h01, tz);
+            const float h00 = gridAt(s, w, x0, z0);
+            const float h10 = gridAt(s, w, x1, z0);
+            const float h01 = gridAt(s, w, x0, z1);
+            const float h11 = gridAt(s, w, x1, z1);
+            gx              = Lerp(h10 - h00, h11 - h01, tz);
             gz               = Lerp(h01 - h00, h11 - h10, tx);
         }
 
@@ -460,10 +461,10 @@ namespace Dark::Terrain
             const int   z1 = z0 < h - 1 ? z0 + 1 : z0;
             const float tx = fx - static_cast<float>(x0);
             const float tz = fz - static_cast<float>(z0);
-            s[static_cast<size_t>(z0) * w + x0] += amount * (1.0f - tx) * (1.0f - tz);
-            s[static_cast<size_t>(z0) * w + x1] += amount * tx * (1.0f - tz);
-            s[static_cast<size_t>(z1) * w + x0] += amount * (1.0f - tx) * tz;
-            s[static_cast<size_t>(z1) * w + x1] += amount * tx * tz;
+            gridAt(s, w, x0, z0) += amount * (1.0f - tx) * (1.0f - tz);
+            gridAt(s, w, x1, z0) += amount * tx * (1.0f - tz);
+            gridAt(s, w, x0, z1) += amount * (1.0f - tx) * tz;
+            gridAt(s, w, x1, z1) += amount * tx * tz;
         }
 
         void Transition(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
@@ -825,18 +826,18 @@ namespace Dark::Terrain
             {
                 for (int x = 1; x < w - 1; ++x)
                 {
-                    const float hv  = src[static_cast<size_t>(z) * w + x];
+                    const float hv  = gridAt(src, w, x, z);
                     float       acc = hv;
                     for (int n = 0; n < 8; ++n)
                     {
-                        const float nh    = src[static_cast<size_t>(z + oz[n]) * w + (x + ox[n])];
+                        const float nh = gridAt(src, w, x + ox[n], z + oz[n]);
                         const float dist  = sqrtf(static_cast<float>(ox[n] * ox[n] + oz[n] * oz[n])) * cell;
                         const float dh    = hv - nh;
                         const float talus = params.talusTan * dist;
                         if (dh > talus)
                             acc -= params.thermalRate * (dh - talus) / 8.0f;
                     }
-                    dst[static_cast<size_t>(z) * w + x] = acc;
+                    gridAt(dst, w, x, z) = acc;
                 }
             }
             float* tmp = src;
@@ -1039,8 +1040,8 @@ namespace Dark::Terrain
             const int lz = z - ez0;
             for (int x = x0; x <= x1; ++x)
             {
-                const int lx                        = x - ex0;
-                dst[static_cast<size_t>(z) * w + x] = src[static_cast<size_t>(lz) * tw + lx];
+                const int lx         = x - ex0;
+                gridAt(dst, w, x, z) = gridAt(src, tw, lx, lz);
             }
         }
         return true;

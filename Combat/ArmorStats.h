@@ -18,7 +18,7 @@ namespace Dark::Combat
     struct ArmorStats
     {
         float armor           = 0.f;
-        float resist[kDamageTypeCount]{}; // True slot unused
+        float resist[kDamageTypeCount]{}; // elemental types; physical hits use armor
         float blockMitigation = 0.7f;     // HP multiplier while blocking (0.7 = 30% chip)
     };
 
@@ -71,7 +71,13 @@ namespace Dark::Combat
             return 0.0f;
         if (ignoreArmor)
             return damage;
-         return mitigatePhysical(damage, stats.armor, armorPen);
+        if (isElemental(type))
+        {
+            const size_t idx = static_cast<size_t>(type);
+            const float  r   = idx < kDamageTypeCount ? stats.resist[idx] : 0.0f;
+            return mitigateElemental(damage, r);
+        }
+        return mitigatePhysical(damage, stats.armor, armorPen);
     }
 
 } // namespace Dark::Combat

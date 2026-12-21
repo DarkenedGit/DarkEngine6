@@ -1,6 +1,7 @@
 #include "Terrain/HeightMap.h"
 #include "Core/AtomicFile.h"
 #include "Core/ByteWriter.h"
+#include "Core/GridAt.h"
 #include "Core/Log.h"
 #include "Core/PathText.h"
 #include "Math/MathHelper.h"
@@ -485,7 +486,7 @@ void HeightMap::buildAccel() const
             MinMaxY mm;
             mm.minY = Min(Min(y00, y10), Min(y01, y11));
             mm.maxY = Max(Max(y00, y10), Max(y01, y11));
-            fine.nodes[static_cast<size_t>(z) * cellsX + x] = mm;
+            gridAt(fine.nodes.data(), cellsX, x, z) = mm;
             if (mm.minY < globalMin)
                 globalMin = mm.minY;
             if (mm.maxY > globalMax)
@@ -517,14 +518,14 @@ void HeightMap::buildAccel() const
                         const int cz = z * 2 + dz;
                         if (cx >= prev.w || cz >= prev.h)
                             continue;
-                        const MinMaxY& c = prev.nodes[static_cast<size_t>(cz) * prev.w + cx];
+                        const MinMaxY& c = gridAt(prev.nodes.data(), prev.w, cx, cz);
                         if (c.minY < mm.minY)
                             mm.minY = c.minY;
                         if (c.maxY > mm.maxY)
                             mm.maxY = c.maxY;
                     }
                 }
-                next.nodes[static_cast<size_t>(z) * next.w + x] = mm;
+                gridAt(next.nodes.data(), next.w, x, z) = mm;
             }
         }
         m_pyramid.push_back(std::move(next));
@@ -551,7 +552,7 @@ AABox3f HeightMap::nodeBounds(int level, int nx, int nz) const
         z1 = cellsZ;
 
     const PyramidLevel& lvl = m_pyramid[static_cast<size_t>(level)];
-    const MinMaxY&      mm  = lvl.nodes[static_cast<size_t>(nz) * lvl.w + nx];
+    const MinMaxY& mm = gridAt(lvl.nodes.data(), lvl.w, nx, nz);
     return AABox3f(
         Vector3f(worldX(x0), mm.minY, worldZ(z0)),
         Vector3f(worldX(x1), mm.maxY, worldZ(z1)));

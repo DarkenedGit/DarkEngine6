@@ -33,8 +33,8 @@ namespace
         return armor;
     }
 
-    float absorbAt(ArmorPiecesComponent& armor, ArmorBreak& broke, HitPart part, float hitY, float damage = 10.0f,
-                   bool hasFlatArmorRating = false, uint32_t damageFlags = DamageFlags::None, DamageType damageType = DamageType::Slash)
+    float absorbAt(ArmorPiecesComponent& armor, ArmorBreak& broke, HitPart part, float hitY, float damage = 10.0f, bool hasFlatArmorRating = false, uint32_t damageFlags = DamageFlags::None,
+                   DamageType damageType = DamageType::Laceration)
     {
         return absorbArmorHit(armor, Vector3f::ZERO, Quaternion::IDENTITY, Vector3f{ 0.0f, hitY, 0.0f }, kHitDir, damage, broke, part,
                               hasFlatArmorRating, damageFlags, damageType);
@@ -125,20 +125,6 @@ TEST(ArmorPiece, IgnoresArmorLeavesPieces)
     ArmorPiecesComponent armor = helmetAndChest();
     ArmorBreak           broke;
     const float          left = absorbAt(armor, broke, HitPart::Head, 0.35f, 10.0f, false, DamageFlags::IgnoresArmor);
-
-    EXPECT_FLOAT_EQ(armor.pieces[0].hp, 40.0f);
-    EXPECT_TRUE(armor.pieces[0].attached);
-    EXPECT_FLOAT_EQ(armor.pieces[1].hp, 60.0f);
-    EXPECT_TRUE(armor.pieces[1].attached);
-    EXPECT_NEAR(left, 10.0f, 1.0e-4f);
-    EXPECT_EQ(broke.index, -1);
-}
-
-TEST(ArmorPiece, TrueDamageLeavesPieces)
-{
-    ArmorPiecesComponent armor = helmetAndChest();
-    ArmorBreak           broke;
-    const float          left = absorbAt(armor, broke, HitPart::Head, 0.35f, 10.0f, false, DamageFlags::None, DamageType::True);
 
     EXPECT_FLOAT_EQ(armor.pieces[0].hp, 40.0f);
     EXPECT_TRUE(armor.pieces[0].attached);

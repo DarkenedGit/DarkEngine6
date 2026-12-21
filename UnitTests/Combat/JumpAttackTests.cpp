@@ -211,7 +211,7 @@ TEST(JumpAttack_ConnectWindow, InRangeOneEventHitSetSize1)
     EXPECT_EQ(ev.source.id(), ent(1).id());
     EXPECT_FLOAT_EQ(ev.amount, 32.0f);
     EXPECT_FLOAT_EQ(ev.poiseDamage, 28.0f);
-    EXPECT_EQ(ev.type, DamageType::Blunt);
+    EXPECT_EQ(ev.type, DamageType::Crush);
     EXPECT_FLOAT_EQ(ev.statusDuration, 1.4f);
     EXPECT_FLOAT_EQ(ev.statusMagnitude, 2.4f);
     EXPECT_EQ(ev.flags, ja.def().connectFlags);

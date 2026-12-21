@@ -14,8 +14,6 @@
 
 using namespace Dark;
 
-namespace Dark { const PersistFns HealthComponent::kPersist{}; }
-
 namespace
 {
     Address makeAddr(uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint16_t port)

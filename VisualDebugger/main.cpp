@@ -1,5 +1,5 @@
 #include "DebuggerApp.h"
-#include "VisualDebugger/DebugJoinArgs.h"
+#include "Debug/DebugJoinArgs.h"
 #include "Core/Log.h"
 #include "Core/Version.h"
 #include "Network/NetTypes.h"

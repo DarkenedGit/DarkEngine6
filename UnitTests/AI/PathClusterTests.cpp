@@ -146,6 +146,35 @@ TEST(PathCluster, ForcedRefinedPathOnOpenGroundStaysNearStraight)
     EXPECT_LE(pathLength(out), 1.15f * std::sqrt(dx * dx + dz * dz));
 }
 
+TEST(PathCluster, PartialEdgeClusterOnAWideShortMapStillRoutes)
+{
+    HeightMap hm;
+    ASSERT_TRUE(hm.create(21, 13, 1.0f, 1.0f));
+    hm.setOrigin(Vector3f{ 0, 0, 0 });
+    for (int z = 0; z < 13; ++z)
+    {
+        for (int x = 0; x < 21; ++x)
+            hm.setHeight(x, z, kLand);
+    }
+    Walkability w;
+    ASSERT_TRUE(bakeMap(w, hm));
+    EXPECT_EQ(w.cellsX(), 20);
+    EXPECT_EQ(w.cellsZ(), 12);
+
+    Pathfinder pf;
+    ASSERT_TRUE(pf.bind(&w));
+    PathRequest req;
+    req.startX      = w.cellCenterX(1);
+    req.startZ      = w.cellCenterZ(1);
+    req.destX       = w.cellCenterX(18);
+    req.destZ       = w.cellCenterZ(10);
+    req.clusterMode = PathClusterMode::Force;
+    PathResult out;
+    ASSERT_TRUE(pf.find(req, out));
+    EXPECT_TRUE(pf.lastUsedClusters());
+    EXPECT_TRUE(pathIsWalkable(w, out));
+}
+
 TEST(PathCluster, ShortTripsKeepTheFineSearch)
 {
     HeightMap hm = makeFlat(kSamples);

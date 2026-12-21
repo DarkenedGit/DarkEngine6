@@ -895,7 +895,7 @@ TEST(FrameSetup, PostIsATransientWrittenByTaa)
     Hook       h;
     ASSERT_TRUE(f.hooks.add(&h));
     ASSERT_TRUE(f.run(0.0)) << errorText(f.graph);
-    const uint32_t post = f.graph.findResource(SceneBuffers::kPostName);
+    const uint16_t post = f.graph.findResource(SceneBuffers::kPostName);
     ASSERT_NE(post, Rg::kInvalidIndex);
     const Rg::ResourceInfo info = f.graph.resourceInfo(post);
     EXPECT_EQ(info.lifetime, Rg::Lifetime::Transient);
@@ -935,7 +935,7 @@ TEST(FrameSetup, WithoutTheTransientHeapTaaWritesTheRegisteredPost)
     ASSERT_TRUE(f.hooks.add(&h));
     ASSERT_TRUE(f.run(0.0)) << errorText(f.graph);
     EXPECT_EQ(f.graph.findResource(SceneBuffers::kPostName), Rg::kInvalidIndex);
-    const uint32_t post = f.graph.findResource("Post");
+    const uint16_t post = f.graph.findResource("Post");
     ASSERT_NE(post, Rg::kInvalidIndex);
     EXPECT_EQ(f.graph.resourceInfo(post).lifetime, Rg::Lifetime::Imported);
     EXPECT_TRUE(f.graph.resourceInfo(post).used);

@@ -28,6 +28,18 @@ namespace Dark::AI
             return static_cast<float>(mn) * kDiag + static_cast<float>(mx - mn) * kStraight;
         }
 
+        // Flat slot in the cluster's kPathClusterCells square. Edge clusters are smaller than that square;
+        // the stride stays the full side so the slot still matches the stack arrays.
+        int clusterLocal(int x, int z, int x0, int z0)
+        {
+            return (z - z0) * kPathClusterCells + (x - x0);
+        }
+
+        int clusterLocalCell(int cell, int cellsX, int x0, int z0)
+        {
+            return clusterLocal(cell % cellsX, cell / cellsX, x0, z0);
+        }
+
         using MinQueue = std::priority_queue<std::pair<float, int>, std::vector<std::pair<float, int>>, std::greater<std::pair<float, int>>>;
     } // namespace
 
@@ -321,7 +333,7 @@ namespace Dark::AI
         clusterBox(cluster, x0, z0, x1, z1);
         for (int i = 0; i < kBoxCells; ++i)
             dist[i] = kFar;
-        auto local = [&](int x, int z) { return (z - z0) * kPathClusterCells + (x - x0); };
+        auto local = [&](int x, int z) { return clusterLocal(x, z, x0, z0); };
         const int sx = srcCell % m_cellsX;
         const int sz = srcCell / m_cellsX;
         MinQueue  open;
@@ -367,6 +379,7 @@ namespace Dark::AI
         clusterBox(cluster, x0, z0, x1, z1);
         const int kDx[8] = { 1, -1, 0, 0, 1, 1, -1, -1 };
         const int kDz[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
+        auto      local  = [&](int x, int z) { return clusterLocal(x, z, x0, z0); };
         float     height[kBoxCells];
         bool      open[kBoxCells];
         for (int i = 0; i < kBoxCells; ++i)
@@ -379,7 +392,7 @@ namespace Dark::AI
         {
             for (int x = x0; x < x1; ++x)
             {
-                const int i = (z - z0) * kPathClusterCells + (x - x0);
+                const int i = local(x, z);
                 open[i]     = walk.walkable(x, z);
                 if (open[i])
                     height[i] = walk.heightMap()->heightAtWorld(walk.cellCenterX(x), walk.cellCenterZ(z));
@@ -390,7 +403,7 @@ namespace Dark::AI
         {
             for (int x = x0; x < x1; ++x)
             {
-                const int i = (z - z0) * kPathClusterCells + (x - x0);
+                const int i = local(x, z);
                 if (!open[i])
                     continue;
                 uint8_t bits = 0;
@@ -400,10 +413,10 @@ namespace Dark::AI
                     const int nz = z + kDz[d];
                     if (nx < x0 || nz < z0 || nx >= x1 || nz >= z1)
                         continue;
-                    const int ni = (nz - z0) * kPathClusterCells + (nx - x0);
+                    const int ni = local(nx, nz);
                     if (!open[ni])
                         continue;
-                    if (kDx[d] != 0 && kDz[d] != 0 && (!open[(z - z0) * kPathClusterCells + (nx - x0)] || !open[(nz - z0) * kPathClusterCells + (x - x0)]))
+                    if (kDx[d] != 0 && kDz[d] != 0 && (!open[local(nx, z)] || !open[local(x, nz)]))
                         continue;
                     if (std::fabs(height[ni] - height[i]) <= maxClimb)
                         bits = static_cast<uint8_t>(bits | (1u << d));
@@ -421,7 +434,7 @@ namespace Dark::AI
             return;
         int x0, z0, x1, z1;
         clusterBox(cluster, x0, z0, x1, z1);
-        auto    local = [&](int cell) { return (cell / m_cellsX - z0) * kPathClusterCells + (cell % m_cellsX - x0); };
+        auto local = [&](int cell) { return clusterLocalCell(cell, m_cellsX, x0, z0); };
         uint8_t targets[kBoxCells] = {};
         int     distinct           = 0;
         for (const Node& nd : cl.nodes)
@@ -478,11 +491,12 @@ namespace Dark::AI
             int x0, z0, x1, z1;
             clusterBox(gc, x0, z0, x1, z1);
             boxDijkstra(walk, gc, goalCell, nullptr, 0, nullptr, dist);
-            const Cluster& cl = m_clusters[static_cast<size_t>(gc)];
+            auto           local = [&](int cell) { return clusterLocalCell(cell, m_cellsX, x0, z0); };
+            const Cluster& cl    = m_clusters[static_cast<size_t>(gc)];
             for (size_t j = 0; j < cl.nodes.size(); ++j)
             {
                 const int   cell = cl.nodes[j].cell;
-                const float d    = dist[(cell / m_cellsX - z0) * kPathClusterCells + (cell % m_cellsX - x0)];
+                const float d    = dist[local(cell)];
                 if (d < kReached)
                 {
                     const size_t id    = static_cast<size_t>(m_base[static_cast<size_t>(gc)]) + j;
@@ -497,11 +511,12 @@ namespace Dark::AI
             int x0, z0, x1, z1;
             clusterBox(sc, x0, z0, x1, z1);
             boxDijkstra(walk, sc, startCell, nullptr, 0, nullptr, dist);
-            const Cluster& cl = m_clusters[static_cast<size_t>(sc)];
+            auto           local = [&](int cell) { return clusterLocalCell(cell, m_cellsX, x0, z0); };
+            const Cluster& cl    = m_clusters[static_cast<size_t>(sc)];
             for (size_t j = 0; j < cl.nodes.size(); ++j)
             {
                 const int   cell = cl.nodes[j].cell;
-                const float d    = dist[(cell / m_cellsX - z0) * kPathClusterCells + (cell % m_cellsX - x0)];
+                const float d    = dist[local(cell)];
                 if (d >= kReached)
                     continue;
                 const int id                          = m_base[static_cast<size_t>(sc)] + static_cast<int>(j);

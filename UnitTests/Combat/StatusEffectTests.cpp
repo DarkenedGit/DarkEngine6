@@ -384,9 +384,9 @@ TEST(Status_HarvestDot_IgniteFireSlashBleed, CatalogDamageTypes)
     {
         EXPECT_EQ(evs[i].flags, DamageFlags::DotTick);
         EXPECT_NEAR(evs[i].amount, 2.0f, 1.0e-4f);
-        if (evs[i].type == DamageType::Fire)
+        if (evs[i].type == DamageType::Burning)
             sawFire = true;
-        if (evs[i].type == DamageType::Slash)
+        if (evs[i].type == DamageType::Laceration)
             sawSlash = true;
     }
     EXPECT_TRUE(sawFire);

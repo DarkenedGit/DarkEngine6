@@ -107,13 +107,13 @@ TEST(GtaoTransient, HalfDescReproducesTheRegisteredCeilHalfTarget)
         RenderGraph g;
         g.beginFrame(s[0], s[1]);
         // The shape addGtaoPasses declares: Produce creates and draws Half, Upsample reads it.
-        TextureHandle half{};
-        pass(g, "Gtao.Produce", [&](PassBuilder& b) { half = b.write(b.create(GtaoPipeline::name(GtaoTarget::Half), GtaoPipeline::halfDesc()), Use::RenderTarget); });
+        TextureHandle halfTarget{};
+        pass(g, "Gtao.Produce", [&](PassBuilder& b) { halfTarget = b.write(b.create(GtaoPipeline::name(GtaoTarget::Half), GtaoPipeline::halfDesc()), Use::RenderTarget); });
         pass(g, "Gtao.Upsample",
              [&](PassBuilder& b)
              {
                  b.flags(PassFlags::SideEffect);
-                 b.read(half, Use::PixelSrv);
+                 b.read(halfTarget, Use::PixelSrv);
              });
         ASSERT_TRUE(compiles(g)) << s[0] << "x" << s[1];
         const ResourceInfo info = g.resourceInfo(g.findResource(GtaoPipeline::name(GtaoTarget::Half)));
@@ -156,19 +156,19 @@ TEST(GtaoTransient, ComposeDescReproducesTheRegisteredOutputSizeTarget)
         g.beginFrame(s[0], s[1]);
         // The shape addGtaoPasses declares: Compose creates and draws it; Lighting and LocalVolumes
         // read it in the same frame.
-        TextureHandle compose{};
-        pass(g, "Gtao.Compose", [&](PassBuilder& b) { compose = b.write(b.create(GtaoPipeline::name(GtaoTarget::Compose), GtaoPipeline::composeDesc()), Use::RenderTarget); });
+        TextureHandle composeTarget{};
+        pass(g, "Gtao.Compose", [&](PassBuilder& b) { composeTarget = b.write(b.create(GtaoPipeline::name(GtaoTarget::Compose), GtaoPipeline::composeDesc()), Use::RenderTarget); });
         pass(g, "Lighting",
              [&](PassBuilder& b)
              {
                  b.flags(PassFlags::SideEffect); // stands in for its HDR write
-                 b.read(compose, Use::PixelSrv);
+                 b.read(composeTarget, Use::PixelSrv);
              });
         pass(g, "LocalVolumes",
              [&](PassBuilder& b)
              {
                  b.flags(PassFlags::SideEffect);
-                 b.read(compose, Use::PixelSrv);
+                 b.read(composeTarget, Use::PixelSrv);
              });
         ASSERT_TRUE(compiles(g)) << s[0] << "x" << s[1];
         const ResourceInfo info = g.resourceInfo(g.findResource(GtaoPipeline::name(GtaoTarget::Compose)));

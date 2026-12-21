@@ -1,4 +1,4 @@
-#include "VisualDebugger/DebugJoinArgs.h"
+#include "Debug/DebugJoinArgs.h"
 
 #include <gtest/gtest.h>
 

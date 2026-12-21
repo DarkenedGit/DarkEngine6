@@ -105,6 +105,7 @@ set(DE_FOUNDATION_CORE_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/JobSystem.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/JobSystem.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/MainThread.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/GridAt.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/TimerQueue.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/TimerQueue.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/Utf16.cpp"

@@ -159,6 +159,33 @@ TEST(HeightMapQuery, HierarchyMatchesBruteOnFbm)
     EXPECT_GE(angledHits, 8);
 }
 
+TEST(HeightMapQuery, NonSquareHighColumnUsesItsOwnBounds)
+{
+    HeightMap hm;
+    ASSERT_TRUE(hm.create(9, 3, 1.0f, 1.0f));
+    for (int z = 0; z < 3; ++z)
+        hm.setHeight(8, z, 8.0f);
+
+    const Ray3f downLow{ Vector3f{ 1.5f, 20.0f, 0.5f }, Vector3f{ 0.0f, -1.0f, 0.0f } };
+    const RayHit3D low = hm.raycast(downLow);
+    ASSERT_TRUE(low.hit);
+    EXPECT_NEAR(low.point.y, 0.0f, 1.0e-3f);
+
+    const Ray3f downHigh{ Vector3f{ 7.5f, 20.0f, 0.5f }, Vector3f{ 0.0f, -1.0f, 0.0f } };
+    const RayHit3D high = hm.raycast(downHigh);
+    ASSERT_TRUE(high.hit);
+    EXPECT_NEAR(high.point.y, 4.0f, 1.0e-2f);
+
+    // Flat cells sit at y = 0, so this ray is above them. It hits only if the tall column's
+    // pyramid node kept that column's height.
+    const Ray3f across{ Vector3f{ 6.2f, 3.0f, 0.5f }, Vector3f{ 1.0f, 0.0f, 0.0f } };
+    const RayHit3D side = hm.raycast(across);
+    ASSERT_TRUE(side.hit);
+    EXPECT_GT(side.point.x, 7.0f);
+    EXPECT_NEAR(side.point.y, 3.0f, 1.0e-2f);
+    EXPECT_NEAR(side.point.y, hm.heightAtWorld(side.point.x, side.point.z), 1.5e-3f);
+}
+
 TEST(HeightMapQuery, TwistedCellQuadratic)
 {
     // Non-planar quad: bilinear twist, e3 != 0.

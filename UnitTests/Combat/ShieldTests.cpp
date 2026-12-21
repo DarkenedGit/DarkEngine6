@@ -19,7 +19,7 @@ namespace
     {
         DamageEvent ev{};
         ev.amount = amount;
-        ev.type   = DamageType::Slash;
+        ev.type   = DamageType::Laceration;
         ev.hitDir = Vector3f{ 0.0f, 0.0f, -1.0f };
         ev.flags  = DamageFlags::CanBlock;
         return ev;

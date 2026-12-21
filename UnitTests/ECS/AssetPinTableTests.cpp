@@ -87,9 +87,10 @@ TEST(AssetPinTable, PinMissingIdIsBalanced)
     EXPECT_TRUE(pins.get(missing) == nullptr);
 
     // First allocID is 1. A placeholder pin of that id is filled when the asset is registered.
+    // A solid material also interns its albedo image, which would take id 1.
     pins.pin(assets, 1);
     EXPECT_TRUE(pins.get(1) == nullptr);
-    const AssetID id = internSolid(assets, 4, 5, 6);
+    const AssetID id = assets.registerAsset(std::make_shared<Material>());
     ASSERT_EQ(id, 1u);
     pins.pin(assets, id);
     EXPECT_TRUE(pins.get(id) != nullptr);

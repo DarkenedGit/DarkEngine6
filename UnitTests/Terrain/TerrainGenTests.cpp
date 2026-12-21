@@ -256,6 +256,72 @@ TEST(TerrainGen, Thermal_ReducesTalus)
     }
 }
 
+TEST(TerrainGen, Thermal_WideSlopeStaysFlatInZ)
+{
+    constexpr int kW = 12;
+    constexpr int kH = 5;
+    HeightMap hm;
+    ASSERT_TRUE(hm.create(kW, kH, 1.0f, 1.0f));
+    for (int z = 0; z < kH; ++z)
+    {
+        for (int x = 0; x < kW; ++x)
+            hm.setHeight(x, z, static_cast<float>(x));
+    }
+
+    ErosionParams p;
+    p.thermalIterations = 10;
+    p.talusTan          = 0.7f;
+    p.thermalRate       = 0.5f;
+    ASSERT_TRUE(applyThermalJacobi(hm, p));
+
+    // Border samples stay at the original height, so the center row settles a little
+    // lower than the rows beside it. A swapped (z, x) index moves heights by about one sample.
+    for (int x = 1; x < kW - 1; ++x)
+    {
+        EXPECT_FLOAT_EQ(hm.height(x, 1), hm.height(x, 3)) << x;
+        EXPECT_NEAR(hm.height(x, 1), hm.height(x, 2), 0.05f) << x;
+    }
+    for (int z = 1; z < kH - 1; ++z)
+        EXPECT_GT(hm.height(6, z) - hm.height(3, z), 1.0f) << z;
+}
+
+TEST(TerrainGen, RectCopy_LeavesOutsideOfAWideMap)
+{
+    WorldGenDesc desc                  = MakeSmallDesc();
+    desc.tilesX                        = 2;
+    desc.tilesZ                        = 1;
+    desc.tileCells                     = 8; // 17 x 9
+    desc.erosion.thermalIterations     = 2;
+    HeightMap hm;
+    ASSERT_TRUE(hm.create(17, 9, 1.0f, 1.0f));
+    for (int z = 0; z < 9; ++z)
+    {
+        for (int x = 0; x < 17; ++x)
+            hm.setHeight(x, z, static_cast<float>(z * 17 + x));
+    }
+
+    constexpr int x0 = 4;
+    constexpr int z0 = 2;
+    constexpr int x1 = 10;
+    constexpr int z1 = 5;
+    ASSERT_TRUE(regenerateRect(hm, desc, x0, z0, x1, z1, nullptr));
+
+    bool changed = false;
+    for (int z = 0; z < 9; ++z)
+    {
+        for (int x = 0; x < 17; ++x)
+        {
+            const float sentinel = static_cast<float>(z * 17 + x);
+            const bool  inside   = x >= x0 && x <= x1 && z >= z0 && z <= z1;
+            if (inside)
+                changed = changed || hm.height(x, z) != sentinel;
+            else
+                EXPECT_FLOAT_EQ(hm.height(x, z), sentinel) << x << "," << z;
+        }
+    }
+    EXPECT_TRUE(changed);
+}
+
 TEST(TerrainGen, Hydraulic_StopsAtMaxSteps)
 {
     HeightMap base;
@@ -296,6 +362,51 @@ TEST(TerrainGen, Hydraulic_StopsAtMaxSteps)
     for (int z = 0; z < 32; ++z)
     {
         for (int x = 0; x < 32; ++x)
+        {
+            const float dx   = std::fabs(static_cast<float>(x) - spawnX);
+            const float dz   = std::fabs(static_cast<float>(z) - spawnZ);
+            const float cheb = dx > dz ? dx : dz;
+            if (cheb > static_cast<float>(p.hydraulicMaxSteps) + 1.5f)
+                EXPECT_FLOAT_EQ(stepped.height(x, z), base.height(x, z)) << x << "," << z;
+            if (stepped.height(x, z) != base.height(x, z))
+                any = true;
+        }
+    }
+    EXPECT_TRUE(any);
+}
+
+TEST(TerrainGen, Hydraulic_NonSquareStaysNearItsSpawn)
+{
+    constexpr int kW = 20;
+    constexpr int kH = 8;
+    HeightMap base;
+    ASSERT_TRUE(base.create(kW, kH, 1.0f, 1.0f));
+    for (int z = 0; z < kH; ++z)
+    {
+        for (int x = 0; x < kW; ++x)
+            base.setHeight(x, z, static_cast<float>(kW - 1 - x) * 0.4f);
+    }
+
+    ErosionParams p;
+    p.seed              = 7u;
+    p.hydraulicDroplets = 1;
+    p.hydraulicMaxSteps = 6;
+    p.evaporate         = 0.0f;
+    p.erode             = 0.8f;
+    p.deposit           = 0.8f;
+    p.capacity          = 1.0f;
+    p.gravity           = 4.0f;
+
+    HeightMap stepped;
+    ASSERT_TRUE(stepped.createFrom(base.width(), base.height(), base.samples(), base.cellSize(), base.heightScale()));
+    ASSERT_TRUE(applyHydraulicDroplets(stepped, p));
+
+    const float spawnX = hash21(0, 0, p.seed) * static_cast<float>(kW - 1);
+    const float spawnZ = hash21(0, 1, p.seed) * static_cast<float>(kH - 1);
+    bool        any    = false;
+    for (int z = 0; z < kH; ++z)
+    {
+        for (int x = 0; x < kW; ++x)
         {
             const float dx   = std::fabs(static_cast<float>(x) - spawnX);
             const float dz   = std::fabs(static_cast<float>(z) - spawnZ);

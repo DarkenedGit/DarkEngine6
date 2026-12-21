@@ -25,7 +25,7 @@ using namespace Dark::Math;
 
 namespace
 {
-    DamageEvent makeHit(float amount, DamageType type = DamageType::Slash)
+    DamageEvent makeHit(float amount, DamageType type = DamageType::Laceration)
     {
         DamageEvent ev{};
         ev.amount   = amount;
@@ -56,7 +56,8 @@ TEST(Combat_TrueIgnoresArmor, FinalEqualsAmount)
     Health       hp{ HealthSettings{ 100.0f, 0.0f, 99.0f } };
     ArmorComponent armor{};
     armor.stats.armor = 1000.0f;
-    DamageEvent ev    = makeHit(40.0f, DamageType::True);
+    DamageEvent         ev = makeHit(40.0f, DamageType::Laceration);
+    ev.flags              = DamageFlags::IgnoresArmor;
     const ResolveResult r = sys.resolveDirect(ev, &hp, nullptr, nullptr, &armor, nullptr, nullptr, nullptr, hp.maxHp());
     EXPECT_TRUE(r.applied);
     EXPECT_FLOAT_EQ(r.finalDamage, 40.0f);
@@ -78,7 +79,7 @@ TEST(Combat_HyperbolicArmor_Mid, DrMatchesCurveAndCap)
     Health       hp{ HealthSettings{ 200.0f, 0.0f, 99.0f } };
     ArmorComponent armor{};
     armor.stats.armor     = 100.0f;
-    DamageEvent ev        = makeHit(100.0f, DamageType::Slash);
+    DamageEvent         ev = makeHit(100.0f, DamageType::Laceration);
     const ResolveResult r = sys.resolveDirect(ev, &hp, nullptr, nullptr, &armor, nullptr, nullptr, nullptr, hp.maxHp());
     EXPECT_NEAR(r.finalDamage, 50.0f, 1.0e-3f);
 }
@@ -106,22 +107,21 @@ TEST(Combat_ArmorPen_ReducesA, HigherFinalThanNoPen)
 TEST(Combat_ElementalResist, FireTimesOneMinusR)
 {
     ArmorStats stats{};
-    stats.resist[static_cast<size_t>(DamageType::Fire)] = 0.40f;
-    EXPECT_NEAR(mitigateTyped(100.0f, DamageType::Fire, stats, 0.0f, false), 60.0f, 1.0e-4f);
+    stats.resist[static_cast<size_t>(DamageType::Burning)] = 0.40f;
+    EXPECT_NEAR(mitigateTyped(100.0f, DamageType::Burning, stats, 0.0f, false), 60.0f, 1.0e-4f);
 
     CombatSystem sys;
     Health       hp{ HealthSettings{ 100.0f, 0.0f, 99.0f } };
     ArmorComponent armor{};
     armor.stats = stats;
-    DamageEvent ev = makeHit(50.0f, DamageType::Fire);
+    DamageEvent         ev = makeHit(50.0f, DamageType::Burning);
     const ResolveResult r = sys.resolveDirect(ev, &hp, nullptr, nullptr, &armor, nullptr, nullptr, nullptr, 100.0f);
     EXPECT_NEAR(r.finalDamage, 30.0f, 1.0e-3f);
 }
 
 TEST(Combat_ElementalResist, HazardTypesUseResist)
 {
-    EXPECT_EQ(static_cast<uint8_t>(DamageType::True), 10u);
-    EXPECT_EQ(kDamageTypeCount, 17u);
+    EXPECT_EQ(kDamageTypeCount, 13u);
     const DamageType hazards[] = {
         DamageType::Burning, DamageType::Blinding, DamageType::Electrocution, DamageType::Radiation, DamageType::Asphyxiation, DamageType::Acoustic, DamageType::Poison,
     };
@@ -302,7 +302,7 @@ TEST(Spell_ProjectileResolvePath, BuildsDamageEvent)
     def.commitCostOnRelease = true;
     def.targeting           = SpellTargeting::Projectile;
     def.damage              = 22.0f;
-    def.damageType          = DamageType::Fire;
+    def.damageType          = DamageType::Burning;
     def.projectileSpeed     = 50.0f;
     def.range               = 10.0f;
     SpellCaster caster{ def };
@@ -321,7 +321,7 @@ TEST(Spell_ProjectileResolvePath, BuildsDamageEvent)
     ASSERT_TRUE(caster.tryResolveProjectileHit(target, caster.projectile().pos, 1.0f, out));
     EXPECT_EQ(out.target.id(), target.id());
     EXPECT_FLOAT_EQ(out.amount, 22.0f);
-    EXPECT_EQ(out.type, DamageType::Fire);
+    EXPECT_EQ(out.type, DamageType::Burning);
 }
 
 TEST(CombatSystem_GodMode, IgnoresDamageHitReactionAndDots)
@@ -415,7 +415,7 @@ TEST(CombatSystem_PlayerModeOff, StillDamages)
     world.emplace<PlayerModeComponent>(player);
 
     CombatSystem sys;
-    DamageEvent ev = makeHit(10.0f, DamageType::True);
+    DamageEvent ev = makeHit(10.0f, DamageType::Laceration);
     ev.target      = player;
     const ResolveResult r = sys.resolve(world, ev);
     EXPECT_TRUE(r.applied);
@@ -432,7 +432,7 @@ TEST(CombatSystem_WorldResolve, UsesHealthComponent)
     world.emplace<ArmorComponent>(target);
 
     CombatSystem sys;
-    DamageEvent ev = makeHit(10.0f, DamageType::True);
+    DamageEvent ev = makeHit(10.0f, DamageType::Laceration);
     ev.target      = target;
     const ResolveResult r = sys.resolve(world, ev);
     EXPECT_TRUE(r.applied);
@@ -444,10 +444,10 @@ TEST(AttackDef_Defaults, MeleePayloadFieldsPresent)
 {
     AttackDef a{};
     a.damage      = 16.0f;
-    a.type        = DamageType::Blunt;
+    a.type        = DamageType::Crush;
     a.poiseDamage = 20.0f;
     a.armorPen    = 0.1f;
-    EXPECT_EQ(a.type, DamageType::Blunt);
+    EXPECT_EQ(a.type, DamageType::Crush);
     EXPECT_GT(a.poiseDamage, 0.0f);
     EXPECT_EQ(a.statusId, 0);
     EXPECT_FLOAT_EQ(a.statusDuration, 0.0f);
@@ -721,11 +721,11 @@ TEST(Combat_ResolveJumpAttackEvents_AppliesViaWorld, CountsApplied)
 
     CombatSystem sys;
     DamageEvent events[2]{};
-    events[0]                = makeHit(5.0f, DamageType::True);
+    events[0]                = makeHit(5.0f, DamageType::Laceration);
     events[0].target         = target;
     events[0].flags          = DamageFlags::HardCc;
     events[0].statusDuration = 1.2f;
-    events[1]                = makeHit(10.0f, DamageType::True);
+    events[1]                = makeHit(10.0f, DamageType::Laceration);
     events[1].target         = target;
     events[1].flags          = DamageFlags::Knockdown;
     events[1].statusDuration = 1.4f;
@@ -749,7 +749,7 @@ TEST(CombatSystem_DotTick_DamagesNoFlinchNoCc, SeverityForcedTick)
     Health       hp{ HealthSettings{ 100.0f, 0.0f, 99.0f } };
     HitReaction  hit{};
     StatusEffectComponent st{};
-    DamageEvent ev = makeHit(10.0f, DamageType::True);
+    DamageEvent ev = makeHit(10.0f, DamageType::Laceration);
     ev.flags          = DamageFlags::DotTick | DamageFlags::HardCc;
     ev.statusDuration = 2.0f;
     const ResolveResult r = sys.resolveDirect(ev, &hp, &hit, nullptr, nullptr, nullptr, &st, nullptr, 100.0f);
@@ -770,7 +770,7 @@ TEST(CombatSystem_DotTick_KillForcesFatal, NoFlinchNoCc)
     Health       hp{ HealthSettings{ 5.0f, 0.0f, 99.0f } };
     HitReaction  hit{};
     StatusEffectComponent st{};
-    DamageEvent ev = makeHit(10.0f, DamageType::True);
+    DamageEvent ev = makeHit(10.0f, DamageType::Laceration);
     ev.flags          = DamageFlags::DotTick | DamageFlags::HardCc;
     ev.statusDuration = 2.0f;
     const ResolveResult r = sys.resolveDirect(ev, &hp, &hit, nullptr, nullptr, nullptr, &st, nullptr, hp.maxHp());
@@ -798,7 +798,7 @@ TEST(CombatSystem_DotTick_IgnoresBlockAndIFrame, FullMitigatedNoCc)
     StatusEffectComponent st{};
     Vector3f facing{ 0.0f, 0.0f, 1.0f };
 
-    DamageEvent ev = makeHit(10.0f, DamageType::True);
+    DamageEvent ev = makeHit(10.0f, DamageType::Laceration);
     ev.flags  = DamageFlags::DotTick | DamageFlags::CanBlock | DamageFlags::CanParry | DamageFlags::HardCc;
     ev.hitDir = Vector3f{ 0.0f, 0.0f, -1.0f };
     ev.statusDuration = 2.0f;
@@ -826,7 +826,7 @@ TEST(CombatSystem_WorldResolve_DotTickSelfSourceDamages, SelfFilterSkipped)
     world.emplace<HealthComponent>(target, std::move(hc));
 
     CombatSystem sys;
-    DamageEvent selfHit = makeHit(10.0f, DamageType::True);
+    DamageEvent selfHit = makeHit(10.0f, DamageType::Laceration);
     selfHit.source      = target;
     selfHit.target      = target;
     const ResolveResult filtered = sys.resolve(world, selfHit);
@@ -848,7 +848,7 @@ TEST(CombatSystem_StatusIdPoison_OnHit, AppliesNamedStatusNoCcFlags)
     CombatSystem sys;
     Health       hp{ HealthSettings{ 100.0f, 0.0f, 99.0f } };
     StatusEffectComponent st{};
-    DamageEvent ev = makeHit(1.0f, DamageType::True);
+    DamageEvent ev = makeHit(1.0f, DamageType::Laceration);
     ev.flags          = DamageFlags::None;
     ev.statusId       = static_cast<uint8_t>(StatusId::Poison);
     ev.statusDuration = 8.0f;
@@ -866,7 +866,7 @@ TEST(CombatSystem_StatusIdPoison_ZeroDurationUsesCatalogDefault, RemainingEight)
     CombatSystem sys;
     Health       hp{ HealthSettings{ 100.0f, 0.0f, 99.0f } };
     StatusEffectComponent st{};
-    DamageEvent ev = makeHit(1.0f, DamageType::True);
+    DamageEvent ev = makeHit(1.0f, DamageType::Laceration);
     ev.flags           = DamageFlags::None;
     ev.statusId        = static_cast<uint8_t>(StatusId::Poison);
     ev.statusDuration  = 0.0f;
@@ -884,7 +884,7 @@ TEST(CombatSystem_StatusIdPoison_FlagsHardCc_DoesNotApplyStun, NamedStatusWins)
     Health       hp{ HealthSettings{ 100.0f, 0.0f, 99.0f } };
     StatusEffectComponent st{};
     HitReaction  hit{};
-    DamageEvent ev = makeHit(1.0f, DamageType::True);
+    DamageEvent ev = makeHit(1.0f, DamageType::Laceration);
     ev.flags          = DamageFlags::HardCc;
     ev.statusId       = static_cast<uint8_t>(StatusId::Poison);
     ev.statusDuration = 8.0f;
@@ -903,7 +903,7 @@ TEST(CombatSystem_StatusIdPoison_FlagsKnockdown_NoSlide, NamedStatusWins)
     Health       hp{ HealthSettings{ 100.0f, 0.0f, 99.0f } };
     StatusEffectComponent st{};
     HitReaction  hit{};
-    DamageEvent ev = makeHit(1.0f, DamageType::True);
+    DamageEvent ev = makeHit(1.0f, DamageType::Laceration);
     ev.flags          = DamageFlags::Knockdown;
     ev.statusId       = static_cast<uint8_t>(StatusId::Poison);
     ev.statusDuration = 8.0f;
@@ -923,7 +923,7 @@ TEST(CombatSystem_StatusIdKnockdown_PlaysHitReactionSlide, CatalogIdNoFlag)
     Health       hp{ HealthSettings{ 100.0f, 0.0f, 99.0f } };
     StatusEffectComponent st{};
     HitReaction  hit{};
-    DamageEvent ev = makeHit(1.0f, DamageType::True);
+    DamageEvent ev = makeHit(1.0f, DamageType::Laceration);
     ev.flags    = DamageFlags::None;
     ev.statusId = static_cast<uint8_t>(StatusId::Knockdown);
     const ResolveResult r = sys.resolveDirect(ev, &hp, &hit, nullptr, nullptr, nullptr, &st, nullptr, 100.0f);
@@ -991,7 +991,7 @@ TEST(CombatSystem_IgniteDotTick_UsesFireResist, HarvestAndResolve)
     hc.health = Health{ HealthSettings{ 100.0f, 0.0f, 99.0f } };
     world.emplace<HealthComponent>(target, std::move(hc));
     ArmorComponent armor{};
-    armor.stats.resist[static_cast<size_t>(DamageType::Fire)] = 0.5f;
+    armor.stats.resist[static_cast<size_t>(DamageType::Burning)] = 0.5f;
     world.emplace<ArmorComponent>(target, armor);
     world.emplace<StatusEffectComponent>(target);
     ASSERT_GT(world.get<StatusEffectComponent>(target)->applyStatus(StatusId::Ignite, 0.0f, 0.0f), 0.0f);
@@ -1090,7 +1090,7 @@ TEST(CombatSystem_ShockApplied_HitReactionHitch, NoStunDr)
     Health       hp{ HealthSettings{ 100.0f, 0.0f, 99.0f } };
     StatusEffectComponent st{};
     HitReaction  hit{};
-    DamageEvent ev = makeHit(1.0f, DamageType::True);
+    DamageEvent ev = makeHit(1.0f, DamageType::Laceration);
     ev.flags    = DamageFlags::None;
     ev.statusId = static_cast<uint8_t>(StatusId::Shock);
     const ResolveResult r = sys.resolveDirect(ev, &hp, &hit, nullptr, nullptr, nullptr, &st, nullptr, 100.0f);
@@ -1114,7 +1114,7 @@ TEST(CombatSystem_ShockApplied_HyperArmorNoHitch, StatusKept)
     poise.hyperArmor = true;
     StatusEffectComponent st{};
     HitReaction  hit{};
-    DamageEvent ev = makeHit(1.0f, DamageType::True);
+    DamageEvent ev = makeHit(1.0f, DamageType::Laceration);
     ev.flags    = DamageFlags::None;
     ev.statusId = static_cast<uint8_t>(StatusId::Shock);
     const ResolveResult r = sys.resolveDirect(ev, &hp, &hit, nullptr, nullptr, &poise, &st, nullptr, 100.0f);
@@ -1131,7 +1131,7 @@ TEST(CombatSystem_ShockRefresh_NoSecondHitch, SnapshotHadShock)
     Health       hp{ HealthSettings{ 100.0f, 0.0f, 99.0f } };
     StatusEffectComponent st{};
     HitReaction  hit{};
-    DamageEvent ev = makeHit(1.0f, DamageType::True);
+    DamageEvent ev = makeHit(1.0f, DamageType::Laceration);
     ev.flags    = DamageFlags::None;
     ev.statusId = static_cast<uint8_t>(StatusId::Shock);
 
@@ -1161,7 +1161,7 @@ TEST(Spell_ProjectileCopiesStatusId, DamageEventGetsDefPayload)
     def.commitCostOnRelease = true;
     def.targeting           = SpellTargeting::Projectile;
     def.damage              = 22.0f;
-    def.damageType          = DamageType::Fire;
+    def.damageType          = DamageType::Burning;
     def.projectileSpeed     = 50.0f;
     def.range               = 10.0f;
     def.statusId            = static_cast<uint8_t>(StatusId::Poison);

@@ -5,11 +5,11 @@
 
 using namespace Dark;
 
-TEST(Mesh, UploadBuffersRejectsZeroStride)
+TEST(Mesh, TryCreateRejectsEmptyData)
 {
     Renderer renderer(RendererTestDevice{});
     Mesh     mesh;
-    const float    verts[9]  = {};
-    const uint32_t indices[3] = { 0, 1, 2 };
-    EXPECT_FALSE(Mesh::uploadBuffers(renderer, verts, sizeof(verts), 0, indices, 3, mesh));
+    MeshData data;
+    EXPECT_FALSE(Mesh::tryCreate(renderer, data, mesh));
+    EXPECT_FALSE(mesh.valid());
 }

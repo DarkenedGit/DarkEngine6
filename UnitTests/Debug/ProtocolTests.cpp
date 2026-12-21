@@ -89,7 +89,12 @@ TEST(DebugProtocol, HelloPayload)
     copyDebugName(in.name, "VisualDebugger");
     in.pid      = 42;
     in.channels = DebugChannelAll;
-    std::strcpy(in.token, "ABCDEFGH23456789");
+#if defined(_MSC_VER)
+    strncpy_s(in.token, "ABCDEFGH23456789", _TRUNCATE);
+#else
+    std::strncpy(in.token, "ABCDEFGH23456789", sizeof(in.token) - 1);
+    in.token[sizeof(in.token) - 1] = '\0';
+#endif
 
     uint8_t payload[128]{};
     PacketWriter w;
