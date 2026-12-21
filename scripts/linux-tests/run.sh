@@ -104,7 +104,7 @@ TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/Static
         UnitTests/Save/SaveNameOrderTests.cpp UnitTests/Gameplay/InventoryCountTests.cpp UnitTests/Core/ByteWriterTests.cpp )
 
 TESTS+=( UnitTests/Core/Utf16Tests.cpp )
-CXXFLAGS="-std=c++20 -g -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-missing-field-initializers -Werror $SAN -fno-exceptions -include $ROOT/Core/JsonThrowConfig.h -I$ROOT -I$ROOT/UnitTests -I$B3/include -I$ROOT/third_party"
+CXXFLAGS="-std=c++23 -g -O1 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-missing-field-initializers -Werror $SAN -fno-exceptions -include $ROOT/Core/JsonThrowConfig.h -I$ROOT -I$ROOT/UnitTests -I$B3/include -I$ROOT/third_party"
 TESTS+=( UnitTests/Core/PathTextTests.cpp UnitTests/Scene/SceneTextTests.cpp )
 TESTS+=( UnitTests/Render/SkinningRingConfigTests.cpp )
 TESTS+=( UnitTests/Play/AimOffsetTests.cpp UnitTests/Play/AimSwayTests.cpp UnitTests/Play/AimPostureTests.cpp

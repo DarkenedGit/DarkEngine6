@@ -15,7 +15,7 @@ Design stance for safe shipping:
 - **Engine owns behavior.** One shared HUD helper, one `PlaySession` path, plain-value seams to Crisper-tagged code.
 - **24 PRs**, small and sequential, each with a self-contained brief you can paste into Grok Heavy. Briefs never push or open PRs.
 
-**C++ standard:** CMake and AGENTS.md say **C++23**; the Linux test harness builds **C++20** (`-fno-exceptions -Werror`, g++ 13+). New pure-logic headers stay C++20-clean. No new libraries or CMake edits (sources are globbed). Linux baseline on main: 346 tests, 47 suites pass.
+**C++ standard:** CMake and AGENTS.md say **C++23**; the Linux test harness builds **C++23** (`-fno-exceptions -Werror`, g++ 13+). New pure-logic headers stay C++23-clean. No new libraries or CMake edits (sources are globbed). Linux baseline on main: 346 tests, 47 suites pass.
 
 **Where main stands:** 0 commits ahead of `0e45b3a`. See section 9 for what the research got wrong or missed.
 
@@ -62,7 +62,7 @@ These replace the former open questions 1–8.
 5. **ADS noise stimulus (course 4.13) conflicts with D8.** Dropped.
 6. **Bullet time in net sessions (D2, D7).** A host slow-down slows peers, and host validation assumes 20 Hz real cadence. The plan gates bullet time to `NetRole::Idle`. Travis decided on Dec 10 2026 (Q3) that bullet time is solo only.
 7. **D9 versus layering.** Hiding state lives in Crisper-tagged `Play/Facility.*`. Generic aim code receives a plain `bool hidden`/`AimSource` from `PlaySession` (E+CR). Aiming from a hide spot needs the `PlaySession.cpp:1104` change (PR 10); firing from hiding already works because only `canSteer` gates attacks.
-8. **Research sketches use `std::expected`.** The Linux harness compiles C++20 and AGENTS.md says no exceptions; use `bool` + out-parameter or `std::string* error`.
+8. **Research sketches use `std::expected`.** The Linux harness compiles C++23 and AGENTS.md says no exceptions; use `bool` + out-parameter or `std::string* error`.
 9. **Gamepad deadzone.** The research quotes 0.15; DE6 hard-codes a 0.2 radial deadzone (`Input/Input.cpp:31`) and has no curve or sensitivity setting. PR 12 adds all three (default 0.15 inner on look axes only).
 10. **"Mods" (D4).** DE6 has no weapon-mod concept (README "mod" means content packages). Travis decided on Dec 10 2026 (Q2) that mods are things like faster muscle tissue or nerve-steadying drugs: stat modifiers on the same seam as mutations. PR 16 defines that data shape and ships no mod content.
 11. **`PlayHost::frozen` is dead.** Never written anywhere in the tree; the plan leaves it in place and does not rely on it.
@@ -1121,7 +1121,7 @@ Not questions, but still open by decision: **aim assist** (seam only, PR 12) and
 
 Main has **not moved**: `origin/main` is still `0e45b3a1ad3ef6be39895f79465473e9c6e5f537` ("Bug fixes", Dec 8, 2026, 10:50 PM PST), checked with `git ls-remote` and a fresh clone at `/workspace/de6-sway-plan-src` (0 commits ahead of the research baseline), so no line number is stale. Everything below was found by re-reading the code, not by drift. Where the research was wrong or incomplete:
 
-- C++ standard: **C++23** in CMake and AGENTS.md; the Linux harness compiles **C++20**. No C++23-only library features are used in the tree. Research sketches' `std::expected` must go.
+- C++ standard: **C++23** in CMake and AGENTS.md; the Linux harness compiles **C++23**. No C++23-only library features are used in the tree. Research sketches' `std::expected` must go.
 - `Editor/EditorPlay.cpp:1237/1249` is a second HUD reader of `aim.alpha()` (research listed only Sandbox).
 - Recoil and cooldown clamps (`punchRecoil` ≥ 0.70, cooldown ≥ 0.85) were missed.
 - `WeaponHit` carries `targetEntity` and `hitTarget` (bool); XP award point is `onPlayerWeaponHit` (`PlayerCombat.cpp:611`) before the replica branch. `noteShotXp` is at `PlayerCombat.cpp:275`, defined in `Character/SkillXp.cpp:161`.
