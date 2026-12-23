@@ -388,6 +388,84 @@ namespace Dark
         type = AssetType::Texture2D;
     }
 
+    uint16_t Image::packColorSpace(Color::ColorSpace space, bool defaulted)
+    {
+        uint16_t bits = static_cast<uint16_t>(space);
+        if (defaulted)
+            bits = static_cast<uint16_t>(bits | kColorSpaceDefaultedBit);
+        return bits;
+    }
+
+    void Image::storeColorSpace(Color::ColorSpace space, bool defaulted)
+    {
+        m_colorSpaceState.store(packColorSpace(space, defaulted), std::memory_order_release);
+    }
+
+    Image::Image(Image&& other) noexcept
+        : m_pixels(std::move(other.m_pixels))
+        , m_width(other.m_width)
+        , m_height(other.m_height)
+        , m_rowPitch(other.m_rowPitch)
+        , m_format(other.m_format)
+        , m_colorSpaceState(other.m_colorSpaceState.load(std::memory_order_acquire))
+    {
+        id         = other.id;
+        type       = other.type;
+        other.id   = NULL_ASSET;
+        other.type = AssetType::None;
+        other.m_width    = 0;
+        other.m_height   = 0;
+        other.m_rowPitch = 0;
+        other.storeColorSpace(Color::ColorSpace::Unknown, true);
+    }
+
+    Image& Image::operator=(Image&& other) noexcept
+    {
+        if (this == &other)
+            return *this;
+        id         = other.id;
+        type       = other.type;
+        m_pixels   = std::move(other.m_pixels);
+        m_width    = other.m_width;
+        m_height   = other.m_height;
+        m_rowPitch = other.m_rowPitch;
+        m_format   = other.m_format;
+        m_colorSpaceState.store(other.m_colorSpaceState.load(std::memory_order_acquire), std::memory_order_release);
+        other.id         = NULL_ASSET;
+        other.type       = AssetType::None;
+        other.m_width    = 0;
+        other.m_height   = 0;
+        other.m_rowPitch = 0;
+        other.storeColorSpace(Color::ColorSpace::Unknown, true);
+        return *this;
+    }
+
+    Color::ColorSpace Image::colorSpace() const
+    {
+        const uint16_t bits = m_colorSpaceState.load(std::memory_order_acquire);
+        return static_cast<Color::ColorSpace>(bits & 0xFFu);
+    }
+
+    bool Image::colorSpaceWasDefaulted() const
+    {
+        return (m_colorSpaceState.load(std::memory_order_acquire) & kColorSpaceDefaultedBit) != 0;
+    }
+
+    bool Image::tryClaimColorSpace(Color::ColorSpace space)
+    {
+        uint16_t current = m_colorSpaceState.load(std::memory_order_acquire);
+        for (;;)
+        {
+            const bool defaulted = (current & kColorSpaceDefaultedBit) != 0;
+            const auto have      = static_cast<Color::ColorSpace>(current & 0xFFu);
+            if (!defaulted)
+                return have == space;
+            const uint16_t claimed = packColorSpace(space, false);
+            if (m_colorSpaceState.compare_exchange_weak(current, claimed, std::memory_order_acq_rel, std::memory_order_acquire))
+                return true;
+        }
+    }
+
     bool Image::setPixels(const void* data, uint32_t width, uint32_t height, uint32_t rowPitchBytes, ImageFormat format, uint32_t bytesPerPixel)
     {
         if (!data || width == 0 || height == 0 || bytesPerPixel == 0 || rowPitchBytes < width * bytesPerPixel)
@@ -446,8 +524,7 @@ namespace Dark
             return false;
         if (!setPixels(pixels.data(), w, h, pitch, ImageFormat::RGBA8, 4u))
             return false;
-        m_colorSpace          = Color::ColorSpace::Unknown;
-        m_colorSpaceDefaulted = true;
+        storeColorSpace(Color::ColorSpace::Unknown, true);
         DE_LOG_INFO("Image: loaded '{}' ({}x{})", pathUtf8(path), w, h);
         return true;
     }
@@ -490,8 +567,7 @@ namespace Dark
         }
         if (!setPixels(pixels.data(), w, h, pitch, ImageFormat::RGBA8, 4u))
             return false;
-        m_colorSpace          = Color::ColorSpace::Unknown;
-        m_colorSpaceDefaulted = true;
+        storeColorSpace(Color::ColorSpace::Unknown, true);
         return true;
     }
 
@@ -500,8 +576,7 @@ namespace Dark
         const uint8_t px[4] = { r, g, b, a };
         if (!setPixels(px, 1, 1, 4, ImageFormat::RGBA8, 4u))
             return false;
-        m_colorSpace          = Color::ColorSpace::Unknown;
-        m_colorSpaceDefaulted = true;
+        storeColorSpace(Color::ColorSpace::Unknown, true);
         return true;
     }
 
@@ -533,8 +608,7 @@ namespace Dark
         }
         if (!setPixels(pixels.data(), size, size, size * 4u, ImageFormat::RGBA8, 4u))
             return false;
-        m_colorSpace          = Color::ColorSpace::Linear;
-        m_colorSpaceDefaulted = false;
+        storeColorSpace(Color::ColorSpace::Linear, false);
         return true;
     }
 
@@ -561,8 +635,7 @@ namespace Dark
         }
         if (!setPixels(pixels.data(), size, size, size * 4u, ImageFormat::RGBA8, 4u))
             return false;
-        m_colorSpace          = Color::ColorSpace::Linear;
-        m_colorSpaceDefaulted = false;
+        storeColorSpace(Color::ColorSpace::Linear, false);
         return true;
     }
 
@@ -570,8 +643,7 @@ namespace Dark
     {
         if (!setPixels(rgba, width, height, rowPitchBytes, ImageFormat::RGBA8, 4u))
             return false;
-        m_colorSpace          = Color::ColorSpace::Unknown;
-        m_colorSpaceDefaulted = true;
+        storeColorSpace(Color::ColorSpace::Unknown, true);
         return true;
     }
 
@@ -579,8 +651,7 @@ namespace Dark
     {
         if (!setPixels(samples, width, height, rowPitchBytes, ImageFormat::R32F, static_cast<uint32_t>(sizeof(float))))
             return false;
-        m_colorSpace          = Color::ColorSpace::Linear;
-        m_colorSpaceDefaulted = false;
+        storeColorSpace(Color::ColorSpace::Linear, false);
         return true;
     }
 
@@ -588,8 +659,7 @@ namespace Dark
     {
         if (!setPixels(rgba, width, height, rowPitchBytes, ImageFormat::RGBA32F, 16u))
             return false;
-        m_colorSpace          = Color::ColorSpace::Linear;
-        m_colorSpaceDefaulted = false;
+        storeColorSpace(Color::ColorSpace::Linear, false);
         return true;
     }
 
@@ -628,8 +698,7 @@ namespace Dark
 
         if (!setPixels(rgba.data(), width, height, width * 16u, ImageFormat::RGBA32F, 16u))
             return false;
-        m_colorSpace          = Color::ColorSpace::Linear;
-        m_colorSpaceDefaulted = false;
+        storeColorSpace(Color::ColorSpace::Linear, false);
         return true;
     }
 
@@ -686,8 +755,7 @@ namespace Dark
 
     void Image::setColorSpace(Color::ColorSpace space)
     {
-        m_colorSpace          = space;
-        m_colorSpaceDefaulted = false;
+        storeColorSpace(space, false);
     }
 
     bool writeRgbaPng(const std::filesystem::path& path, const uint8_t* rgba, uint32_t width, uint32_t height, uint32_t rowPitchBytes)

@@ -69,6 +69,13 @@ namespace Dark
         std::vector<AnimationClip>    clips;
     };
 
+    // Document, GLB, and each external buffer stay at or under this size.
+    inline constexpr uint64_t kMaxGltfFileBytes = 64ull * 1024ull * 1024ull;
+    // Sparse accessors can declare a huge count with a tiny payload. Unpack allocates from count.
+    inline constexpr uint32_t kMaxGltfAccessorCount = 1u << 20;
+    inline constexpr uint32_t kMaxGltfNodes         = 65536;
+    inline constexpr uint32_t kMaxGltfNodeDepth     = 256;
+
     // CPU-only parse (no GPU). Used by AssetManager::loadModel and unit tests.
     bool parseGltfFile(const std::filesystem::path& path, GltfCpuModel& out);
 

@@ -84,6 +84,18 @@ TEST(Image, SetColorSpaceClearsDefaulted)
     EXPECT_FALSE(img.colorSpaceWasDefaulted());
 }
 
+TEST(Image, TryClaimColorSpaceKeepsTheFirstSpace)
+{
+    Image img;
+    ASSERT_TRUE(img.createSolidColor(1, 2, 3, 4));
+    EXPECT_TRUE(img.tryClaimColorSpace(ColorSpace::sRGB));
+    EXPECT_EQ(img.colorSpace(), ColorSpace::sRGB);
+    EXPECT_FALSE(img.colorSpaceWasDefaulted());
+    EXPECT_TRUE(img.tryClaimColorSpace(ColorSpace::sRGB));
+    EXPECT_FALSE(img.tryClaimColorSpace(ColorSpace::Linear));
+    EXPECT_EQ(img.colorSpace(), ColorSpace::sRGB);
+}
+
 TEST(Image, EmptyRgbaFails)
 {
     Image img;

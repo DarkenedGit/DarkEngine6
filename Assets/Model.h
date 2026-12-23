@@ -38,7 +38,8 @@ namespace Dark
         Model();
 
         bool createFromFile(AssetManager& assets, const std::filesystem::path& path);
-        bool createFromParsed(AssetManager& assets, const GltfCpuModel& cpu, const std::filesystem::path& path);
+        // Moves each primitive mesh out of `cpu`. Skeleton and clips stay for AnimationSet intern.
+        bool createFromParsed(AssetManager& assets, GltfCpuModel& cpu, const std::filesystem::path& path);
         // Runtime-authored parts (procedural meshes). Computes bounds from mesh * localToRoot.
         bool createFromParts(std::vector<Part> parts);
 

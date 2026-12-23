@@ -1107,3 +1107,62 @@ TEST(GltfLoader, MorphDefaultsComeFromTheMeshWhenTheNodeOmitsThem)
     EXPECT_NEAR(model.primitives[0].mesh.morphWeights[0], 0.25f, 1.0e-5f);
     EXPECT_EQ(model.primitives[0].mesh.morphs[0].name, "jawOpen");
 }
+
+TEST(GltfLoader, SparseAccessorCountOverCapIsRejected)
+{
+    const std::string json = std::string(R"({
+        "asset": { "version": "2.0" },
+        "buffers": [ { "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAA", "byteLength": 12 } ],
+        "bufferViews": [
+            { "buffer": 0, "byteOffset": 0, "byteLength": 1 },
+            { "buffer": 0, "byteOffset": 0, "byteLength": 12 }
+        ],
+        "accessors": [ {
+            "componentType": 5126,
+            "count": )")
+        + std::to_string(Dark::kMaxGltfAccessorCount + 1) + R"(,
+            "type": "VEC3",
+            "sparse": {
+                "count": 1,
+                "indices": { "bufferView": 0, "componentType": 5121 },
+                "values": { "bufferView": 1 }
+            }
+        } ],
+        "meshes": [ { "primitives": [ { "attributes": { "POSITION": 0 } } ] } ],
+        "nodes": [ { "mesh": 0 } ],
+        "scenes": [ { "nodes": [0] } ],
+        "scene": 0
+    })";
+    const auto path = writeTempGltf("sparse-count.gltf", json);
+    GltfCpuModel model;
+    EXPECT_FALSE(parseGltfFile(path, model));
+}
+
+TEST(GltfLoader, DeepNodeChainIsRejected)
+{
+    std::string json = "{ \"asset\": { \"version\": \"2.0\" }, \"nodes\": [";
+    const uint32_t depth = Dark::kMaxGltfNodeDepth + 2;
+    for (uint32_t i = 0; i < depth; ++i)
+    {
+        if (i)
+            json += ",";
+        json += "{";
+        if (i + 1 < depth)
+            json += "\"children\": [" + std::to_string(i + 1) + "]";
+        json += "}";
+    }
+    json += "], \"scenes\": [ { \"nodes\": [0] } ], \"scene\": 0 }";
+    const auto path = writeTempGltf("deep-nodes.gltf", json);
+    GltfCpuModel model;
+    EXPECT_FALSE(parseGltfFile(path, model));
+}
+
+TEST(GltfLoader, OversizeFileIsRejected)
+{
+    const auto path = writeTempGltf("oversize.gltf", "{ \"asset\": { \"version\": \"2.0\" } }");
+    std::error_code ec;
+    std::filesystem::resize_file(path, Dark::kMaxGltfFileBytes + 1, ec);
+    ASSERT_FALSE(ec) << ec.message();
+    GltfCpuModel model;
+    EXPECT_FALSE(parseGltfFile(path, model));
+}

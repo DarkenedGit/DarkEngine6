@@ -3,6 +3,7 @@
 #include "Assets/AssetHandle.h"
 #include "Math/Color.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -23,6 +24,10 @@ namespace Dark
     {
     public:
         Image();
+        Image(Image&& other) noexcept;
+        Image& operator=(Image&& other) noexcept;
+        Image(const Image&)            = delete;
+        Image& operator=(const Image&) = delete;
 
         bool createFromFile(const std::filesystem::path& path);
         bool createFromMemory(const void* bytes, size_t byteCount);
@@ -43,20 +48,26 @@ namespace Dark
         const uint8_t* pixels() const { return m_pixels.empty() ? nullptr : m_pixels.data(); }
         uint32_t bytesPerPixel() const { return m_format == ImageFormat::RGBA32F ? 16u : 4u; }
 
-        Color::ColorSpace colorSpace() const { return m_colorSpace; }
-        bool              colorSpaceWasDefaulted() const { return m_colorSpaceDefaulted; }
+        Color::ColorSpace colorSpace() const;
+        bool              colorSpaceWasDefaulted() const;
         void              setColorSpace(Color::ColorSpace space);
+        // Claims an unset color space. Returns true when this image already has `space`
+        // or when this call stored it. Returns false when a different space is already set.
+        bool tryClaimColorSpace(Color::ColorSpace space);
 
     private:
-        bool setPixels(const void* data, uint32_t width, uint32_t height, uint32_t rowPitchBytes, ImageFormat format, uint32_t bytesPerPixel);
+        static constexpr uint16_t kColorSpaceDefaultedBit = 1u << 8;
 
-        std::vector<uint8_t> m_pixels;
-        uint32_t             m_width    = 0;
-        uint32_t             m_height   = 0;
-        uint32_t             m_rowPitch = 0;
-        ImageFormat          m_format   = ImageFormat::RGBA8;
-        Color::ColorSpace    m_colorSpace          = Color::ColorSpace::Unknown;
-        bool                 m_colorSpaceDefaulted = true;
+        static uint16_t packColorSpace(Color::ColorSpace space, bool defaulted);
+        void            storeColorSpace(Color::ColorSpace space, bool defaulted);
+        bool            setPixels(const void* data, uint32_t width, uint32_t height, uint32_t rowPitchBytes, ImageFormat format, uint32_t bytesPerPixel);
+
+        std::vector<uint8_t>   m_pixels;
+        uint32_t               m_width    = 0;
+        uint32_t               m_height   = 0;
+        uint32_t               m_rowPitch = 0;
+        ImageFormat            m_format   = ImageFormat::RGBA8;
+        std::atomic<uint16_t>  m_colorSpaceState{ packColorSpace(Color::ColorSpace::Unknown, true) };
     };
 
     // WIC decodes into RGBA8 at the size the file header declares, so a small file can ask for any

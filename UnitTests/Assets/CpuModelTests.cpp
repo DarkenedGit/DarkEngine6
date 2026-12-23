@@ -49,6 +49,7 @@ TEST(CpuModel, CreateFromParsedNoRenderer)
 
     Model model;
     ASSERT_TRUE(model.createFromParsed(assets, cpu, "unit:/tri"));
+    EXPECT_TRUE(cpu.primitives[0].mesh.positions.empty());
     ASSERT_EQ(model.opaque().size(), 1u);
     ASSERT_TRUE(model.opaque()[0].material);
     EXPECT_NE(model.opaque()[0].material->id, NULL_ASSET);

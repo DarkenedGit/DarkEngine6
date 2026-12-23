@@ -54,14 +54,9 @@ namespace Dark
         {
             if (!img || !img->valid())
                 return {};
-            if (!img->colorSpaceWasDefaulted())
-            {
-                if (img->colorSpace() == space)
-                    return img;
-                return cloneWithColorSpace(assets, img, space, baseKey);
-            }
-            img->setColorSpace(space);
-            return img;
+            if (img->tryClaimColorSpace(space))
+                return img;
+            return cloneWithColorSpace(assets, img, space, baseKey);
         }
 
         // missingAsPlaceholder is only for the base-color slot. GpuResourceCache stores one GPU
@@ -186,7 +181,7 @@ namespace Dark
         return createFromParsed(assets, cpu, path);
     }
 
-    bool Model::createFromParsed(AssetManager& assets, const GltfCpuModel& cpu, const std::filesystem::path& path)
+    bool Model::createFromParsed(AssetManager& assets, GltfCpuModel& cpu, const std::filesystem::path& path)
     {
         m_opaque.clear();
         m_translucent.clear();
@@ -201,7 +196,7 @@ namespace Dark
         const std::string pathKey = ImageCache::normalizePath(path);
         for (size_t i = 0; i < cpu.primitives.size(); ++i)
         {
-            const GltfCpuPrimitive& src = cpu.primitives[i];
+            GltfCpuPrimitive& src = cpu.primitives[i];
             if (src.mesh.positions.empty() || src.mesh.indices.empty())
             {
                 DE_LOG_ERROR("Model: empty mesh for primitive {}", i);
@@ -209,7 +204,7 @@ namespace Dark
             }
 
             Part part;
-            part.mesh           = src.mesh;
+            part.mesh           = std::move(src.mesh);
             part.localToRoot    = src.localToRoot;
             part.translucent    = src.translucent;
             part.skinned        = src.skinned;

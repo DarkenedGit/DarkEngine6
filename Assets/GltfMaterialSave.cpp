@@ -1,8 +1,10 @@
+#include "Assets/GltfLoader.h"
 #include "Assets/GltfMaterialSave.h"
 #include "Assets/Image.h"
 #include "Assets/Material.h"
 #include "Assets/Model.h"
 #include "Core/AtomicFile.h"
+#include "Core/Json.h"
 #include "Core/Log.h"
 #include "Core/PathText.h"
 
@@ -11,7 +13,6 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
-#include <sstream>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -191,6 +192,12 @@ bool readAllBytes(const std::filesystem::path& path, std::vector<uint8_t>& out, 
     in.seekg(0, std::ios::beg);
     if (len < 0)
         return false;
+    if (static_cast<uint64_t>(len) > kMaxGltfFileBytes)
+    {
+        if (errorOut)
+            *errorOut = "file too large";
+        return false;
+    }
     out.resize(static_cast<size_t>(len));
     if (len > 0)
         in.read(reinterpret_cast<char*>(out.data()), len);
@@ -312,17 +319,16 @@ bool saveGltfMaterials(const std::filesystem::path& path, const Model& model, st
         return true;
     }
 
-    std::ifstream in(path, std::ios::binary);
-    if (!in)
+    std::string text;
+    const TextFileStatus status = readTextFileCapped(path, kMaxGltfFileBytes, text);
+    if (status != TextFileStatus::Ok)
     {
         if (errorOut)
-            *errorOut = "failed to open " + pathUtf8(path);
+            *errorOut = (status == TextFileStatus::TooLarge) ? "file too large" : ("failed to open " + pathUtf8(path));
         return false;
     }
-    std::ostringstream ss;
-    ss << in.rdbuf();
     std::string patched;
-    if (!patchGltfMaterialsJson(ss.str().c_str(), model, patched, errorOut))
+    if (!patchGltfMaterialsJson(text.c_str(), model, patched, errorOut))
         return false;
     if (!writeAllBytes(path, reinterpret_cast<const uint8_t*>(patched.data()), patched.size(), errorOut))
         return false;

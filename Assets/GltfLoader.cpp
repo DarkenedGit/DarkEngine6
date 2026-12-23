@@ -11,6 +11,7 @@
 
 #include "cgltf/cgltf.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -175,6 +176,12 @@ namespace Dark
                 fileSize = static_cast<cgltf_size>(length);
             }
 
+            if (static_cast<uint64_t>(fileSize) > kMaxGltfFileBytes)
+            {
+                std::fclose(fp);
+                return cgltf_result_io_error;
+            }
+
             void* bytes = allocFn ? allocFn(allocUser, fileSize) : std::malloc(fileSize);
             if (!bytes)
             {
@@ -219,9 +226,14 @@ namespace Dark
             return nullptr;
         }
 
+        bool accessorCountAllowed(const cgltf_accessor* acc)
+        {
+            return acc && acc->count > 0 && acc->count <= kMaxGltfAccessorCount;
+        }
+
         bool unpackVec3(const cgltf_accessor* acc, std::vector<Math::Vector3f>& out)
         {
-            if (!acc || acc->count == 0)
+            if (!accessorCountAllowed(acc))
                 return false;
             std::vector<float> tmp(static_cast<size_t>(acc->count) * 3u);
             if (cgltf_accessor_unpack_floats(acc, tmp.data(), tmp.size()) != tmp.size())
@@ -234,7 +246,7 @@ namespace Dark
 
         bool unpackVec2(const cgltf_accessor* acc, std::vector<Math::Vector2f>& out)
         {
-            if (!acc || acc->count == 0)
+            if (!accessorCountAllowed(acc))
                 return false;
             std::vector<float> tmp(static_cast<size_t>(acc->count) * 2u);
             if (cgltf_accessor_unpack_floats(acc, tmp.data(), tmp.size()) != tmp.size())
@@ -247,7 +259,7 @@ namespace Dark
 
         bool unpackVec4(const cgltf_accessor* acc, std::vector<Math::Vector4f>& out)
         {
-            if (!acc || acc->count == 0 || acc->type != cgltf_type_vec4)
+            if (!accessorCountAllowed(acc) || acc->type != cgltf_type_vec4)
                 return false;
             std::vector<float> tmp(static_cast<size_t>(acc->count) * 4u);
             if (cgltf_accessor_unpack_floats(acc, tmp.data(), tmp.size()) != tmp.size())
@@ -267,6 +279,8 @@ namespace Dark
                     out[i] = i;
                 return vertexCount >= 3;
             }
+            if (!accessorCountAllowed(acc))
+                return false;
             out.resize(acc->count);
             if (cgltf_accessor_unpack_indices(acc, out.data(), sizeof(uint32_t), out.size()) != out.size())
             {
@@ -695,6 +709,34 @@ namespace Dark
             }
         }
 
+        bool unpackAnimTimes(const cgltf_accessor* inAcc, std::vector<float>& times, const char*& failReason)
+        {
+            failReason = nullptr;
+            times.clear();
+            if (!inAcc || inAcc->count == 0 || inAcc->count > kMaxAnimKeys)
+            {
+                failReason = "keys";
+                return false;
+            }
+            times.resize(inAcc->count);
+            if (cgltf_accessor_unpack_floats(inAcc, times.data(), times.size()) != times.size())
+            {
+                failReason = "bad times";
+                times.clear();
+                return false;
+            }
+            for (size_t k = 0; k < times.size(); ++k)
+            {
+                if (!std::isfinite(times[k]) || times[k] < 0.0f || (k > 0 && times[k] <= times[k - 1]))
+                {
+                    failReason = "times order";
+                    times.clear();
+                    return false;
+                }
+            }
+            return true;
+        }
+
         void pushMorphWeightChannel(const cgltf_data* data, const cgltf_animation_channel* ch, AnimationClip& clip, bool& warned)
         {
             if (!ch || !ch->target_node || !ch->target_node->mesh || !ch->sampler || !ch->sampler->input || !ch->sampler->output)
@@ -722,23 +764,15 @@ namespace Dark
 
             const cgltf_accessor* inAcc = ch->sampler->input;
             const cgltf_accessor* outAcc = ch->sampler->output;
-            if (inAcc->count == 0 || inAcc->count > kMaxAnimKeys)
+            const char* timeFail = nullptr;
+            if (!unpackAnimTimes(inAcc, ac.times, timeFail))
             {
-                DE_LOG_ERROR("GltfLoader: channel has {} keys, max {} — skipping", static_cast<uint32_t>(inAcc->count), static_cast<uint32_t>(kMaxAnimKeys));
-                return;
-            }
-            ac.times.resize(inAcc->count);
-            if (cgltf_accessor_unpack_floats(inAcc, ac.times.data(), ac.times.size()) != ac.times.size())
-            {
-                DE_LOG_WARN("GltfLoader: skipped channel with bad times");
-                return;
-            }
-            bool timesOk = true;
-            for (size_t k = 0; k < ac.times.size() && timesOk; ++k)
-                timesOk = std::isfinite(ac.times[k]) && ac.times[k] >= 0.0f && (k == 0 || ac.times[k] > ac.times[k - 1]);
-            if (!timesOk)
-            {
-                DE_LOG_WARN("GltfLoader: skipped channel whose key times are not finite and strictly increasing");
+                if (timeFail && std::strcmp(timeFail, "keys") == 0)
+                    DE_LOG_ERROR("GltfLoader: channel has {} keys, max {} — skipping", inAcc ? static_cast<uint32_t>(inAcc->count) : 0u, static_cast<uint32_t>(kMaxAnimKeys));
+                else if (timeFail && std::strcmp(timeFail, "bad times") == 0)
+                    DE_LOG_WARN("GltfLoader: skipped channel with bad times");
+                else
+                    DE_LOG_WARN("GltfLoader: skipped channel whose key times are not finite and strictly increasing");
                 return;
             }
 
@@ -838,24 +872,15 @@ namespace Dark
 
                     const cgltf_accessor* inAcc = ch->sampler->input;
                     const cgltf_accessor* outAcc = ch->sampler->output;
-                    if (inAcc->count == 0 || inAcc->count > kMaxAnimKeys)
+                    const char* timeFail = nullptr;
+                    if (!unpackAnimTimes(inAcc, ac.times, timeFail))
                     {
-                        DE_LOG_ERROR("GltfLoader: channel has {} keys, max {} — skipping", static_cast<uint32_t>(inAcc->count), static_cast<uint32_t>(kMaxAnimKeys));
-                        continue;
-                    }
-                    ac.times.resize(inAcc->count);
-                    if (cgltf_accessor_unpack_floats(inAcc, ac.times.data(), ac.times.size()) != ac.times.size())
-                    {
-                        DE_LOG_WARN("GltfLoader: skipped channel with bad times");
-                        continue;
-                    }
-                    // The sampler's binary search needs finite, non-negative, strictly increasing keys (glTF 2.0 3.11).
-                    bool timesOk = true;
-                    for (size_t k = 0; k < ac.times.size() && timesOk; ++k)
-                        timesOk = std::isfinite(ac.times[k]) && ac.times[k] >= 0.0f && (k == 0 || ac.times[k] > ac.times[k - 1]);
-                    if (!timesOk)
-                    {
-                        DE_LOG_WARN("GltfLoader: skipped channel whose key times are not finite and strictly increasing");
+                        if (timeFail && std::strcmp(timeFail, "keys") == 0)
+                            DE_LOG_ERROR("GltfLoader: channel has {} keys, max {} — skipping", inAcc ? static_cast<uint32_t>(inAcc->count) : 0u, static_cast<uint32_t>(kMaxAnimKeys));
+                        else if (timeFail && std::strcmp(timeFail, "bad times") == 0)
+                            DE_LOG_WARN("GltfLoader: skipped channel with bad times");
+                        else
+                            DE_LOG_WARN("GltfLoader: skipped channel whose key times are not finite and strictly increasing");
                         continue;
                     }
 
@@ -1057,54 +1082,116 @@ namespace Dark
             return true;
         }
 
-        void walkNode(const cgltf_node* node, const std::filesystem::path& gltfPath, const cgltf_data* data, std::vector<GltfImageBytes>& decodedImages, const cgltf_skin* primarySkin, uint32_t jointCount, bool& warnedJoints1, bool& warnedExtraSkin, bool& warnedMorph, GltfCpuModel& out)
+        bool gltfGraphWithinLimits(const cgltf_data* data)
         {
-            if (!node)
-                return;
-            float world[16];
-            cgltf_node_transform_world(node, world);
-            Math::Matrix4f localToRoot = fromGltfMatrix(world);
-            if (node->mesh)
+            if (!data)
+                return false;
+            if (data->nodes_count > kMaxGltfNodes)
             {
-                bool skinned = false;
-                if (node->skin)
+                DE_LOG_ERROR("GltfLoader: {} nodes, max {}", static_cast<uint32_t>(data->nodes_count), kMaxGltfNodes);
+                return false;
+            }
+            for (cgltf_size i = 0; i < data->accessors_count; ++i)
+            {
+                if (data->accessors[i].count > kMaxGltfAccessorCount)
                 {
-                    if (primarySkin && node->skin != primarySkin)
-                    {
-                        if (!warnedExtraSkin)
-                        {
-                            DE_LOG_WARN("GltfLoader: primitives using non-primary skins skipped");
-                            warnedExtraSkin = true;
-                        }
-                    }
-                    else if (primarySkin && jointCount > 0)
-                    {
-                        skinned = true;
-                        localToRoot = out.skeleton.meshWorld;
-                    }
-                    else if (node->skin && !primarySkin)
-                    {
-                        DE_LOG_ERROR("GltfLoader: skinned node without a loaded skin");
-                    }
+                    DE_LOG_ERROR("GltfLoader: accessor count {} exceeds max {}", static_cast<uint32_t>(data->accessors[i].count), kMaxGltfAccessorCount);
+                    return false;
                 }
-                if (!(node->skin && primarySkin && node->skin != primarySkin))
+            }
+            for (cgltf_size i = 0; i < data->nodes_count; ++i)
+            {
+                uint32_t depth = 0;
+                for (const cgltf_node* parent = data->nodes[i].parent; parent; parent = parent->parent)
                 {
-                    for (cgltf_size i = 0; i < node->mesh->primitives_count; ++i)
+                    ++depth;
+                    if (depth > kMaxGltfNodeDepth)
                     {
-                        GltfCpuPrimitive prim;
-                        if (extractPrimitive(node->mesh->primitives[i], localToRoot, gltfPath, data, decodedImages, skinned, jointCount, warnedJoints1, node, node->mesh, warnedMorph, prim))
-                        {
-                            if (node->mesh->name && node->mesh->name[0])
-                                prim.meshName = node->mesh->name;
-                            else if (node->name && node->name[0])
-                                prim.meshName = node->name;
-                            out.primitives.push_back(std::move(prim));
-                        }
+                        DE_LOG_ERROR("GltfLoader: node chain deeper than {}", kMaxGltfNodeDepth);
+                        return false;
                     }
                 }
             }
-            for (cgltf_size i = 0; i < node->children_count; ++i)
-                walkNode(node->children[i], gltfPath, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, warnedMorph, out);
+            return true;
+        }
+
+        bool walkSceneNodes(const cgltf_node* const* roots, cgltf_size rootCount, const std::filesystem::path& gltfPath, const cgltf_data* data, std::vector<GltfImageBytes>& decodedImages, const cgltf_skin* primarySkin, uint32_t jointCount, bool& warnedJoints1, bool& warnedExtraSkin, bool& warnedMorph, GltfCpuModel& out)
+        {
+            struct WalkItem
+            {
+                const cgltf_node* node  = nullptr;
+                uint32_t          depth = 0;
+            };
+            std::vector<WalkItem> stack;
+            stack.reserve(rootCount);
+            for (cgltf_size i = rootCount; i > 0; --i)
+            {
+                if (roots[i - 1])
+                    stack.push_back(WalkItem{ roots[i - 1], 0 });
+            }
+
+            while (!stack.empty())
+            {
+                const WalkItem item = stack.back();
+                stack.pop_back();
+                const cgltf_node* node = item.node;
+                if (!node)
+                    continue;
+                if (item.depth > kMaxGltfNodeDepth)
+                {
+                    DE_LOG_ERROR("GltfLoader: node chain deeper than {}", kMaxGltfNodeDepth);
+                    return false;
+                }
+
+                float world[16];
+                cgltf_node_transform_world(node, world);
+                Math::Matrix4f localToRoot = fromGltfMatrix(world);
+                if (node->mesh)
+                {
+                    bool skinned = false;
+                    if (node->skin)
+                    {
+                        if (primarySkin && node->skin != primarySkin)
+                        {
+                            if (!warnedExtraSkin)
+                            {
+                                DE_LOG_WARN("GltfLoader: primitives using non-primary skins skipped");
+                                warnedExtraSkin = true;
+                            }
+                        }
+                        else if (primarySkin && jointCount > 0)
+                        {
+                            skinned     = true;
+                            localToRoot = out.skeleton.meshWorld;
+                        }
+                        else if (node->skin && !primarySkin)
+                        {
+                            DE_LOG_ERROR("GltfLoader: skinned node without a loaded skin");
+                        }
+                    }
+                    if (!(node->skin && primarySkin && node->skin != primarySkin))
+                    {
+                        for (cgltf_size i = 0; i < node->mesh->primitives_count; ++i)
+                        {
+                            GltfCpuPrimitive prim;
+                            if (extractPrimitive(node->mesh->primitives[i], localToRoot, gltfPath, data, decodedImages, skinned, jointCount, warnedJoints1, node, node->mesh, warnedMorph, prim))
+                            {
+                                if (node->mesh->name && node->mesh->name[0])
+                                    prim.meshName = node->mesh->name;
+                                else if (node->name && node->name[0])
+                                    prim.meshName = node->name;
+                                out.primitives.push_back(std::move(prim));
+                            }
+                        }
+                    }
+                }
+                for (cgltf_size i = node->children_count; i > 0; --i)
+                {
+                    if (node->children[i - 1])
+                        stack.push_back(WalkItem{ node->children[i - 1], item.depth + 1 });
+                }
+            }
+            return true;
         }
     } // namespace
 
@@ -1154,6 +1241,11 @@ namespace Dark
             cgltf_free(data);
             return false;
         }
+        if (!gltfGraphWithinLimits(data))
+        {
+            cgltf_free(data);
+            return false;
+        }
 
         if (data->asset.generator)
             out.generator = data->asset.generator;
@@ -1174,15 +1266,26 @@ namespace Dark
 
         if (data->scene)
         {
-            for (cgltf_size i = 0; i < data->scene->nodes_count; ++i)
-                walkNode(data->scene->nodes[i], path, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, warnedMorph, out);
+            if (!walkSceneNodes(data->scene->nodes, data->scene->nodes_count, path, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, warnedMorph, out))
+            {
+                cgltf_free(data);
+                out = GltfCpuModel{};
+                return false;
+            }
         }
         else
         {
+            std::vector<const cgltf_node*> roots;
             for (cgltf_size i = 0; i < data->nodes_count; ++i)
             {
                 if (!data->nodes[i].parent)
-                    walkNode(&data->nodes[i], path, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, warnedMorph, out);
+                    roots.push_back(&data->nodes[i]);
+            }
+            if (!walkSceneNodes(roots.data(), roots.size(), path, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, warnedMorph, out))
+            {
+                cgltf_free(data);
+                out = GltfCpuModel{};
+                return false;
             }
         }
 
