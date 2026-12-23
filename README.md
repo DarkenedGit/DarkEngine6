@@ -184,7 +184,7 @@ The repo does not pin a Visual Studio or Windows SDK version.
 
 ## Build
 
-There are no CMake presets. Configure with the default generator (or double-click `BuildProjectFiles.bat`, which runs the same command):
+There are no CMake presets. Configure with the default generator, or double-click `BuildProjectFiles.bat`. The batch file finds any installed Visual Studio 2026 edition (Community, Professional, Enterprise, or Build Tools) and regenerates `build/` if a previous cache points at a different install:
 
 ```bat
 cmake -S . -B ./build
