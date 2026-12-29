@@ -623,6 +623,15 @@ std::string sceneToJsonString(const SceneFileData& scene)
         world["min"] = vec2ToJson(scene.worldMin);
         world["max"] = vec2ToJson(scene.worldMax);
         root["world"] = std::move(world);
+
+        Scene2DScrollDesc scroll = scene.scroll;
+        clampScene2DScroll(scroll);
+        json scrollJson;
+        scrollJson["mode"]      = toString(scroll.mode);
+        scrollJson["axis"]      = toString(scroll.axis);
+        scrollJson["direction"] = scroll.direction;
+        scrollJson["speed"]     = scroll.speed;
+        root["scroll"]          = std::move(scrollJson);
     }
 
     json arr = json::array();
@@ -1220,6 +1229,26 @@ bool loadSceneFromJson(const std::filesystem::path& path, const ArchetypeSnapsho
                 *errorOut = err;
             return false;
         }
+    }
+
+    if (outScene.mode == SceneMode::Scene2D && root.contains("scroll") && root["scroll"].is_object())
+    {
+        const json& s = root["scroll"];
+        const std::string modeText = jsonS(s, "mode", std::string("follow"));
+        if (!tryParseScene2DScrollMode(modeText, outScene.scroll.mode))
+        {
+            DE_LOG_WARN("SceneFile: unknown scroll mode '{}', using follow", modeText);
+            outScene.scroll.mode = Scene2DScrollMode::Follow;
+        }
+        const std::string axisText = jsonS(s, "axis", std::string("y"));
+        if (!tryParseScene2DScrollAxis(axisText, outScene.scroll.axis))
+        {
+            DE_LOG_WARN("SceneFile: unknown scroll axis '{}', using y", axisText);
+            outScene.scroll.axis = Scene2DScrollAxis::Y;
+        }
+        outScene.scroll.direction = jsonF(s, "direction", 1.0f);
+        outScene.scroll.speed     = jsonF(s, "speed", 3.0f);
+        clampScene2DScroll(outScene.scroll);
     }
 
     if (!root.contains("objects") || !root["objects"].is_array())

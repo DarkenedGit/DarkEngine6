@@ -15,6 +15,14 @@
     { "action": "move", "key": "Right", "scale": 1 },
     { "action": "move", "axis": "LeftX", "scale": 1 },
     { "action": "move", "button": "DPadLeft", "scale": -1 },
-    { "action": "move", "button": "DPadRight", "scale": 1 }
+    { "action": "move", "button": "DPadRight", "scale": 1 },
+
+    { "action": "moveY", "key": "S", "scale": -1 },
+    { "action": "moveY", "key": "W", "scale": 1 },
+    { "action": "moveY", "key": "Down", "scale": -1 },
+    { "action": "moveY", "key": "Up", "scale": 1 },
+    { "action": "moveY", "axis": "LeftY", "scale": 1 },
+    { "action": "moveY", "button": "DPadDown", "scale": -1 },
+    { "action": "moveY", "button": "DPadUp", "scale": 1 }
   ]
 }

@@ -1,6 +1,7 @@
 #include "Sandbox2DEditorApp.h"
 
 #include "Sandbox2DGame/Sandbox2DSim.h"
+#include "Sandbox2DGame/Sandbox2DCamera.h"
 
 #include "Audio/AudioSystem.h"
 #include "Audio/MasterVolumePref.h"
@@ -218,6 +219,9 @@ namespace
     {
         if (!sameVec2(a.worldMin, b.worldMin) || !sameVec2(a.worldMax, b.worldMax))
             return false;
+        if (a.scroll.mode != b.scroll.mode || a.scroll.axis != b.scroll.axis || !sameFloat(a.scroll.direction, b.scroll.direction)
+            || !sameFloat(a.scroll.speed, b.scroll.speed))
+            return false;
         if (a.objects.size() != b.objects.size())
             return false;
         for (size_t i = 0; i < a.objects.size(); ++i)
@@ -236,6 +240,9 @@ namespace
             return "Delete";
         if (!sameVec2(before.worldMin, after.worldMin) || !sameVec2(before.worldMax, after.worldMax))
             return "World Bounds";
+        if (before.scroll.mode != after.scroll.mode || before.scroll.axis != after.scroll.axis || !sameFloat(before.scroll.direction, after.scroll.direction)
+            || !sameFloat(before.scroll.speed, after.scroll.speed))
+            return "Scroll";
         return "Edit";
     }
 
@@ -423,7 +430,15 @@ void Sandbox2DEditorApp::startPlay()
     m_editCamSaved       = true;
     m_camera.SetOrthoHeight(12.0f);
     m_camera.SetZoom(1.0f);
-    m_camera.SetPosition(m_sim->player.pos.x, m_sim->player.pos.y + 1.0f);
+    if (scene2dForwardScroll(m_sim->scroll))
+    {
+        Vector2f cam{};
+        sandbox2dBeginForwardCamera(cam, m_scrollAxisPos, m_sim->player.pos, m_sim->scroll, m_camera.GetVisibleWidth(), m_camera.GetVisibleHeight(),
+                                    m_doc.worldMin, m_doc.worldMax);
+        m_camera.SetPosition(cam);
+    }
+    else
+        m_camera.SetPosition(m_sim->player.pos.x, m_sim->player.pos.y + 1.0f);
 }
 
 void Sandbox2DEditorApp::stopPlay()
@@ -463,23 +478,15 @@ void Sandbox2DEditorApp::updateCamera(float dt)
 
     if (m_playing && m_sim)
     {
-        const Vector2f target(m_sim->player.pos.x + m_sim->player.facing * 2.4f, m_sim->player.pos.y + 1.1f);
-        const float    blend = 1.0f - std::exp(-7.0f * dt);
-        Vector2f       cam   = m_camera.GetPosition();
-        cam.x += (target.x - cam.x) * blend;
-        cam.y += (target.y - cam.y) * blend;
-
         const float halfW = m_camera.GetVisibleWidth() * 0.5f;
         const float halfH = m_camera.GetVisibleHeight() * 0.5f;
-        const float minX  = m_doc.worldMin.x + halfW;
-        const float maxX  = m_doc.worldMax.x - halfW;
-        const float minY  = m_doc.worldMin.y + halfH * 0.35f;
-        const float maxY  = m_doc.worldMax.y - halfH;
-        if (minX < maxX)
-            cam.x = Clamp(cam.x, minX, maxX);
-        if (minY < maxY)
-            cam.y = Clamp(cam.y, minY, maxY);
+        Vector2f    cam   = m_camera.GetPosition();
+        if (scene2dForwardScroll(m_sim->scroll))
+            cam = sandbox2dStepForwardCamera(cam, m_scrollAxisPos, m_sim->player.pos, dt, m_sim->scroll, halfW, halfH, m_doc.worldMin, m_doc.worldMax);
+        else
+            cam = sandbox2dFollowCamera(cam, m_sim->player.pos, m_sim->player.facing, dt, halfW, halfH, m_doc.worldMin, m_doc.worldMax);
         m_camera.SetPosition(cam);
+        sandbox2dKeepPlayerInView(*m_sim, world(), nullptr, Entity{}, cam, halfW, halfH);
         return;
     }
 
@@ -818,7 +825,12 @@ void Sandbox2DEditorApp::updatePlayerAnim(float dt)
     }
 
     const char* clip = "idle";
-    if (!m_sim->player.grounded)
+    if (scene2dForwardScroll(m_sim->scroll))
+    {
+        if (std::fabs(m_sim->player.vel.x) > 0.45f || std::fabs(m_sim->player.vel.y) > 0.45f)
+            clip = "run";
+    }
+    else if (!m_sim->player.grounded)
         clip = "jump";
     else if (std::fabs(m_sim->player.vel.x) > 0.45f)
         clip = "run";
@@ -864,10 +876,20 @@ void Sandbox2DEditorApp::drawWorld(ID3D12GraphicsCommandList* cmd)
     const Vector2f cam = m_camera.GetPosition();
     if (m_texHillFar.valid() && m_texHillMid.valid())
     {
-        drawSprite(cmd, m_texHillFar, Vector2f(cam.x * 0.12f + 20.0f, 4.0f), Vector2f(70.0f, 10.0f), 40.0f, 1.0f, 1.0f, 1.0f, 1.0f, 8.0f, 1.4f);
-        drawSprite(cmd, m_texHillFar, Vector2f(cam.x * 0.12f + 70.0f, 3.2f), Vector2f(50.0f, 8.0f), 39.0f, 1.0f, 1.0f, 1.0f, 1.0f, 6.0f, 1.2f);
-        drawSprite(cmd, m_texHillMid, Vector2f(cam.x * 0.35f + 12.0f, 2.4f), Vector2f(36.0f, 6.0f), 25.0f, 1.0f, 1.0f, 1.0f, 1.0f, 5.0f, 1.0f);
-        drawSprite(cmd, m_texHillMid, Vector2f(cam.x * 0.35f + 48.0f, 2.0f), Vector2f(40.0f, 5.2f), 24.0f, 1.0f, 1.0f, 1.0f, 1.0f, 5.5f, 0.9f);
+        const Scene2DScrollDesc& scroll   = m_playing && m_sim ? m_sim->scroll : m_doc.scroll;
+        const bool               vertical = scene2dForwardScroll(scroll) && scroll.axis == Scene2DScrollAxis::Y;
+        const float              farSlide = vertical ? cam.y * 0.12f : cam.x * 0.12f;
+        const float              midSlide = vertical ? cam.y * 0.35f : cam.x * 0.35f;
+        const float              farY     = vertical ? cam.y : 4.0f;
+        const float              midY     = vertical ? cam.y - 1.6f : 2.4f;
+        drawSprite(cmd, m_texHillFar, Vector2f(vertical ? cam.x : farSlide + 20.0f, vertical ? farSlide + 20.0f : farY), Vector2f(70.0f, 10.0f), 40.0f, 1.0f, 1.0f,
+                   1.0f, 1.0f, 8.0f, 1.4f);
+        drawSprite(cmd, m_texHillFar, Vector2f(vertical ? cam.x + 4.0f : farSlide + 70.0f, vertical ? farSlide + 70.0f : 3.2f), Vector2f(50.0f, 8.0f), 39.0f, 1.0f,
+                   1.0f, 1.0f, 1.0f, 6.0f, 1.2f);
+        drawSprite(cmd, m_texHillMid, Vector2f(vertical ? cam.x - 2.0f : midSlide + 12.0f, vertical ? midSlide + 12.0f : midY), Vector2f(36.0f, 6.0f), 25.0f, 1.0f,
+                   1.0f, 1.0f, 1.0f, 5.0f, 1.0f);
+        drawSprite(cmd, m_texHillMid, Vector2f(vertical ? cam.x + 3.0f : midSlide + 48.0f, vertical ? midSlide + 48.0f : 2.0f), Vector2f(40.0f, 5.2f), 24.0f, 1.0f,
+                   1.0f, 1.0f, 1.0f, 5.5f, 0.9f);
     }
     if (!m_playing && m_placePreview[0])
     {
@@ -1014,10 +1036,28 @@ void Sandbox2DEditorApp::drawUi()
         ImGui::BeginDisabled();
     PropFloat2("World min", &m_doc.worldMin.x, 0.1f);
     PropFloat2("World max", &m_doc.worldMax.x, 0.1f);
+    {
+        const char* modes[] = { "Follow", "Forward" };
+        int         mode    = m_doc.scroll.mode == Scene2DScrollMode::Forward ? 1 : 0;
+        if (PropCombo("Camera", &mode, modes, 2))
+            m_doc.scroll.mode = mode == 1 ? Scene2DScrollMode::Forward : Scene2DScrollMode::Follow;
+        if (m_doc.scroll.mode == Scene2DScrollMode::Forward)
+        {
+            const char* axes[] = { "X", "Y" };
+            int         axis   = m_doc.scroll.axis == Scene2DScrollAxis::X ? 0 : 1;
+            if (PropCombo("Scroll axis", &axis, axes, 2))
+                m_doc.scroll.axis = axis == 0 ? Scene2DScrollAxis::X : Scene2DScrollAxis::Y;
+            const char* dirs[] = { "Negative", "Positive" };
+            int         dir    = m_doc.scroll.direction < 0.0f ? 0 : 1;
+            if (PropCombo("Scroll dir", &dir, dirs, 2))
+                m_doc.scroll.direction = dir == 0 ? -1.0f : 1.0f;
+            PropFloat("Scroll speed", &m_doc.scroll.speed, 0.05f, 0.1f, 40.0f, "%.2f");
+        }
+    }
     PropCheckbox("Show grid", &m_showGrid);
     PropFloat("Grid size", &m_gridSize, 0.05f, 0.1f, 16.0f, "%.2f");
     PropCheckbox("Snap to grid", &m_snapToGrid);
-    ImGui::TextWrapped("Drag Platform, Coin, or Spawn onto the level. Drag an object in the view to move it.");
+    ImGui::TextWrapped("Drag Platform, Coin, or Spawn onto the level. Drag an object in the view to move it. Forward camera auto-scrolls; WASD flies.");
 
     const Vector2f dropped = snapWorld(Vector2f(m_camera.GetPosition().x, m_camera.GetPosition().y));
     if (ImGui::Button("Add platform"))
@@ -1237,6 +1277,13 @@ void Sandbox2DEditorApp::onUpdate(float dt)
         world().each<CoinComponent>([&](Entity, CoinComponent& coin) { coin.collected = false; });
         m_sim->score = 0;
         sandbox2dResetPlayer(*m_sim, world(), nullptr, Entity{});
+        if (scene2dForwardScroll(m_sim->scroll))
+        {
+            Vector2f cam{};
+            sandbox2dBeginForwardCamera(cam, m_scrollAxisPos, m_sim->player.pos, m_sim->scroll, m_camera.GetVisibleWidth(), m_camera.GetVisibleHeight(),
+                                        m_doc.worldMin, m_doc.worldMax);
+            m_camera.SetPosition(cam);
+        }
         m_playerAnim.play("idle", true);
         audio().play2D(m_sfxReset, 0.5f);
     }
@@ -1254,8 +1301,9 @@ void Sandbox2DEditorApp::onUpdate(float dt)
         Sandbox2DTickIn tick;
         if (!text)
         {
-            tick.move = input().actionAxis("move");
-            tick.jump = input().actionPressed("jump");
+            tick.move  = input().actionAxis("move");
+            tick.moveY = scene2dForwardScroll(m_sim->scroll) ? input().actionAxis("moveY") : 0.0f;
+            tick.jump  = scene2dForwardScroll(m_sim->scroll) ? false : input().actionPressed("jump");
         }
         tick.audio     = &audio();
         tick.jumpClip  = m_sfxJump;

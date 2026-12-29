@@ -128,6 +128,7 @@ private:
 
     Math::Vector2f m_worldMin{ 0.0f, 0.0f };
     Math::Vector2f m_worldMax{ 96.0f, 22.0f };
+    float          m_scrollAxisPos = 0.0f;
 
     std::shared_ptr<Audio::SoundClip> m_sfxJump;
     std::shared_ptr<Audio::SoundClip> m_sfxCoin;

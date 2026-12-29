@@ -401,6 +401,13 @@ TEST(EntityInput, Player2dFileLeavesOtherActions)
     EXPECT_TRUE(hasAxis(map, "move", GamepadAxis::LeftX, 1.0f));
     EXPECT_TRUE(hasButton(map, "move", GamepadButton::DPadLeft, -1.0f));
     EXPECT_TRUE(hasButton(map, "move", GamepadButton::DPadRight, 1.0f));
+    EXPECT_TRUE(hasKey(map, "moveY", Key::S, -1.0f));
+    EXPECT_TRUE(hasKey(map, "moveY", Key::W, 1.0f));
+    EXPECT_TRUE(hasKey(map, "moveY", Key::Down, -1.0f));
+    EXPECT_TRUE(hasKey(map, "moveY", Key::Up, 1.0f));
+    EXPECT_TRUE(hasAxis(map, "moveY", GamepadAxis::LeftY, 1.0f));
+    EXPECT_TRUE(hasButton(map, "moveY", GamepadButton::DPadDown, -1.0f));
+    EXPECT_TRUE(hasButton(map, "moveY", GamepadButton::DPadUp, 1.0f));
     EXPECT_FALSE(hasKey(map, "move_x", Key::A, -1.0f));
     EXPECT_FALSE(hasKey(map, "camouflage", Key::C, 1.0f));
     const std::vector<ActionMap::Binding>* jump = map.bindings("jump");
@@ -409,6 +416,9 @@ TEST(EntityInput, Player2dFileLeavesOtherActions)
     const std::vector<ActionMap::Binding>* move = map.bindings("move");
     ASSERT_NE(move, nullptr);
     EXPECT_EQ(move->size(), 7u);
+    const std::vector<ActionMap::Binding>* moveY = map.bindings("moveY");
+    ASSERT_NE(moveY, nullptr);
+    EXPECT_EQ(moveY->size(), 7u);
 }
 
 TEST(EntityInput, Sandbox2dFileThenPlayer2dFile)
