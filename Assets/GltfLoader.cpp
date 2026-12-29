@@ -1,4 +1,5 @@
 #include "Assets/GltfLoader.h"
+#include "Assets/GltfLoadBudget.h"
 #include "Core/PathText.h"
 #include "Animation/AnimSampler.h"
 #include "Core/Log.h"
@@ -229,6 +230,39 @@ namespace Dark
         bool accessorCountAllowed(const cgltf_accessor* acc)
         {
             return acc && acc->count > 0 && acc->count <= kMaxGltfAccessorCount;
+        }
+
+        bool chargeMesh(GltfLoadBudget& budget, uint64_t count, uint64_t bytesPerElement)
+        {
+            return budget.charge(count, bytesPerElement, GltfBudgetKind::MeshData, kMaxGltfMeshDataBytes);
+        }
+
+        bool chargeMorph(GltfLoadBudget& budget, uint64_t vertexCount)
+        {
+            return budget.charge(vertexCount, sizeof(Math::Vector3f), GltfBudgetKind::MorphDelta, kMaxGltfMorphDeltaBytes);
+        }
+
+        bool chargeAnim(GltfLoadBudget& budget, uint64_t count)
+        {
+            return budget.charge(count, sizeof(float), GltfBudgetKind::Animation, kMaxGltfAnimationBytes);
+        }
+
+        bool animationValuesMatch(const cgltf_accessor* acc, uint64_t expected)
+        {
+            if (!acc)
+                return false;
+            const uint64_t components = static_cast<uint64_t>(cgltf_num_components(acc->type));
+            if (components == 0 || static_cast<uint64_t>(acc->count) > UINT64_MAX / components)
+                return false;
+            return components * static_cast<uint64_t>(acc->count) == expected;
+        }
+
+        void logChannelValues(AnimInterp interp)
+        {
+            if (interp == AnimInterp::CubicSpline)
+                DE_LOG_ERROR("GltfLoader: CUBICSPLINE output count mismatch — skipping channel");
+            else
+                DE_LOG_WARN("GltfLoader: skipped channel with bad values");
         }
 
         bool unpackVec3(const cgltf_accessor* acc, std::vector<Math::Vector3f>& out)
@@ -670,12 +704,31 @@ namespace Dark
             return true;
         }
 
-        void loadMorphTargets(const cgltf_node* node, const cgltf_mesh* mesh, const cgltf_primitive& gp, uint32_t vertexCount, MeshData& outMesh, bool& warned)
+        bool readChargedMorph(const cgltf_accessor* acc, uint32_t vertexCount, std::vector<Math::Vector3f>& dest, GltfLoadBudget& budget, bool& warned, const char* skipMessage)
+        {
+            if (!acc)
+                return true;
+            if (acc->type != cgltf_type_vec3 || acc->count != vertexCount)
+            {
+                if (!readMorphVec3(acc, vertexCount, dest))
+                    warnMorphOnce(warned, skipMessage);
+                return true;
+            }
+            if (!chargeMorph(budget, vertexCount))
+                return false;
+            if (!readMorphVec3(acc, vertexCount, dest))
+                warnMorphOnce(warned, skipMessage);
+            return true;
+        }
+
+        bool loadMorphTargets(const cgltf_node* node, const cgltf_mesh* mesh, const cgltf_primitive& gp, uint32_t vertexCount, MeshData& outMesh, bool& warned, GltfLoadBudget& budget)
         {
             outMesh.morphs.clear();
             outMesh.morphWeights.clear();
             if (!mesh || !gp.targets || gp.targets_count == 0 || vertexCount == 0)
-                return;
+                return !budget.failed;
+            if (budget.failed)
+                return false;
 
             cgltf_size keep = gp.targets_count;
             if (keep > kMaxMorphTargets)
@@ -700,13 +753,14 @@ namespace Dark
                 const cgltf_accessor* pos = findTargetAttr(target, cgltf_attribute_type_position);
                 const cgltf_accessor* nrm = findTargetAttr(target, cgltf_attribute_type_normal);
                 const cgltf_accessor* tan = findTargetAttr(target, cgltf_attribute_type_tangent);
-                if (pos && !readMorphVec3(pos, vertexCount, outMesh.morphs[i].positions))
-                    warnMorphOnce(warned, "GltfLoader: morph POSITION skipped");
-                if (nrm && !readMorphVec3(nrm, vertexCount, outMesh.morphs[i].normals))
-                    warnMorphOnce(warned, "GltfLoader: morph NORMAL skipped");
-                if (tan && !readMorphVec3(tan, vertexCount, outMesh.morphs[i].tangents))
-                    warnMorphOnce(warned, "GltfLoader: morph TANGENT skipped");
+                if (!readChargedMorph(pos, vertexCount, outMesh.morphs[i].positions, budget, warned, "GltfLoader: morph POSITION skipped"))
+                    return false;
+                if (!readChargedMorph(nrm, vertexCount, outMesh.morphs[i].normals, budget, warned, "GltfLoader: morph NORMAL skipped"))
+                    return false;
+                if (!readChargedMorph(tan, vertexCount, outMesh.morphs[i].tangents, budget, warned, "GltfLoader: morph TANGENT skipped"))
+                    return false;
             }
+            return true;
         }
 
         bool unpackAnimTimes(const cgltf_accessor* inAcc, std::vector<float>& times, const char*& failReason)
@@ -737,18 +791,20 @@ namespace Dark
             return true;
         }
 
-        void pushMorphWeightChannel(const cgltf_data* data, const cgltf_animation_channel* ch, AnimationClip& clip, bool& warned)
+        bool pushMorphWeightChannel(const cgltf_data* data, const cgltf_animation_channel* ch, AnimationClip& clip, bool& warned, GltfLoadBudget& budget)
         {
+            if (budget.failed)
+                return false;
             if (!ch || !ch->target_node || !ch->target_node->mesh || !ch->sampler || !ch->sampler->input || !ch->sampler->output)
             {
                 warnMorphOnce(warned, "GltfLoader: morph weight channel skipped");
-                return;
+                return true;
             }
             const cgltf_mesh* mesh = ch->target_node->mesh;
             if (mesh->primitives_count == 0 || mesh->primitives[0].targets_count == 0 || mesh->primitives[0].targets_count > kMaxMorphTargetsInFile)
             {
                 warnMorphOnce(warned, "GltfLoader: morph weight channel skipped");
-                return;
+                return true;
             }
             const cgltf_size fileTargets = mesh->primitives[0].targets_count;
 
@@ -764,6 +820,9 @@ namespace Dark
 
             const cgltf_accessor* inAcc = ch->sampler->input;
             const cgltf_accessor* outAcc = ch->sampler->output;
+            const bool timesInRange = inAcc && inAcc->count > 0 && inAcc->count <= kMaxAnimKeys;
+            if (timesInRange && !chargeAnim(budget, static_cast<uint64_t>(inAcc->count)))
+                return false;
             const char* timeFail = nullptr;
             if (!unpackAnimTimes(inAcc, ac.times, timeFail))
             {
@@ -773,26 +832,30 @@ namespace Dark
                     DE_LOG_WARN("GltfLoader: skipped channel with bad times");
                 else
                     DE_LOG_WARN("GltfLoader: skipped channel whose key times are not finite and strictly increasing");
-                return;
+                return true;
             }
 
-            const cgltf_size groups = (ac.interp == AnimInterp::CubicSpline) ? 3u : 1u;
-            const cgltf_size expected = inAcc->count * groups * fileTargets;
-            std::vector<float> raw(expected);
+            const uint64_t groups = (ac.interp == AnimInterp::CubicSpline) ? 3ull : 1ull;
+            const uint64_t expected = static_cast<uint64_t>(inAcc->count) * groups * static_cast<uint64_t>(fileTargets);
+            if (!outAcc || outAcc->type != cgltf_type_scalar || static_cast<uint64_t>(outAcc->count) != expected || expected > kMaxGltfAccessorCount)
+            {
+                logChannelValues(ac.interp);
+                return true;
+            }
+            if (!chargeAnim(budget, expected))
+                return false;
+            std::vector<float> raw(static_cast<size_t>(expected));
             if (cgltf_accessor_unpack_floats(outAcc, raw.data(), raw.size()) != raw.size())
             {
-                if (ac.interp == AnimInterp::CubicSpline)
-                    DE_LOG_ERROR("GltfLoader: CUBICSPLINE output count mismatch — skipping channel");
-                else
-                    DE_LOG_WARN("GltfLoader: skipped channel with bad values");
-                return;
+                logChannelValues(ac.interp);
+                return true;
             }
             for (const float v : raw)
             {
                 if (!std::isfinite(v))
                 {
                     DE_LOG_WARN("GltfLoader: skipped channel with non-finite values");
-                    return;
+                    return true;
                 }
             }
 
@@ -803,9 +866,9 @@ namespace Dark
                 std::vector<float> packed(static_cast<size_t>(inAcc->count * groups * keep));
                 for (cgltf_size key = 0; key < inAcc->count; ++key)
                 {
-                    for (cgltf_size g = 0; g < groups; ++g)
+                    for (uint64_t g = 0; g < groups; ++g)
                     {
-                        const size_t src = static_cast<size_t>((key * groups + g) * fileTargets);
+                        const size_t src = static_cast<size_t>((key * groups + g) * static_cast<uint64_t>(fileTargets));
                         const size_t dst = static_cast<size_t>((key * groups + g) * keep);
                         std::memcpy(&packed[dst], &raw[src], sizeof(float) * static_cast<size_t>(keep));
                     }
@@ -817,11 +880,14 @@ namespace Dark
             if (!ac.times.empty())
                 clip.duration = Math::Max(clip.duration, ac.times.back());
             clip.channels.push_back(std::move(ac));
+            return true;
         }
 
-        bool loadClips(const cgltf_data* data, const Skeleton& skel, std::vector<AnimationClip>& clips, bool& warnedMorph)
+        bool loadClips(const cgltf_data* data, const Skeleton& skel, std::vector<AnimationClip>& clips, bool& warnedMorph, GltfLoadBudget& budget)
         {
             clips.clear();
+            if (budget.failed)
+                return false;
             if (!data)
                 return true;
 
@@ -841,9 +907,12 @@ namespace Dark
                 for (cgltf_size c = 0; c < ga->channels_count; ++c)
                 {
                     const cgltf_animation_channel* ch = &ga->channels[c];
+                    if (budget.failed)
+                        return false;
                     if (ch->target_path == cgltf_animation_path_type_weights)
                     {
-                        pushMorphWeightChannel(data, ch, clip, warnedMorph);
+                        if (!pushMorphWeightChannel(data, ch, clip, warnedMorph, budget))
+                            return false;
                         continue;
                     }
                     if (!ch->target_node || !ch->sampler || !ch->sampler->input || !ch->sampler->output)
@@ -872,6 +941,9 @@ namespace Dark
 
                     const cgltf_accessor* inAcc = ch->sampler->input;
                     const cgltf_accessor* outAcc = ch->sampler->output;
+                    const bool timesInRange = inAcc && inAcc->count > 0 && inAcc->count <= kMaxAnimKeys;
+                    if (timesInRange && !chargeAnim(budget, static_cast<uint64_t>(inAcc->count)))
+                        return false;
                     const char* timeFail = nullptr;
                     if (!unpackAnimTimes(inAcc, ac.times, timeFail))
                     {
@@ -884,17 +956,20 @@ namespace Dark
                         continue;
                     }
 
-                    const int comps = (ac.path == AnimPath::Rotation) ? 4 : 3;
-                    const cgltf_size expected = (ac.interp == AnimInterp::CubicSpline)
-                        ? inAcc->count * 3u * static_cast<cgltf_size>(comps)
-                        : inAcc->count * static_cast<cgltf_size>(comps);
-                    std::vector<float> raw(expected);
+                    const uint64_t comps = (ac.path == AnimPath::Rotation) ? 4ull : 3ull;
+                    const uint64_t groups = (ac.interp == AnimInterp::CubicSpline) ? 3ull : 1ull;
+                    const uint64_t expected = static_cast<uint64_t>(inAcc->count) * groups * comps;
+                    if (!animationValuesMatch(outAcc, expected))
+                    {
+                        logChannelValues(ac.interp);
+                        continue;
+                    }
+                    if (!chargeAnim(budget, expected))
+                        return false;
+                    std::vector<float> raw(static_cast<size_t>(expected));
                     if (cgltf_accessor_unpack_floats(outAcc, raw.data(), raw.size()) != raw.size())
                     {
-                        if (ac.interp == AnimInterp::CubicSpline)
-                            DE_LOG_ERROR("GltfLoader: CUBICSPLINE output count mismatch — skipping channel");
-                        else
-                            DE_LOG_WARN("GltfLoader: skipped channel with bad values");
+                        logChannelValues(ac.interp);
                         continue;
                     }
                     bool valuesOk = true;
@@ -980,38 +1055,102 @@ namespace Dark
             }
         }
 
-        bool extractPrimitive(const cgltf_primitive& gp, const Math::Matrix4f& localToRoot, const std::filesystem::path& gltfPath, const cgltf_data* data, std::vector<GltfImageBytes>& decodedImages, bool skinned, uint32_t jointCount, bool& warnedJoints1, const cgltf_node* node, const cgltf_mesh* sourceMesh, bool& warnedMorph, GltfCpuPrimitive& out)
+        bool extractPrimitive(const cgltf_primitive& gp, const Math::Matrix4f& localToRoot, const std::filesystem::path& gltfPath, const cgltf_data* data, std::vector<GltfImageBytes>& decodedImages, bool skinned, uint32_t jointCount, bool& warnedJoints1, const cgltf_node* node, const cgltf_mesh* sourceMesh, bool& warnedMorph, GltfLoadBudget& budget, GltfCpuPrimitive& out)
         {
+            if (budget.failed)
+                return false;
             if (gp.type != cgltf_primitive_type_triangles)
             {
                 DE_LOG_WARN("GltfLoader: skipping non-triangle primitive");
                 return false;
             }
             const cgltf_accessor* posAcc = findAttr(gp, cgltf_attribute_type_position);
+            if (!accessorCountAllowed(posAcc) || posAcc->type != cgltf_type_vec3)
+            {
+                DE_LOG_ERROR("GltfLoader: primitive missing POSITION");
+                return false;
+            }
+            if (!chargeMesh(budget, posAcc->count, sizeof(Math::Vector3f)))
+                return false;
             if (!unpackVec3(posAcc, out.mesh.positions))
             {
                 DE_LOG_ERROR("GltfLoader: primitive missing POSITION");
                 return false;
             }
-            if (!unpackIndices(gp.indices, static_cast<uint32_t>(out.mesh.positions.size()), out.mesh.indices))
+            const uint32_t vertexCount = static_cast<uint32_t>(out.mesh.positions.size());
+            if (!gp.indices)
+            {
+                if (!chargeMesh(budget, vertexCount, sizeof(uint32_t)))
+                    return false;
+            }
+            else if (accessorCountAllowed(gp.indices))
+            {
+                if (!chargeMesh(budget, gp.indices->count, sizeof(uint32_t)))
+                    return false;
+            }
+            if (!unpackIndices(gp.indices, vertexCount, out.mesh.indices))
             {
                 DE_LOG_ERROR("GltfLoader: bad indices");
                 return false;
             }
             const cgltf_accessor* nrmAcc = findAttr(gp, cgltf_attribute_type_normal);
-            const bool authoredNormals = unpackVec3(nrmAcc, out.mesh.normals) && out.mesh.normals.size() == out.mesh.positions.size();
+            const bool nrmMatches = nrmAcc && nrmAcc->type == cgltf_type_vec3 && nrmAcc->count == vertexCount && accessorCountAllowed(nrmAcc);
+            bool authoredNormals = false;
+            if (nrmMatches)
+            {
+                if (!chargeMesh(budget, nrmAcc->count, sizeof(Math::Vector3f)))
+                    return false;
+                authoredNormals = unpackVec3(nrmAcc, out.mesh.normals) && out.mesh.normals.size() == vertexCount;
+            }
             if (!authoredNormals)
+            {
+                if (!nrmMatches && !chargeMesh(budget, vertexCount, sizeof(Math::Vector3f)))
+                    return false;
                 detail::computeSmoothedNormals(out.mesh);
+            }
             const cgltf_accessor* uvAcc = findAttr(gp, cgltf_attribute_type_texcoord, 0);
-            if (!unpackVec2(uvAcc, out.mesh.uvs) || out.mesh.uvs.size() != out.mesh.positions.size())
-                out.mesh.uvs.assign(out.mesh.positions.size(), Math::Vector2f(0.0f, 0.0f));
+            const bool uvMatches = uvAcc && uvAcc->type == cgltf_type_vec2 && uvAcc->count == vertexCount && accessorCountAllowed(uvAcc);
+            bool authoredUv = false;
+            if (uvMatches)
+            {
+                if (!chargeMesh(budget, uvAcc->count, sizeof(Math::Vector2f)))
+                    return false;
+                authoredUv = unpackVec2(uvAcc, out.mesh.uvs) && out.mesh.uvs.size() == vertexCount;
+            }
+            if (!authoredUv)
+            {
+                if (!uvMatches && !chargeMesh(budget, vertexCount, sizeof(Math::Vector2f)))
+                    return false;
+                out.mesh.uvs.assign(vertexCount, Math::Vector2f(0.0f, 0.0f));
+            }
             const cgltf_accessor* tanAcc = findAttr(gp, cgltf_attribute_type_tangent);
-            if (!unpackVec4(tanAcc, out.mesh.tangents) || out.mesh.tangents.size() != out.mesh.positions.size())
+            const bool tanMatches = tanAcc && tanAcc->type == cgltf_type_vec4 && tanAcc->count == vertexCount && accessorCountAllowed(tanAcc);
+            bool authoredTan = false;
+            if (tanMatches)
+            {
+                if (!chargeMesh(budget, tanAcc->count, sizeof(Math::Vector4f)))
+                    return false;
+                authoredTan = unpackVec4(tanAcc, out.mesh.tangents) && out.mesh.tangents.size() == vertexCount;
+            }
+            if (!authoredTan)
+            {
+                if (!tanMatches && !chargeMesh(budget, vertexCount, sizeof(Math::Vector4f)))
+                    return false;
                 detail::computeTangents(out.mesh);
+            }
 
             if (skinned)
             {
-                if (!unpackInfluences(gp, jointCount, static_cast<uint32_t>(out.mesh.positions.size()), out.mesh, warnedJoints1))
+                const cgltf_accessor* jAcc = findAttr(gp, cgltf_attribute_type_joints, 0);
+                const cgltf_accessor* wAcc = findAttr(gp, cgltf_attribute_type_weights, 0);
+                if (jAcc && wAcc && jAcc->count == vertexCount && wAcc->count == vertexCount)
+                {
+                    if (!chargeMesh(budget, vertexCount, sizeof(uint32_t)))
+                        return false;
+                    if (!chargeMesh(budget, vertexCount, sizeof(Math::Vector4f)))
+                        return false;
+                }
+                if (!unpackInfluences(gp, jointCount, vertexCount, out.mesh, warnedJoints1))
                     return false;
                 out.skinned = true;
             }
@@ -1078,7 +1217,8 @@ namespace Dark
             if (authoredNormals)
                 windEngineFront(out.mesh);
             out.morphNode = (node && data) ? static_cast<int32_t>(cgltf_node_index(data, node)) : -1;
-            loadMorphTargets(node, sourceMesh, gp, static_cast<uint32_t>(out.mesh.positions.size()), out.mesh, warnedMorph);
+            if (!loadMorphTargets(node, sourceMesh, gp, static_cast<uint32_t>(out.mesh.positions.size()), out.mesh, warnedMorph, budget))
+                return false;
             return true;
         }
 
@@ -1115,7 +1255,7 @@ namespace Dark
             return true;
         }
 
-        bool walkSceneNodes(const cgltf_node* const* roots, cgltf_size rootCount, const std::filesystem::path& gltfPath, const cgltf_data* data, std::vector<GltfImageBytes>& decodedImages, const cgltf_skin* primarySkin, uint32_t jointCount, bool& warnedJoints1, bool& warnedExtraSkin, bool& warnedMorph, GltfCpuModel& out)
+        bool walkSceneNodes(const cgltf_node* const* roots, cgltf_size rootCount, const std::filesystem::path& gltfPath, const cgltf_data* data, std::vector<GltfImageBytes>& decodedImages, const cgltf_skin* primarySkin, uint32_t jointCount, bool& warnedJoints1, bool& warnedExtraSkin, bool& warnedMorph, GltfLoadBudget& budget, GltfCpuModel& out)
         {
             struct WalkItem
             {
@@ -1173,8 +1313,10 @@ namespace Dark
                     {
                         for (cgltf_size i = 0; i < node->mesh->primitives_count; ++i)
                         {
+                            if (budget.failed)
+                                return false;
                             GltfCpuPrimitive prim;
-                            if (extractPrimitive(node->mesh->primitives[i], localToRoot, gltfPath, data, decodedImages, skinned, jointCount, warnedJoints1, node, node->mesh, warnedMorph, prim))
+                            if (extractPrimitive(node->mesh->primitives[i], localToRoot, gltfPath, data, decodedImages, skinned, jointCount, warnedJoints1, node, node->mesh, warnedMorph, budget, prim))
                             {
                                 if (node->mesh->name && node->mesh->name[0])
                                     prim.meshName = node->mesh->name;
@@ -1182,6 +1324,8 @@ namespace Dark
                                     prim.meshName = node->name;
                                 out.primitives.push_back(std::move(prim));
                             }
+                            else if (budget.failed)
+                                return false;
                         }
                     }
                 }
@@ -1262,11 +1406,12 @@ namespace Dark
         bool warnedJoints1 = false;
         bool warnedExtraSkin = false;
         bool warnedMorph = false;
+        GltfLoadBudget budget;
         std::vector<GltfImageBytes> decodedImages(data->images_count);
 
         if (data->scene)
         {
-            if (!walkSceneNodes(data->scene->nodes, data->scene->nodes_count, path, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, warnedMorph, out))
+            if (!walkSceneNodes(data->scene->nodes, data->scene->nodes_count, path, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, warnedMorph, budget, out))
             {
                 cgltf_free(data);
                 out = GltfCpuModel{};
@@ -1281,7 +1426,7 @@ namespace Dark
                 if (!data->nodes[i].parent)
                     roots.push_back(&data->nodes[i]);
             }
-            if (!walkSceneNodes(roots.data(), roots.size(), path, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, warnedMorph, out))
+            if (!walkSceneNodes(roots.data(), roots.size(), path, data, decodedImages, primarySkin, jointCount, warnedJoints1, warnedExtraSkin, warnedMorph, budget, out))
             {
                 cgltf_free(data);
                 out = GltfCpuModel{};
@@ -1289,22 +1434,28 @@ namespace Dark
             }
         }
 
-        if (out.primitives.empty())
+        if (out.primitives.empty() && !budget.failed)
         {
             const Math::Matrix4f identity;
             bool dummy = false;
-            for (cgltf_size m = 0; m < data->meshes_count; ++m)
+            for (cgltf_size m = 0; m < data->meshes_count && !budget.failed; ++m)
             {
-                for (cgltf_size p = 0; p < data->meshes[m].primitives_count; ++p)
+                for (cgltf_size p = 0; p < data->meshes[m].primitives_count && !budget.failed; ++p)
                 {
                     GltfCpuPrimitive prim;
-                    if (extractPrimitive(data->meshes[m].primitives[p], identity, path, data, decodedImages, false, 0, dummy, nullptr, &data->meshes[m], warnedMorph, prim))
+                    if (extractPrimitive(data->meshes[m].primitives[p], identity, path, data, decodedImages, false, 0, dummy, nullptr, &data->meshes[m], warnedMorph, budget, prim))
                         out.primitives.push_back(std::move(prim));
                 }
             }
         }
+        if (budget.failed)
+        {
+            cgltf_free(data);
+            out = GltfCpuModel{};
+            return false;
+        }
 
-        if (!loadClips(data, out.skeleton, out.clips, warnedMorph))
+        if (!loadClips(data, out.skeleton, out.clips, warnedMorph, budget))
         {
             cgltf_free(data);
             out = GltfCpuModel{};

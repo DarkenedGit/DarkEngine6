@@ -7,6 +7,8 @@
 #include "Render/LinePipeline.h"
 #include "Render/Mesh.h"
 #include "Render/Texture2D.h"
+#include "EditorCore/Drag2D.h"
+#include "EditorCore/Grid2D.h"
 #include "EditorCore/UndoStack.h"
 #include "Sandbox2DEditor/Sandbox2DInspectors.h"
 #include "Scene/SceneTypes.h"
@@ -128,8 +130,7 @@ private:
     bool m_showGrid      = true;
     bool m_snapToGrid    = true;
     float m_gridSize     = 1.0f;
-    float m_gridBuiltSize = 0.0f;
-    Dark::Math::Vector2f m_gridBuiltMin{};
-    Dark::Math::Vector2f m_gridBuiltMax{};
+    Dark::Drag2D     m_drag;
+    Dark::Grid2DCache m_gridCache;
     char m_placePreview[32]{};
 };

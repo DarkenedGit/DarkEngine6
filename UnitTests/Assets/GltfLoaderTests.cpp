@@ -999,7 +999,14 @@ TEST(GltfLoader, BareFilenameLoadsFromTheWorkingDirectory)
 
 namespace
 {
-    std::string makeMorphFaceGltf(bool nodeWeights)
+    enum class MorphWeightEdit
+    {
+        None,
+        Vec2,
+        BadCount
+    };
+
+    std::string makeMorphFaceGltf(bool nodeWeights, MorphWeightEdit weights = MorphWeightEdit::None)
     {
         std::vector<uint8_t> buf;
         const float pos[] = { 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
@@ -1019,6 +1026,13 @@ namespace
         appendF32(buf, 1.0f);
         appendF32(buf, 0.0f);
         appendF32(buf, 1.0f);
+        if (weights == MorphWeightEdit::Vec2)
+        {
+            appendF32(buf, 0.0f);
+            appendF32(buf, 0.0f);
+        }
+        else if (weights == MorphWeightEdit::BadCount)
+            appendF32(buf, 0.0f);
 
         const std::string uri = "data:application/octet-stream;base64," + base64Encode(buf);
         std::string json;
@@ -1038,14 +1052,20 @@ namespace
         json += "    { \"bufferView\": 2, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\" },\n";
         json += "    { \"bufferView\": 3, \"componentType\": 5126, \"count\": 3, \"type\": \"VEC3\" },\n";
         json += "    { \"bufferView\": 4, \"componentType\": 5126, \"count\": 2, \"type\": \"SCALAR\" },\n";
-        json += "    { \"bufferView\": 5, \"componentType\": 5126, \"count\": 2, \"type\": \"SCALAR\" }\n";
+        if (weights == MorphWeightEdit::Vec2)
+            json += "    { \"bufferView\": 5, \"componentType\": 5126, \"count\": 2, \"type\": \"VEC2\" }\n";
+        else if (weights == MorphWeightEdit::BadCount)
+            json += "    { \"bufferView\": 5, \"componentType\": 5126, \"count\": 3, \"type\": \"SCALAR\" }\n";
+        else
+            json += "    { \"bufferView\": 5, \"componentType\": 5126, \"count\": 2, \"type\": \"SCALAR\" }\n";
         json += "  ],\n  \"bufferViews\": [\n";
         json += "    { \"buffer\": 0, \"byteOffset\": 0, \"byteLength\": 36 },\n";
         json += "    { \"buffer\": 0, \"byteOffset\": 36, \"byteLength\": 6 },\n";
         json += "    { \"buffer\": 0, \"byteOffset\": 44, \"byteLength\": 36 },\n";
         json += "    { \"buffer\": 0, \"byteOffset\": 80, \"byteLength\": 36 },\n";
         json += "    { \"buffer\": 0, \"byteOffset\": 116, \"byteLength\": 8 },\n";
-        json += "    { \"buffer\": 0, \"byteOffset\": 124, \"byteLength\": 8 }\n  ],\n";
+        const int weightBytes = (weights == MorphWeightEdit::Vec2) ? 16 : (weights == MorphWeightEdit::BadCount ? 12 : 8);
+        json += "    { \"buffer\": 0, \"byteOffset\": 124, \"byteLength\": " + std::to_string(weightBytes) + " }\n  ],\n";
         json += "  \"buffers\": [{ \"byteLength\": ";
         json += std::to_string(buf.size());
         json += ", \"uri\": \"";
@@ -1165,4 +1185,327 @@ TEST(GltfLoader, OversizeFileIsRejected)
     ASSERT_FALSE(ec) << ec.message();
     GltfCpuModel model;
     EXPECT_FALSE(parseGltfFile(path, model));
+}
+
+namespace
+{
+    std::string cappedFloatAccessor(const char* type)
+    {
+        return std::string("{\"componentType\":5126,\"count\":") + std::to_string(Dark::kMaxGltfAccessorCount) + ",\"type\":\"" + type + "\"}";
+    }
+
+    // Zero-filled attributes keep the byte charge and skip generating normals or tangents for a million vertices.
+    std::string makeMorphInstanceGltf(int nodeCount)
+    {
+        std::string json = "{\n\"asset\":{\"version\":\"2.0\"},\n\"scene\":0,\n\"scenes\":[{\"nodes\":[";
+        for (int i = 0; i < nodeCount; ++i)
+        {
+            if (i)
+                json += ",";
+            json += std::to_string(i);
+        }
+        json += "]}],\n\"nodes\":[";
+        for (int i = 0; i < nodeCount; ++i)
+        {
+            if (i)
+                json += ",";
+            json += "{\"mesh\":0}";
+        }
+        json += "],\n\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2,\"TANGENT\":3},\"targets\":[";
+        for (int t = 0; t < 11; ++t)
+        {
+            if (t)
+                json += ",";
+            json += "{\"POSITION\":" + std::to_string(4 + t) + "}";
+        }
+        json += "]}]}],\n\"accessors\":[";
+        json += cappedFloatAccessor("VEC3") + "," + cappedFloatAccessor("VEC3") + "," + cappedFloatAccessor("VEC2") + "," + cappedFloatAccessor("VEC4");
+        for (int t = 0; t < 11; ++t)
+            json += "," + cappedFloatAccessor("VEC3");
+        json += "]\n}\n";
+        return json;
+    }
+
+    std::string makeMeshBudgetGltf(int meshCount)
+    {
+        std::string json = "{\n\"asset\":{\"version\":\"2.0\"},\n\"meshes\":[";
+        for (int m = 0; m < meshCount; ++m)
+        {
+            if (m)
+                json += ",";
+            json += "{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2,\"TANGENT\":3}}]}";
+        }
+        json += "],\n\"accessors\":[";
+        json += cappedFloatAccessor("VEC3") + "," + cappedFloatAccessor("VEC3") + "," + cappedFloatAccessor("VEC2") + "," + cappedFloatAccessor("VEC4");
+        json += "]\n}\n";
+        return json;
+    }
+
+    std::string makeAnimationBudgetGltf()
+    {
+        std::vector<uint8_t> buf;
+        for (int i = 0; i < 4096; ++i)
+            appendF32(buf, static_cast<float>(i));
+        const std::string uri = "data:application/octet-stream;base64," + base64Encode(buf);
+
+        std::string json = "{\n\"asset\":{\"version\":\"2.0\"},\n\"scene\":0,\n\"scenes\":[{\"nodes\":[0]}],\n\"nodes\":[{\"mesh\":0}],\n";
+        json += "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"targets\":[";
+        for (int t = 0; t < 256; ++t)
+        {
+            if (t)
+                json += ",";
+            json += "{}";
+        }
+        json += "]}]}],\n\"animations\":[";
+        for (int a = 0; a < 32; ++a)
+        {
+            if (a)
+                json += ",";
+            json += "{\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"weights\"}}],";
+            json += "\"samplers\":[{\"input\":1,\"interpolation\":\"LINEAR\",\"output\":2}]}";
+        }
+        json += "],\n\"accessors\":[";
+        json += "{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"},";
+        json += "{\"bufferView\":0,\"componentType\":5126,\"count\":4096,\"type\":\"SCALAR\"},";
+        json += "{\"componentType\":5126,\"count\":" + std::to_string(Dark::kMaxGltfAccessorCount) + ",\"type\":\"SCALAR\"}";
+        json += "],\n\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":" + std::to_string(buf.size()) + "}],\n";
+        json += "\"buffers\":[{\"byteLength\":" + std::to_string(buf.size()) + ",\"uri\":\"" + uri + "\"}]\n}\n";
+        return json;
+    }
+
+    std::string makeSparseCubicWeightsGltf()
+    {
+        std::vector<uint8_t> buf;
+        appendF32(buf, 0.0f);
+        appendF32(buf, 1.0f);
+        appendU8(buf, 1);
+        appendU8(buf, 4);
+        appendU8(buf, 0);
+        appendU8(buf, 0);
+        appendF32(buf, 0.25f);
+        appendF32(buf, 0.75f);
+        const std::string uri = "data:application/octet-stream;base64," + base64Encode(buf);
+
+        std::string json = "{\n\"asset\":{\"version\":\"2.0\"},\n\"scene\":0,\n\"scenes\":[{\"nodes\":[0]}],\n\"nodes\":[{\"mesh\":0}],\n";
+        json += "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"targets\":[{}]}]}],\n";
+        json += "\"animations\":[{\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"weights\"}}],";
+        json += "\"samplers\":[{\"input\":1,\"interpolation\":\"CUBICSPLINE\",\"output\":2}]}],\n";
+        json += "\"accessors\":[";
+        json += "{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"},";
+        json += "{\"bufferView\":0,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\"},";
+        json += "{\"componentType\":5126,\"count\":6,\"type\":\"SCALAR\",\"sparse\":{\"count\":2,";
+        json += "\"indices\":{\"bufferView\":1,\"componentType\":5121},\"values\":{\"bufferView\":2}}}";
+        json += "],\n\"bufferViews\":[";
+        json += "{\"buffer\":0,\"byteOffset\":0,\"byteLength\":8},";
+        json += "{\"buffer\":0,\"byteOffset\":8,\"byteLength\":2},";
+        json += "{\"buffer\":0,\"byteOffset\":12,\"byteLength\":8}";
+        json += "],\n\"buffers\":[{\"byteLength\":" + std::to_string(buf.size()) + ",\"uri\":\"" + uri + "\"}]\n}\n";
+        return json;
+    }
+
+    std::string makeOver256WeightsGltf()
+    {
+        std::vector<uint8_t> buf;
+        appendF32(buf, 0.0f);
+        appendF32(buf, 1.0f);
+        for (int i = 0; i < 257; ++i)
+            appendF32(buf, static_cast<float>(i));
+        for (int i = 0; i < 257; ++i)
+            appendF32(buf, 1000.0f + static_cast<float>(i));
+        const std::string uri = "data:application/octet-stream;base64," + base64Encode(buf);
+
+        std::string json = "{\n\"asset\":{\"version\":\"2.0\"},\n\"scene\":0,\n\"scenes\":[{\"nodes\":[0]}],\n\"nodes\":[{\"mesh\":0}],\n";
+        json += "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"targets\":[";
+        for (int t = 0; t < 257; ++t)
+        {
+            if (t)
+                json += ",";
+            json += "{}";
+        }
+        json += "]}]}],\n\"animations\":[{\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"weights\"}}],";
+        json += "\"samplers\":[{\"input\":1,\"interpolation\":\"LINEAR\",\"output\":2}]}],\n";
+        json += "\"accessors\":[";
+        json += "{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"},";
+        json += "{\"bufferView\":0,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\"},";
+        json += "{\"bufferView\":1,\"componentType\":5126,\"count\":514,\"type\":\"SCALAR\"}";
+        json += "],\n\"bufferViews\":[";
+        json += "{\"buffer\":0,\"byteOffset\":0,\"byteLength\":8},";
+        json += "{\"buffer\":0,\"byteOffset\":8,\"byteLength\":2056}";
+        json += "],\n\"buffers\":[{\"byteLength\":" + std::to_string(buf.size()) + ",\"uri\":\"" + uri + "\"}]\n}\n";
+        return json;
+    }
+
+    std::string makeSparseMorphGltf()
+    {
+        std::vector<uint8_t> buf;
+        appendF32(buf, 0.0f); appendF32(buf, 0.0f); appendF32(buf, 0.0f);
+        appendF32(buf, 1.0f); appendF32(buf, 0.0f); appendF32(buf, 0.0f);
+        appendF32(buf, 0.0f); appendF32(buf, 1.0f); appendF32(buf, 0.0f);
+        appendU8(buf, 2);
+        appendU8(buf, 0);
+        appendU8(buf, 0);
+        appendU8(buf, 0);
+        appendF32(buf, 0.0f); appendF32(buf, 0.0f); appendF32(buf, 0.5f);
+        appendF32(buf, 0.0f); appendF32(buf, 1.0f); appendF32(buf, 0.0f);
+        appendF32(buf, 1.0f); appendF32(buf, 0.0f); appendF32(buf, 0.0f);
+        const std::string uri = "data:application/octet-stream;base64," + base64Encode(buf);
+
+        auto sparseVec3 = [](int valuesView) {
+            return std::string("{\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"sparse\":{\"count\":1,")
+                + "\"indices\":{\"bufferView\":1,\"componentType\":5121},\"values\":{\"bufferView\":" + std::to_string(valuesView) + "}}}";
+        };
+
+        std::string json = "{\n\"asset\":{\"version\":\"2.0\"},\n\"scene\":0,\n\"scenes\":[{\"nodes\":[0]}],\n\"nodes\":[{\"mesh\":0}],\n";
+        json += "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"targets\":[{\"POSITION\":1,\"NORMAL\":2,\"TANGENT\":3}]}]}],\n";
+        json += "\"accessors\":[";
+        json += "{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"},";
+        json += sparseVec3(2) + "," + sparseVec3(3) + "," + sparseVec3(4);
+        json += "],\n\"bufferViews\":[";
+        json += "{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36},";
+        json += "{\"buffer\":0,\"byteOffset\":36,\"byteLength\":1},";
+        json += "{\"buffer\":0,\"byteOffset\":40,\"byteLength\":12},";
+        json += "{\"buffer\":0,\"byteOffset\":52,\"byteLength\":12},";
+        json += "{\"buffer\":0,\"byteOffset\":64,\"byteLength\":12}";
+        json += "],\n\"buffers\":[{\"byteLength\":" + std::to_string(buf.size()) + ",\"uri\":\"" + uri + "\"}]\n}\n";
+        return json;
+    }
+}
+
+TEST(GltfLoader, MorphWeightsWrongTypeSkipsChannel)
+{
+    const auto path = writeTempGltf("morph-vec2.gltf", makeMorphFaceGltf(true, MorphWeightEdit::Vec2));
+    GltfCpuModel model;
+    ASSERT_TRUE(parseGltfFile(path, model));
+    ASSERT_EQ(model.primitives.size(), 1u);
+    ASSERT_EQ(model.primitives[0].mesh.morphs.size(), 1u);
+    ASSERT_EQ(model.clips.size(), 1u);
+    EXPECT_TRUE(model.clips[0].channels.empty());
+}
+
+TEST(GltfLoader, MorphWeightsWrongCountFailsValidation)
+{
+    const auto path = writeTempGltf("morph-bad-count.gltf", makeMorphFaceGltf(true, MorphWeightEdit::BadCount));
+    GltfCpuModel model;
+    EXPECT_FALSE(parseGltfFile(path, model));
+    EXPECT_TRUE(model.primitives.empty());
+    EXPECT_TRUE(model.clips.empty());
+}
+
+TEST(GltfLoader, SparseMorphWeightsAndCubicCurvesLoad)
+{
+    const auto path = writeTempGltf("sparse-cubic.gltf", makeSparseCubicWeightsGltf());
+    GltfCpuModel model;
+    ASSERT_TRUE(parseGltfFile(path, model));
+    ASSERT_EQ(model.primitives.size(), 1u);
+    ASSERT_EQ(model.clips.size(), 1u);
+    ASSERT_EQ(model.clips[0].channels.size(), 1u);
+    const Dark::AnimChannel& channel = model.clips[0].channels[0];
+    EXPECT_EQ(channel.path, Dark::AnimPath::Weights);
+    EXPECT_EQ(channel.interp, Dark::AnimInterp::CubicSpline);
+    ASSERT_EQ(channel.values.size(), 6u);
+    EXPECT_FLOAT_EQ(channel.values[1], 0.25f);
+    EXPECT_FLOAT_EQ(channel.values[4], 0.75f);
+
+    float weight = -1.0f;
+    ASSERT_TRUE(Dark::sampleMorphWeights(model.clips[0], model.primitives[0].morphNode, 0.0f, &weight, 1));
+    EXPECT_FLOAT_EQ(weight, 0.25f);
+    ASSERT_TRUE(Dark::sampleMorphWeights(model.clips[0], model.primitives[0].morphNode, 1.0f, &weight, 1));
+    EXPECT_FLOAT_EQ(weight, 0.75f);
+}
+
+TEST(GltfLoader, MorphWeightsOver256TargetsArePacked)
+{
+    const auto path = writeTempGltf("morph-257.gltf", makeOver256WeightsGltf());
+    GltfCpuModel model;
+    ASSERT_TRUE(parseGltfFile(path, model));
+    ASSERT_EQ(model.primitives.size(), 1u);
+    EXPECT_EQ(model.primitives[0].mesh.morphs.size(), 256u);
+    ASSERT_EQ(model.clips.size(), 1u);
+    ASSERT_EQ(model.clips[0].channels.size(), 1u);
+    const Dark::AnimChannel& channel = model.clips[0].channels[0];
+    ASSERT_EQ(channel.values.size(), 512u);
+    EXPECT_FLOAT_EQ(channel.values[0], 0.0f);
+    EXPECT_FLOAT_EQ(channel.values[255], 255.0f);
+    EXPECT_FLOAT_EQ(channel.values[256], 1000.0f);
+    EXPECT_FLOAT_EQ(channel.values[511], 1255.0f);
+
+    std::vector<float> sampled(256, -1.0f);
+    ASSERT_TRUE(Dark::sampleMorphWeights(model.clips[0], model.primitives[0].morphNode, 0.0f, sampled.data(), 256));
+    EXPECT_FLOAT_EQ(sampled[0], 0.0f);
+    EXPECT_FLOAT_EQ(sampled[255], 255.0f);
+    ASSERT_TRUE(Dark::sampleMorphWeights(model.clips[0], model.primitives[0].morphNode, 1.0f, sampled.data(), 256));
+    EXPECT_FLOAT_EQ(sampled[0], 1000.0f);
+    EXPECT_FLOAT_EQ(sampled[255], 1255.0f);
+}
+
+TEST(GltfLoader, SparseMorphDeltasWithinBudgetLoad)
+{
+    const auto path = writeTempGltf("sparse-morph.gltf", makeSparseMorphGltf());
+    GltfCpuModel model;
+    ASSERT_TRUE(parseGltfFile(path, model));
+    ASSERT_EQ(model.primitives.size(), 1u);
+    const auto& mesh = model.primitives[0].mesh;
+    EXPECT_NEAR(mesh.positions[2].y, 1.0f, 1.0e-5f);
+    ASSERT_EQ(mesh.morphs.size(), 1u);
+    ASSERT_EQ(mesh.morphs[0].positions.size(), 3u);
+    ASSERT_EQ(mesh.morphs[0].normals.size(), 3u);
+    ASSERT_EQ(mesh.morphs[0].tangents.size(), 3u);
+    EXPECT_FLOAT_EQ(mesh.morphs[0].positions[0].x, 0.0f);
+    EXPECT_FLOAT_EQ(mesh.morphs[0].positions[0].y, 0.0f);
+    EXPECT_FLOAT_EQ(mesh.morphs[0].positions[0].z, 0.0f);
+    EXPECT_FLOAT_EQ(mesh.morphs[0].positions[2].z, 0.5f);
+    EXPECT_FLOAT_EQ(mesh.morphs[0].normals[2].y, 1.0f);
+    EXPECT_FLOAT_EQ(mesh.morphs[0].normals[0].y, 0.0f);
+    EXPECT_FLOAT_EQ(mesh.morphs[0].tangents[2].x, 1.0f);
+    EXPECT_FLOAT_EQ(mesh.morphs[0].tangents[0].x, 0.0f);
+}
+
+TEST(GltfLoader, MorphDeltaBudgetAcrossInstancesFailsLoad)
+{
+    const auto tooMany = writeTempGltf("morph-budget-2.gltf", makeMorphInstanceGltf(2));
+    GltfCpuModel failed;
+    EXPECT_FALSE(parseGltfFile(tooMany, failed));
+    EXPECT_TRUE(failed.primitives.empty());
+    EXPECT_TRUE(failed.clips.empty());
+
+    const auto one = writeTempGltf("morph-budget-1.gltf", makeMorphInstanceGltf(1));
+    GltfCpuModel model;
+    ASSERT_TRUE(parseGltfFile(one, model));
+    ASSERT_EQ(model.primitives.size(), 1u);
+    EXPECT_EQ(model.primitives[0].mesh.morphs.size(), 11u);
+    EXPECT_EQ(model.primitives[0].mesh.positions.size(), static_cast<size_t>(Dark::kMaxGltfAccessorCount));
+}
+
+TEST(GltfLoader, MeshDataBudgetAcrossInstancesFailsLoad)
+{
+    const auto path = writeTempGltf("mesh-budget.gltf", makeMeshBudgetGltf(10));
+    GltfCpuModel model;
+    EXPECT_FALSE(parseGltfFile(path, model));
+    EXPECT_TRUE(model.primitives.empty());
+    EXPECT_TRUE(model.clips.empty());
+}
+
+TEST(GltfLoader, AnimationBudgetAcrossChannelsFailsLoad)
+{
+    const auto path = writeTempGltf("anim-budget.gltf", makeAnimationBudgetGltf());
+    GltfCpuModel model;
+    EXPECT_FALSE(parseGltfFile(path, model));
+    EXPECT_TRUE(model.primitives.empty());
+    EXPECT_TRUE(model.clips.empty());
+}
+
+TEST(GltfLoader, BudgetResetsBetweenLoads)
+{
+    const auto over = writeTempGltf("anim-budget-reset.gltf", makeAnimationBudgetGltf());
+    GltfCpuModel failed;
+    EXPECT_FALSE(parseGltfFile(over, failed));
+    EXPECT_TRUE(failed.primitives.empty());
+
+    const auto path = writeTempGltf("morph-after-budget.gltf", makeMorphFaceGltf(true));
+    GltfCpuModel model;
+    ASSERT_TRUE(parseGltfFile(path, model));
+    EXPECT_FALSE(model.primitives.empty());
+    ASSERT_EQ(model.clips.size(), 1u);
+    ASSERT_EQ(model.clips[0].channels.size(), 1u);
+    EXPECT_EQ(model.clips[0].channels[0].path, Dark::AnimPath::Weights);
 }

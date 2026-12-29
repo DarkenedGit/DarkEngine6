@@ -103,13 +103,6 @@ namespace
         char archetype[32]{};
     };
 
-    float snapToStep(float value, float step)
-    {
-        if (step <= 0.0f)
-            return value;
-        return std::floor(value / step + 0.5f) * step;
-    }
-
     bool archetypeDefaults(const char* archetype, Vector3f& scale, float color[4])
     {
         if (!archetype)
@@ -142,45 +135,6 @@ namespace
             return true;
         }
         return false;
-    }
-
-    void addGridLine(LineMeshData& data, float x0, float y0, float x1, float y1, float z)
-    {
-        const uint32_t base = static_cast<uint32_t>(data.positions.size());
-        data.positions.push_back({ x0, y0, z });
-        data.positions.push_back({ x1, y1, z });
-        data.indices.push_back(base);
-        data.indices.push_back(base + 1);
-    }
-
-    void buildGridLines(LineMeshData& minor, LineMeshData& major, const Vector2f& worldMin, const Vector2f& worldMax, float step)
-    {
-        minor = {};
-        major = {};
-        if (step < 0.1f)
-            step = 0.1f;
-        if (worldMax.x <= worldMin.x || worldMax.y <= worldMin.y)
-            return;
-
-        const float z          = 0.15f;
-        const int   majorEvery = 4;
-        const float startX     = std::floor(worldMin.x / step) * step;
-        const float startY     = std::floor(worldMin.y / step) * step;
-        int         lineCount  = 0;
-        constexpr int kMaxLines = 2048;
-
-        for (float x = startX; x <= worldMax.x + step * 0.5f && lineCount < kMaxLines; x += step, ++lineCount)
-        {
-            const int index = static_cast<int>(std::lround(x / step));
-            LineMeshData& dest = (index % majorEvery == 0) ? major : minor;
-            addGridLine(dest, x, worldMin.y, x, worldMax.y, z);
-        }
-        for (float y = startY; y <= worldMax.y + step * 0.5f && lineCount < kMaxLines; y += step, ++lineCount)
-        {
-            const int index = static_cast<int>(std::lround(y / step));
-            LineMeshData& dest = (index % majorEvery == 0) ? major : minor;
-            addGridLine(dest, worldMin.x, y, worldMax.x, y, z);
-        }
     }
 
     bool sameFloat(float a, float b)
@@ -345,6 +299,7 @@ void Sandbox2DEditorApp::newDocument()
     m_doc.objects.push_back(makeObject("core:coin", Vector3f(8.0f, 2.2f, 0.0f), Vector3f(0.5f, 0.5f, 1.0f), 0.95f, 0.8f, 0.25f));
     m_selected = -1;
     m_dragging = false;
+    m_drag.reset();
     clearHistory();
 }
 
@@ -369,6 +324,7 @@ bool Sandbox2DEditorApp::loadDocument(const std::filesystem::path& path)
     m_path     = path;
     m_selected = -1;
     m_dragging = false;
+    m_drag.reset();
     clearHistory();
     if (m_doc.name.empty())
         m_doc.name = pathUtf8(path.stem());
@@ -410,6 +366,7 @@ void Sandbox2DEditorApp::startPlay()
         releaseUnreferencedAssets();
         m_playing  = false;
         m_dragging = false;
+        m_drag.reset();
         if (!applied)
             DE_LOG_WARN("Sandbox2DEditor: play stayed in edit — not a 2D scene or no platforms");
         else
@@ -421,6 +378,7 @@ void Sandbox2DEditorApp::startPlay()
     m_sim->score = 0;
     m_playing    = true;
     m_dragging   = false;
+    m_drag.reset();
     cancelGesture();
     m_playerAnim.play("idle", true);
 
@@ -451,6 +409,7 @@ void Sandbox2DEditorApp::stopPlay()
     releaseUnreferencedAssets();
     m_playing  = false;
     m_dragging = false;
+    m_drag.reset();
     m_playerAnim.play("idle", true);
     if (m_editCamSaved)
     {
@@ -505,6 +464,7 @@ void Sandbox2DEditorApp::editViewport()
         if (m_dragging)
             commitGesture("Move");
         m_dragging = false;
+        m_drag.reset();
         return;
     }
 
@@ -533,7 +493,13 @@ void Sandbox2DEditorApp::editViewport()
         m_selected = best;
         m_dragging = best >= 0;
         if (m_dragging)
+        {
             beginGesture();
+            const SceneObjectData& object = m_doc.objects[static_cast<size_t>(m_selected)];
+            m_drag.begin(m_selected, object.position.x, object.position.y);
+        }
+        else
+            m_drag.reset();
     }
 
     if (input().mouseReleased(MouseButton::Left))
@@ -541,6 +507,7 @@ void Sandbox2DEditorApp::editViewport()
         if (m_dragging)
             commitGesture("Move");
         m_dragging = false;
+        m_drag.reset();
     }
 
     if (!m_dragging || input().mousePressed(MouseButton::Left) || !input().mouseDown(MouseButton::Left))
@@ -551,14 +518,11 @@ void Sandbox2DEditorApp::editViewport()
     const float      scale  = m_camera.GetVisibleHeight() / viewH;
     SceneObjectData& object = m_doc.objects[static_cast<size_t>(m_selected)];
     // mouseDeltaY is already Y-up: Input inverts Windows screen Y so mouse-up is positive.
-    object.position.x += static_cast<float>(input().mouseDeltaX()) * scale;
-    object.position.y += static_cast<float>(input().mouseDeltaY()) * scale;
-    if (m_snapToGrid)
-    {
-        const Vector2f snapped = snapWorld(Vector2f(object.position.x, object.position.y));
-        object.position.x      = snapped.x;
-        object.position.y      = snapped.y;
-    }
+    const float dx = static_cast<float>(input().mouseDeltaX()) * scale;
+    const float dy = static_cast<float>(input().mouseDeltaY()) * scale;
+    const Vector2f written = m_drag.apply(m_selected, object.position.x, object.position.y, dx, dy, m_snapToGrid, m_gridSize);
+    object.position.x = written.x;
+    object.position.y = written.y;
 }
 
 Vector2f Sandbox2DEditorApp::cursorWorld()
@@ -623,6 +587,7 @@ bool Sandbox2DEditorApp::undoEdit()
         return false;
     clampSelection();
     rebuildGridIfNeeded();
+    m_drag.invalidate();
     cancelGesture();
     beginGesture();
     return true;
@@ -637,6 +602,7 @@ bool Sandbox2DEditorApp::redoEdit()
         return false;
     clampSelection();
     rebuildGridIfNeeded();
+    m_drag.invalidate();
     cancelGesture();
     beginGesture();
     return true;
@@ -662,6 +628,7 @@ bool Sandbox2DEditorApp::placeArchetype(const char* archetype, const Vector2f& w
     m_doc.objects.push_back(makeObject(archetype, Vector3f(pos.x, pos.y, 0.0f), scale, color[0], color[1], color[2]));
     m_selected = static_cast<int>(m_doc.objects.size()) - 1;
     m_dragging = false;
+    m_drag.reset();
     return true;
 }
 
@@ -669,9 +636,7 @@ void Sandbox2DEditorApp::rebuildGridIfNeeded()
 {
     if (m_gridSize < 0.1f)
         m_gridSize = 0.1f;
-    const bool same = m_gridMinor.valid() && m_gridBuiltSize == m_gridSize && m_gridBuiltMin.x == m_doc.worldMin.x && m_gridBuiltMin.y == m_doc.worldMin.y
-        && m_gridBuiltMax.x == m_doc.worldMax.x && m_gridBuiltMax.y == m_doc.worldMax.y;
-    if (same)
+    if (!m_gridCache.needsRebuild(m_showGrid, m_gridSize, m_doc.worldMin, m_doc.worldMax))
         return;
 
     if (m_gridMinor.valid())
@@ -683,13 +648,19 @@ void Sandbox2DEditorApp::rebuildGridIfNeeded()
     LineMeshData major;
     buildGridLines(minor, major, m_doc.worldMin, m_doc.worldMax, m_gridSize);
     if (!minor.positions.empty())
+    {
         m_gridMinor = LineMesh::Create(renderer(), minor);
+        if (!m_gridMinor.valid())
+            DE_LOG_ERROR("Sandbox2DEditor: minor grid lines failed to upload");
+    }
     if (!major.positions.empty())
+    {
         m_gridMajor = LineMesh::Create(renderer(), major);
+        if (!m_gridMajor.valid())
+            DE_LOG_ERROR("Sandbox2DEditor: major grid lines failed to upload");
+    }
 
-    m_gridBuiltSize = m_gridSize;
-    m_gridBuiltMin  = m_doc.worldMin;
-    m_gridBuiltMax  = m_doc.worldMax;
+    m_gridCache.record(m_gridSize, m_doc.worldMin, m_doc.worldMax);
 }
 
 bool Sandbox2DEditorApp::loadEditorSprites()
@@ -1076,6 +1047,7 @@ void Sandbox2DEditorApp::drawUi()
         m_doc.objects.erase(m_doc.objects.begin() + m_selected);
         m_selected = -1;
         m_dragging = false;
+        m_drag.reset();
     }
     if (m_playing)
         ImGui::EndDisabled();
@@ -1365,6 +1337,7 @@ void Sandbox2DEditorApp::onShutdown()
     m_boxOutline  = LineMesh{};
     m_gridMinor   = LineMesh{};
     m_gridMajor   = LineMesh{};
+    m_gridCache.invalidate();
     audio().stopAll();
     m_sfxJump.reset();
     m_sfxCoin.reset();

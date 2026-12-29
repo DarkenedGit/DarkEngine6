@@ -75,6 +75,10 @@ namespace Dark
     inline constexpr uint32_t kMaxGltfAccessorCount = 1u << 20;
     inline constexpr uint32_t kMaxGltfNodes         = 65536;
     inline constexpr uint32_t kMaxGltfNodeDepth     = 256;
+    // Unpacked bytes for one parseGltfFile call. Equality with the limit is allowed.
+    inline constexpr uint64_t kMaxGltfMorphDeltaBytes = 256ull * 1024ull * 1024ull;
+    inline constexpr uint64_t kMaxGltfMeshDataBytes   = 512ull * 1024ull * 1024ull;
+    inline constexpr uint64_t kMaxGltfAnimationBytes  = 128ull * 1024ull * 1024ull;
 
     // CPU-only parse (no GPU). Used by AssetManager::loadModel and unit tests.
     bool parseGltfFile(const std::filesystem::path& path, GltfCpuModel& out);
