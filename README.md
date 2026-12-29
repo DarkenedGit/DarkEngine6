@@ -15,7 +15,7 @@ This engine is still in progress. This README covers only what is in the tree to
 | `DarkGameplay` | static lib | `Weapons/*`, `Gameplay/*`, `Combat/*`, `Game/*` (the game's render code: echolocation, camouflage, vision modes) |
 | `DarkEngine` | static lib | Umbrella: `AI`, `Animation`, `Audio`, `Character`, `Debug`, `Input`, `Media`, `Particles`, `Physics`, `Play`, `Save`, `Scene`, `Sky`, `Sprite`, `Terrain`, `Water`, the content database (`ContentDb/*.cpp`), plus `Application` / `Window` / `MemoryTracker` and `Ui/MainMenu`. PUBLIC-links every layer; PRIVATE-links Box3D |
 | `Sandbox` | exe | 3D sample game (ImGui Dev Tools) |
-| `Sandbox2D` | exe | Side-scrolling 2D sample (Box2D) |
+| `Sandbox2D` | exe | 2D sample (Box2D): side-scroller follow camera, or a forward scroller from the level `scroll` block |
 | `SandboxEditor` | exe | ImGui editor (Win32 + DX12) with Play-in-editor |
 | `VisualDebugger` | exe | Connects to a running host over TCP for performance and debug data |
 | `UnitTests` | exe | GoogleTest suite (built when `DE_BUILD_TESTS` is on) |
@@ -67,7 +67,7 @@ HLSL lives in `content/shaders/` (engine) and `content/game/shaders/` (game). De
   - **Procedural grass** (`Terrain/GrassField`, `GrassMesh`, `GrassWind`, `GrassBend`): blade tiles spawned around a point, four blade LODs, per-tile Perlin wind, and blades that bend around the player. Parameters (height, flexibility, density, wind, seed) are saved in the scene's `terrain.grass` block and can be changed in Sandbox Dev Tools under **Procedural grass**.
   - **LOD distances**: `content/terrain/lod.json` holds the terrain chunk LOD multiples and the grass LOD band distances (promote / demote, create / evict radius, fade). If the file is missing, built-in values are used and a warning is logged.
 - **Water**: water planes, multiple finite lakes (`WaterBody`), swells, and streams (`WaterStream`: ribbon meshes along a path; the Editor can trace one downhill to the lake). `WaterWorld` stores the ribbons (`addRibbon`, cap 16). Sandbox boot adds one ribbon per slice until that cap. The Editor keeps its own list for tracing and editing streams. Streams are visual only; you cannot swim in them. The player can swim in lakes, and going under the surface switches to the underwater view (see Render). `Water/DESIGN-water-bodies.md` has its own status line.
-- **Scene**: JSON scene files under `content/scenes/` (`level.json`, `level2d.json`, `parkour_test.json`, `stealth_test.json`) that hold entities, terrain, grass, atmosphere, water, spawners, movies, buildings (with doors, guards, props), and exposure settings. Readers accept version 1, 2, and 3. The Editor writes version 3. Each object has an `archetype` id. See [Content](#content). Each app owns one `SceneWorld` (`Scene/SceneWorld.h`): sky, image-based lighting, ambient occlusion, screen-space reflections, stealth, terrain, ground, foliage, grass, leaves, wind, physics, and water. Sandbox's view camera is `SceneWorld::camera`. The Editor edit camera stays on `EditorApp`.
+- **Scene**: JSON scene files under `content/scenes/` (`level.json`, `level2d.json`, `forward_scroll.json`, `parkour_test.json`, `stealth_test.json`) that hold entities, terrain, grass, atmosphere, water, spawners, movies, buildings (with doors, guards, props), and exposure settings. A 2D scene may set `"scroll": { "mode": "follow"|"forward", "axis": "x"|"y", "direction": 1|-1, "speed": 3.4 }`. Missing `scroll` keeps the follow camera. `forward` auto-advances the camera, turns gravity off, and uses two-axis flight. Readers accept version 1, 2, and 3. The Editor writes version 3. Each object has an `archetype` id. See [Content](#content). Each app owns one `SceneWorld` (`Scene/SceneWorld.h`): sky, image-based lighting, ambient occlusion, screen-space reflections, stealth, terrain, ground, foliage, grass, leaves, wind, physics, and water. Sandbox's view camera is `SceneWorld::camera`. The Editor edit camera stays on `EditorApp`.
 - **Save**: quick and manual saves through `SaveSystem` with atomic file writes. Saves go to `%LOCALAPPDATA%\DarkEngine6\Saves`. The root lists the enabled content packages (id and version). Load warns when a listed package is not loaded. Spawned-entity archetype ids are full strings. The payload hash does not cover the package list. See `Save/DESIGN-save-load.md`.
 - **Audio**: XAudio2, WAV clips, sound emitters, PCM streaming (used by `MoviePlayer`). A spatial cue copies its stimulus onto the play. The stimulus rows are `content/ai/sound-stimuli.json`. `AudioSystem::play` reports that stimulus before the mixer allocates a voice, so a mute, a full mixer, occlusion, or a dead device still reaches the AI. UI, music, loops, `play2D`, and Editor preview do not report. `SpeechSynth` turns a line into PCM on a worker thread. `cancel` drops a job that is still queued. A `Speak` already in progress finishes. `DialogueSpeech` cancels the previous id when the line changes, when a file clip is ready, and when the 4 second fallback gives up. Spoken lines stay untagged.
 - **Input**: keyboard, mouse, XInput gamepad, `ActionMap` bindings. Bindings load from JSON (see [Input files](#input-and-config-files)).
@@ -273,7 +273,7 @@ Key, mouse, and gamepad bindings live in JSON, not in code. Each host loads its 
 | `content/entities/player.entity.input.json` | Sandbox, Editor (Play) | Player move, look, jump, sprint, crouch, attack, aim, shield, flashlight, weapons 1–3, dodge, pickup (E in Editor Play), takedown. Camouflage, night sight, infrared, ultraviolet, and echolocation are per-app rows for both shells |
 | `content/editor.input.json` | Editor | Editor commands: place, delete, type select, panels, debug views, save / load |
 | `content/sandbox2d.input.json` | Sandbox2D | App commands: quit, reset, debug, net host / join / disconnect, debug listen |
-| `content/entities/player2d.entity.input.json` | Sandbox2D | 2D jump and move |
+| `content/entities/player2d.entity.input.json` | Sandbox2D | 2D jump, move, and forward-scroll fly (`moveY`) |
 | `content/entities/<type>.entity.movement.json` | Sandbox, Editor (Play), AI | Walk / run speed, acceleration, gravity, jump values for `player`, `hunter`, `wolf` |
 | `content/terrain/lod.json` | Terrain, grass | Terrain chunk LOD multiples and grass LOD distances |
 | `content/terrain/wind.json` | Terrain, foliage | `gpuTimeWrapSeconds`: period the foliage wind time sent to the GPU is wrapped into (default 3600) |
@@ -391,6 +391,8 @@ Scene/SceneWorld.h  one scene simulation per app (terrain, water, foliage, physi
 Ui/               ImGui helpers + `RmlUiHost` (player UI) + MainMenu
 Sandbox/          3D sample. See the shell split below.
 Sandbox2D/        2D sample
+Sandbox2DGame/    shared 2D sim and camera (follow / forward scroll)
+Sandbox2DEditor/  2D level editor with Play
 Editor/           ImGui editor
 VisualDebugger/   remote perf / debug viewer
 UnitTests/        GoogleTest suite, one folder per module

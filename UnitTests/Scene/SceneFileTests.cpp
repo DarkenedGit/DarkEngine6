@@ -163,9 +163,85 @@ TEST_F(SceneFile, RoundTrip2D)
     EXPECT_NEAR(out.objects[0].position.x, 10.0f, 1.0e-4f);
     EXPECT_NEAR(out.objects[0].scale.x, 8.0f, 1.0e-4f);
     EXPECT_EQ(out.objects[1].archetype, "core:coin");
+    EXPECT_EQ(out.scroll.mode, Scene2DScrollMode::Follow);
+    EXPECT_EQ(out.scroll.axis, Scene2DScrollAxis::Y);
+    EXPECT_NEAR(out.scroll.direction, 1.0f, 1.0e-4f);
+    EXPECT_NEAR(out.scroll.speed, 3.0f, 1.0e-4f);
 
     std::error_code ec;
     std::filesystem::remove(path, ec);
+}
+
+TEST_F(SceneFile, RoundTrip2DForwardScroll)
+{
+    SceneFileData in{};
+    in.version          = 1;
+    in.name             = "ut_forward2d";
+    in.mode             = SceneMode::Scene2D;
+    in.worldMin         = Vector2f(0.0f, 0.0f);
+    in.worldMax         = Vector2f(32.0f, 88.0f);
+    in.scroll.mode      = Scene2DScrollMode::Forward;
+    in.scroll.axis      = Scene2DScrollAxis::Y;
+    in.scroll.direction = 1.0f;
+    in.scroll.speed     = 3.4f;
+
+    SceneObjectData plat{};
+    plat.archetype = "core:platform";
+    plat.position  = Vector3f(16.0f, 1.0f, 0.0f);
+    plat.scale     = Vector3f(8.0f, 2.0f, 1.0f);
+    in.objects.push_back(plat);
+
+    const auto path = tempScenePath("darkengine6_scene2d_forward_ut.json");
+    std::string err;
+    ASSERT_TRUE(saveSceneToJson(path, in, &err)) << err;
+
+    SceneFileData out{};
+    ASSERT_TRUE(loadSceneFromJson(path, out, &err)) << err;
+    EXPECT_EQ(out.mode, SceneMode::Scene2D);
+    EXPECT_EQ(out.scroll.mode, Scene2DScrollMode::Forward);
+    EXPECT_EQ(out.scroll.axis, Scene2DScrollAxis::Y);
+    EXPECT_NEAR(out.scroll.direction, 1.0f, 1.0e-4f);
+    EXPECT_NEAR(out.scroll.speed, 3.4f, 1.0e-4f);
+
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
+TEST_F(SceneFile, Missing2DScrollDefaultsToFollow)
+{
+    const auto path = tempScenePath("darkengine6_scene2d_noscroll_ut.json");
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(static_cast<bool>(out));
+        out << R"({"version":1,"name":"noscroll","mode":"2d","world":{"min":[0,0],"max":[16,12]},"objects":[]})";
+    }
+
+    SceneFileData data{};
+    std::string   err;
+    ASSERT_TRUE(loadSceneFromJson(path, data, &err)) << err;
+    EXPECT_EQ(data.mode, SceneMode::Scene2D);
+    EXPECT_EQ(data.scroll.mode, Scene2DScrollMode::Follow);
+    EXPECT_EQ(data.scroll.axis, Scene2DScrollAxis::Y);
+    EXPECT_NEAR(data.scroll.speed, 3.0f, 1.0e-4f);
+
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
+TEST_F(SceneFile, ContentForwardScrollLevel)
+{
+    const auto path = defaultScenePath("forward_scroll.json");
+    if (!std::filesystem::exists(path))
+        GTEST_SKIP() << "no content/scenes/forward_scroll.json";
+
+    SceneFileData data{};
+    std::string   err;
+    ASSERT_TRUE(loadSceneFromJson(path, data, &err)) << err;
+    EXPECT_EQ(data.mode, SceneMode::Scene2D);
+    EXPECT_EQ(data.scroll.mode, Scene2DScrollMode::Forward);
+    EXPECT_EQ(data.scroll.axis, Scene2DScrollAxis::Y);
+    EXPECT_GT(data.scroll.speed, 0.0f);
+    EXPECT_FALSE(data.objects.empty());
 }
 
 TEST_F(SceneFile, MissingModeDefaultsTo3D)

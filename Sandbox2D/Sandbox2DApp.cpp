@@ -2,6 +2,7 @@
 #include "Core/PathText.h"
 
 #include "Sandbox2DGame/Sandbox2DSim.h"
+#include "Sandbox2DGame/Sandbox2DCamera.h"
 
 #include "Audio/MasterVolumePref.h"
 #include "ContentDb/ArchetypeParams.h"
@@ -110,7 +111,7 @@ void Sandbox2DApp::registerActions()
         DE_LOG_ERROR(LogCategory::Input, "Sandbox2D: player2d input file was not applied");
 
     DE_LOG_INFO(
-        "Sandbox2D: move(A/D / arrows / LS / D-pad) jump(Space/W / A/B) reset(R/Y) debug(F1/Start) quit(Esc/Back)");
+        "Sandbox2D: move(A/D / arrows / LS / D-pad) jump(Space/W / A/B) fly(WASD in forward scroll) reset(R/Y) debug(F1/Start) quit(Esc/Back)");
     DE_LOG_INFO(LogCategory::Networking, "Sandbox2D net: F5 host :26160  F6 join 127.0.0.1:26160  F4 disconnect  F10 visual debugger");
 }
 
@@ -160,7 +161,17 @@ void Sandbox2DApp::finishEnteredLevel(const MainMenuEntry& entry, bool loaded)
         return;
     }
     resetPlayer();
-    m_camera.SetPosition(m_sim->player.pos.x, m_sim->player.pos.y + 1.0f);
+    m_worldMin = m_sim->worldMin;
+    m_worldMax = m_sim->worldMax;
+    if (scene2dForwardScroll(m_sim->scroll))
+    {
+        Vector2f cam{};
+        sandbox2dBeginForwardCamera(cam, m_scrollAxisPos, m_sim->player.pos, m_sim->scroll, m_camera.GetVisibleWidth(), m_camera.GetVisibleHeight(), m_worldMin,
+                                    m_worldMax);
+        m_camera.SetPosition(cam);
+    }
+    else
+        m_camera.SetPosition(m_sim->player.pos.x, m_sim->player.pos.y + 1.0f);
     m_sim->score = 0;
     registerLevelEntities();
     createLocalPlayerEntity();
@@ -783,7 +794,8 @@ void Sandbox2DApp::updatePlayer(float dt)
 
     Sandbox2DTickIn in;
     in.move      = input().actionAxis("move");
-    in.jump      = input().actionPressed("jump");
+    in.moveY     = scene2dForwardScroll(m_sim->scroll) ? input().actionAxis("moveY") : 0.0f;
+    in.jump      = scene2dForwardScroll(m_sim->scroll) ? false : input().actionPressed("jump");
     in.audio     = &audio();
     in.jumpClip  = m_sfxJump;
     in.coinClip  = m_sfxCoin;
@@ -802,7 +814,12 @@ void Sandbox2DApp::updatePlayer(float dt)
 void Sandbox2DApp::updatePlayerAnim(float dt)
 {
     const char* clip = "idle";
-    if (!m_sim->player.grounded)
+    if (scene2dForwardScroll(m_sim->scroll))
+    {
+        if (std::fabs(m_sim->player.vel.x) > 0.45f || std::fabs(m_sim->player.vel.y) > 0.45f)
+            clip = "run";
+    }
+    else if (!m_sim->player.grounded)
         clip = "jump";
     else if (std::fabs(m_sim->player.vel.x) > 0.45f)
         clip = "run";
@@ -838,17 +855,16 @@ void Sandbox2DApp::updateCamera(float dt)
         }
     }
 
-    Vector2f target(follow.x + facing * 2.4f, follow.y + 1.1f);
-    const float blend = 1.0f - std::exp(-7.0f * dt);
-    Vector2f cam = m_camera.GetPosition();
-    cam.x += (target.x - cam.x) * blend;
-    cam.y += (target.y - cam.y) * blend;
-
     const float halfW = m_camera.GetVisibleWidth() * 0.5f;
     const float halfH = m_camera.GetVisibleHeight() * 0.5f;
-    cam.x = Clamp(cam.x, m_worldMin.x + halfW, m_worldMax.x - halfW);
-    cam.y = Clamp(cam.y, m_worldMin.y + halfH * 0.35f, m_worldMax.y - halfH);
+    Vector2f    cam   = m_camera.GetPosition();
+    if (scene2dForwardScroll(m_sim->scroll))
+        cam = sandbox2dStepForwardCamera(cam, m_scrollAxisPos, follow, dt, m_sim->scroll, halfW, halfH, m_worldMin, m_worldMax);
+    else
+        cam = sandbox2dFollowCamera(cam, follow, facing, dt, halfW, halfH, m_worldMin, m_worldMax);
     m_camera.SetPosition(cam);
+    if (!spectator)
+        sandbox2dKeepPlayerInView(*m_sim, world(), &network(), m_playerEntity, cam, halfW, halfH);
 }
 
 void Sandbox2DApp::onUpdate(float dt)
@@ -894,6 +910,13 @@ void Sandbox2DApp::onUpdate(float dt)
             m_sim->score = 0;
         }
         resetPlayer();
+        if (scene2dForwardScroll(m_sim->scroll))
+        {
+            Vector2f cam{};
+            sandbox2dBeginForwardCamera(cam, m_scrollAxisPos, m_sim->player.pos, m_sim->scroll, m_camera.GetVisibleWidth(), m_camera.GetVisibleHeight(),
+                                        m_worldMin, m_worldMax);
+            m_camera.SetPosition(cam);
+        }
         audio().play2D(m_sfxReset, 0.5f);
         DE_LOG_INFO("Sandbox2D: reset");
     }
@@ -990,14 +1013,19 @@ void Sandbox2DApp::onRender()
     {
         const GpuScope background(cmd, "Background", ProfileColor::Background);
         // Far / mid parallax hills (scroll slower than the camera).
-        drawSprite(cmd, m_texHillFar, Vector2f(cam.x * 0.12f + 20.0f, 4.0f), Vector2f(70.0f, 10.0f), 40.0f,
-                   1, 1, 1, 1, 8.0f, 1.4f);
-        drawSprite(cmd, m_texHillFar, Vector2f(cam.x * 0.12f + 70.0f, 3.2f), Vector2f(50.0f, 8.0f), 39.0f,
-                   1, 1, 1, 1, 6.0f, 1.2f);
-        drawSprite(cmd, m_texHillMid, Vector2f(cam.x * 0.35f + 12.0f, 2.4f), Vector2f(36.0f, 6.0f), 25.0f,
-                   1, 1, 1, 1, 5.0f, 1.0f);
-        drawSprite(cmd, m_texHillMid, Vector2f(cam.x * 0.35f + 48.0f, 2.0f), Vector2f(40.0f, 5.2f), 24.0f,
-                   1, 1, 1, 1, 5.5f, 0.9f);
+        const bool  vertical = m_sim && scene2dForwardScroll(m_sim->scroll) && m_sim->scroll.axis == Scene2DScrollAxis::Y;
+        const float farSlide = vertical ? cam.y * 0.12f : cam.x * 0.12f;
+        const float midSlide = vertical ? cam.y * 0.35f : cam.x * 0.35f;
+        const float farY     = vertical ? cam.y : 4.0f;
+        const float midY     = vertical ? cam.y - 1.6f : 2.4f;
+        drawSprite(cmd, m_texHillFar, Vector2f(vertical ? cam.x : farSlide + 20.0f, vertical ? farSlide + 20.0f : farY), Vector2f(70.0f, 10.0f), 40.0f, 1, 1, 1,
+                   1, 8.0f, 1.4f);
+        drawSprite(cmd, m_texHillFar, Vector2f(vertical ? cam.x + 4.0f : farSlide + 70.0f, vertical ? farSlide + 70.0f : 3.2f), Vector2f(50.0f, 8.0f), 39.0f, 1, 1,
+                   1, 1, 6.0f, 1.2f);
+        drawSprite(cmd, m_texHillMid, Vector2f(vertical ? cam.x - 2.0f : midSlide + 12.0f, vertical ? midSlide + 12.0f : midY), Vector2f(36.0f, 6.0f), 25.0f, 1, 1,
+                   1, 1, 5.0f, 1.0f);
+        drawSprite(cmd, m_texHillMid, Vector2f(vertical ? cam.x + 3.0f : midSlide + 48.0f, vertical ? midSlide + 48.0f : 2.0f), Vector2f(40.0f, 5.2f), 24.0f, 1, 1,
+                   1, 1, 5.5f, 0.9f);
     }
 
     {

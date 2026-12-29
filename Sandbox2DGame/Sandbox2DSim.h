@@ -4,6 +4,7 @@
 #include "ECS/Entity.h"
 #include "Gameplay/Platform.h"
 #include "Math/Vector2f.h"
+#include "Scene/Scene2DScroll.h"
 
 #include <box2d/box2d.h>
 
@@ -47,6 +48,9 @@ namespace Dark
         Sandbox2DPlayer                player;
         std::vector<Sandbox2DPlatform> platforms;
         Math::Vector2f                 spawn{ 3.0f, 3.5f };
+        Math::Vector2f                 worldMin{ 0.0f, 0.0f };
+        Math::Vector2f                 worldMax{ 96.0f, 22.0f };
+        Scene2DScrollDesc              scroll;
         uint32_t                       score      = 0;
         b2WorldId                      physWorld  = b2_nullWorldId;
         b2BodyId                       playerBody = b2_nullBodyId;
@@ -65,6 +69,7 @@ namespace Dark
     struct Sandbox2DTickIn
     {
         float                      move  = 0.0f;
+        float                      moveY = 0.0f;
         bool                       jump  = false;
         Audio::AudioSystem*        audio = nullptr;
         AssetRef<Audio::SoundClip> jumpClip;
@@ -84,6 +89,8 @@ namespace Dark
     void sandbox2dBuildLevel(Sandbox2DSim& sim, World& world, NetworkSystem& network, AssetPinTable& pins);
     // Null network skips the pawn transform write.
     void sandbox2dResetPlayer(Sandbox2DSim& sim, World& world, NetworkSystem* network, Entity localPawn);
+    // Keeps the pawn inside the camera. Used after the forward-scroll camera advances.
+    void sandbox2dKeepPlayerInView(Sandbox2DSim& sim, World& world, NetworkSystem* network, Entity localPawn, const Math::Vector2f& cam, float halfW, float halfH);
     void sandbox2dDestroyPhysics(Sandbox2DSim& sim);
     void sandbox2dAddPlatformBody(Sandbox2DSim& sim, Sandbox2DPlatform& platform);
     void sandbox2dDestroyPlatformBody(Sandbox2DSim& sim, Sandbox2DPlatform& platform);

@@ -87,6 +87,7 @@ private:
 
     Dark::Camera2D       m_camera;
     Dark::Math::Vector2f m_editCamPos{};
+    float                m_scrollAxisPos = 0.0f;
     float                m_editCamZoom        = 1.0f;
     float                m_editCamOrthoHeight = 12.0f;
     bool                 m_editCamSaved       = false;

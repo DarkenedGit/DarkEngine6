@@ -1,4 +1,5 @@
 #include "Sandbox2DGame/Sandbox2DSim.h"
+#include "Sandbox2DGame/Sandbox2DCamera.h"
 
 #include "Audio/AudioSystem.h"
 #include "Collision/StaticCollision.h"
@@ -166,6 +167,20 @@ namespace Dark
             return false;
         }
 
+        void applyAxisControl(float& vel, float move, float dt, float accel, float friction, float maxSpeed, bool brake)
+        {
+            if (std::fabs(move) > 0.05f)
+                vel += move * accel * dt;
+            else if (brake)
+            {
+                if (vel > 0.0f)
+                    vel = Max(0.0f, vel - friction * dt);
+                else
+                    vel = Min(0.0f, vel + friction * dt);
+            }
+            vel = Clamp(vel, -maxSpeed, maxSpeed);
+        }
+
         void applyPlayerControl(Sandbox2DSim& sim, float dt, const Sandbox2DTickIn& in)
         {
             if (!b2Body_IsValid(sim.playerBody))
@@ -184,39 +199,39 @@ namespace Dark
             constexpr float kMaxFall  = -22.0f;
 
             b2Vec2 vel = b2Body_GetLinearVelocity(sim.playerBody);
+            const bool flying = scene2dForwardScroll(sim.scroll);
 
-            if (std::fabs(move) > 0.05f)
-                vel.x += move * kAccel * dt;
-            else if (sim.player.grounded)
+            applyAxisControl(vel.x, move, dt, kAccel, kFriction, kMaxRun, flying || sim.player.grounded);
+            if (flying)
             {
-                if (vel.x > 0.0f)
-                    vel.x = Max(0.0f, vel.x - kFriction * dt);
-                else
-                    vel.x = Min(0.0f, vel.x + kFriction * dt);
+                applyAxisControl(vel.y, in.moveY, dt, kAccel, kFriction, kMaxRun, true);
+                sim.player.jumpBuffer = 0.0f;
+                sim.player.coyote     = 0.0f;
             }
-            vel.x = Clamp(vel.x, -kMaxRun, kMaxRun);
-
-            if (vel.y < kMaxFall)
-                vel.y = kMaxFall;
-
-            if (in.jump)
-                sim.player.jumpBuffer = kBuffer;
-
-            if (sim.player.grounded)
-                sim.player.coyote = kCoyote;
-
-            if (sim.player.jumpBuffer > 0.0f && sim.player.coyote > 0.0f)
+            else
             {
-                vel.y                   = kJumpVel;
-                sim.player.grounded    = false;
-                sim.player.coyote      = 0.0f;
-                sim.player.jumpBuffer  = 0.0f;
-                if (in.audio)
-                    in.audio->play2D(in.jumpClip, 0.7f);
-            }
+                if (vel.y < kMaxFall)
+                    vel.y = kMaxFall;
 
-            sim.player.jumpBuffer = Max(0.0f, sim.player.jumpBuffer - dt);
-            sim.player.coyote     = Max(0.0f, sim.player.coyote - dt);
+                if (in.jump)
+                    sim.player.jumpBuffer = kBuffer;
+
+                if (sim.player.grounded)
+                    sim.player.coyote = kCoyote;
+
+                if (sim.player.jumpBuffer > 0.0f && sim.player.coyote > 0.0f)
+                {
+                    vel.y                  = kJumpVel;
+                    sim.player.grounded    = false;
+                    sim.player.coyote      = 0.0f;
+                    sim.player.jumpBuffer  = 0.0f;
+                    if (in.audio)
+                        in.audio->play2D(in.jumpClip, 0.7f);
+                }
+
+                sim.player.jumpBuffer = Max(0.0f, sim.player.jumpBuffer - dt);
+                sim.player.coyote     = Max(0.0f, sim.player.coyote - dt);
+            }
 
             // Client PawnState is rejected above kNetPawnMaxSpeed; hypot(run, fall -22) exceeds it.
             // 0.9 leaves slack for 20 Hz wall-clock jitter on the host (early packet → dist/dt > 20).
@@ -308,6 +323,10 @@ namespace Dark
 
         sim.platforms.clear();
         clearCoins(world, network, pins);
+        sim.worldMin = data.worldMin;
+        sim.worldMax = data.worldMax;
+        sim.scroll   = data.scroll;
+        clampScene2DScroll(sim.scroll);
 
         bool haveSpawn = false;
         for (const SceneObjectData& o : data.objects)
@@ -375,7 +394,7 @@ namespace Dark
         sandbox2dDestroyPhysics(sim);
 
         b2WorldDef worldDef = b2DefaultWorldDef();
-        worldDef.gravity    = { 0.0f, -38.0f };
+        worldDef.gravity    = scene2dForwardScroll(sim.scroll) ? b2Vec2{ 0.0f, 0.0f } : b2Vec2{ 0.0f, -38.0f };
         sim.physWorld       = b2CreateWorld(&worldDef);
         if (!b2World_IsValid(sim.physWorld))
         {
@@ -445,7 +464,7 @@ namespace Dark
             syncLocalPawn(sim, world, *in.network, in.localPawn, dt);
         collectCoins(sim, world, in);
 
-        if (sim.player.pos.y < -6.0f)
+        if (!scene2dForwardScroll(sim.scroll) && sim.player.pos.y < -6.0f)
         {
             DE_LOG_INFO("Sandbox2D: fell — respawn");
             if (in.audio)
@@ -456,10 +475,37 @@ namespace Dark
         return false;
     }
 
+    void sandbox2dKeepPlayerInView(Sandbox2DSim& sim, World& world, NetworkSystem* network, Entity localPawn, const Vector2f& cam, float halfW, float halfH)
+    {
+        if (!scene2dForwardScroll(sim.scroll) || !b2Body_IsValid(sim.playerBody))
+            return;
+
+        Vector2f next = sandbox2dClampPlayerToCamera(sim.player.pos, sim.player.half, cam, halfW, halfH);
+        next.x        = Clamp(next.x, sim.worldMin.x + sim.player.half.x, sim.worldMax.x - sim.player.half.x);
+        next.y        = Clamp(next.y, sim.worldMin.y + sim.player.half.y, sim.worldMax.y - sim.player.half.y);
+        if (next.x == sim.player.pos.x && next.y == sim.player.pos.y)
+            return;
+
+        b2Vec2 vel = b2Body_GetLinearVelocity(sim.playerBody);
+        if (next.x != sim.player.pos.x)
+            vel.x = 0.0f;
+        if (next.y != sim.player.pos.y)
+            vel.y = 0.0f;
+        b2Body_SetTransform(sim.playerBody, b2Vec2{ next.x, next.y }, b2Rot_identity);
+        b2Body_SetLinearVelocity(sim.playerBody, vel);
+        sim.player.pos = next;
+        sim.player.vel = Vector2f(vel.x, vel.y);
+        if (network)
+            syncLocalPawn(sim, world, *network, localPawn, 0.0f);
+    }
+
     void sandbox2dBuildLevel(Sandbox2DSim& sim, World& world, NetworkSystem& network, AssetPinTable& pins)
     {
         sim.platforms.clear();
         clearCoins(world, network, pins);
+        sim.scroll   = {};
+        sim.worldMin = Vector2f(0.0f, 0.0f);
+        sim.worldMax = Vector2f(96.0f, 22.0f);
 
         auto addPlat = [&](float x0, float y0, float x1, float y1) {
             Sandbox2DPlatform p;

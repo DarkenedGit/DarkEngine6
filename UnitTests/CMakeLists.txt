@@ -51,6 +51,7 @@ file(GLOB_RECURSE DE_UNITTEST_SOURCES CONFIGURE_DEPENDS
 )
 
 add_executable(UnitTests ${DE_UNITTEST_SOURCES})
+target_sources(UnitTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../Sandbox2DGame/Sandbox2DCamera.cpp")
 
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_UNITTEST_SOURCES})
 

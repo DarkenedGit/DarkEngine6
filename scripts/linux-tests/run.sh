@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds and runs the unit tests that compile on Linux: Collision, Math, Box3D, Physics, Character, Play,
 # AI (Pathfinder, HSM, attack patterns), Animation player, Particle emitter caps, Terrain grass budget and
-# range set, Save file names, the Inventory count, path text, scene sidecar names and skinning ring config. g++ 13 or newer (libstdc++ std::format), gtest and
+# range set, Save file names, the Inventory count, path text, scene sidecar names, skinning ring config,
+# and 2D forward-scroll camera math. g++ 13 or newer (libstdc++ std::format), gtest and
 # pthreads. No CMake needed.
 #
 #   scripts/linux-tests/run.sh [--no-sanitize] [gtest args...]
@@ -85,6 +86,7 @@ SRC+=( scripts/linux-tests/LogStub.cpp scripts/linux-tests/Stubs.cpp )
 SRC+=( Core/Utf16.cpp )
 SRC+=( Render/SkinningRingConfig.cpp )
 SRC+=( Play/AimTuningParse.cpp )
+SRC+=( Sandbox2DGame/Sandbox2DCamera.cpp )
 
 TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/StaticCollisionTests.cpp
         UnitTests/Collision/SweptSphereBoxTests.cpp UnitTests/Collision/SweptThinObstacleTests.cpp
@@ -109,6 +111,7 @@ TESTS+=( UnitTests/Core/PathTextTests.cpp UnitTests/Scene/SceneTextTests.cpp )
 TESTS+=( UnitTests/Render/SkinningRingConfigTests.cpp )
 TESTS+=( UnitTests/Play/AimOffsetTests.cpp UnitTests/Play/AimSwayTests.cpp UnitTests/Play/AimPostureTests.cpp
          UnitTests/Play/AimHoldTests.cpp UnitTests/Play/AimTuningTests.cpp )
+TESTS+=( UnitTests/Sandbox2D/ForwardScrollTests.cpp )
 : > "$OUT/cxx.cmds"
 OBJS=()
 for f in "${SRC[@]}" "${TESTS[@]}"; do

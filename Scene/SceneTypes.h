@@ -4,6 +4,7 @@
 #include "Math/Quaternion.h"
 #include "Math/Vector2f.h"
 #include "Math/Vector3f.h"
+#include "Scene/Scene2DScroll.h"
 #include "Terrain/FoliageFile.h"
 #include "Terrain/TrailPath.h"
 #include "Sky/Environment.h"
@@ -292,6 +293,7 @@ namespace Dark
         SceneMode   mode    = SceneMode::Scene3D;
         Math::Vector2f worldMin{ 0.0f, 0.0f };
         Math::Vector2f worldMax{ 96.0f, 22.0f };
+        Scene2DScrollDesc scroll;
         std::string environment      = "env/studio_gradient.hdr";
         float       iblIntensity     = 1.0f;
         float       iblRotationRadY  = 0.0f; // radians; ImGui shows degrees
