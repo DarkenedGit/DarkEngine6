@@ -1,21 +1,32 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <initializer_list>
 
+#include "Animation/Pose.h"
+#include "Assets/MeshData.h"
+#include "Assets/Model.h"
 #include "Game/CamouflageCopyRect.h"
 #include "Math/AABox3f.h"
 #include "Math/Matrix4f.h"
 #include "Math/Vector3f.h"
+#include "Math/Vector4f.h"
 
+using Dark::AnimPose;
 using Dark::CamouflageBodyBounds;
 using Dark::CamouflageCopyKind;
 using Dark::CamouflageCopyRect;
+using Dark::MeshData;
+using Dark::Model;
 using Dark::camouflageBodyCopyRect;
 using Dark::camouflageCopyRect;
+using Dark::camouflagePosedBodyBounds;
 using Dark::camouflageSamplePadPixels;
+using Dark::camouflageSkinnedBounds;
 using Dark::Math::AABox3f;
 using Dark::Math::Matrix4f;
 using Dark::Math::Vector3f;
+using Dark::Math::Vector4f;
 
 namespace
 {
@@ -35,6 +46,50 @@ namespace
     CamouflageCopyRect rectOf(const CamouflageBodyBounds* bodies, uint32_t count, const Matrix4f& viewProj, uint32_t w = 1000, uint32_t h = 1000)
     {
         return camouflageCopyRect(bodies, count, viewProj, w, h);
+    }
+
+    uint32_t packJoints(uint32_t j0, uint32_t j1 = 0, uint32_t j2 = 0, uint32_t j3 = 0)
+    {
+        return (j0 & 255u) | ((j1 & 255u) << 8) | ((j2 & 255u) << 16) | ((j3 & 255u) << 24);
+    }
+
+    MeshData skinMesh(std::initializer_list<Vector3f> positions, std::initializer_list<uint32_t> packed, std::initializer_list<Vector4f> weights)
+    {
+        MeshData mesh;
+        mesh.positions.assign(positions.begin(), positions.end());
+        mesh.jointPacked.assign(packed.begin(), packed.end());
+        mesh.weights.assign(weights.begin(), weights.end());
+        return mesh;
+    }
+
+    void expectBoxNear(const AABox3f& box, const Vector3f& min, const Vector3f& max)
+    {
+        EXPECT_NEAR(box.Min.x, min.x, 1.0e-4f);
+        EXPECT_NEAR(box.Min.y, min.y, 1.0e-4f);
+        EXPECT_NEAR(box.Min.z, min.z, 1.0e-4f);
+        EXPECT_NEAR(box.Max.x, max.x, 1.0e-4f);
+        EXPECT_NEAR(box.Max.y, max.y, 1.0e-4f);
+        EXPECT_NEAR(box.Max.z, max.z, 1.0e-4f);
+    }
+
+    AABox3f bindBoxForJoint(const MeshData& mesh, uint32_t joint)
+    {
+        AABox3f box = AABox3f::Empty();
+        for (size_t i = 0; i < mesh.positions.size(); ++i)
+        {
+            const Vector4f weight = mesh.weights[i];
+            const float    w[4]   = { weight.x, weight.y, weight.z, weight.w };
+            const uint32_t packed = mesh.jointPacked[i];
+            for (uint32_t k = 0; k < 4u; ++k)
+            {
+                if (!(w[k] > 0.0f))
+                    continue;
+                if (((packed >> (k * 8u)) & 255u) != joint)
+                    continue;
+                box.ExpandToInclude(mesh.positions[i]);
+            }
+        }
+        return box;
     }
 
 } // namespace
@@ -189,5 +244,194 @@ TEST(CamouflageCopyRect, ASkinnedBodyFallsBackToAFullCopy)
     EXPECT_EQ(rigid.y, bind.y);
     EXPECT_EQ(rigid.width, bind.width);
     EXPECT_EQ(rigid.height, bind.height);
+}
+
+TEST(CamouflageCopyRect, IdentityPaletteMatchesTheBindPoints)
+{
+    const MeshData mesh = skinMesh(
+        { Vector3f(0.0f, 1.0f, 2.0f), Vector3f(3.0f, 0.0f, 2.0f), Vector3f(3.0f, 4.0f, -1.0f) },
+        { packJoints(0), packJoints(0), packJoints(0) },
+        { Vector4f(1.0f, 0.0f, 0.0f, 0.0f), Vector4f(1.0f, 0.0f, 0.0f, 0.0f), Vector4f(1.0f, 0.0f, 0.0f, 0.0f) });
+    AnimPose pose;
+    pose.boneCount = 1;
+    AABox3f box;
+    ASSERT_TRUE(camouflageSkinnedBounds(mesh, &pose, Matrix4f(), box));
+    expectBoxNear(box, Vector3f(0.0f, 0.0f, -1.0f), Vector3f(3.0f, 4.0f, 2.0f));
+}
+
+TEST(CamouflageCopyRect, ATranslatedJointMovesTheBox)
+{
+    const MeshData mesh = skinMesh(
+        { Vector3f(1.0f, 2.0f, 3.0f), Vector3f(4.0f, 2.0f, 3.0f) },
+        { packJoints(0), packJoints(0) },
+        { Vector4f(1.0f, 0.0f, 0.0f, 0.0f), Vector4f(1.0f, 0.0f, 0.0f, 0.0f) });
+    AnimPose pose;
+    pose.boneCount     = 1;
+    pose.palette[0]    = Matrix4f::TranslationMatrix(4.0f, -2.0f, 7.0f);
+    AABox3f box;
+    ASSERT_TRUE(camouflageSkinnedBounds(mesh, &pose, Matrix4f(), box));
+    expectBoxNear(box, Vector3f(5.0f, 0.0f, 10.0f), Vector3f(8.0f, 0.0f, 10.0f));
+
+    // Same mesh again: the cache must keep bind boxes, not the posed result, and localToRoot follows the palette.
+    pose.palette[0] = Matrix4f();
+    const Matrix4f root = Matrix4f::TranslationMatrix(0.0f, 5.0f, 0.0f);
+    ASSERT_TRUE(camouflageSkinnedBounds(mesh, &pose, root, box));
+    expectBoxNear(box, Vector3f(1.0f, 7.0f, 3.0f), Vector3f(4.0f, 7.0f, 3.0f));
+}
+
+TEST(CamouflageCopyRect, LocalToRootIsAppliedAfterThePalette)
+{
+    const MeshData mesh = skinMesh({ Vector3f(1.0f, 0.0f, 0.0f) }, { packJoints(0) }, { Vector4f(1.0f, 0.0f, 0.0f, 0.0f) });
+    AnimPose       pose;
+    pose.boneCount  = 1;
+    pose.palette[0] = Matrix4f::RotationMatrixZ(1.57079637f);
+    const Matrix4f root = Matrix4f::TranslationMatrix(10.0f, 0.0f, 0.0f);
+    AABox3f        box;
+    ASSERT_TRUE(camouflageSkinnedBounds(mesh, &pose, root, box));
+    const Vector4f expected = root * (pose.palette[0] * Vector4f(Vector3f(1.0f, 0.0f, 0.0f), 1.0f));
+    expectBoxNear(box, expected.xyz(), expected.xyz());
+    EXPECT_NEAR(expected.x, 10.0f, 1.0e-4f);
+    EXPECT_NEAR(expected.y, 1.0f, 1.0e-4f);
+}
+
+TEST(CamouflageCopyRect, ABlendedVertexStaysInsideTheJointBoxes)
+{
+    const Vector4f both(0.25f, 0.75f, 0.0f, 0.0f);
+    const Vector4f only(1.0f, 0.0f, 0.0f, 0.0f);
+    const MeshData mesh = skinMesh(
+        { Vector3f(0.0f, 0.0f, 0.0f), Vector3f(2.0f, 0.0f, 0.0f), Vector3f(0.0f, 0.0f, 0.0f), Vector3f(0.0f, 4.0f, 0.0f), Vector3f(1.0f, 1.0f, 1.0f) },
+        { packJoints(0), packJoints(0), packJoints(1), packJoints(1), packJoints(0, 1) },
+        { only, only, only, only, both });
+    AnimPose pose;
+    pose.boneCount  = 2;
+    pose.palette[0] = Matrix4f::TranslationMatrix(0.0f, 10.0f, 0.0f);
+    pose.palette[1] = Matrix4f::TranslationMatrix(6.0f, 0.0f, 0.0f);
+    const Matrix4f root;
+    AABox3f        box;
+    ASSERT_TRUE(camouflageSkinnedBounds(mesh, &pose, root, box));
+
+    AABox3f expected = bindBoxForJoint(mesh, 0).Transformed(pose.palette[0] * root);
+    expected.ExpandToInclude(bindBoxForJoint(mesh, 1).Transformed(pose.palette[1] * root));
+    expectBoxNear(box, expected.Min, expected.Max);
+
+    const Vector3f p(1.0f, 1.0f, 1.0f);
+    const Vector4f blended = root * ((pose.palette[0] * Vector4f(p, 1.0f)) * 0.25f + (pose.palette[1] * Vector4f(p, 1.0f)) * 0.75f);
+    EXPECT_TRUE(box.Contains(blended.xyz()));
+}
+
+TEST(CamouflageCopyRect, MissingPoseOrBadJointsReturnFalse)
+{
+    const MeshData points = skinMesh({ Vector3f(4.0f, 5.0f, 6.0f) }, { packJoints(0) }, { Vector4f(1.0f, 0.0f, 0.0f, 0.0f) });
+    AnimPose       pose;
+    pose.boneCount = 1;
+    AABox3f box    = AABox3f(Vector3f(1.0f, 1.0f, 1.0f), Vector3f(2.0f, 2.0f, 2.0f));
+    EXPECT_FALSE(camouflageSkinnedBounds(points, nullptr, Matrix4f(), box));
+
+    pose.boneCount = 0;
+    EXPECT_FALSE(camouflageSkinnedBounds(points, &pose, Matrix4f(), box));
+
+    MeshData emptyJoints = points;
+    emptyJoints.jointPacked.clear();
+    pose.boneCount = 1;
+    EXPECT_FALSE(camouflageSkinnedBounds(emptyJoints, &pose, Matrix4f(), box));
+
+    MeshData emptyWeights = points;
+    emptyWeights.weights.clear();
+    EXPECT_FALSE(camouflageSkinnedBounds(emptyWeights, &pose, Matrix4f(), box));
+
+    MeshData noPositions;
+    EXPECT_FALSE(camouflageSkinnedBounds(noPositions, &pose, Matrix4f(), box));
+
+    const MeshData noWeight = skinMesh({ Vector3f(9.0f, 9.0f, 9.0f) }, { packJoints(0) }, { Vector4f(0.0f, 0.0f, 0.0f, 0.0f) });
+    EXPECT_FALSE(camouflageSkinnedBounds(noWeight, &pose, Matrix4f(), box));
+
+    // A zero weight does not name its joint, so an out-of-range unused influence is ignored.
+    const MeshData unused = skinMesh({ Vector3f(6.0f, 7.0f, 8.0f) }, { packJoints(0, 200) }, { Vector4f(1.0f, 0.0f, 0.0f, 0.0f) });
+    ASSERT_TRUE(camouflageSkinnedBounds(unused, &pose, Matrix4f(), box));
+    expectBoxNear(box, Vector3f(6.0f, 7.0f, 8.0f), Vector3f(6.0f, 7.0f, 8.0f));
+
+    const MeshData over = skinMesh({ Vector3f(4.0f, 5.0f, 6.0f) }, { packJoints(2) }, { Vector4f(1.0f, 0.0f, 0.0f, 0.0f) });
+    pose.boneCount = 2;
+    EXPECT_FALSE(camouflageSkinnedBounds(over, &pose, Matrix4f(), box));
+    pose.boneCount = 3;
+    ASSERT_TRUE(camouflageSkinnedBounds(over, &pose, Matrix4f(), box));
+    expectBoxNear(box, Vector3f(4.0f, 5.0f, 6.0f), Vector3f(4.0f, 5.0f, 6.0f));
+
+    const MeshData pastPalette = skinMesh({ Vector3f(8.0f, 8.0f, 8.0f) }, { packJoints(AnimPose::kMaxBones) }, { Vector4f(1.0f, 0.0f, 0.0f, 0.0f) });
+    pose.boneCount = AnimPose::kMaxBones;
+    EXPECT_FALSE(camouflageSkinnedBounds(pastPalette, &pose, Matrix4f(), box));
+    pose.boneCount = 255;
+    EXPECT_FALSE(camouflageSkinnedBounds(pastPalette, &pose, Matrix4f(), box));
+}
+
+TEST(CamouflageCopyRect, TwoMeshesDoNotShareACachedBox)
+{
+    const MeshData a = skinMesh(
+        { Vector3f(0.0f, 0.0f, 0.0f), Vector3f(1.0f, 2.0f, 0.0f) },
+        { packJoints(0), packJoints(0) },
+        { Vector4f(1.0f, 0.0f, 0.0f, 0.0f), Vector4f(1.0f, 0.0f, 0.0f, 0.0f) });
+    const MeshData b = skinMesh(
+        { Vector3f(10.0f, 10.0f, 10.0f), Vector3f(12.0f, 14.0f, 11.0f) },
+        { packJoints(0), packJoints(0) },
+        { Vector4f(1.0f, 0.0f, 0.0f, 0.0f), Vector4f(1.0f, 0.0f, 0.0f, 0.0f) });
+    AnimPose pose;
+    pose.boneCount = 1;
+    AABox3f box;
+    ASSERT_TRUE(camouflageSkinnedBounds(a, &pose, Matrix4f(), box));
+    expectBoxNear(box, Vector3f(0.0f, 0.0f, 0.0f), Vector3f(1.0f, 2.0f, 0.0f));
+    ASSERT_TRUE(camouflageSkinnedBounds(b, &pose, Matrix4f(), box));
+    expectBoxNear(box, Vector3f(10.0f, 10.0f, 10.0f), Vector3f(12.0f, 14.0f, 11.0f));
+    ASSERT_TRUE(camouflageSkinnedBounds(a, &pose, Matrix4f(), box));
+    expectBoxNear(box, Vector3f(0.0f, 0.0f, 0.0f), Vector3f(1.0f, 2.0f, 0.0f));
+}
+
+TEST(CamouflageCopyRect, AMixedModelUnionsRigidAndPosedParts)
+{
+    Model::Part rigid;
+    rigid.name             = "Rigid";
+    rigid.skinned          = false;
+    rigid.mesh.positions   = { Vector3f(0.0f, -2.0f, 0.0f) };
+    rigid.mesh.jointPacked = { packJoints(0) };
+    rigid.mesh.weights     = { Vector4f(1.0f, 0.0f, 0.0f, 0.0f) };
+    rigid.mesh.indices     = { 0 };
+
+    Model::Part unbound;
+    unbound.name           = "Unbound";
+    unbound.skinned        = true;
+    unbound.localToRoot    = Matrix4f::TranslationMatrix(0.0f, 0.0f, 1.0f);
+    unbound.mesh.positions = { Vector3f(0.0f, 0.0f, 2.0f) };
+    unbound.mesh.indices   = { 0 };
+
+    Model::Part glass;
+    glass.name           = "Glass";
+    glass.translucent    = true;
+    glass.mesh.positions = { Vector3f(0.0f, 0.0f, -4.0f) };
+    glass.mesh.indices   = { 0 };
+
+    Model::Part skinned;
+    skinned.name             = "Skinned";
+    skinned.skinned          = true;
+    skinned.mesh.positions   = { Vector3f(1.0f, 0.0f, 0.0f) };
+    skinned.mesh.jointPacked = { packJoints(0) };
+    skinned.mesh.weights     = { Vector4f(1.0f, 0.0f, 0.0f, 0.0f) };
+    skinned.mesh.indices     = { 0 };
+
+    Model model;
+    ASSERT_TRUE(model.createFromParts({ rigid, unbound, glass, skinned }));
+    AnimPose pose;
+    pose.boneCount = 1;
+    AABox3f box;
+    ASSERT_TRUE(camouflagePosedBodyBounds(model, &pose, box));
+    expectBoxNear(box, Vector3f(0.0f, -2.0f, -4.0f), Vector3f(1.0f, 0.0f, 3.0f));
+
+    pose.palette[0] = Matrix4f::TranslationMatrix(0.0f, 5.0f, 0.0f);
+    ASSERT_TRUE(camouflagePosedBodyBounds(model, &pose, box));
+    expectBoxNear(box, Vector3f(0.0f, -2.0f, -4.0f), Vector3f(1.0f, 5.0f, 3.0f));
+    EXPECT_FALSE(camouflagePosedBodyBounds(model, nullptr, box));
+
+    skinned.mesh.jointPacked = { packJoints(4) };
+    Model bad;
+    ASSERT_TRUE(bad.createFromParts({ rigid, skinned }));
+    EXPECT_FALSE(camouflagePosedBodyBounds(bad, &pose, box));
 }
 

@@ -149,10 +149,14 @@ TEST(ThrowableSave, OldSlotZeroRecordLoadsSword)
     EXPECT_EQ(comp.loadout->activeKind(), WeaponKind::Melee);
     EXPECT_FLOAT_EQ(comp.loadout->melee().cooldownLeft(), 1.25f);
     EXPECT_FLOAT_EQ(comp.loadout->projectile().cooldownLeft(), 0.5f);
-    ASSERT_EQ(comp.loadout->projectile().live().size(), 1u);
-    EXPECT_TRUE(comp.loadout->projectile().live()[0].alive);
-    EXPECT_FLOAT_EQ(comp.loadout->projectile().live()[0].position.x, 1.0f);
-    EXPECT_FLOAT_EQ(comp.loadout->projectile().live()[0].age, 0.25f);
+    const std::vector<LiveProjectile>& shots = comp.loadout->projectile().live();
+    // The weapon keeps its maxLive slot pool. One alive record occupies slot 0.
+    ASSERT_EQ(shots.size(), 16u);
+    EXPECT_TRUE(shots[0].alive);
+    EXPECT_FLOAT_EQ(shots[0].position.x, 1.0f);
+    EXPECT_FLOAT_EQ(shots[0].age, 0.25f);
+    for (size_t i = 1; i < shots.size(); ++i)
+        EXPECT_FALSE(shots[i].alive) << i;
     EXPECT_TRUE(comp.throwCounts.empty());
     EXPECT_TRUE(comp.throwHand.empty());
     EXPECT_TRUE(comp.throwFlights.empty());

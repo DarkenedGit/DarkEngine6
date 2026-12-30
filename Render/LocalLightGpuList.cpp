@@ -11,9 +11,9 @@ namespace Dark
 
     bool LocalLightGpuList::create(ID3D12Device* device)
     {
-        m_lights.Reset();
-        m_volumeWorld.Reset();
-        m_dummy.Reset();
+        m_lights.reset();
+        m_volumeWorld.reset();
+        m_dummy.reset();
         m_mappedLights = nullptr;
         m_mappedWorld  = nullptr;
         m_mappedDummy  = nullptr;
@@ -32,14 +32,19 @@ namespace Dark
         static_assert(sizeof(GpuLocalLight) == 336, "light stride");
         static_assert(sizeof(Math::Matrix4f) == 64, "volumeWorld stride");
 
-        m_lights      = GpuAllocator::createCommittedBuffer(device, kLightStride * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource local lights", L"DE.LocalLights");
-        m_volumeWorld = GpuAllocator::createCommittedBuffer(device, kWorldStride * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource local volumeWorld", L"DE.LocalLights.VolumeWorld");
-        m_dummy       = GpuAllocator::createCommittedBuffer(device, 64, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource local light dummy", L"DE.LocalLights.Dummy");
-        if (!m_lights || !m_volumeWorld || !m_dummy)
+        GpuAllocator* allocator = GpuAllocator::fromDevice(device);
+        if (!allocator)
         {
-            m_lights.Reset();
-            m_volumeWorld.Reset();
-            m_dummy.Reset();
+            DE_LOG_ERROR(LogCategory::Render, "LocalLightGpuList::create: no GpuAllocator");
+            return false;
+        }
+        if (!allocator->createBuffer(kLightStride * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.LocalLights", m_lights)
+            || !allocator->createBuffer(kWorldStride * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.LocalLights.VolumeWorld", m_volumeWorld)
+            || !allocator->createBuffer(64, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.LocalLights.Dummy", m_dummy))
+        {
+            m_lights.reset();
+            m_volumeWorld.reset();
+            m_dummy.reset();
             return false;
         }
 
@@ -47,9 +52,9 @@ namespace Dark
             || FailedHr(m_volumeWorld->Map(0, nullptr, reinterpret_cast<void**>(&m_mappedWorld)), "Map local volumeWorld")
             || FailedHr(m_dummy->Map(0, nullptr, reinterpret_cast<void**>(&m_mappedDummy)), "Map local light dummy"))
         {
-            m_lights.Reset();
-            m_volumeWorld.Reset();
-            m_dummy.Reset();
+            m_lights.reset();
+            m_volumeWorld.reset();
+            m_dummy.reset();
             m_mappedLights = nullptr;
             m_mappedWorld  = nullptr;
             m_mappedDummy  = nullptr;

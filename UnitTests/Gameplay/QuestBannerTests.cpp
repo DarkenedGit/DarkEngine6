@@ -42,3 +42,40 @@ TEST(QuestBanner, ColoursAndLabelsFollowTheNote)
     EXPECT_EQ(quest.label, "QUEST COMPLETE");
     EXPECT_EQ(quest.color, pack(240, 205, 110));
 }
+
+TEST(QuestBanner, NewObjectiveStopsAtFourAndOtherNotesDoNot)
+{
+    std::vector<QuestBanner> queue;
+    for (int i = 0; i < 4; ++i)
+        pushQuestBanner(queue, note(QuestNote::NewObjective, "step"));
+    EXPECT_EQ(queue.size(), 4u);
+    pushQuestBanner(queue, note(QuestNote::NewObjective, "dropped"));
+    EXPECT_EQ(queue.size(), 4u);
+    EXPECT_EQ(queue.back().text, "step");
+
+    pushQuestBanner(queue, note(QuestNote::Started, "still"));
+    pushQuestBanner(queue, note(QuestNote::ObjectiveDone, "still"));
+    pushQuestBanner(queue, note(QuestNote::QuestDone, "still"));
+    EXPECT_EQ(queue.size(), 7u);
+}
+
+TEST(QuestBanner, TickRemovesOnlyTheFrontBanner)
+{
+    std::vector<QuestBanner> empty;
+    tickQuestBanners(empty, 1.0f);
+    EXPECT_TRUE(empty.empty());
+
+    std::vector<QuestBanner> queue;
+    pushQuestBanner(queue, note(QuestNote::Started, "first"));
+    pushQuestBanner(queue, note(QuestNote::NewObjective, "second"));
+    queue.front().timeLeft = 0.25f;
+    tickQuestBanners(queue, 0.1f);
+    ASSERT_EQ(queue.size(), 2u);
+    EXPECT_NEAR(queue.front().timeLeft, 0.15f, 1.0e-5f);
+    EXPECT_EQ(queue.front().text, "first");
+
+    tickQuestBanners(queue, 0.15f);
+    ASSERT_EQ(queue.size(), 1u);
+    EXPECT_EQ(queue.front().text, "second");
+    EXPECT_FLOAT_EQ(queue.front().timeLeft, 3.5f);
+}

@@ -7,6 +7,7 @@
 namespace Dark
 {
 
+    class DescriptorRingHeap;
     using Microsoft::WRL::ComPtr;
 
     // Window UV rect (x0, y0, x1, y1), origin top-left, plus opacity. Eight root constants.
@@ -31,8 +32,8 @@ namespace Dark
 
         bool create(ID3D12Device* device);
 
-        // shaderHeap is bound for this draw only. frameSrv must live in that heap.
-        void draw(ID3D12GraphicsCommandList* cmd, ID3D12DescriptorHeap* shaderHeap, D3D12_GPU_DESCRIPTOR_HANDLE frameSrv, const float rect[4], float opacity) const;
+        // Binds the ring, then the frame table. frameSrv must be a ring handle.
+        void draw(ID3D12GraphicsCommandList* cmd, DescriptorRingHeap* ring, D3D12_GPU_DESCRIPTOR_HANDLE frameSrv, const float rect[4], float opacity) const;
 
         bool isValid() const
         {

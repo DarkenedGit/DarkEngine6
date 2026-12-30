@@ -285,7 +285,7 @@ namespace Dark
         m_rootSignature.Reset();
         if (m_cbUpload && m_cbMapped)
             m_cbUpload->Unmap(0, nullptr);
-        m_cbUpload.Reset();
+        m_cbUpload.reset();
         m_cbMapped = nullptr;
         m_cbGpu    = 0;
     }
@@ -414,17 +414,16 @@ namespace Dark
         if (m_cbUpload && m_cbMapped)
             return true;
 
-        m_cbUpload.Reset();
+        m_cbUpload.reset();
         m_cbMapped = nullptr;
         m_cbGpu    = 0;
 
-        m_cbUpload = GpuAllocator::createCommittedBuffer(device, cbUploadBytes(), D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource SSR CBV",
-                                                         L"DE.Ssr.Constants");
+        m_cbUpload = GpuAllocator::createBufferFromDevice(device, cbUploadBytes(), D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, L"DE.Ssr.Constants", D3D12_RESOURCE_FLAG_NONE);
         if (!m_cbUpload)
             return false;
         if (FailedHr(m_cbUpload->Map(0, nullptr, reinterpret_cast<void**>(&m_cbMapped)), "Map SSR CBV"))
         {
-            m_cbUpload.Reset();
+            m_cbUpload.reset();
             m_cbMapped = nullptr;
             return false;
         }

@@ -57,8 +57,7 @@ namespace Dark
         m_device->GetCopyableFootprints(&desc, 0, 1, 0, &m_captureFootprint, nullptr, nullptr, &bytes);
         // RowPitch * (Height - 1) + rowBytes: the last row's pitch padding is not part of the buffer.
         m_captureBytes = bytes;
-        m_captureReadback = GpuAllocator::createCommittedBuffer(m_device.Get(), bytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, "Frame capture: create readback buffer",
-                                                                L"DE.FrameCapture.Readback");
+        m_captureReadback = GpuAllocator::createBufferFromDevice(m_device.Get(), bytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, L"DE.FrameCapture.Readback", D3D12_RESOURCE_FLAG_NONE);
         if (!m_captureReadback)
             return;
 
@@ -68,7 +67,7 @@ namespace Dark
         src.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         src.SubresourceIndex = 0;
         D3D12_TEXTURE_COPY_LOCATION dst{};
-        dst.pResource       = m_captureReadback.Get();
+        dst.pResource       = m_captureReadback.get();
         dst.Type            = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
         dst.PlacedFootprint = m_captureFootprint;
         m_commandList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
@@ -145,7 +144,7 @@ namespace Dark
         }
         const D3D12_RANGE noWrite{ 0, 0 };
         m_captureReadback->Unmap(0, &noWrite);
-        m_captureReadback.Reset();
+        m_captureReadback.reset();
         m_captureWritten = writeRgbaPng(m_capturePath, pixels.data(), width, height, packedPitch);
         if (m_captureWritten)
             DE_LOG_INFO(LogCategory::Render, "Frame capture: wrote '{}' ({}x{})", pathUtf8(m_capturePath), width, height);

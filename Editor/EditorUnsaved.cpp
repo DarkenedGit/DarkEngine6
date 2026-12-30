@@ -1,13 +1,17 @@
 #include "EditorApp.h"
 
 #include "Core/Log.h"
+#include "Core/Paths.h"
+#include "Core/PathText.h"
 #include "Scene/SceneFile.h"
 #include "Ui/Icons.h"
 
 #include <imgui.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
+#include <system_error>
 
 using namespace Dark;
 
@@ -39,6 +43,52 @@ void EditorApp::markSceneClean()
     m_savedSceneHash       = sceneSnapshotHash();
     m_savedTrailGeneration = m_trailGeneration;
     m_savedTerrainRevision = m_terrainEditRevision;
+}
+
+void EditorApp::onDeviceLost(bool deviceRemoved)
+{
+    const char* why = deviceRemoved ? "device removed" : "present failed";
+    if (!sceneDirty())
+    {
+        DE_LOG_ERROR("Editor: {} — scene was clean, no recovery file", why);
+        return;
+    }
+
+    std::filesystem::path path;
+    if (!m_scenePath.empty())
+    {
+        // Appended suffix, so this cannot replace the scene the user saved.
+        path = m_scenePath;
+        path += ".recovery.json";
+    }
+    else
+    {
+        const std::filesystem::path root = userDataDirectory();
+        if (root.empty())
+        {
+            DE_LOG_ERROR("Editor: {} — scene is dirty and there is no scene path or user data directory", why);
+            return;
+        }
+        path = root / "Saves" / "unsaved.recovery.json";
+    }
+
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    if (ec)
+    {
+        DE_LOG_ERROR("Editor: {} — could not create recovery folder {}", why, pathUtf8(path.parent_path()));
+        return;
+    }
+
+    SceneFileData data{};
+    buildSceneData(data);
+    std::string err;
+    if (!saveSceneToJson(path, data, &err))
+    {
+        DE_LOG_ERROR("Editor: {} — recovery save failed — {}", why, err);
+        return;
+    }
+    DE_LOG_ERROR("Editor: {} — recovery written to {}", why, pathUtf8(path));
 }
 
 bool EditorApp::sceneDirty()

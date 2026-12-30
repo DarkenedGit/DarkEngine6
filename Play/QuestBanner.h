@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace Dark
 {
@@ -42,6 +43,24 @@ namespace Dark
             break;
         }
         return banner;
+    }
+
+    // NewObjective stops at four queued banners. Every other note still appends.
+    inline void pushQuestBanner(std::vector<QuestBanner>& queue, const QuestNoteEvent& note)
+    {
+        if (note.kind == QuestNote::NewObjective && queue.size() >= 4)
+            return;
+        queue.push_back(makeQuestBanner(note));
+    }
+
+    // One banner per tick. The next banner starts only after the front timer reaches zero.
+    inline void tickQuestBanners(std::vector<QuestBanner>& queue, float dt)
+    {
+        if (queue.empty())
+            return;
+        queue.front().timeLeft -= dt;
+        if (queue.front().timeLeft <= 0.0f)
+            queue.erase(queue.begin());
     }
 
 } // namespace Dark

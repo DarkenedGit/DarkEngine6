@@ -41,21 +41,28 @@ namespace
         m.store(dst);
     }
 
-    ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, uint64_t bytes, const wchar_t* name)
+    GpuResource createUpload(GpuAllocator& allocator, uint64_t bytes, const wchar_t* name)
     {
-        return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource (path chase lines)", name);
+        GpuResource out;
+        allocator.createBuffer(bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, name, out);
+        return out;
     }
 } // namespace
 
 bool PathChase::createLineBuffers(Renderer& renderer)
 {
-    ID3D12Device* device = renderer.device();
+    GpuAllocator* allocator = renderer.gpuAllocator();
+    if (!allocator)
+    {
+        DE_LOG_ERROR(LogCategory::Render, "PathChase::createLineBuffers: no GpuAllocator");
+        return false;
+    }
     const uint64_t vbBytes = sizeof(Vector3f) * kMaxLineVerts;
     const uint64_t ibBytes = sizeof(uint32_t) * kMaxLineVerts * 2;
     for (int i = 0; i < 2; ++i)
     {
-        m_lineVb[i] = createUpload(device, vbBytes, i == 0 ? L"DE.PathChase.LineVB0" : L"DE.PathChase.LineVB1");
-        m_lineIb[i] = createUpload(device, ibBytes, i == 0 ? L"DE.PathChase.LineIB0" : L"DE.PathChase.LineIB1");
+        m_lineVb[i] = createUpload(*allocator, vbBytes, i == 0 ? L"DE.PathChase.LineVB0" : L"DE.PathChase.LineVB1");
+        m_lineIb[i] = createUpload(*allocator, ibBytes, i == 0 ? L"DE.PathChase.LineIB0" : L"DE.PathChase.LineIB1");
         if (!m_lineVb[i] || !m_lineIb[i])
             return false;
         m_lineVbv[i].BufferLocation = m_lineVb[i]->GetGPUVirtualAddress();

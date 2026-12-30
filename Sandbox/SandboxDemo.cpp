@@ -215,19 +215,17 @@ void SandboxDemo::updateWiggleAnim()
 
 bool SandboxDemo::createSkeletonLineBuffers()
 {
-    ID3D12Device* device = app().renderer().device();
-    if (!device)
+    Renderer& renderer = app().renderer();
+    GpuAllocator* allocator = renderer.gpuAllocator();
+    if (!allocator)
         return false;
     constexpr uint64_t kMaxVerts = 1024;
     const uint64_t vbBytes = sizeof(Vector3f) * kMaxVerts;
     const uint64_t ibBytes = sizeof(uint32_t) * kMaxVerts;
     for (int i = 0; i < 2; ++i)
     {
-        m_skelLineVb[i] = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource (skeleton lines)",
-                                                              i == 0 ? L"DE.SkeletonLines.VB0" : L"DE.SkeletonLines.VB1");
-        m_skelLineIb[i] = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource (skeleton lines)",
-                                                              i == 0 ? L"DE.SkeletonLines.IB0" : L"DE.SkeletonLines.IB1");
-        if (!m_skelLineVb[i] || !m_skelLineIb[i])
+        if (!allocator->createBuffer(vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, i == 0 ? L"DE.SkeletonLines.VB0" : L"DE.SkeletonLines.VB1", m_skelLineVb[i])
+            || !allocator->createBuffer(ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, i == 0 ? L"DE.SkeletonLines.IB0" : L"DE.SkeletonLines.IB1", m_skelLineIb[i]))
             return false;
         m_skelLineVbv[i].BufferLocation = m_skelLineVb[i]->GetGPUVirtualAddress();
         m_skelLineVbv[i].StrideInBytes  = sizeof(Vector3f);

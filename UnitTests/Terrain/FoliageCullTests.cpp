@@ -199,6 +199,8 @@ TEST(FoliageCull, GrassEmitsNoShadowIndices)
     ASSERT_TRUE(worldUpload);
     ASSERT_TRUE(kindUpload);
 
+    GpuAllocator gpuAlloc;
+    ASSERT_TRUE(gpuAlloc.init(device.Get()));
     FoliagePipeline pipeline;
     ASSERT_TRUE(pipeline.createCull(device.Get()));
     ASSERT_TRUE(pipeline.cullReady());
@@ -385,6 +387,8 @@ TEST(FoliageCull, PointLightSphereSharedAcrossFaces)
     ASSERT_TRUE(worldUpload);
     ASSERT_TRUE(kindUpload);
 
+    GpuAllocator gpuAlloc;
+    ASSERT_TRUE(gpuAlloc.init(device.Get()));
     FoliagePipeline pipeline;
     ASSERT_TRUE(pipeline.createCull(device.Get()));
 

@@ -168,7 +168,7 @@ TEST(LoadingScreenConfig, TryLoadConfigIsCpuOnly)
     app.hostName = "Sandbox";
     EXPECT_TRUE(ls.tryLoadConfig(app));
     EXPECT_TRUE(ls.config().enabled);
-    EXPECT_FLOAT_EQ(ls.config().engine.minSeconds, 2.0f);
+    EXPECT_FLOAT_EQ(ls.config().engine.minSeconds, 4.0f);
     std::filesystem::path hostJson;
     if (resolveSplashAsset("loading/sandbox.json", hostJson))
         EXPECT_FLOAT_EQ(ls.config().host.minSeconds, 4.0f);
@@ -183,7 +183,7 @@ TEST(LoadingScreenConfig, LoadLayersDeepMergeHostImage)
     app.hostId = "sandbox";
     LoadingScreenConfig cfg;
     ASSERT_TRUE(loadLoadingScreenConfig(app, cfg));
-    EXPECT_FLOAT_EQ(cfg.engine.minSeconds, 2.0f);
+    EXPECT_FLOAT_EQ(cfg.engine.minSeconds, 4.0f);
 
     std::filesystem::path hostJson;
     if (resolveSplashAsset("loading/sandbox.json", hostJson))

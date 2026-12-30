@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <d3d12.h>
 #include <wrl/client.h>
+#include "Render/GpuAllocator.h"
 
 namespace Dark
 {
@@ -51,7 +52,7 @@ namespace Dark
     private:
         ParticlePipeline m_pipe;
         Texture2D        m_tex;
-        Microsoft::WRL::ComPtr<ID3D12Resource> m_uploadVB;
+        GpuResource m_uploadVB;
         Renderer*        m_renderer = nullptr;
         int              m_next     = 0;
         int              m_active   = 0;

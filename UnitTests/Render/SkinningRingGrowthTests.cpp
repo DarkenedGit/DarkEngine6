@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "Render/GpuAllocator.h"
 #include "Render/RhiDevice.h"
 #include "Render/SkinningRingConfig.h"
 #include "Render/SkinningUploadRing.h"
@@ -24,6 +25,8 @@ TEST(SkinningUploadRing, GrowsAtTheNextFrameBoundaryAfterOverflow)
     if (!device)
         GTEST_SKIP() << "no D3D12 device (WARP or hardware)";
 
+    Dark::GpuAllocator allocator;
+    ASSERT_TRUE(allocator.init(device.Get()));
     Dark::SkinningUploadRing ring;
     ASSERT_TRUE(ring.create(device.Get()));
     const uint32_t initial = ring.capacity();
@@ -65,6 +68,8 @@ TEST(SkinningUploadRing, KeepsItsSizeWhenTheFrameFits)
     if (!device)
         GTEST_SKIP() << "no D3D12 device (WARP or hardware)";
 
+    Dark::GpuAllocator allocator;
+    ASSERT_TRUE(allocator.init(device.Get()));
     Dark::SkinningUploadRing ring;
     ASSERT_TRUE(ring.create(device.Get()));
     const uint32_t initial = ring.capacity();

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <d3d12.h>
 #include <wrl/client.h>
+#include "Render/GpuAllocator.h"
 
 namespace Dark
 {
@@ -75,7 +76,7 @@ public:
 
     bool isValid() const { return m_resource != nullptr && m_records != nullptr; }
     // The face array, imported into the frame graph (render-graph plan Phase 4).
-    ID3D12Resource* resource() const { return m_resource.Get(); }
+    ID3D12Resource* resource() const { return m_resource.get(); }
     bool debugEnabled() const { return m_debugEnabled; }
     void setDebugEnabled(bool enabled) { m_debugEnabled = enabled; }
     // Multiplier for GpuLocalShadowRecord::strength, applied in update(). 1 leaves records unchanged.
@@ -125,9 +126,9 @@ private:
     bool     m_profileCapture  = false;
     bool     m_profileFace     = false;
 
-    ComPtr<ID3D12Resource>       m_resource;
-    ComPtr<ID3D12Resource>       m_records;
-    ComPtr<ID3D12Resource>       m_dummy;
+    GpuResource       m_resource;
+    GpuResource       m_records;
+    GpuResource       m_dummy;
     ComPtr<ID3D12DescriptorHeap> m_dsvHeap;
     ComPtr<ID3D12DescriptorHeap> m_srvHeap;
     ComPtr<ID3D12DescriptorHeap> m_dummyHeap;

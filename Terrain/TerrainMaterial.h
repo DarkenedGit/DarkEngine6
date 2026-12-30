@@ -3,6 +3,7 @@
 #include "Assets/AssetHandle.h"
 #include "Assets/Image.h"
 #include "Render/PackedSrvHeap.h"
+#include "Render/PersistentSrvTable.h"
 #include "Terrain/TerrainPipeline.h"
 #include "Render/Texture2D.h"
 #include "Terrain/SplatMap.h"
@@ -82,20 +83,19 @@ namespace Dark
         void bind(ID3D12GraphicsCommandList* cmd, UINT srvTableRootIndex) const;
         void applySurface(TerrainGBufferConstants& constants, float worldSizeX, float worldSizeZ) const;
 
-        // Layers 0–11 + dummy splat from this template. Slot 13 is empty (copyShadow).
+        // Layers 0–11 + dummy splat from this template. Slot 13 is empty until the shadow patch.
         bool fillPackedCpuHandles(D3D12_CPU_DESCRIPTOR_HANDLE out[kSrvCount]) const;
-        // Pack a resident-tile 14-slot table from this template, then copySplat into slot 12.
-        // A live out.heap is retired through renderer (see retirePackedHeap). Null renderer: no
-        // device, so only the splat source is recorded.
-        bool packTileHeap(Renderer* renderer, PackedSrvHeap& out, D3D12_CPU_DESCRIPTOR_HANDLE splatCpu) const;
+        // Records splat metadata on `out` (CPU tests). When `table` and the ring exist, copies the
+        // 14 CPU sources into a new persistent range. Null renderer: splat metadata only.
+        bool packTileHeap(Renderer* renderer, PackedSrvHeap& out, PersistentSrvTable* table, D3D12_CPU_DESCRIPTOR_HANDLE splatCpu) const;
 
         // Albedo slots 0,3,6,9 from cpuHandleRaw vs cpuHandle. Data maps stay UNORM.
         // Stores the flag; packSrvHeap re-applies it after a rebuild (like GpuMaterial pack).
-        // The live heap is shader-visible and may be bound by submitted work, so the patch runs
-        // after Renderer::waitForGpu. Boot, load, and the debug toggle: it stalls the frame.
+        // The live ring slots may be bound by submitted work, so the patch runs after
+        // Renderer::waitForGpu. Boot, load, and the debug toggle: it stalls the frame.
         void setLayerSamplingRaw(Renderer& renderer, bool raw);
 
-        bool isValid() const { return m_heap.heap != nullptr && m_splat.valid(); }
+        bool isValid() const { return m_table.valid() && m_splat.valid(); }
 
         Terrain::TerrainLayerDesc&       layer(int i) { return m_layers[i]; }
         const Terrain::TerrainLayerDesc& layer(int i) const { return m_layers[i]; }
@@ -105,7 +105,7 @@ namespace Dark
 
     private:
         bool packSrvHeap(Renderer& renderer);
-        void copyLayerSampling(ID3D12Device* device);
+        void copyLayerSampling();
         void unbindCache();
         const Texture2D* albedoTex(int i) const;
 
@@ -117,7 +117,7 @@ namespace Dark
         Texture2D                      m_splat;
         Terrain::TerrainLayerDesc      m_layers[Terrain::kMaxTerrainLayers];
         Terrain::TerrainMaterialParams m_params;
-        PackedSrvHeap                  m_heap;
+        PersistentSrvTable             m_table;
         D3D12_CPU_DESCRIPTOR_HANDLE    m_packedSrc[kSrvCount]{};
         GpuResourceCache*              m_cache = nullptr;
         bool                           m_layerSamplingRaw = false;

@@ -14,6 +14,7 @@
 #include "Math/AABox2f.h"
 #include "Math/MathHelper.h"
 #include "Math/Matrix4f.h"
+#include "Render/DescriptorRingHeap.h"
 #include "Render/MeshGen.h"
 #include "Scene/EntityInput.h"
 #include "Scene/SceneFile.h"
@@ -816,6 +817,8 @@ void Sandbox2DEditorApp::drawWorld(ID3D12GraphicsCommandList* cmd)
 {
     if (!cmd || !m_spritePipe.isValid())
         return;
+    if (DescriptorRingHeap* ring = renderer().descriptorRing())
+        ring->bind(cmd);
 
     if (!m_playing && m_showGrid && m_linePipe.isValid())
     {

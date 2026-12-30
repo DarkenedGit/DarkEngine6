@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Render/GpuAllocator.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <d3d12.h>
@@ -58,7 +60,7 @@ namespace Dark
     private:
         Microsoft::WRL::ComPtr<ID3D12RootSignature> m_rootSignature;
         Microsoft::WRL::ComPtr<ID3D12PipelineState> m_pso;
-        Microsoft::WRL::ComPtr<ID3D12Resource>      m_lutUpload;
+        GpuResource                                 m_lutUpload;
         uint8_t*                                    m_lutMapped = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS                   m_lutGpu    = 0;
     };

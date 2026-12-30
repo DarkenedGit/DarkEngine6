@@ -61,7 +61,7 @@ bool SkyPipeline::create(ID3D12Device* device, DXGI_FORMAT colorFormat)
     m_rootSignature.Reset();
     m_pso.Reset();
     m_psoCloud.Reset();
-    m_skyCb.Reset();
+    m_skyCb.reset();
     m_skyMapped = nullptr;
     m_skyGpu    = 0;
     if (!device)
@@ -155,9 +155,16 @@ bool SkyPipeline::create(ID3D12Device* device, DXGI_FORMAT colorFormat)
         m_psoCloud.Reset();
     }
 
-    m_skyCb = GpuAllocator::createCommittedBuffer(device, static_cast<UINT64>(kSkySlotBytes) * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
-                                                  "CreateCommittedResource (sky cbuffer)", L"DE.Sky.Constants");
-    if (!m_skyCb)
+    GpuAllocator* allocator = GpuAllocator::fromDevice(device);
+    if (!allocator)
+    {
+        DE_LOG_ERROR(LogCategory::Render, "SkyPipeline::create: no GpuAllocator");
+        m_rootSignature.Reset();
+        m_pso.Reset();
+        m_psoCloud.Reset();
+        return false;
+    }
+    if (!allocator->createBuffer(static_cast<UINT64>(kSkySlotBytes) * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.Sky.Constants", m_skyCb))
     {
         m_rootSignature.Reset();
         m_pso.Reset();
@@ -171,7 +178,7 @@ bool SkyPipeline::create(ID3D12Device* device, DXGI_FORMAT colorFormat)
         m_rootSignature.Reset();
         m_pso.Reset();
         m_psoCloud.Reset();
-        m_skyCb.Reset();
+        m_skyCb.reset();
         m_skyMapped = nullptr;
         return false;
     }

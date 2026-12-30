@@ -1,15 +1,13 @@
 #pragma once
 
+#include "Render/GpuAllocator.h"
 #include "Render/LocalLightGather.h"
 
 #include <cstdint>
 #include <d3d12.h>
-#include <wrl/client.h>
 
 namespace Dark
 {
-
-    using Microsoft::WRL::ComPtr;
 
     // 2-frame UPLOAD ring for packed lights + volume world matrices. Root SRV VAs only — no descriptor heap.
     class LocalLightGpuList
@@ -33,9 +31,9 @@ namespace Dark
         static constexpr UINT64 kLightStride = static_cast<UINT64>(kMaxLocalLights) * sizeof(GpuLocalLight);
         static constexpr UINT64 kWorldStride = static_cast<UINT64>(kMaxLocalLights) * sizeof(Math::Matrix4f);
 
-        ComPtr<ID3D12Resource> m_lights;
-        ComPtr<ID3D12Resource> m_volumeWorld;
-        ComPtr<ID3D12Resource> m_dummy;
+        GpuResource m_lights;
+        GpuResource m_volumeWorld;
+        GpuResource m_dummy;
         UINT8*                 m_mappedLights = nullptr;
         UINT8*                 m_mappedWorld  = nullptr;
         UINT8*                 m_mappedDummy  = nullptr;

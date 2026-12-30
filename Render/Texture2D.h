@@ -10,6 +10,8 @@
 
 #include <d3d12.h>
 #include <wrl/client.h>
+#include "Render/GpuAllocator.h"
+#include "Render/PersistentSrvTable.h"
 
 namespace Dark
 {
@@ -23,10 +25,11 @@ namespace Dark
 
     // GPU texture (default-heap) + SRV.
     // cpuHandle() is on a non-shader-visible heap so it is a legal CopyDescriptors source.
-    // gpuHandle()/bind() use a shader-visible heap (those heaps are CPU write-only).
+    // gpuHandle()/bind() use one persistent descriptor on the renderer ring, copied from cpuHandle().
+    // bind() sets the root table. The ring heap is already bound on that command list.
     // TYPELESS color FLAG_NONE layout: slot 0 UNORM (cpuHandleRaw), slot 1 UNORM_SRGB (m_cpuHandleSrgb, private).
     // cpuHandle() is the sampling view: slot 1 _SRGB when present, else slot 0 UNORM.
-    // Shader-visible heap is 1 slot matching cpuHandle(). Hud/Data have no sRGB view.
+    // The debug albedo switch patches material and terrain tables, not this slot. Hud/Data have no sRGB view.
     // Loaded from common image formats via WIC (PNG, JPEG, BMP, etc.).
     // Sampled uploads copy on the graphics queue and do not call waitForGpu.
     // Albedo, normal, ORM, data, HUD, and IBL equirect images get a full mip chain. The GPU builds it
@@ -53,7 +56,7 @@ namespace Dark
         // still reference it, so the destructor must not Release it. Descriptor heaps stay owned.
         void detach()
         {
-            m_resource.Detach();
+            m_resource.detachWithoutRelease();
         }
 
         // Upload CPU pixels. Decode is Image (WIC lives there).
@@ -79,7 +82,7 @@ namespace Dark
         // RG float pairs uploaded as R16G16_FLOAT (BRDF LUT / IBL dummy). Always Linear.
         bool createFromRgFloat(Renderer& renderer, const float* rg, uint32_t width, uint32_t height, uint32_t rowPitchBytes);
 
-        // SetDescriptorHeaps + SetGraphicsRootDescriptorTable for this SRV.
+        // SetGraphicsRootDescriptorTable for this SRV. The ring is already bound.
         void bind(ID3D12GraphicsCommandList* cmd, UINT rootParameterIndex) const;
 
         bool valid() const
@@ -101,11 +104,11 @@ namespace Dark
 
         ID3D12Resource* resource() const
         {
-            return m_resource.Get();
+            return m_resource.get();
         }
         ID3D12DescriptorHeap* srvHeap() const
         {
-            return m_srvHeap.Get();
+            return m_table.heap();
         }
         D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle() const
         {
@@ -121,7 +124,7 @@ namespace Dark
         }
         D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle() const
         {
-            return m_gpuHandle;
+            return m_table.valid() ? m_table.gpu() : D3D12_GPU_DESCRIPTOR_HANDLE{};
         }
 
     private:
@@ -130,14 +133,13 @@ namespace Dark
                            uint32_t bytesPerPixel, MipFilter gpuMips = MipFilter::None);
         bool createUavTyped(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format);
 
-        ComPtr<ID3D12Resource>       m_resource;
+        GpuResource       m_resource;
         ComPtr<ID3D12DescriptorHeap> m_cpuSrvHeap; // FLAG_NONE — CopyDescriptors source (2 slots when TYPELESS color)
-        ComPtr<ID3D12DescriptorHeap> m_srvHeap;    // SHADER_VISIBLE — bind / GPU handle (1 slot = cpuHandle)
+        PersistentSrvTable           m_table;     // one ring slot copied from cpuHandle(); UAV bakes leave this empty
         D3D12_CPU_DESCRIPTOR_HANDLE  m_cpuHandle{};
         D3D12_CPU_DESCRIPTOR_HANDLE  m_cpuHandleRaw{};
         D3D12_CPU_DESCRIPTOR_HANDLE  m_cpuHandleSrgb{};
         D3D12_CPU_DESCRIPTOR_HANDLE  m_cpuHandleUav{};
-        D3D12_GPU_DESCRIPTOR_HANDLE  m_gpuHandle{};
         uint32_t                     m_width    = 0;
         uint32_t                     m_height   = 0;
         uint32_t                     m_mipCount = 0;

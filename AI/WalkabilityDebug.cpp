@@ -10,6 +10,7 @@
 #include "Render/ShaderCompile.h"
 
 #include <cstring>
+#include <utility>
 
 namespace Dark
 {
@@ -27,11 +28,9 @@ namespace Dark
     void WalkabilityDebug::releaseMesh(Renderer& renderer)
     {
         if (m_vb)
-            renderer.deferRelease(m_vb.Get());
+            renderer.deferRelease(std::move(m_vb));
         if (m_ib)
-            renderer.deferRelease(m_ib.Get());
-        m_vb.Reset();
-        m_ib.Reset();
+            renderer.deferRelease(std::move(m_ib));
         m_vbv = {};
         m_ibv = {};
         m_indexCount = 0;
@@ -138,15 +137,24 @@ namespace Dark
             return;
         }
 
-        ID3D12Device* device = renderer.device();
-        const uint64_t                         vbBytes  = cpu.vertices.size() * sizeof(DebugColorVertex);
+        const uint64_t vbBytes = cpu.vertices.size() * sizeof(DebugColorVertex);
         const uint64_t ibBytes = cpu.indices.size() * sizeof(uint32_t);
+        GpuAllocator* allocator = renderer.gpuAllocator();
+        if (!allocator)
+        {
+            DE_LOG_ERROR(LogCategory::Render, "WalkabilityDebug: no GpuAllocator");
+            m_serial = source.serial;
+            return;
+        }
         // A default-heap buffer is created in COMMON. COPY_DEST is ignored and warns (#1328).
-        Microsoft::WRL::ComPtr<ID3D12Resource> vb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource walk mesh", L"DE.Walkability.VB");
-        Microsoft::WRL::ComPtr<ID3D12Resource> ib = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource walk mesh", L"DE.Walkability.IB");
-        Microsoft::WRL::ComPtr<ID3D12Resource> uploadVb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource walk mesh", L"DE.Walkability.UploadVB");
-        Microsoft::WRL::ComPtr<ID3D12Resource> uploadIb = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource walk mesh", L"DE.Walkability.UploadIB");
-        if (!vb || !ib || !uploadVb || !uploadIb)
+        GpuResource vb;
+        GpuResource ib;
+        GpuResource uploadVb;
+        GpuResource uploadIb;
+        if (!allocator->createBuffer(vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_NONE, L"DE.Walkability.VB", vb)
+            || !allocator->createBuffer(ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_NONE, L"DE.Walkability.IB", ib)
+            || !allocator->createBuffer(vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.Walkability.UploadVB", uploadVb)
+            || !allocator->createBuffer(ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.Walkability.UploadIB", uploadIb))
         {
             m_serial = source.serial;
             return;
@@ -168,17 +176,17 @@ namespace Dark
         std::memcpy(mapped, cpu.indices.data(), static_cast<size_t>(ibBytes));
         uploadIb->Unmap(0, nullptr);
 
-        if (!renderer.submitBufferCopies(vb.Get(), uploadVb.Get(), vbBytes, ib.Get(), uploadIb.Get(), ibBytes))
+        if (!renderer.submitBufferCopies(vb.get(), uploadVb.get(), vbBytes, ib.get(), uploadIb.get(), ibBytes))
         {
             m_serial = source.serial;
             return;
         }
-        renderer.deferRelease(uploadVb.Get());
-        renderer.deferRelease(uploadIb.Get());
+        renderer.deferRelease(std::move(uploadVb));
+        renderer.deferRelease(std::move(uploadIb));
 
         releaseMesh(renderer);
-        m_vb = vb;
-        m_ib = ib;
+        m_vb = std::move(vb);
+        m_ib = std::move(ib);
         m_indexCount = static_cast<uint32_t>(cpu.indices.size());
         m_vbv.BufferLocation = m_vb->GetGPUVirtualAddress();
         m_vbv.StrideInBytes  = sizeof(DebugColorVertex);

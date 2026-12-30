@@ -6,6 +6,7 @@
 #include "Math/Ray3f.h"
 #include "Math/Vector3f.h"
 #include "Render/PackedSrvHeap.h"
+#include "Render/PersistentSrvTable.h"
 #include "Render/Texture2D.h"
 #include "Terrain/FoliageCover.h"
 #include "Terrain/FoliageFile.h"
@@ -157,9 +158,10 @@ public:
 private:
     struct TileSlot
     {
-        TerrainWorld     world;
-        PackedSrvHeap    heap;
-        Texture2D        splatTexture;
+        TerrainWorld       world;
+        PackedSrvHeap      heap;  // splat metadata for CPU tests; the GPU table is `table`
+        PersistentSrvTable table;
+        Texture2D          splatTexture;
         SplatMap         splat;
         std::vector<FoliageRecord> foliage;
         FoliageCover     cover;
@@ -185,8 +187,8 @@ private:
     bool copyWorkingTileSplat(int tx, int tz, SplatMap& out) const;
     void evictFineTile(int tx, int tz);
     void unregisterTileHeap(TileSlot& slot);
-    // SetDescriptorHeaps does not keep the heap alive. Evict/repack used to
-    // release it before the in-flight command list finished (#921).
+    // The ring range is defer-freed, not released while an in-flight list may still sample it.
+    // Evict/repack used to release the old heap before that list finished (#921).
     void deferDestroyGpu(PackedSrvHeap heap, Texture2D splat);
     // Hands every parked heap and splat to renderer->deferRelease (freed on the graphics fence). Null renderer: freed now.
     void tickRetiredGpu(Renderer* renderer);

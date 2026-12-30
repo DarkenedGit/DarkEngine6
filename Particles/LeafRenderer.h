@@ -11,6 +11,7 @@
 #include <d3d12.h>
 #include <vector>
 #include <wrl/client.h>
+#include "Render/GpuAllocator.h"
 
 namespace Dark
 {
@@ -72,7 +73,7 @@ namespace Dark
 
         ParticlePipeline                   m_pipe;
         AssetRef<Material>                 m_sprite;
-        Microsoft::WRL::ComPtr<ID3D12Resource> m_upload;
+        GpuResource m_upload;
         uint8_t*                           m_mapped   = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS          m_gpu      = 0;
         Renderer*                          m_renderer = nullptr;

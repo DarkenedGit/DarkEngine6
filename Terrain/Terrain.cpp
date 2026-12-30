@@ -1,6 +1,6 @@
 #include "Terrain/Terrain.h"
 #include "Terrain/TerrainMaterial.h"
-#include "Render/PackedSrvHeap.h"
+#include "Render/PersistentSrvTable.h"
 #include "Terrain/TerrainPipeline.h"
 #include "Render/Camera3D.h"
 #include "Render/Frustum3f.h"
@@ -24,13 +24,11 @@ void CopyMatrix(float dst[16], const Matrix4f& m)
     m.store(dst);
 }
 
-void BindTerrainSrvTable(ID3D12GraphicsCommandList* cmd, const TerrainMaterial& material, const PackedSrvHeap* srvHeap)
+void BindTerrainSrvTable(ID3D12GraphicsCommandList* cmd, const TerrainMaterial& material, const PersistentSrvTable* srvTable)
 {
-    if (srvHeap && srvHeap->heap)
+    if (srvTable && srvTable->valid())
     {
-        ID3D12DescriptorHeap* heaps[] = { srvHeap->heap.Get() };
-        cmd->SetDescriptorHeaps(1, heaps);
-        cmd->SetGraphicsRootDescriptorTable(TerrainPipeline::kRootSrvTable, srvHeap->gpu);
+        srvTable->bind(cmd, TerrainPipeline::kRootSrvTable);
         return;
     }
     material.bind(cmd, TerrainPipeline::kRootSrvTable);
@@ -377,7 +375,7 @@ void TerrainWorld::drawGBuffer(
     const Frustum3f* frustum,
     const DebugRenderState* debug,
     const Matrix4f* prevViewProj,
-    const PackedSrvHeap* srvHeap) const
+    const PersistentSrvTable* srvTable) const
 {
     m_lastDrawCalls = 0;
     m_lastTriangles = 0;
@@ -387,7 +385,7 @@ void TerrainWorld::drawGBuffer(
     const GpuScope terrain(cmd, "Terrain", ProfileColor::Terrain);
     const DebugFill fill = debug ? debug->fill : DebugFill::Solid;
     pipeline.bind(cmd, fill);
-    BindTerrainSrvTable(cmd, material, srvHeap);
+    BindTerrainSrvTable(cmd, material, srvTable);
 
     const Matrix4f world    = Matrix4f::IDENTITY;
     const Matrix4f viewProj = camera.GetViewProj();

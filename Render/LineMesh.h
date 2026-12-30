@@ -1,15 +1,14 @@
 #pragma once
 
+#include "Render/GpuAllocator.h"
+
 #include <cstdint>
 #include <d3d12.h>
-#include <wrl/client.h>
 
 #include "Assets/MeshData.h"
 
 namespace Dark
 {
-    using Microsoft::WRL::ComPtr;
-
     class Renderer;
 
     // GPU line-list mesh (positions only) for grids / debug draw.
@@ -35,8 +34,8 @@ namespace Dark
         }
 
     private:
-        ComPtr<ID3D12Resource>   m_vb;
-        ComPtr<ID3D12Resource>   m_ib;
+        GpuResource              m_vb;
+        GpuResource              m_ib;
         D3D12_VERTEX_BUFFER_VIEW m_vbv{};
         D3D12_INDEX_BUFFER_VIEW  m_ibv{};
         uint32_t                 m_indexCount  = 0;

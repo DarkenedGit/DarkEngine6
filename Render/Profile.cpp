@@ -82,7 +82,7 @@ struct FrameRecord
 struct GpuSlot
 {
     Microsoft::WRL::ComPtr<ID3D12QueryHeap> heap;
-    Microsoft::WRL::ComPtr<ID3D12Resource>  readback;
+    GpuResource  readback;
     uint32_t                                queryCount = 0;
     uint32_t                                resolved   = 0; // compute: queries resolved by earlier parts
 };
@@ -428,8 +428,7 @@ bool profileTimersInit(ID3D12Device* device, ID3D12CommandQueue* queue)
 
         wchar_t readName[40];
         swprintf_s(readName, L"DE.ProfileReadback%u", i);
-        g_slots[i].readback = GpuAllocator::createCommittedBuffer(device, static_cast<UINT64>(kMaxQueries) * sizeof(uint64_t), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST,
-                                                                  "CreateCommittedResource timestamp readback", readName);
+        g_slots[i].readback = GpuAllocator::createBufferFromDevice(device, static_cast<UINT64>(kMaxQueries) * sizeof(uint64_t), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, readName, D3D12_RESOURCE_FLAG_NONE);
         if (!g_slots[i].readback)
         {
             DE_LOG_WARN(LogCategory::Render, "Profile: timestamp readback failed");
@@ -456,8 +455,7 @@ bool createSlotHeaps(ID3D12Device* device, GpuSlot& slot, const wchar_t* heapNam
     if (FAILED(device->CreateQueryHeap(&heapDesc, IID_PPV_ARGS(&slot.heap))))
         return false;
     slot.heap->SetName(heapName);
-    slot.readback = GpuAllocator::createCommittedBuffer(device, static_cast<UINT64>(kMaxQueries) * sizeof(uint64_t), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST,
-                                                        "CreateCommittedResource timestamp readback", readName);
+    slot.readback = GpuAllocator::createBufferFromDevice(device, static_cast<UINT64>(kMaxQueries) * sizeof(uint64_t), D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, readName, D3D12_RESOURCE_FLAG_NONE);
     if (!slot.readback)
         return false;
     slot.queryCount = 0;
@@ -473,7 +471,7 @@ void computeTimersShutdown()
     for (GpuSlot& slot : g_computeSlots)
     {
         slot.heap.Reset();
-        slot.readback.Reset();
+        slot.readback.reset();
         slot.queryCount = 0;
         slot.resolved   = 0;
     }
@@ -535,12 +533,12 @@ void profileTimersAbandon()
     for (GpuSlot& slot : g_computeSlots)
     {
         slot.heap.Detach();
-        slot.readback.Detach();
+        slot.readback.detachWithoutRelease();
     }
     for (GpuSlot& slot : g_slots)
     {
         slot.heap.Detach();
-        slot.readback.Detach();
+        slot.readback.detachWithoutRelease();
     }
     profileTimersShutdown();
 }
@@ -560,7 +558,7 @@ void profileTimersShutdown()
     for (uint32_t i = 0; i < kProfileGpuSlots; ++i)
     {
         g_slots[i].heap.Reset();
-        g_slots[i].readback.Reset();
+        g_slots[i].readback.reset();
         g_slots[i].queryCount = 0;
     }
     for (uint32_t i = 0; i < kFrameRing; ++i)
@@ -620,7 +618,7 @@ void profileTimersResolve(ID3D12GraphicsCommandList* cmd)
             g_testOps->resolve(g_testOps->user, ProfileQueue::Graphics, g_activeSlot, 0, slot.queryCount);
     }
     else if (slot.heap && slot.readback)
-        cmd->ResolveQueryData(slot.heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, slot.queryCount, slot.readback.Get(), 0);
+        cmd->ResolveQueryData(slot.heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, slot.queryCount, slot.readback.get(), 0);
     else
         return;
     g_frame->gpuPending = true;
@@ -641,7 +639,7 @@ void profileTimersResolveCompute(ID3D12GraphicsCommandList* computeCmd)
             g_testOps->resolve(g_testOps->user, ProfileQueue::Compute, g_activeSlot, first, count);
     }
     else if (slot.heap && slot.readback)
-        computeCmd->ResolveQueryData(slot.heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, first, count, slot.readback.Get(), static_cast<UINT64>(first) * sizeof(uint64_t));
+        computeCmd->ResolveQueryData(slot.heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, first, count, slot.readback.get(), static_cast<UINT64>(first) * sizeof(uint64_t));
     else
         return;
     slot.resolved              = slot.queryCount;

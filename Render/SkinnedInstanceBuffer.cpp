@@ -21,6 +21,7 @@
 #include <cstring>
 #include <d3d12.h>
 #include <numeric>
+#include <utility>
 #include <vector>
 
 namespace Dark
@@ -57,9 +58,21 @@ namespace Dark
             logged = true;
         }
 
-        ComPtr<ID3D12Resource> CreateUpload(ID3D12Device* device, UINT64 size, const char* what, const wchar_t* name)
+        GpuResource CreateUpload(GpuAllocator& allocator, UINT64 size, const wchar_t* name)
         {
-            return GpuAllocator::createCommittedBuffer(device, size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what, name);
+            GpuResource out;
+            allocator.createBuffer(size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, name, out);
+            return out;
+        }
+
+        GpuAllocator* allocatorFrom(ID3D12Device* device, Renderer* retireTo)
+        {
+            if (retireTo)
+            {
+                if (GpuAllocator* allocator = retireTo->gpuAllocator())
+                    return allocator;
+            }
+            return GpuAllocator::fromDevice(device);
         }
 
         bool serializeRoot(const D3D12_ROOT_SIGNATURE_DESC& desc, const char* label, ComPtr<ID3DBlob>& blob)
@@ -133,9 +146,9 @@ namespace Dark
 
     struct SkinnedInstanceBuffer::Gpu
     {
-        ComPtr<ID3D12Resource> instances;
-        ComPtr<ID3D12Resource> palettes;
-        ComPtr<ID3D12Resource> indices;
+        GpuResource instances;
+        GpuResource palettes;
+        GpuResource indices;
         uint8_t*               instancesMapped = nullptr;
         uint8_t*               palettesMapped  = nullptr;
         uint8_t*               indicesMapped   = nullptr;
@@ -414,17 +427,16 @@ namespace Dark
 
     namespace
     {
-        bool createMappedUpload(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name, ComPtr<ID3D12Resource>& buffer, uint8_t*& mapped)
+        bool createMappedUpload(GpuAllocator& allocator, UINT64 bytes, const char* what, const wchar_t* name, GpuResource& buffer, uint8_t*& mapped)
         {
-            buffer.Reset();
+            buffer.reset();
             mapped = nullptr;
-            buffer = CreateUpload(device, bytes, what, name);
-            if (!buffer)
+            if (!allocator.createBuffer(bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, name, buffer))
                 return false;
             void* m = nullptr;
             if (FailedHr(buffer->Map(0, nullptr, &m), what))
             {
-                buffer.Reset();
+                buffer.reset();
                 return false;
             }
             mapped = static_cast<uint8_t*>(m);
@@ -432,18 +444,17 @@ namespace Dark
             return true;
         }
 
-        bool createPaletteUpload(ID3D12Device* device, uint32_t capacity, ComPtr<ID3D12Resource>& buffer, uint8_t*& mapped)
+        bool createPaletteUpload(GpuAllocator& allocator, uint32_t capacity, GpuResource& buffer, uint8_t*& mapped)
         {
-            buffer.Reset();
+            buffer.reset();
             mapped = nullptr;
             const UINT64 bytes = static_cast<UINT64>(SkinnedInstanceBuffer::kFrameSlots) * capacity * sizeof(BonePaletteCB);
-            buffer = CreateUpload(device, bytes, "CreateCommittedResource skinned palettes", L"DE.Skinned.Palettes");
-            if (!buffer)
+            if (!allocator.createBuffer(bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.Skinned.Palettes", buffer))
                 return false;
             void* m = nullptr;
             if (FailedHr(buffer->Map(0, nullptr, &m), "Map skinned palettes"))
             {
-                buffer.Reset();
+                buffer.reset();
                 return false;
             }
             mapped = static_cast<uint8_t*>(m);
@@ -463,6 +474,13 @@ namespace Dark
             return false;
         }
 
+        GpuAllocator* allocator = allocatorFrom(device, retireTo);
+        if (!allocator)
+        {
+            DE_LOG_ERROR(LogCategory::Render, "SkinnedInstanceBuffer::create: no GpuAllocator");
+            return false;
+        }
+
         m_gpu = std::make_unique<Gpu>();
         const UINT64 instanceBytes = static_cast<UINT64>(kFrameSlots) * m_partCapacity * sizeof(SkinnedInstanceGpu);
         const SkinningRingConfig& config = skinningRingConfig();
@@ -472,9 +490,9 @@ namespace Dark
         m_partCapacity    = config.initialSkinnedPartsPerFrame;
         const UINT64 paletteBytes  = static_cast<UINT64>(kFrameSlots) * m_paletteCapacity * sizeof(BonePaletteCB);
         const UINT64 indexBytes    = static_cast<UINT64>(kFrameSlots) * m_partCapacity * 2u * sizeof(uint32_t);
-        m_gpu->instances = CreateUpload(device, instanceBytes, "CreateCommittedResource skinned instances", L"DE.Skinned.Instances");
-        m_gpu->palettes  = CreateUpload(device, paletteBytes, "CreateCommittedResource skinned palettes", L"DE.Skinned.Palettes");
-        m_gpu->indices   = CreateUpload(device, indexBytes, "CreateCommittedResource skinned indices", L"DE.Skinned.Indices");
+        m_gpu->instances = CreateUpload(*allocator, instanceBytes, L"DE.Skinned.Instances");
+        m_gpu->palettes  = CreateUpload(*allocator, paletteBytes, L"DE.Skinned.Palettes");
+        m_gpu->indices   = CreateUpload(*allocator, indexBytes, L"DE.Skinned.Indices");
         if (!m_gpu->instances || !m_gpu->palettes || !m_gpu->indices)
         {
             destroy();
@@ -519,7 +537,7 @@ namespace Dark
         }
 
         m_cull = std::make_unique<SkinnedInstanceCull>();
-        if (!m_cull->create(device, m_partCapacity))
+        if (!m_cull->create(device, *allocator, m_partCapacity))
         {
             m_cull.reset();
             DE_LOG_ERROR(LogCategory::Render, "SkinnedInstanceBuffer: skinned cull unavailable; draws stay direct");
@@ -578,9 +596,15 @@ namespace Dark
 
         if (m_gpu && m_gpu->palettes && m_device)
         {
-            ComPtr<ID3D12Resource> buffer;
-            uint8_t*               mapped = nullptr;
-            if (!createPaletteUpload(m_device, next, buffer, mapped))
+            GpuAllocator* allocator = allocatorFrom(m_device, m_retireTo);
+            if (!allocator)
+            {
+                DE_LOG_ERROR(LogCategory::Render, "SkinnedInstanceBuffer: no GpuAllocator; keeping the palette upload at {} poses per frame", m_paletteCapacity);
+                return;
+            }
+            GpuResource buffer;
+            uint8_t*    mapped = nullptr;
+            if (!createPaletteUpload(*allocator, next, buffer, mapped))
             {
                 DE_LOG_ERROR(LogCategory::Render, "SkinnedInstanceBuffer: could not grow the palette upload from {} to {} poses per frame; keeping the current size",
                                  m_paletteCapacity, next);
@@ -589,10 +613,10 @@ namespace Dark
             // The old upload may still be read by in-flight frames. deferRelease holds it until the
             // graphics fence passes this frame's signal.
             if (m_retireTo)
-                m_retireTo->deferRelease(m_gpu->palettes.Get());
+                m_retireTo->deferRelease(std::move(m_gpu->palettes));
             else
                 m_gpu->palettes->Unmap(0, nullptr);
-            m_gpu->palettes       = buffer;
+            m_gpu->palettes       = std::move(buffer);
             m_gpu->palettesMapped = mapped;
         }
         DE_LOG_INFO(LogCategory::Render, "SkinnedInstanceBuffer: palette upload grew from {} to {} poses per frame (last frame asked for {})", m_paletteCapacity, next,
@@ -610,17 +634,23 @@ namespace Dark
 
         // The instance and index uploads and the cull buffers are all sized by the part capacity.
         // Build the new uploads first; if the cull cannot grow, drop them and keep the current size.
-        ComPtr<ID3D12Resource> instances;
-        ComPtr<ID3D12Resource> indices;
-        uint8_t*               instancesMapped = nullptr;
-        uint8_t*               indicesMapped   = nullptr;
-        const bool             onDevice        = m_gpu && m_device;
+        GpuResource instances;
+        GpuResource indices;
+        uint8_t*    instancesMapped = nullptr;
+        uint8_t*    indicesMapped   = nullptr;
+        const bool  onDevice        = m_gpu && m_device;
         if (onDevice)
         {
+            GpuAllocator* allocator = allocatorFrom(m_device, m_retireTo);
+            if (!allocator)
+            {
+                DE_LOG_ERROR(LogCategory::Render, "SkinnedInstanceBuffer: no GpuAllocator; keeping the part uploads at {} parts per frame", m_partCapacity);
+                return;
+            }
             const UINT64 instanceBytes = static_cast<UINT64>(kFrameSlots) * next * sizeof(SkinnedInstanceGpu);
             const UINT64 indexBytes    = static_cast<UINT64>(kFrameSlots) * next * 2u * sizeof(uint32_t);
-            if (!createMappedUpload(m_device, instanceBytes, "CreateCommittedResource skinned instances", L"DE.Skinned.Instances", instances, instancesMapped)
-                || !createMappedUpload(m_device, indexBytes, "CreateCommittedResource skinned indices", L"DE.Skinned.Indices", indices, indicesMapped))
+            if (!createMappedUpload(*allocator, instanceBytes, "Map skinned instances", L"DE.Skinned.Instances", instances, instancesMapped)
+                || !createMappedUpload(*allocator, indexBytes, "Map skinned indices", L"DE.Skinned.Indices", indices, indicesMapped))
             {
                 DE_LOG_ERROR(LogCategory::Render, "SkinnedInstanceBuffer: could not grow the part uploads from {} to {} parts per frame; keeping the current size",
                                  m_partCapacity, next);
@@ -636,8 +666,8 @@ namespace Dark
             // graphics fence passes this frame's signal.
             if (m_retireTo)
             {
-                m_retireTo->deferRelease(m_gpu->instances.Get());
-                m_retireTo->deferRelease(m_gpu->indices.Get());
+                m_retireTo->deferRelease(std::move(m_gpu->instances));
+                m_retireTo->deferRelease(std::move(m_gpu->indices));
             }
             else
             {
@@ -646,9 +676,9 @@ namespace Dark
                 if (m_gpu->indices && m_gpu->indicesMapped)
                     m_gpu->indices->Unmap(0, nullptr);
             }
-            m_gpu->instances       = instances;
+            m_gpu->instances       = std::move(instances);
             m_gpu->instancesMapped = instancesMapped;
-            m_gpu->indices         = indices;
+            m_gpu->indices         = std::move(indices);
             m_gpu->indicesMapped   = indicesMapped;
         }
         DE_LOG_INFO(LogCategory::Render, "SkinnedInstanceBuffer: parts grew from {} to {} per frame (last frame asked for {})", m_partCapacity, next, demand);
@@ -1151,7 +1181,7 @@ namespace Dark
             return false;
 
         const uint32_t slot = m_frameIndex % kFrameSlots;
-        if (!m_cull->dispatch(cmd, slot, local, localCount, set))
+        if (!m_cull->dispatch(cmd, slot, local, localCount, set, m_frameRing))
             return false;
         if (set == CullResourceSet::Depth)
             m_depthCulledMask.fetch_or(mask, std::memory_order_release);

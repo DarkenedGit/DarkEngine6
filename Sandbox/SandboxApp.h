@@ -112,9 +112,6 @@ private:
     Dark::Entity spawnAuthoredArchetype(const Dark::SceneObjectData& object);
     static bool ensureScenePrimitive(void* user, Dark::Entity entity, const char* primitive);
     static bool ensureSceneMarker(void* user, Dark::Entity entity);
-    void startQuest(const std::string& id);
-    void updateQuest(float dt);
-    bool questTarget(Dark::Math::Vector3f& out);
     bool ownsWeapon(Dark::WeaponKind kind);
     void dropInventoryItem(int bagIndex);
     bool camouflageHides(Dark::Entity e);

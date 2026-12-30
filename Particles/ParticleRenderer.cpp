@@ -70,7 +70,7 @@ namespace Dark
     {
         renderer.waitForGpu();
         unmapUpload();
-        m_uploadVB.Reset();
+        m_uploadVB.reset();
         m_capacityQuads = 0;
         m_pendingQuads  = 0;
         m_usedQuads     = 0;
@@ -87,12 +87,12 @@ namespace Dark
 
         renderer.waitForGpu();
         unmapUpload();
-        m_uploadVB.Reset();
+        m_uploadVB.reset();
 
         const uint32_t verts = quadsPerFrame * 6u * kFrameCount;
         const uint64_t bytes = static_cast<uint64_t>(verts) * sizeof(ParticleVertex);
 
-        m_uploadVB = GpuAllocator::createCommittedBuffer(renderer.device(), bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "Particle upload VB", L"DE.Particle.UploadVB");
+        m_uploadVB = GpuAllocator::createBufferFromDevice(renderer.device(), bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, L"DE.Particle.UploadVB", D3D12_RESOURCE_FLAG_NONE);
         if (!m_uploadVB)
         {
             m_capacityQuads = 0;
@@ -103,7 +103,7 @@ namespace Dark
         void* mapped = nullptr;
         if (FailedHr(m_uploadVB->Map(0, &readRange, &mapped), "Map particle VB"))
         {
-            m_uploadVB.Reset();
+            m_uploadVB.reset();
             m_capacityQuads = 0;
             return false;
         }

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <iterator>
+#include <utility>
 #include <vector>
 
 namespace Dark
@@ -30,17 +31,23 @@ namespace Dark
 			const uint64_t ibBytes = static_cast<uint64_t>(indexCount) * sizeof(uint32_t);
 			out.m_vertexCount = static_cast<uint32_t>(vbBytes / stride);
 			out.m_indexCount  = indexCount;
+			GpuAllocator* allocator = renderer.gpuAllocator();
+			if (!allocator)
+			{
+				DE_LOG_ERROR("Mesh::uploadBuffers: no GpuAllocator");
+				return false;
+			}
 			// A default-heap buffer is created in COMMON. COPY_DEST is ignored and warns (#1328).
-			out.m_vb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource buffer", L"DE.Mesh.VB");
-			out.m_ib = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource buffer", L"DE.Mesh.IB");
-			if (!out.m_vb || !out.m_ib)
+			if (!allocator->createBuffer(vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_NONE, L"DE.Mesh.VB", out.m_vb)
+			    || !allocator->createBuffer(ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_NONE, L"DE.Mesh.IB", out.m_ib))
 			{
 				out = Mesh{};
 				return false;
 			}
-			ComPtr<ID3D12Resource> uploadVb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource buffer", L"DE.Mesh.UploadVB");
-			ComPtr<ID3D12Resource> uploadIb = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource buffer", L"DE.Mesh.UploadIB");
-			if (!uploadVb || !uploadIb)
+			GpuResource uploadVb;
+			GpuResource uploadIb;
+			if (!allocator->createBuffer(vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.Mesh.UploadVB", uploadVb)
+			    || !allocator->createBuffer(ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.Mesh.UploadIB", uploadIb))
 			{
 				out = Mesh{};
 				return false;
@@ -65,13 +72,13 @@ namespace Dark
 				memcpy(mapped, indices, static_cast<size_t>(ibBytes));
 				uploadIb->Unmap(0, nullptr);
 			}
-			if (!renderer.submitBufferCopies(out.m_vb.Get(), uploadVb.Get(), vbBytes, out.m_ib.Get(), uploadIb.Get(), ibBytes))
+			if (!renderer.submitBufferCopies(out.m_vb.get(), uploadVb.get(), vbBytes, out.m_ib.get(), uploadIb.get(), ibBytes))
 			{
 				out = Mesh{};
 				return false;
 			}
-			renderer.deferRelease(uploadVb.Get());
-			renderer.deferRelease(uploadIb.Get());
+			renderer.deferRelease(std::move(uploadVb));
+			renderer.deferRelease(std::move(uploadIb));
 			out.m_vbv.BufferLocation = out.m_vb->GetGPUVirtualAddress();
 			out.m_vbv.StrideInBytes  = stride;
 			out.m_vbv.SizeInBytes    = static_cast<UINT>(vbBytes);
@@ -206,8 +213,8 @@ namespace Dark
 
 	void Mesh::deferRelease(Renderer& renderer)
 	{
-		renderer.deferRelease(m_vb.Get());
-		renderer.deferRelease(m_ib.Get());
+		renderer.deferRelease(std::move(m_vb));
+		renderer.deferRelease(std::move(m_ib));
 		*this = Mesh{};
 	}
 

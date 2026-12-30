@@ -2,15 +2,14 @@
 
 #include "Animation/Pose.h"
 
+#include "Render/GpuAllocator.h"
+
 #include <cstdint>
 #include <vector>
 #include <d3d12.h>
-#include <wrl/client.h>
 
 namespace Dark
 {
-	using Microsoft::WRL::ComPtr;
-
 	struct BonePaletteCB
 	{
 		float curr[AnimPose::kMaxBones][16];
@@ -52,11 +51,11 @@ namespace Dark
 		static constexpr UINT64 kStride = sizeof(BonePaletteCB);
 
 		// Creates an upload buffer with kFrameCount slots of `capacity` palettes and maps it.
-		bool allocateBuffer(uint32_t capacity, ComPtr<ID3D12Resource>& buffer, UINT8*& mapped) const;
+		bool allocateBuffer(GpuAllocator& allocator, uint32_t capacity, GpuResource& buffer, UINT8*& mapped) const;
 		void growIfNeeded();
 
-		ComPtr<ID3D12Resource>    m_buffer;
-		ComPtr<ID3D12Resource>    m_dummy;
+		GpuResource               m_buffer;
+		GpuResource               m_dummy;
 		UINT8*                    m_mapped = nullptr;
 		D3D12_GPU_VIRTUAL_ADDRESS m_gpu    = 0;
 		D3D12_GPU_VIRTUAL_ADDRESS m_dummyGpu = 0;

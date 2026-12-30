@@ -5,6 +5,7 @@
 #include "Assets/Image.h"
 #include "Core/Log.h"
 #include "Render/EnhancedBarrierEmitter.h"
+#include "Render/DescriptorRingHeap.h"
 #include "Render/Renderer.h"
 #include "Render/ShaderCompile.h"
 
@@ -17,6 +18,7 @@
 #pragma warning(push)
 #pragma warning(disable : 4100 4127 4189 4201 4244 4267 4458 4701 4702 4996)
 #include <RmlUi/Core.h>
+#include <utility>
 #pragma warning(pop)
 
 namespace RmlUiDetail
@@ -64,18 +66,18 @@ namespace RmlUiDetail
         }
 
         // One persistently mapped upload buffer. UploadPool places geometry and gradient constants in it.
-        ComPtr<ID3D12Resource> createUploadPage(ID3D12Device* device, uint64_t size, uint8_t** mappedOut)
+        Dark::GpuResource createUploadPage(ID3D12Device* device, uint64_t size, uint8_t** mappedOut)
         {
-            ComPtr<ID3D12Resource> resource;
+            Dark::GpuResource resource;
             *mappedOut = nullptr;
             if (!device || size == 0)
                 return resource;
             const char* what = "RmlUi upload page";
 
-            resource = Dark::GpuAllocator::createCommittedBuffer(device, size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what, L"DE.RmlUiUploadPage");
+            resource = Dark::GpuAllocator::createBufferFromDevice(device, size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, L"DE.RmlUiUploadPage", D3D12_RESOURCE_FLAG_NONE);
             if (!resource)
             {
-                resource.Reset();
+                resource.reset();
                 return resource;
             }
 
@@ -83,7 +85,7 @@ namespace RmlUiDetail
             void* mapped = nullptr;
             if (failedHr(resource->Map(0, nullptr, &mapped), what) || !mapped)
             {
-                resource.Reset();
+                resource.reset();
                 return resource;
             }
             *mappedOut = static_cast<uint8_t*>(mapped);
@@ -412,7 +414,7 @@ namespace RmlUiDetail
         m_textures.clear();
         m_shaders.clear();
         for (UploadPage& page : m_uploadPages)
-            renderer.deferRelease(page.res.Get());
+            renderer.deferRelease(std::move(page.res));
         m_uploadPages.clear();
         m_upload.reset();
         if (m_white.valid())
@@ -430,7 +432,7 @@ namespace RmlUiDetail
         renderer.deferRelease(m_psoFullDrop.Get());
         renderer.deferRelease(m_psoGradient.Get());
         renderer.deferRelease(m_psoGradientClip.Get());
-        renderer.deferRelease(m_stencil.Get());
+        renderer.deferRelease(std::move(m_stencil));
         releaseLayerTextures(renderer);
         renderer.deferRelease(m_root.Get());
         m_pso.Reset();
@@ -446,7 +448,7 @@ namespace RmlUiDetail
         m_psoFullDrop.Reset();
         m_psoGradient.Reset();
         m_psoGradientClip.Reset();
-        m_stencil.Reset();
+        m_stencil.reset();
         m_dsvHeap.Reset();
         m_dsvCpu       = {};
         m_stencilW     = 0;
@@ -463,6 +465,8 @@ namespace RmlUiDetail
     {
         m_renderer = &renderer;
         m_cmd      = renderer.commandList();
+        if (Dark::DescriptorRingHeap* ring = renderer.descriptorRing())
+            ring->bind(m_cmd);
         m_viewW    = renderer.width() > 0 ? static_cast<int>(renderer.width()) : 1;
         m_viewH    = renderer.height() > 0 ? static_cast<int>(renderer.height()) : 1;
         setProjection(m_projection, static_cast<float>(m_viewW), static_cast<float>(m_viewH));
@@ -472,7 +476,7 @@ namespace RmlUiDetail
         {
             if (page < m_uploadPages.size())
             {
-                renderer.deferRelease(m_uploadPages[page].res.Get());
+                renderer.deferRelease(std::move(m_uploadPages[page].res));
                 m_uploadPages[page] = UploadPage{};
             }
         }
@@ -556,16 +560,15 @@ namespace RmlUiDetail
 
         float flipV = 0.0f;
         const Dark::Texture2D* sampled = &m_white;
-        ID3D12DescriptorHeap* copyHeap = nullptr;
         D3D12_GPU_DESCRIPTOR_HANDLE copySrv{};
         if (texture != 0 && texture <= m_textures.size())
         {
             TexSlot& tex = m_textures[static_cast<size_t>(texture - 1)];
-            if (tex.live && tex.copy && tex.srvHeap)
+            if (tex.live && tex.copy && tex.ringOffset != Dark::DescriptorRing::kInvalid && m_renderer)
             {
-                copyHeap = tex.srvHeap.Get();
-                copySrv  = tex.srv;
-                flipV    = tex.flipV;
+                if (Dark::DescriptorRingHeap* ring = m_renderer->descriptorRing())
+                    copySrv = ring->gpu(tex.ringOffset);
+                flipV = tex.flipV;
             }
             else if (tex.live && tex.texture.valid())
             {
@@ -573,7 +576,7 @@ namespace RmlUiDetail
                 flipV   = tex.flipV;
             }
         }
-        if (!copyHeap && !sampled->valid())
+        if (copySrv.ptr == 0 && !sampled->valid())
             return;
 
         float translate[16];
@@ -605,12 +608,8 @@ namespace RmlUiDetail
             m_cmd->OMSetStencilRef(m_maskDraw == MaskDraw::None ? m_stencilRef : m_maskWriteRef);
         m_cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         m_cmd->SetGraphicsRoot32BitConstants(0, 17, constants, 0);
-        if (copyHeap)
-        {
-            ID3D12DescriptorHeap* heaps[] = { copyHeap };
-            m_cmd->SetDescriptorHeaps(1, heaps);
+        if (copySrv.ptr != 0)
             m_cmd->SetGraphicsRootDescriptorTable(1, copySrv);
-        }
         else
             sampled->bind(m_cmd, 1);
 
@@ -862,16 +861,20 @@ namespace RmlUiDetail
             slot.texture.deferRelease(renderer);
         if (slot.copy)
         {
-            Dark::forgetResource(slot.copy.Get());
-            renderer.deferRelease(slot.copy.Get());
-            slot.copy.Reset();
+            Dark::forgetResource(slot.copy.get());
+            renderer.deferRelease(std::move(slot.copy));
+            slot.copy.reset();
+        }
+        if (slot.ringOffset != Dark::DescriptorRing::kInvalid)
+        {
+            renderer.deferFreeDescriptors(slot.ringOffset, 1);
+            slot.ringOffset = Dark::DescriptorRing::kInvalid;
         }
         if (slot.srvHeap)
         {
             renderer.deferRelease(slot.srvHeap.Get());
             slot.srvHeap.Reset();
         }
-        slot.srv   = {};
         slot.live  = false;
         slot.flipV = 0.0f;
     }
@@ -969,8 +972,8 @@ namespace RmlUiDetail
 
         if (m_stencil)
         {
-            m_renderer->deferRelease(m_stencil.Get());
-            m_stencil.Reset();
+            m_renderer->deferRelease(std::move(m_stencil));
+            m_stencil.reset();
         }
 
         D3D12_RESOURCE_DESC desc{};
@@ -989,7 +992,7 @@ namespace RmlUiDetail
         clear.DepthStencil.Depth   = 1.0f;
         clear.DepthStencil.Stencil = 0;
 
-        m_stencil = Dark::GpuAllocator::createCommittedTexture(device, desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, "RmlUi clip mask stencil", L"DE.RmlUiClipStencil");
+        m_stencil = Dark::GpuAllocator::createTextureFromDevice(device, desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, L"DE.RmlUiClipStencil");
         if (!m_stencil)
         {
             m_stencilFailW = w;
@@ -1000,7 +1003,7 @@ namespace RmlUiDetail
         D3D12_DEPTH_STENCIL_VIEW_DESC dsv{};
         dsv.Format        = DXGI_FORMAT_D24_UNORM_S8_UINT;
         dsv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
-        device->CreateDepthStencilView(m_stencil.Get(), &dsv, m_dsvCpu);
+        device->CreateDepthStencilView(m_stencil.get(), &dsv, m_dsvCpu);
         m_stencilW     = w;
         m_stencilH     = h;
         m_stencilFailW = 0;

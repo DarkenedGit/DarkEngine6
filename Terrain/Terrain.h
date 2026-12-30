@@ -21,7 +21,7 @@ class TerrainPipeline;
 class TerrainMaterial;
 class Camera3D;
 class Frustum3f;
-struct PackedSrvHeap;
+class PersistentSrvTable;
 
 namespace Terrain
 {
@@ -81,7 +81,7 @@ namespace Terrain
             const Frustum3f* frustum = nullptr,
             const DebugRenderState* debug = nullptr,
             const Math::Matrix4f* prevViewProj = nullptr,
-            const PackedSrvHeap* srvHeap = nullptr) const;
+            const PersistentSrvTable* srvTable = nullptr) const;
 
         // Depth-only casters. Caller binds ShadowPipeline and sets light WVP.
         // Pass the cascade clip frustum so chunks outside this slice are skipped

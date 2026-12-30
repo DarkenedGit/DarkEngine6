@@ -12,6 +12,7 @@
 #include "Terrain/TerrainLodFile.h"
 
 #include <cstring>
+#include <utility>
 
 namespace Dark
 {
@@ -21,15 +22,17 @@ namespace Dark
 
         constexpr uint64_t kCbStride = Terrain::kGrassFrameCbStride;
 
-        ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
+        GpuResource createUpload(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
         {
-            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what, name);
+            (void)what;
+            return GpuAllocator::createBufferFromDevice(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, name, D3D12_RESOURCE_FLAG_NONE);
         }
 
-        ComPtr<ID3D12Resource> createDefault(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
+        GpuResource createDefault(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
         {
+            (void)what;
             // Buffers are created in COMMON; any other initial state is ignored with a warning.
-            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, what, name);
+            return GpuAllocator::createBufferFromDevice(device, bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, name, D3D12_RESOURCE_FLAG_NONE);
         }
 
         constexpr D3D12_RESOURCE_STATES kBladeRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
@@ -274,12 +277,12 @@ namespace Dark
                 m_renderer->deferRelease(m_pso[i].Get());
                 m_renderer->deferRelease(m_psoSurfaceTag[i].Get());
             }
-            m_renderer->deferRelease(m_blades.Get());
-            m_renderer->deferRelease(m_stage.Get());
-            m_renderer->deferRelease(m_identityStage.Get());
-            m_renderer->deferRelease(m_wind.Get());
-            m_renderer->deferRelease(m_cb.Get());
-            m_renderer->deferRelease(m_identity.Get());
+            m_renderer->deferRelease(std::move(m_blades));
+            m_renderer->deferRelease(std::move(m_stage));
+            m_renderer->deferRelease(std::move(m_identityStage));
+            m_renderer->deferRelease(std::move(m_wind));
+            m_renderer->deferRelease(std::move(m_cb));
+            m_renderer->deferRelease(std::move(m_identity));
         }
         else
         {
@@ -294,18 +297,18 @@ namespace Dark
             m_psoSurfaceTag[i].Reset();
         }
         m_writeSurfaceTag = false;
-        m_blades.Reset();
-        m_stage.Reset();
-        m_identityStage.Reset();
+        m_blades.reset();
+        m_stage.reset();
+        m_identityStage.reset();
         m_bladeState = D3D12_RESOURCE_STATE_COMMON;
         for (Terrain::GrassRangeSet& pending : m_pending)
             pending.clear();
-        m_wind.Reset();
-        m_cb.Reset();
+        m_wind.reset();
+        m_cb.reset();
         m_bladeGpu    = 0;
         m_windGpu     = 0;
         m_cbGpu       = 0;
-        m_identity.Reset();
+        m_identity.reset();
         m_identityGpu = 0;
         m_bladeSlice  = 0;
         m_windSlice   = 0;
@@ -348,11 +351,11 @@ namespace Dark
 
         if (m_identityStage)
         {
-            recordTransition(cmd, m_identity.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
-            cmd->CopyBufferRegion(m_identity.Get(), 0, m_identityStage.Get(), 0, static_cast<UINT64>(m_bladeCap) * sizeof(uint32_t));
-            recordTransition(cmd, m_identity.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kBladeRead);
-            renderer.deferRelease(m_identityStage.Get());
-            m_identityStage.Reset();
+            recordTransition(cmd, m_identity.get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+            cmd->CopyBufferRegion(m_identity.get(), 0, m_identityStage.get(), 0, static_cast<UINT64>(m_bladeCap) * sizeof(uint32_t));
+            recordTransition(cmd, m_identity.get(), D3D12_RESOURCE_STATE_COPY_DEST, kBladeRead);
+            renderer.deferRelease(std::move(m_identityStage));
+            m_identityStage.reset();
         }
 
         // Near LODs first. Ranges that do not fit stay pending for the next frame. Ranges already pending
@@ -372,14 +375,14 @@ namespace Dark
                 {
                     if (!copying)
                     {
-                        recordTransition(cmd, m_blades.Get(), m_bladeState, D3D12_RESOURCE_STATE_COPY_DEST);
+                        recordTransition(cmd, m_blades.get(), m_bladeState, D3D12_RESOURCE_STATE_COPY_DEST);
                         m_bladeState = D3D12_RESOURCE_STATE_COPY_DEST;
                         copying      = true;
                     }
                     const uint64_t bytes = static_cast<uint64_t>(range.count) * kBladeBytes;
                     std::memcpy(m_stageMap + stageBase + stageOff, lods[lod].blades + range.begin, static_cast<size_t>(bytes));
                     const uint64_t dst = static_cast<uint64_t>(lodBase[lod] + range.begin) * kBladeBytes;
-                    cmd->CopyBufferRegion(m_blades.Get(), dst, m_stage.Get(), stageBase + stageOff, bytes);
+                    cmd->CopyBufferRegion(m_blades.get(), dst, m_stage.get(), stageBase + stageOff, bytes);
                     stageOff += bytes;
                     budget -= range.count;
                 }
@@ -398,7 +401,7 @@ namespace Dark
         uploadPending();
         if (m_bladeState != kBladeRead)
         {
-            recordTransition(cmd, m_blades.Get(), m_bladeState, kBladeRead);
+            recordTransition(cmd, m_blades.get(), m_bladeState, kBladeRead);
             m_bladeState = kBladeRead;
         }
 

@@ -1,292 +1,399 @@
-# DarkEngine6: fix plan for the Dec 28, 2026 weekly review (should-fix issues)
+# DarkEngine6: plan for the older should-fix issues (Dec 28, 2026 weekly review)
 
-Self-contained brief for a local coding agent. Usual working copy: `E:\DarkDev\DarkEngine6`.
+Self-contained brief for a local coding agent (Grok Heavy). Work in the checked-out repo on this PC.
 
-## Base revision
+## Base revision and working tree
 
-- The Dec 28, 2026 review covered `main` at `fbbe71b0e41dd7fbd4bfdc9119c89e61ac93f4d2`. Unless noted, every file and line number below refers to that commit.
-- `main` has since moved to `4857d660baea288b538816908584b7be3adfdd93` (Dec 29, 2026, 10:41 AM PT), which adds a 2D forward-scroll camera. Both editor bugs are still present there. In `Sandbox2DEditor/Sandbox2DEditorApp.cpp` at that commit, dragging is at lines 554–560 and the grid cache check starts at line 672 (+7 from the reviewed commit for both). `Assets/GltfLoader.*` is unchanged. Preserve the forward-scroll changes.
-- Before editing, run `git status` and check which commit is checked out. Do not discard local work. If line numbers differ, locate the named functions.
+- GitHub `main` is `4857d660baea288b538816908584b7be3adfdd93` ("Merge pull request #243", Dec 29, 2026, 10:41 AM PT). The Dec 28 review itself was at `fbbe71b`. None of the files behind the issues below changed between `fbbe71b` and `4857d66`, so the line numbers here are the same at both commits.
+- On the MSI PC the working copy is `D:\DarkDev\DarkEngine6`. On Dec 29 at about 2:30 PM PT it was on `main` at `4857d66` with **uncommitted** fixes for DE6-193, DE6-194 and the DE6-185 remainder: modified `Assets/GltfLoader.cpp`, `Assets/GltfLoader.h`, `Sandbox2DEditor/Sandbox2DEditorApp.cpp`, `Sandbox2DEditor/Sandbox2DEditorApp.h` and `UnitTests/Assets/GltfLoaderTests.cpp`, plus new `Assets/GltfLoadBudget.h`, `EditorCore/Drag2D.h`, `EditorCore/Grid2D.h`, three new test files and `docs/plans/ShouldFixPLAN.md`. Those fixes are **not** on GitHub.
+- Before editing, run `git status` and `git log -3 --oneline`. Do not discard, stash, reset or reformat that uncommitted work. Start each branch below from the current state Travis tells you to use. If those fixes are still uncommitted, do not include them in a branch for these issues. If line numbers differ, find the named function.
 
-## Suggested order
+## Issues covered
 
-| Order | Issue | Severity | Local branch |
+| Order | Issue | Status in the Dec 28 review | What is actually left at `4857d66` |
 |---|---|---|---|
-| 1 | DE6-193: slow drags do not move snapped 2D objects | Should-fix | `fix/de6-193-2d-drag-snap` |
-| 2 | DE6-194: 2D editor grid rebuilds every frame without minor lines | Should-fix | `fix/de6-194-2d-grid-cache` |
-| 3 | DE6-185 remainder: glTF morph and aggregate memory limits | Should-fix, partially fixed | `fix/de6-185-gltf-aggregate-limits` |
+| 1 | DE6-009 | Should-fix, partial | DRED and hex/name logging are done. Left: a failed Present ends the loop with no chance for the Editor to keep unsaved work, and nothing tells the host the device was removed. |
+| 2 | DE6-004 | Should-fix, partial | The quest runtime already lives in `Gameplay/QuestRuntime.*`. Left: three thin quest wrappers and the banner timer in `SandboxApp`, and `SandboxApp.cpp` is still 2,438 lines. |
+| 3 | DE6-005 | Should-fix, partial (Camouflage copy remains) | Echo and Underwater ping-pong. Camouflage copies only the body rectangle for static bodies, but copies the **whole** HDR target whenever the body is skinned. |
+| 4 | DE6-163 | Should-fix, partial | No direct `CreateCommittedResource` calls are left outside `GpuAllocator` and the barrier helper. Left: the factories `createCommittedBuffer` (55 calls in 34 files) and `createCommittedTexture` (13 calls in 9 files) still bypass D3D12MA, and four files keep thin wrappers around the buffer factory. |
+| 5 | DE6-006 | Should-fix, partial | A shared descriptor ring exists and converted graph passes bind it. Left: 19 `SetDescriptorHeaps` calls in 19 files, including per-material, per-terrain-tile and per-texture heaps. |
+| 6 | DE6-150 | Should-fix, open | No `.github/` directory. `docs/ci/windows-ci-proposal.md` holds the proposed workflow. **Prerequisite: Travis registers the self-hosted runner first.** |
+| 7 | DE6-164 | Should-fix, open, **on hold by Travis** | `SandboxFrame::render` and `EditorApp::renderScene3D` still assemble the same frame. Optional; do not start it unless Travis lifts the hold. |
 
-Each issue is one PR-sized chunk. Do them one at a time. The two editor fixes touch the same files, so use separate helper headers and keep the second editor change off the first until Travis has committed or otherwise saved the first, or says to stack them. DE6-185 is independent and can be done in any order.
+## Recommended order and branches
 
-`UnitTests` does not link the `Sandbox2DEditor` executable (`UnitTests/CMakeLists.txt`). To unit-test the editor fixes, move only the CPU-side logic into small header-only files under `EditorCore/`, similar to the existing `EditorCore/TranslateGizmoMath.h`. Do not include ImGui, D3D12, or the editor app header there. CMake globs these folders and `UnitTests/`, so new files are picked up automatically; if a new file is missing, reconfigure the existing build directory and rebuild.
+Do one branch at a time. Each row is one PR-sized chunk that must leave the build green. Do not start the next chunk of the same issue until Travis has committed or saved the previous one, or tells you to stack them.
+
+| # | Branch | Issue | Size |
+|---|---|---|---|
+| 1 | `fix/de6-009-device-lost-host-hook` | DE6-009 | S–M |
+| 2 | `refactor/de6-004a-quest-banner-queue` | DE6-004 step A | XS |
+| 3 | `refactor/de6-004b-sandbox-commands` | DE6-004 step B | S |
+| 4 | `refactor/de6-004c-sandbox-net` | DE6-004 step C | M |
+| 5 | `refactor/de6-004d-sandbox-physics-rml` | DE6-004 step D | M |
+| 6 | `fix/de6-005-skinned-camouflage-copy` | DE6-005 | M |
+| 7 | `refactor/de6-163a-d3d12ma-buffer-api` | DE6-163 step A | S |
+| 8 | `refactor/de6-163b-upload-wrappers` | DE6-163 step B | S |
+| 9 | `refactor/de6-163c-buffers-by-area` | DE6-163 step C (split per area if large) | M–L |
+| 10 | `refactor/de6-163d-textures` | DE6-163 step D | M |
+| 11 | `refactor/de6-006a-heap-inventory` | DE6-006 step A | XS |
+| 12 | `refactor/de6-006b-material-tables` | DE6-006 step B | M |
+| 13 | `refactor/de6-006c-texture2d-tables` | DE6-006 step C | M |
+| 14 | `refactor/de6-006d-terrain-tables` | DE6-006 step D | M |
+| 15 | `refactor/de6-006e-remaining-heaps` | DE6-006 step E | M |
+| 16 | `ci/de6-150-windows-ci` | DE6-150, only after the runner is registered | S |
+| 17 | `refactor/de6-164-shared-frame` | DE6-164, on hold | L |
 
 ## Project rules
 
-- Windows, D3D12, Visual Studio 2026, C++23. MSVC uses `/EHs-c-`: no exceptions. No `try`, `catch`, or `throw`; return `false` or a status and log with `DE_LOG_ERROR` / `DE_LOG_WARN`.
+- Windows, D3D12, Visual Studio 2026, C++23. MSVC uses `/EHs-c-`: no exceptions. No `try`, `catch` or `throw`; return `false` or a status and log with `DE_LOG_ERROR` / `DE_LOG_WARN`.
 - Comments state constraints or invariants, not history.
-- Don't reformat unrelated code. Follow `.clang-format` (Allman braces, 4 spaces) and format only changed lines.
-- Don't add a library; the project is at its cap of 10.
-- No hot-reload work. No CI files.
+- Don't reformat unrelated code. Follow `.clang-format` (Allman braces, 4 spaces, column limit 200) and format only changed lines.
+- Don't add a library; the project is at its cap of 10. D3D12MA is already in the tree.
+- No hot-reload work.
+- No CI files, except `.github/workflows/ci.yml` for DE6-150, and only after Travis has registered the runner and asked for it.
 - Convert paths with `pathUtf8` / `pathFromText` (`Core/PathText.h`), never `path::string()`.
-- Guard allocations sized from file data: check limits before allocating, and use 64-bit arithmetic that cannot overflow.
-- Don't commit, push, or open a PR unless Travis asks. Leave the changes in the working tree and report the diff.
+- Guard allocations sized from file or scene data.
+- Editor and Sandbox are wrappers: behavior both apps run lives once in the engine (`AGENTS.md`). When you change one app, check the other for the same behavior.
+- Don't commit, push, or open a PR unless Travis asks. Leave changes in the working tree and report the diff.
 
 ## Windows verification commands
 
 Run from the repository root in PowerShell:
 
-```powershell
+~~~powershell
 cmake --build build --config Debug --target UnitTests
-cmake --build build --config Debug --target Sandbox2DEditor
 $env:DE_NO_ASSERT_DIALOG = "1"
-.\build\bin\Debug\UnitTests.exe --gtest_filter=Drag2D.*
-```
+.\build\bin\Debug\UnitTests.exe --gtest_filter=<filter for the issue>
+~~~
 
-Use the filter given for each issue. Confirm that the output lists the new tests as run; a filter matching nothing is not a pass. The `Sandbox2DEditor` build is needed for the two editor fixes because `UnitTests` does not compile that app.
+Confirm the output lists the new tests as run; a filter that matches nothing is not a pass. CMake globs sources (`cmake/DarkEngineTargets.cmake`, `UnitTests/CMakeLists.txt`), so new files are picked up; if a new file is missing, reconfigure and rebuild.
+
+For GPU changes also build and run the apps that draw the affected passes:
+
+~~~powershell
+cmake --build build --config Debug --target Sandbox
+cmake --build build --config Debug --target SandboxEditor
+.\build\bin\Debug\Sandbox.exe
+~~~
+
+Run GPU checks with the D3D12 debug layer on (the Debug default) and look for errors or warnings in the log. Use PIX where a capture helps confirm a copy size, a heap binding or memory placement.
 
 ---
 
-## 1. DE6-193 — Slow drags do not move objects when snapping is on
+## 1. DE6-009: device-lost handling
 
-**Severity:** Should-fix (2D editor, bug)
-**Branch:** `fix/de6-193-2d-drag-snap`
+**Branch:** `fix/de6-009-device-lost-host-hook` · **Size:** S–M
 
-### What's wrong
+### What's left
 
-- `Sandbox2DEditorApp::editViewport()`, `Sandbox2DEditor/Sandbox2DEditorApp.cpp:544-554`, adds each frame's mouse delta directly to `object.position.x/y` and then, if `m_snapToGrid`, snaps that position with `snapWorld()`.
-- `snapToStep()` (lines 105–110) rounds to the nearest multiple of the grid size. `snapWorld()` is at lines 564–569.
-- Snapping defaults to on and the grid to 1.0 (`Sandbox2DEditor/Sandbox2DEditorApp.h:131-132`). At the default orthographic height of 12 (`Sandbox2DEditorApp.cpp:1185`), one pixel is about 0.011 world units at 1080p. Any frame moving less than roughly 45 pixels is snapped back to the original cell, and the remainder is lost. Slow drags never move the object.
-- The drag starts at lines 510–530 and ends on release at lines 532–537. Line 539 skips movement on the press frame and when the button is no longer down.
+Already done, do not redo:
+- DRED auto-breadcrumbs and page-fault reporting are enabled at device creation (`Render/RendererDiagnostics.cpp:143-196`). DRED is on by default and off only with `DE_D3D12_DRED=0` or when PIX/Nsight is attached (`dredWanted`, `Render/Renderer.h:103-106`).
+- The removed reason is logged by name and in hex (`Render/RendererDiagnostics.cpp:241-253`), and DRED breadcrumbs and allocations are dumped after it.
+- Fence waits treat a removed device as a failure (`fenceIndicatesDeviceRemoved`, `Render/Renderer.h:57-66`), and `waitForGpu` gives up once the GPU is unreachable (`Render/Renderer.cpp:1019-1021`). The `Renderer` destructor does not release deferred resources when the drain fails (`Render/Renderer.cpp:71-100`).
+
+Still open:
+- `Application::run` stops on a failed Present: `Core/Application.cpp:831-834` logs "Present failed; stopping" and breaks. The splash paths do the same at `Core/Application.cpp:542-545` and `606-609`.
+- `Renderer::present` (`Render/Renderer.cpp:953-976`) returns only `false`, so the loop cannot tell a removed device from another Present failure.
+- After the break, `onShutdown()` runs (`Core/Application.cpp:874`). The Editor gets no chance to keep unsaved scene changes (`EditorApp::sceneDirty`, `Editor/EditorUnsaved.cpp:44`).
+- Full device recreation is not realistic here: every GPU resource in every subsystem would have to be rebuilt. Treat "handling" as: detect, log DRED once, stop GPU work safely, let the host save what it can on the CPU, then exit cleanly.
 
 ### Fix steps
 
-1. Add `EditorCore/Drag2D.h` with a small CPU-only drag state, for example `Dark::Drag2D`, holding:
-   - whether it is initialized, and the index of the dragged object;
-   - the unsnapped `Math::Vector2f` position;
-   - the last X/Y written to the object, for detecting edits made by other code.
-2. Move `snapToStep()` into that header as a shared inline helper, keeping its exact formula `std::floor(value / step + 0.5f) * step` and its return of the unchanged value when `step <= 0`. Use it from `Sandbox2DEditorApp::snapWorld()`. Do not leave a duplicate copy.
-3. Add a `Dark::Drag2D m_drag` member to `Sandbox2DEditorApp`. On a left press that selects an object (lines 526–529), initialize it with `m_selected` and that object's current X and Y. Reinitialize on every new drag.
-4. Replace lines 544–554 so that each drag frame:
-   - computes the same world-space delta: `mouseDeltaX() * scale` and `mouseDeltaY() * scale`, where `scale = m_camera.GetVisibleHeight() / viewH`;
-   - checks whether the selected index differs from the stored index, or whether the object's current X/Y differ from the last written X/Y. Compare components exactly. If so, reinitialize the unsnapped position from the current object;
-   - adds the delta to the unsnapped position;
-   - writes either `snapWorld(unsnapped)` or the unsnapped position to `object.position.x/y`, depending on `m_snapToGrid`, and records what was written.
-   Never write a snapped value back into the unsnapped position.
-5. Reset the drag state wherever `m_dragging` ends: `newDocument()` (340), successful `loadDocument()` (364), `startPlay()` (405, 416), `stopPlay()` (438), UI capture/Play early return in `editViewport()` (496–501), empty-space press (526–527), release (532–536), `placeArchetype()` (657), and Delete (1038).
-6. `undoEdit()` (610–622) and `redoEdit()` (624–636) restore the document without ending an active drag. After a successful undo or redo, invalidate the drag state so the next drag frame restarts from the restored object, even if the restored coordinates happen to equal the last written ones. Keep the existing undo gesture behavior.
-7. Keep the Y-direction comment at line 546: `mouseDeltaY` is already Y-up.
+1. Add a small status instead of a bare bool for the frame end, for example `enum class PresentStatus { Ok, Failed, DeviceRemoved }`, and a `Renderer::presentStatus()` (or make `present()` fill an out-parameter). Keep `present()` working for existing callers, or update them all in the same change.
+2. Add a query such as `Renderer::deviceRemoved()` that returns true when `GetDeviceRemovedReason()` fails or the unreachable flag is set.
+3. In `Core/Application`, add a virtual hook, for example `virtual void onDeviceLost(bool deviceRemoved) {}`, called once before the loop exits on a failed Present, including the two splash paths. Default does nothing, so Sandbox behavior is unchanged apart from the log.
+4. Override it in the Editor: if `sceneDirty()`, write the scene to a recovery file next to the scene (or in the Saves folder) with the existing scene writer, and log the path with `pathUtf8`. Do not open a modal that needs the GPU to present. Do not overwrite the user's scene file.
+5. Make sure the exit path does not wait forever on the lost device. `waitForGpu` already returns false when unreachable; check that shutdown after a removal reaches `onShutdown` and returns.
+6. Log one clear line that says whether the device was removed and where the recovery file went.
 
-### Edge cases
+### Risks and edge cases
 
-- **Click without dragging:** keep the press and release frames unchanged. A plain click must not snap an off-grid object or create an undo entry.
-- **Off-grid starting object:** accumulate from its actual position. The default coin at (8, 2.2) is an example. The object should snap based on the total displacement from that start.
-- **Negative coordinates:** keep the existing rounding formula for negative values.
-- **Direction changes:** moving +0.6 and then -0.6 from 0 in small steps must end at 0.
-- **Snap disabled:** write the accumulated position directly. If snap is toggled or the grid size changes mid-drag, the next update applies the current settings to the same unsnapped position.
-- **Zoom:** keep converting each frame's delta with that frame's camera scale. Do not replace the delta-based drag with an absolute cursor position.
-- **Zero delta:** preserve current behavior of applying the existing snap rule when an update runs with no movement.
-- **Z coordinate:** do not change `object.position.z`.
-- **Invalid selection:** keep the bounds check at lines 541–542.
-- **Empty release or interrupted drag:** keep one undo entry per gesture that changed the document, and none if it returned to the start (`commitGesture()`, lines 580–589).
-- **Failed load:** `loadDocument()` can return early (344–357). Leave any active drag unchanged in that case, as today.
-- **Placement preview:** leave `placeArchetype()` and the drop preview snapping as they are.
-- Compare vector components individually when exact equality matters. `Vector2f::operator==` is approximate (DE6-195).
+- A Present can fail without device removal (for example an invalid call). Keep the two cases separate in the log and in the hook argument.
+- `logDeviceRemoved` logs once (`m_removedLogged`). Do not add a second dump.
+- Saving on the CPU must not touch GPU resources or wait on fences.
+- The window close path and the unsaved-changes prompt (`Editor/EditorUnsaved.cpp`) must keep working as before.
 
-### Tests to add
+### Tests
 
-New file `UnitTests/Editor/Drag2DTests.cpp`, suite `Drag2D`:
-
-- `Drag2D.SlowPositiveDragAccumulatesAndSnaps`: start at (0, 0), grid 1. After 4 steps of +0.12 X, expect still 0; after the fifth (0.60), expect 1.
-- `Drag2D.SlowNegativeAndVerticalDragAccumulates`: same accumulation for negative X and both Y directions.
-- `Drag2D.ReversingReturnsToStart`: many small steps forward and back return to the starting cell.
-- `Drag2D.SplitsDragIndependentlyOfFrameCount`: one large delta and many small deltas with the same total (use exactly representable values such as 0.125) give the same result.
-- `Drag2D.StartsFromOffGridPosition`: start at (8, 2.2), grid 1. A +0.25 Y move gives 2.45 unsnapped and snaps to 2; a further +0.125 gives 2.575 and snaps to 3.
-- `Drag2D.SnapDisabledKeepsFractionalPosition`: fractional result is retained.
-- `Drag2D.TogglingSnapUsesUnsnappedPosition`: drag with snap on, disable snap, and confirm the result uses the full accumulated position.
-- `Drag2D.GridSizeChangeUsesCurrentStep`: change the step mid-drag and check the snapped result.
-- `Drag2D.ExternalChangeAndNewDragRestart`: simulate an externally changed position or object index and confirm the next delta starts from the new position; reset and begin a second drag and confirm no state carries over.
-- `Drag2D.NonPositiveStepDoesNotSnap`: preserve the existing helper behavior.
+- Add a CPU test for the classification if you put it in a pure helper, for example `PresentStatus classifyPresent(HRESULT presentHr, HRESULT removedReason)`, in `UnitTests/Render/`. Cover success, failure without removal, and failure with `DXGI_ERROR_DEVICE_REMOVED`, `DEVICE_HUNG` and `DEVICE_RESET`.
+- Manual: there is no safe built-in way to force removal. Check the normal exit path still works, and check the Editor recovery save by calling the hook path from a debug-only trigger only if Travis agrees to add one.
 
 ### Verification
 
-- Run the Windows build commands above with `--gtest_filter=Drag2D.*:TranslateGizmo.*:UndoStack.*`.
-- In `Sandbox2DEditor`, with **Snap to grid** on, slowly drag the coin across two or three cells in small movements. It should advance cell by cell and follow the cursor's total movement. Repeat left/down into negative coordinates, at a zoomed-in camera, and with **Snap to grid** off.
-- Click an off-grid object without moving it; it must stay put. Undo and redo a drag; each drag should be a single undo step. Save and reopen to confirm the snapped position persisted.
-- Use Ctrl+Z during a held drag and confirm the object continues from the restored position rather than jumping back to the old drag position.
+- Build `UnitTests`, `Sandbox` and `SandboxEditor` Debug; run `--gtest_filter=PresentStatus.*` (or the name you chose) and the full suite.
+- Run Sandbox and the Editor, open a scene, make an edit, close normally, and confirm nothing changed in normal shutdown.
 
 ---
 
-## 2. DE6-194 — Grid rebuilds every frame when there are no minor lines
+## 2. DE6-004: quest leftovers and the SandboxApp god file
 
-**Severity:** Should-fix (2D editor, performance)
-**Branch:** `fix/de6-194-2d-grid-cache`
+**Branches:** `refactor/de6-004a-quest-banner-queue`, then `...004b-sandbox-commands`, `...004c-sandbox-net`, `...004d-sandbox-physics-rml`
 
-### What's wrong
+### What's left
 
-- `Sandbox2DEditorApp::rebuildGridIfNeeded()`, `Sandbox2DEditor/Sandbox2DEditorApp.cpp:661-686`, decides the grid is unchanged only if `m_gridMinor.valid()` (lines 665–668).
-- `buildGridLines()` (lines 155–183) puts a line in `major` when its index is a multiple of 4, otherwise in `minor` (lines 171–182). With grid size 1 and world bounds from (0, 0) to (0.25, 0.25), only the X=0 and Y=0 major lines exist. With inverted or zero-size bounds, lines 161–162 return with both meshes empty.
-- In those cases every call releases any existing grid meshes with `deferRelease()` (670–673) and recreates the nonempty ones (678–681). `LineMesh::Create()` uploads GPU buffers and logs `LineMesh: ... verts, ... indices`.
-- Callers are `onInit()` (1190), every edit update in `onUpdate()` (1270), and successful `undoEdit()` (618) and `redoEdit()` (632). None checks `m_showGrid`. Drawing already skips the grid when it is hidden or during Play (837).
+The original finding (quest runtime in `SandboxApp`) is mostly done. `Gameplay/QuestRuntime.h:14-53` owns the tracker, start, tick, `objectiveTarget`, rewards and save import, and `PlaySession` holds it. What remains in `SandboxApp`:
+
+- `SandboxApp::startQuest` (`Sandbox/SandboxApp.cpp:532-535`) only forwards to `m_play.startQuest(id)`. Its one caller is `Sandbox/SandboxBoot.cpp:1503`. The Editor calls `m_play.startQuest` directly (`Editor/EditorPlay.cpp:687`).
+- `SandboxApp::questTarget` (`Sandbox/SandboxApp.cpp:1312-1315`) only forwards to `m_play.quest().objectiveTarget(world(), possessedBody(), out)`. Its one caller is `Sandbox/SandboxHud.cpp:298`.
+- `SandboxApp::updateQuest` (`Sandbox/SandboxApp.cpp:537-545`, called at `Sandbox/SandboxApp.cpp:2267`) is not quest logic. It counts down the front quest banner. The Editor has the same countdown at `Editor/EditorUi.cpp:1366-1370`.
+- The banner push rule is also duplicated: `SandboxApp::onPlayQuestNote` (`Sandbox/SandboxApp.cpp:467-474`) and `EditorApp::onPlayQuestNote` (`Editor/EditorPlay.cpp:556-563`) both append `makeQuestBanner(note)` unless the note is `NewObjective` and 4 banners are already queued.
+- `SandboxApp.cpp` is 2,438 lines. The largest pieces are `handleRuntimeCommands` (326 lines, `:610-935`), `onInit` (112, `:1884`), `onUpdate` (108, `:2213`), `syncRmlFront` (99, `:2026`), `fillPlayHost` (87, `:352`), the network callbacks (about `:1528-1776`), and physics binding (`:1777-1883`). `SandboxApp.h` is 275 lines.
+
+### Step A — shared quest banner queue (XS)
+
+1. In `Play/QuestBanner.h`, which already holds `QuestBanner` and `makeQuestBanner`, add two inline functions on `std::vector<QuestBanner>`:
+   - `pushQuestBanner(queue, note)`: appends `makeQuestBanner(note)` unless `note.kind == QuestNote::NewObjective` and the queue already has 4 banners.
+   - `tickQuestBanners(queue, dt)`: subtracts `dt` from the front banner and removes it when `timeLeft <= 0`.
+2. Use them in `SandboxApp::onPlayQuestNote`, `EditorApp::onPlayQuestNote`, `SandboxApp::updateQuest` and the Editor countdown in `Editor/EditorUi.cpp`. Keep the pause gating that surrounds the Editor countdown where it is.
+3. Replace the `startQuest` wrapper with a direct `m_play.startQuest(...)` at `SandboxBoot.cpp:1503`, and the `questTarget` wrapper with the direct `m_play.quest().objectiveTarget(...)` call at `SandboxHud.cpp:298`. Remove the three declarations from `SandboxApp.h` once nothing calls them. `SandboxHud` and `SandboxBoot` are friends or members of the Sandbox shell, so check access.
+4. Keep `updateQuest` only if something outside still calls it; otherwise inline the shared tick at its call site and remove it.
+
+Edge cases: the 4-banner cap applies only to `NewObjective` notes; other notes always append. The front banner is removed only when its timer reaches zero, one per tick, as today. Keep the 3.5 s default.
+
+Tests: extend `UnitTests/Gameplay/QuestBannerTests.cpp` with the cap rule (a fifth `NewObjective` is dropped, other kinds are not), and the tick (front expires and is removed, empty queue is a no-op, a second banner starts only after the first is removed).
+
+Verification: `--gtest_filter=QuestBanner.*:QuestRuntime.*:Quest.*`. Run Sandbox and Editor Play through a quest and confirm banners appear, stack and expire as before.
+
+### Step B — split runtime commands (S)
+
+1. Move `SandboxApp::handleRuntimeCommands` and the helpers only it uses (`applyRmlFrontInput`, `applyRmlSettingsInput`, `applyRmlCreditsInput`, `applyRmlPauseInput`, `updateFlyCamera`) into a new `Sandbox/SandboxCommands.cpp`. Same class, same members, no logic change.
+2. Move any file-local helpers those functions need into `Sandbox/SandboxInternal.h` rather than copying them.
+
+### Step C — split networking (M)
+
+1. Move the network methods (`devNetHost`, `devNetJoin`, `devNetDisconnect`, `devNetBrowse`, `devToggleListen`, `handleNetHotkeys`, `applyNetRole`, `onNetSpawn`, `onNetDespawn`, `bindReplicaPropBody`, `onNetPhysicsRead`, `onNetPhysicsApply`, `onNetPawnDamage`, `onForwardPawnDamage`, `onPlayRemoteAttack`, `onPlayActorHit`, `onNetAttackRequest`, `onNetAttackReject`, `onNetHostTick`, `onNetPawnVital`, `onPlayPawnVital`, `onNetHitEvent`, `onNetPeer`, `spawnOwnedPawn`, `findPawn`, `attachReplicaCombat`, `attachReplicaActor`) into `Sandbox/SandboxNet.cpp`, matching the Editor's `Editor/EditorNet.cpp`.
+
+### Step D — split physics and Rml menu sync (M)
+
+1. Move physics binding (`createPhysicsWorld`, `addChaseObstaclesToPhysics`, `bindEntityPhysics`, `bindCharacterPhysics`, `playerGroundHeight`, `groundContactAt`, `syncTerrainLod`) into `Sandbox/SandboxPhysics.cpp`, matching `Editor/EditorPhysics.cpp`.
+2. Move `syncRmlFront` and `tickLeaves` into `Sandbox/SandboxMenus.cpp` or beside the other menu code if that fits better.
+3. Report the new line count of `SandboxApp.cpp`. Do not chase a specific number; the goal is that each file has one job.
+
+Rules for B–D: pure moves. Do not rename functions, change signatures, reorder statements or change behavior. Check each moved function's includes: the new `.cpp` needs the headers for every type it names, and `SandboxApp.cpp` may lose includes it no longer needs. Anonymous-namespace helpers used by both files move to `SandboxInternal.h`.
+
+Risks: static helpers with internal linkage used across files; initialization order is not affected by file splits, but keep member definitions exactly as they were.
+
+Tests: no new unit tests for pure moves. Build `Sandbox` and `UnitTests`, run the full suite, then run Sandbox through the main menu, pause, dev tools, quick save/load, dialogue, a movie (F8), host/join networking if available, and a level with physics props.
+
+---
+
+## 3. DE6-005: Camouflage copies the whole HDR target for a skinned body
+
+**Branch:** `fix/de6-005-skinned-camouflage-copy` · **Size:** M
+
+### What's left
+
+- Echo ping-pongs onto a second target (`Sandbox/SandboxFrame.cpp:1090-1096`), and Underwater uses `addUnderwaterPingPongPass` (`Water/WaterRendering.h:79`, `Render/HdrDrawInputs.h:268-273`). Neither copies.
+- Camouflage draws the body mesh into HDR with depth test and depth write (`Game/CamouflagePipeline.cpp:45-46`) while sampling a copy of HDR. Because it does not write every pixel, it cannot simply ping-pong; it needs the copy.
+- The copy is a graph transient (`Game/CamouflageFeature.cpp:43-48`). `copyExec` (`Game/CamouflageFeature.cpp:49-69`) copies a region with `copyHdrRegion` or the whole target with `copyHdr` (`Render/HdrPassViews.cpp:54-86`).
+- Static bodies already copy only the padded projected rectangle (`camouflageCopyRect`, `Game/CamouflageCopyRect.cpp:27-117`).
+- A skinned body always copies everything: `camouflageBodyCopyRect` returns Full when `skinned` is true (`Game/CamouflageCopyRect.cpp:119-129`), and both hosts force Full for a skinned model: `Sandbox/SandboxFrame.cpp:888-892` and `Editor/EditorRender3D.cpp:724-728`. The comment says a skinned pose may leave the inflated bind-pose AABB.
 
 ### Fix steps
 
-1. Add `EditorCore/Grid2D.h` with a CPU-only cache, for example `Dark::Grid2DCache`, containing a `bool built = false` and the grid size, world minimum, and world maximum used for the last build.
-2. Give it operations equivalent to:
-   - `needsRebuild(showGrid, size, min, max)`: false when `showGrid` is false; true when not yet built; otherwise true only if the stored key differs;
-   - `record(size, min, max)`: store the key and set `built = true`;
-   - `invalidate()`: set `built = false`.
-3. Move `addGridLine()` and `buildGridLines()` (146–183) into this header, or into a small compiled helper if preferred, using `Assets/MeshData.h` for `LineMeshData`. Keep the algorithm unchanged so tests can use the real line builder. This move is limited to enabling tests; if you prefer a smaller change, moving only the cache decision is acceptable, but then the unit tests cannot cover line generation.
-4. Replace `m_gridBuiltSize`, `m_gridBuiltMin`, and `m_gridBuiltMax` (`Sandbox2DEditor/Sandbox2DEditorApp.h:133-135`) with one `m_gridCache` member.
-5. In `rebuildGridIfNeeded()`:
-   - keep the minimum grid-size clamp (663–664) first, even when hidden, because snapping also uses `m_gridSize`;
-   - return if the cache says no rebuild is needed;
-   - keep the existing deferred release and creation;
-   - call `record()` after every build, including builds that produce no minor lines, no major lines, or no lines at all.
-6. In `onShutdown()` (1301–1324), invalidate the cache where the grid meshes are cleared (1318–1319).
-7. Leave hidden grid meshes allocated until the grid is shown again and its key has changed, or until shutdown. Do not release and recreate them just because visibility toggled.
+1. Compute a conservative posed bound for the skinned body on the CPU. The CPU mesh data is kept on `Model::Part::mesh` (`Assets/Model.h:26-35`), including `positions`, `jointPacked` and `weights`. The current pose is `AnimPose::palette` (`Animation/Pose.h:16`). The camouflage vertex shader skins with `palette` and then applies `part.localToRoot * world` (`content/game/shaders/Camouflage.hlsl:50-72`). It does not apply morph targets.
+2. Preferred: at model load or first use, build one bind-pose AABB per joint from the vertices that reference that joint. Each frame, transform each joint's AABB by that joint's palette matrix and union the results. A vertex blended across joints lies inside the union of its joints' transformed boxes, so the result is conservative. Cache the per-joint boxes on the model or in a small cache keyed by model, so the per-frame cost is joints × 8 corners, not vertices.
+3. Alternative if per-joint boxes are awkward: skin every vertex on the CPU once per camouflage frame and take the AABB. Use this only if profiling shows it is cheap for the player model.
+4. Add `camouflageSkinnedBounds(...)` in `Game/CamouflageCopyRect.*` or a new `Game/CamouflageSkinnedBounds.*`, returning a `CamouflageBodyBounds` in the same space `camouflageCopyRect` expects.
+5. In both hosts, for a skinned body with a valid pose and bounds, call `setFrameCopyBodies(&camoBody, 1, &viewProj, width, height, false)` with the posed bounds, so the existing projection, padding, clamping, Empty and near-plane fallbacks apply. If the pose is missing, the joint data is missing, or the bounds are invalid, keep Full.
+6. Keep `camouflageBodyCopyRect`'s skinned fallback for callers that cannot compute posed bounds, or remove the `skinned` path if nothing uses it afterwards.
 
-### Edge cases
+### Risks and edge cases
 
-- **First build:** `built` starts false, so the first visible call always builds.
-- **Only major lines, only minor lines, or no lines:** all are valid cached results. With grid size 1 and bounds (1, 1) to (1.25, 1.25), only minor lines exist. With (4, 4) to (4.25, 4.25), only major lines exist. With inverted or equal bounds, neither exists.
-- **Changing bounds or grid size:** each of the five key values must trigger exactly one rebuild. Compare each float component with `==`, as the current code does. Do not use `Vector2f::operator==`, which treats values within 0.1 as equal (DE6-195).
-- **Transition between line types:** existing valid meshes must still be released through `deferRelease()`, which resets the mesh (`Render/LineMesh.cpp`). Don't release GPU buffers immediately; previous frames may still use them.
-- **Hidden grid:** skip all grid work after the clamp. If bounds or grid size change while hidden, the first visible update rebuilds once. If nothing changed, showing the grid reuses the existing meshes. Don't update the cached key while hidden.
-- **New or opened document:** these replace `m_doc`; the next update compares the new bounds with the cached key. No separate invalidation is required, but invalidating is harmless only if it still rebuilds once.
-- **Play:** the grid is not drawn during Play. Returning to edit resumes the normal check.
-- **GPU creation failure:** if a nonempty line set fails to create, log `DE_LOG_ERROR`, mark that key as attempted, and do not retry every frame. A change to the grid size or bounds, or invalidation, allows another attempt. Don't call `LineMesh::Create()` for an empty set.
-- **Non-finite bounds:** existing code compares with `==`; NaN never equals itself. No change is required for this issue. If you handle it, keep the handling separate and minimal.
+- The refraction offset samples outside the body silhouette. The existing pad (`camouflageSamplePadPixels`) already covers the shader's maximum offset plus one texel; keep it.
+- Joint indices out of range, zero weights, or a palette with fewer bones than the mesh references: fall back to Full.
+- A body crossing the near plane already falls back to Full inside `camouflageCopyRect`. Keep that.
+- Parts with `localToRoot` other than identity: include it, as the draw does.
+- The copy rectangle is computed when the copy pass records, after the G-buffer writes this frame's camera. Posed bounds must be ready before that and live until `execute()` ends, like `camoBody` today.
+- Both hosts must change together.
 
-### Tests to add
+### Tests
 
-New file `UnitTests/Editor/Grid2DTests.cpp`, suite `Grid2D`:
-
-- `Grid2D.FirstBuildIsRequired`: a fresh cache needs a visible rebuild.
-- `Grid2D.SameKeyDoesNotRebuild`: after recording a key, repeated checks return false.
-- `Grid2D.EachKeyComponentInvalidates`: change grid size, min X, min Y, max X, and max Y one at a time; include a change of 0.01 to catch approximate comparison.
-- `Grid2D.HiddenGridDefersRebuild`: hidden and never built returns false; hide, change the key, check while hidden, then show and expect one rebuild.
-- `Grid2D.InvalidationForcesRebuild`: after `invalidate()`, the same key needs a rebuild.
-- `Grid2D.CachesGridsWithoutMinorLines`: build lines for (0, 0)–(0.25, 0.25), assert major lines exist and minor lines are empty, record the key, and assert no rebuild.
-- `Grid2D.CachesEmptyAndMinorOnlyGrids`: inverted bounds produce no lines; (1, 1)–(1.25, 1.25) produces only minor lines; both remain cached.
-- `Grid2D.DefaultWorldHasMajorAndMinorLines`: (0, 0)–(96, 22) produces both.
-
-If line generation is not moved out of the editor, keep the cache tests and cover line generation with the manual checks below.
+- Extend `UnitTests/Game/CamouflageCopyRectTests.cpp`: identity palette gives the bind-pose box; a translated joint moves the box; a vertex weighted across two joints stays inside the union; missing pose or bad joint index reports "cannot compute" so the caller uses Full.
+- Keep `CamouflageCopyRect.ASkinnedBodyFallsBackToAFullCopy` if the fallback stays.
 
 ### Verification
 
-- Run the Windows build commands above with `--gtest_filter=Grid2D.*:UndoStack.*`.
-- In `Sandbox2DEditor`, set **World min** to (0, 0), **World max** to (0.25, 0.25), and **Grid size** to 1. The major lines should appear and the log should show one `LineMesh:` entry for that build, with no new entries while idle.
-- Repeat with **Grid size** 16, **World min** (0, 0), and **World max** (4, 4), which also produces only major lines. Then restore the default world and confirm a normal grid appears.
-- Set **World max** below **World min**; no grid should draw, the old grid must disappear, and the log must stay quiet afterwards. Undo and redo those changes and confirm the correct grid returns with at most one rebuild per changed key.
-- Hide the grid, change world bounds and grid size, and confirm no `LineMesh:` log appears. Show the grid and confirm one rebuild with the latest settings. Toggle visibility again without changes and confirm no rebuild.
+- `--gtest_filter=Camouflage*`.
+- Run Sandbox and Editor Play with camouflage on and a skinned player. Compare the image with the previous build (a frame capture before and after) to confirm no clipped refraction at the body edge, including crouched, jumping and near-camera poses.
+- In PIX, check the `Camouflage.Copy` pass copies a region, not the full target, when the player is on screen. Check the debug layer log is clean.
 
 ---
 
-## 3. DE6-185 — Remaining glTF memory amplification
+## 4. DE6-163: resources that bypass D3D12MA
 
-**Severity:** Should-fix (Security / glTF), partially fixed in `fbbe71b`
-**Branch:** `fix/de6-185-gltf-aggregate-limits`
+**Branches:** `refactor/de6-163a-d3d12ma-buffer-api`, `...163b-upload-wrappers`, `...163c-buffers-by-area`, `...163d-textures`
 
-### Limits that must not change
+### What's left
 
-Keep these values from `Assets/GltfLoader.h:73-76` exactly:
+- Direct `ID3D12Device::CreateCommittedResource` calls remain only in `Render/GpuAllocator.cpp:216` and `Render/EnhancedBarrierEmitter.cpp:197,205`. `scripts/check-committed-resource.ps1` enforces that.
+- `GpuAllocator::createCommittedBuffer` (`Render/GpuAllocator.cpp:204-224`) and `createCommittedTexture` (`:226-244`) are static factories that still call `CreateCommittedResource` outside D3D12MA. Their comments say so (`Render/GpuAllocator.h`: "outside D3D12MA, so it is not in stats() or the budget").
+- At `4857d66`: 55 `createCommittedBuffer` calls in 34 files, and 13 `createCommittedTexture` calls in 9 files, outside `UnitTests` and `GpuAllocator.cpp`.
+- D3D12MA paths that already exist: `GpuAllocator::createBuffer` (`Render/GpuAllocator.cpp:246`) and `createTexture` (`:144`), returning a move-only `GpuResource` (`Render/GpuAllocator.h:20-50`). `Renderer::gpuAllocator()` (`Render/Renderer.cpp:1083`) gives access. `Renderer::deferRelease(GpuResource&&)` (`Render/Renderer.h:272`) and `GpuRetireQueue::retire(GpuResource&&, fence)` retire allocations safely.
+- Thin wrappers around the buffer factory: `Render/DrawList.cpp:46-54` (`createUpload`, `createDefault`), `Render/SkinnedInstanceBuffer.cpp:60-63` (`CreateUpload`) and `:417-421` (`createMappedUpload`), `Render/SkinningUploadRing.cpp:15-18` (`CreateUpload`), `Render/InstanceCull.cpp:52-55` (`createUpload`) and its `createUavBuffer`.
 
-- `kMaxGltfFileBytes = 64ull * 1024ull * 1024ull` (64 MiB)
-- `kMaxGltfAccessorCount = 1u << 20` (1,048,576)
-- `kMaxGltfNodes = 65536`
-- `kMaxGltfNodeDepth = 256`; a deeper node chain fails the load.
+Buffer factory callers by file: `AI/WalkabilityDebug.cpp` (4), `Game/VisionModesPipeline.cpp`, `Media/MovieFrameTexture.cpp`, `Particles/BloodSplatPool.cpp`, `Particles/GpuParticleSystem.cpp` (2), `Particles/LeafRenderer.cpp`, `Particles/ParticleRenderer.cpp`, `Render/ColorRemapCb.cpp`, `Render/DecalGpuList.cpp`, `Render/DecalPipeline.cpp`, `Render/DrawList.cpp` (2), `Render/GpuIbl.cpp`, `Render/GtaoPipeline.cpp`, `Render/InstanceCull.cpp` (2), `Render/LineMesh.cpp` (4), `Render/LocalLightGpuList.cpp` (3), `Render/LocalShadowSystem.cpp` (2), `Render/Mesh.cpp` (4), `Render/Profile.cpp` (2), `Render/RendererCapture.cpp`, `Render/ShadowSystem.cpp`, `Render/SkinnedInstanceBuffer.cpp`, `Render/SkinningUploadRing.cpp`, `Render/SsrPipeline.cpp`, `Render/Texture2D.cpp`, `Sandbox/PathChase.cpp`, `Sandbox/SandboxDemo.cpp` (2), `Sky/CloudVolumeGpuList.cpp` (2), `Sky/SkyPipeline.cpp`, `Terrain/FoliagePipeline.cpp` (2), `Terrain/GrassPipeline.cpp` (2), `Terrain/TerrainGen.cpp`, `Ui/RmlUiRender.cpp`, `Water/WaterPipeline.cpp` (2).
 
-Also keep the existing morph limits in `Assets/GltfLoader.cpp:38-41`: at most 4096 animation keys, the first 256 morph targets retained per primitive, and a morph weight channel skipped if the mesh has more than 4096 targets.
+Texture factory callers: `Media/MovieFrameTexture.cpp:236`, `Particles/GpuParticleSystem.cpp:159`, `Render/GpuIbl.cpp:74`, `Render/LocalShadowSystem.cpp:167,354`, `Render/ShadowSystem.cpp:68`, `Render/Texture2D.cpp:394,536`, `Ui/RmlUiRender.cpp:992`, `Ui/RmlUiRenderLayers.cpp:639,988`, `Water/WaterPipeline.cpp:379,386`.
 
-### What's wrong
+### Step A — allocator-backed API that keeps ownership simple (S)
 
-- `pushMorphWeightChannel()`, `Assets/GltfLoader.cpp:739-820`, computes `expected = inAcc->count * groups * fileTargets` at line 780 and allocates `std::vector<float> raw(expected)` at line 781. The output accessor is first examined by `cgltf_accessor_unpack_floats()` at line 782. Locally, those factors allow up to 4096 × 3 × 4096 = 50,331,648 floats (192 MiB, about 201 MB). Lines 799–814 then pack the data down to 256 targets when needed.
-- **Correction to the review:** the Dec 28 top-priorities list says the accessor-count cap bounds this allocation, while the status table says it does not and presents 201 MB as still reachable. In the public path, `parseGltfFile()` calls `cgltf_validate()` (`Assets/GltfLoader.cpp:1237`) and `gltfGraphWithinLimits()` (1244). `cgltf_validate()` requires the weights output count to equal input count × targets × interpolation groups (`third_party/cgltf/cgltf.h:1739-1748`), and every accessor is limited to 1,048,576 elements (`Assets/GltfLoader.cpp:1094-1101`). So a file that reaches this point allocates at most 4 MiB for one such channel. The local precheck is still missing, and many channels can each repeat that allocation.
-- **No total morph-delta budget:** `loadMorphTargets()` (672–710) keeps up to 256 targets per primitive and unpacks POSITION, NORMAL, and TANGENT deltas through `readMorphVec3()` (658–670). `unpackVec3()` (234–245) allocates a temporary float array plus the output array. A sparse accessor, or an accessor with no buffer view, can declare up to 1,048,576 elements in a tiny file. 256 targets × 3 arrays × 1,048,576 × 12 bytes is 9 GiB for one primitive.
-- **Repeated use of the same data:** `walkSceneNodes()` extracts every primitive of a mesh for each node that references it (1149–1186). `parseGltfFile()` has a fallback that extracts all meshes if the scene produced no primitives (1292–1305). Base positions, indices, normals, UVs, and tangents are therefore also unpacked repeatedly (`extractPrimitive()`, 983–1083; unpack helpers, 234–296).
-- **Repeated animation data:** `loadClips()` (822–949) can unpack the same input and output accessors for every channel. Translation, rotation, and scale channels allocate `raw(expected)` at lines 889–892, also before examining the output accessor.
+1. Add instance methods on `GpuAllocator`, for example `createBufferResource(...)` and `createTextureResource(...)`, that allocate through D3D12MA like `createBuffer`/`createTexture` but hand back the resource in a form callers can store. Two acceptable designs:
+   - store `GpuResource` in the owning class (preferred, keeps the allocation visible and retires correctly), or
+   - return a `ComPtr<ID3D12Resource>` plus the owning `GpuResource` kept beside it.
+2. Keep names on both the resource and the allocation, as `createBuffer` does.
+3. Keep initial states identical to the committed factories. Upload buffers are `GENERIC_READ`; default-heap buffers are `COMMON`; textures keep the enhanced-layout rule in `createTexture`.
+4. Add tests in `UnitTests/Render/GpuBufferFactoryTests.cpp`: an allocator buffer has the requested size, a null or invalid allocator fails cleanly, and the allocation is non-null (so it is tracked by D3D12MA).
 
-### Fix steps
+### Step B — fold the thin wrappers (S)
 
-Add the following per-load budgets as named constants beside the existing limits in `Assets/GltfLoader.h`. These new values are proposed defaults for this plan; they do not replace any of Travis's limits.
+1. Change `DrawList`, `SkinnedInstanceBuffer`, `SkinningUploadRing` and `InstanceCull` wrappers to call the Step A API, passing the allocator from their `Renderer`.
+2. Keep each wrapper's mapping behavior (`createMappedUpload` maps and returns the pointer) unchanged.
 
-| Constant | Proposed value | Covers |
-|---|---|---|
-| `kMaxGltfMorphDeltaBytes` | 256 MiB | All morph POSITION, NORMAL, and TANGENT delta arrays across every extracted primitive |
-| `kMaxGltfMeshDataBytes` | 512 MiB | Non-morph vertex attributes, indices, and skinning data across every extracted primitive |
-| `kMaxGltfAnimationBytes` | 128 MiB | Animation key times and values across all clips |
+### Step C — migrate buffer callers by area (M–L)
 
-1. **Validate the morph weight output before allocating.** After line 780, compute sizes in `uint64_t` after confirming the existing input bounds. Check that `outAcc` is non-null, `outAcc->type == cgltf_type_scalar`, `outAcc->count == expected`, and `expected <= kMaxGltfAccessorCount`. On failure, reuse the existing log messages at lines 784–789 (error for CUBICSPLINE, warning otherwise) and skip the channel. Only then allocate `raw`. Do the same precheck for translation, rotation, and scale channels before line 891: the output accessor must exist and `cgltf_num_components(outAcc->type) * outAcc->count` must equal `expected`, checked without overflow. Keep the existing unpack calls and finite-value checks.
-2. **Add one budget object per load.** Define a small struct, for example in `Assets/GltfLoadBudget.h`, with three `uint64_t` counters and a failure flag. Create it in `parseGltfFile()` and pass it by reference through `walkSceneNodes()` (both calls: 1269 and 1284), the fallback loop (1292–1305), `extractPrimitive()`, `loadMorphTargets()`, `loadClips()`, and `pushMorphWeightChannel()`. Do not use static or global counters; models can load concurrently.
-3. **Budget check helper.** Provide a method that takes a count, bytes per element, category, and limit. Check multiplication overflow, then check `bytes <= limit - used`, and only then add to `used`. Allow equality with the limit. On failure, set the failure flag, log `DE_LOG_ERROR`, and leave the counter unchanged. Charge before allocating.
-4. **Morph deltas.** In `loadMorphTargets()`, for each present POSITION, NORMAL, and TANGENT accessor among the retained targets:
-   - if the accessor type is not VEC3 or its count differs from `vertexCount`, preserve the existing behavior of `readMorphVec3()`, which clears that array and returns false without allocating;
-   - otherwise charge `vertexCount * sizeof(Math::Vector3f)` to the morph budget, then call `readMorphVec3()`.
-   - Charge every occurrence, even when several targets or nodes reference the same accessor, because each occurrence stores its own array.
-5. **Base mesh data.** In `extractPrimitive()`, before each unpack, charge:
-   - POSITION: count × `sizeof(Math::Vector3f)`;
-   - indices: index accessor count × `sizeof(uint32_t)`, or `vertexCount × sizeof(uint32_t)` when there is no index accessor;
-   - NORMAL, TEXCOORD_0, and TANGENT: the accessor's decoded size when unpacked;
-   - generated normals, UVs, or tangents: the generated size, if they were not already charged as authored data;
-   - joint and weight arrays when the primitive is skinned, before `unpackInfluences()` allocates them (429–430).
-   To avoid paying to unpack mismatched optional attributes, check whether an optional accessor's count equals the position count before unpacking it; if not, use the existing fallback. Preserve current fallback behavior otherwise. For generated data, charging an estimate based on `vertexCount` is sufficient.
-6. **Animation data.** Charge `inAcc->count * sizeof(float)` before `unpackAnimTimes()` allocates times, and charge `expected * sizeof(float)` before allocating channel values, for both morph weight channels and transform channels. Charging the full morph weight array before repacking is conservative and bounds the temporary allocation too.
-7. **Failure policy.** If any aggregate budget is exceeded, fail the entire load. Make `extractPrimitive()`, `loadMorphTargets()`, and the animation functions stop as soon as the failure flag is set, without treating a budget failure as a missing optional attribute and generating a fallback. Propagate the failure to `parseGltfFile()`, free `data`, clear `out`, and return `false`, like the existing failures at 1270–1274. Do not run the fallback mesh loop after a budget failure.
-8. Count every charge cumulatively, including charges for primitives that later fail for another reason. This bounds repeated decoding work as well as retained memory. Don't refund and don't reset the counters between nodes.
+1. One area per commit-sized change: Render mesh/skinning, Render lighting/shadows/post, Particles, Terrain/Sky/Water, Media/UI, Sandbox/AI.
+2. For each caller, store `GpuResource` instead of `ComPtr<ID3D12Resource>`, and replace `Get()` uses with `.get()`. Where the GPU may still read the resource, retire it with `deferRelease(GpuResource&&)` instead of `deferRelease(IUnknown*)`.
+3. If a caller only has an `ID3D12Device*` and cannot reach the allocator, thread the `Renderer` or `GpuAllocator` through its create function. Do not add a global allocator.
+4. Persistently mapped upload buffers must stay mapped the same way.
 
-### Edge cases
+### Step D — migrate textures (M)
 
-- **Sparse and buffer-view-less accessors:** charge by the declared accessor count, not by the number of sparse entries. Valid sparse morph targets and sparse weight animations must still load when within budget.
-- **Normalized integer morph weights:** keep accepting any component type cgltf currently converts to float; only require the SCALAR accessor type.
-- **Non-scalar weights output:** glTF requires SCALAR for morph weights. Rejecting a non-scalar output is slightly stricter than the current unpack call, which accepted a flattened accessor if it supplied enough floats. Mismatched counts already fail the whole file in `cgltf_validate()`.
-- **More than 256 morph targets:** only the first 256 delta targets are loaded; charge only those. Weight animations still unpack the full file target count before repacking, subject to the accessor cap.
-- **LINEAR, STEP, and CUBICSPLINE:** cubic uses three groups per key. Keep validating against the full number of targets in the file.
-- **Empty morph target:** an empty target object contributes no delta bytes.
-- **Exactly at a limit:** allowed. One byte or one element over fails.
-- **Instancing:** two nodes using the same mesh count twice.
-- **No scene, or a scene with no primitives:** the fallback extraction uses the same budget.
-- **Separate loads:** a second call to `parseGltfFile()`, including one after a failed load, starts with fresh counters.
-- **Invalid optional morph data:** non-finite morph data is still skipped with the existing warning. If it was charged before reading, keeping the charge is acceptable under the cumulative rule.
+1. Move the 13 texture factory calls to the allocator texture path, keeping formats, flags, clear values and initial layouts.
+2. `Texture2D` owns its resource; check its deferred release path (`Render/Texture2D.cpp:152`) retires the allocation too.
+3. When no caller remains, remove `createCommittedBuffer` and `createCommittedTexture`, or leave them only if a test needs them, and update `Render/GpuAllocator.h` comments.
 
-### Tests to add
+### Risks and edge cases
 
-Put loader tests in `UnitTests/Assets/GltfLoaderTests.cpp`, reusing `writeTempGltf()`, `appendF32()`, `base64Encode()`, and the fixtures `makeMorphFaceGltf()` (1002) and `GltfLoader.SparseAccessorCountOverCapIsRejected` (1111).
+- Lifetime: a `GpuResource` releases its allocation when dropped. Any resource the GPU may still use must go through deferred release. Watch resize and shutdown paths.
+- Destruction order: `GpuResource` keeps the allocator alive, so order is safe, but a raw `ComPtr` copy of the resource does not keep the allocation alive.
+- Upload and readback heaps: confirm D3D12MA places them on the right heap type.
+- Memory: committed resources are not in D3D12MA stats today. After migration, stats and budgets change; that is intended.
+- Tests that create resources with only a device (for example WARP tests) need an allocator in the test fixture.
 
-- `GltfLoader.MorphWeightsWrongTypeSkipsChannel`: change accessor 5 of `makeMorphFaceGltf(true)` to VEC2. Extend the buffer and buffer view to hold two VEC2 values so `cgltf_validate()` passes. Assert the mesh loads with no weights channel.
-- `GltfLoader.MorphWeightsWrongCountFailsValidation`: assert that changing accessor 5's count makes `parseGltfFile()` return false and leaves the model empty.
-- `GltfLoader.SparseMorphWeightsAndCubicCurvesLoad`: load valid sparse scalar weights and a valid CUBICSPLINE channel; assert the sampled or stored values.
-- `GltfLoader.MorphWeightsOver256TargetsArePacked`: 257 or more targets, valid weights; assert 256 targets and correctly packed channel values.
-- `GltfLoader.SparseMorphDeltasWithinBudgetLoad`: a primitive with sparse POSITION, NORMAL, and TANGENT morph deltas under the budget loads with the right values.
-- `GltfLoader.MorphDeltaBudgetAcrossInstancesFailsLoad`: make a non-indexed primitive whose POSITION and 11 morph targets use zero-filled VEC3 accessors (no `bufferView`) with 1,048,576 vertices. Each instance stores 132 MiB of morph deltas. Reference that mesh from 2 nodes (264 MiB) and assert false and an empty model. Load the same file with one node and assert success.
-- `GltfLoader.MeshDataBudgetAcrossInstancesFailsLoad`: a non-indexed primitive with 1,048,576 zero-filled vertices and no morphs, repeated enough times to exceed 512 MiB. Assert failure and an empty model.
-- `GltfLoader.AnimationBudgetAcrossChannelsFailsLoad`: one morph or translation animation output near the accessor cap, repeated across separate animations until the animation budget is exceeded. Assert failure and an empty model.
-- `GltfLoader.BudgetResetsBetweenLoads`: after a failed over-budget load, parse a small valid morph file and assert success.
+### Tests
 
-To keep the default test run lighter, add unit tests for the budget helper in a new `UnitTests/Assets/GltfLoadBudgetTests.cpp`:
-
-- `GltfLoadBudget.AllowsExactLimitAndRejectsExcess`
-- `GltfLoadBudget.RejectsMultiplicationOverflow`
-- `GltfLoadBudget.CategoriesAreIndependent`
-
-The integration tests are still needed to prove the checks are wired into every extraction path. If running all of them is too expensive, keep at least one integration test for morph deltas and one for mesh data, and include the no-scene fallback by using a file without scenes for one of them.
+- Extend `UnitTests/Render/GpuBufferFactoryTests.cpp` as in Step A.
+- Keep `GpuResourceRetire.*` passing.
+- After each step run the full suite; GPU tests use WARP and skip if it is missing.
 
 ### Verification
 
-- Run the Windows build commands above with `--gtest_filter=GltfLoader.*:GltfLoadBudget.*:AnimSampler.*:CpuModel.*`. The `Sandbox2DEditor` build is not required for this issue.
-- Run the existing `GltfLoader.LoadsMorphTargetsAndWeightCurve`, `GltfLoader.MorphDefaultsComeFromTheMeshWhenTheNodeOmitsThem`, `GltfLoader.SparseAccessorCountOverCapIsRejected`, `GltfLoader.DeepNodeChainIsRejected`, and `GltfLoader.OversizeFileIsRejected` unchanged.
-- Load `content/models/human.gltf`, `wiggle.gltf`, `wolf.gltf`, and any larger external models Travis normally uses. Confirm they still load and morphed or animated models still animate.
-- Inspect `git diff -- Assets/GltfLoader.h Assets/GltfLoader.cpp` and confirm the existing caps listed at the start of this section are unchanged, and that every new allocation is preceded by its size check.
+- Build `UnitTests`, `Sandbox`, `SandboxEditor`, `Sandbox2D` and `Sandbox2DEditor` Debug. Run the full `UnitTests`.
+- Run `scripts/check-committed-resource.ps1`.
+- Run Sandbox and the Editor with the debug layer; check for state or layout warnings on first use of migrated resources.
+- Count remaining factory calls: `rg -n "createCommittedBuffer\\(|createCommittedTexture\\(" --glob "!UnitTests/**"` should shrink after each step.
 
 ---
 
-## Not in this plan
+## 5. DE6-006: per-object and per-pipeline shader-visible heaps
 
-Older should-fix issues that the Dec 28 review still lists as open or partial. No work is requested for these here.
+**Branches:** `refactor/de6-006a-heap-inventory` through `...006e-remaining-heaps`
 
-- **DE6-004** (partial): quest runtime remains in `SandboxApp`, which was originally a 5.9k-line god file.
-- **DE6-005** (partial): the Camouflage effect still copies the screen.
-- **DE6-006** (partial): per-object and per-pipeline shader-visible heaps; heaps switch on every bind.
-- **DE6-009** (partial): no device-lost recovery; a failed Present ends the loop.
-- **DE6-150** (open): no CI builds or tests pull requests. This plan does not add CI files.
-- **DE6-163** (partial): some resources still bypass D3D12MA, and buffer helpers are duplicated.
-- **DE6-164** (open, on hold by Travis): `Sandbox` and `Editor` duplicate frame assembly. Leave it on hold.
+### What's left
+
+- The shared ring exists: `DescriptorRingHeap` (`Render/DescriptorRingHeap.h:9-14`) is one shader-visible CBV/SRV/UAV heap with a persistent region and per-frame tables. `Renderer` owns it (`Render/Renderer.h:338,444`). The graph executor binds it at the start of each converted pass (`Render/RgExecutor.cpp:83-86`) and builds tables with `frameTable` (`Render/RgExecutor.cpp:92-98`).
+- 19 `SetDescriptorHeaps` calls in 19 files outside `UnitTests`:
+  - Per material: `GpuMaterial::bind` (`Render/GpuMaterial.cpp:45-52`), called through `GpuResourceCache::bindMaterial` from `Render/ModelDraw.cpp` and the instanced paths (`Render/DrawList.cpp:680,718`, `Render/SkinnedInstanceBuffer.cpp:1324`).
+  - Per terrain tile / terrain material: `Terrain/Terrain.cpp:32` (`BindTerrainSrvTable`) and `Terrain/TerrainMaterial.cpp:417`.
+  - Per texture: `Texture2D::bind` (`Render/Texture2D.cpp:658-666`), used by `Particles/BloodSplatPool.cpp:247`, `Sandbox2D/Sandbox2DApp.cpp:978`, `Sandbox2DEditor/Sandbox2DEditorApp.cpp:767`, `Ui/MainMenu.cpp:586,624` and `Ui/RmlUiRenderLayers.cpp:592`.
+  - Per pipeline: `Render/GpuIbl.cpp:89`, `Render/MipGenerator.cpp:159`, `Render/InstanceCull.cpp:491,1110`, `Media/MoviePresentPipeline.cpp:126`, `Media/MovieFrameTexture.cpp:450`, `Media/LoadingScreen.cpp:355,398`, `Terrain/TerrainErosionPipeline.cpp:175`, `Terrain/FoliagePipeline.cpp:1351`, `Terrain/TerrainGen.cpp:621`, `Ui/RmlUiRender.cpp:611`, `Ui/ImGuiHost.cpp:515`, `Ui/RmlUiRenderLayers.cpp:883`.
+  - The ring's own bind: `Render/DescriptorRingHeap.cpp:64`.
+- `PackedSrvHeap` (`Render/PackedSrvHeap.h`) creates one shader-visible heap per pack (`Render/PackedSrvHeap.cpp:27-54`). `copyShadow` and `copySplat` write into it in place, which is only safe when no submitted work reads it; `GpuResourceCache::setShadowSrv` drains the GPU first (`Render/GpuResourceCache.cpp:520-541`).
+
+### Step A — inventory (XS)
+
+1. Write `docs/plans/de6-006-descriptor-heaps.md` listing each `SetDescriptorHeaps` call, whether it runs per draw, per pass, at load or only in the loading screen, whether the ring is bound on that command list at that point, and the planned step. No code change.
+
+### Step B — material tables in the persistent ring (M)
+
+1. When a `GpuMaterial` is packed, allocate `kSrvCount` (6) persistent descriptors in the ring and copy the same CPU sources there. Keep the CPU source handles so the table can be rebuilt.
+2. `GpuMaterial::bind` sets the root table to the ring handle and does not call `SetDescriptorHeaps`. It requires the ring to be bound on that list. For draws recorded outside converted passes, bind the ring once before the pass's draws.
+3. `copyShadow` updates: write the new shadow SRV into the ring slot. Keep the existing GPU drain before patching live tables.
+4. Re-packing or destroying a material frees its persistent range only after the GPU is done with it (defer through the retire path).
+5. Keep the old private heap until step E only if a fallback is needed; otherwise remove it for materials in this step.
+
+### Step C — Texture2D tables (M)
+
+1. Give each `Texture2D` one persistent ring descriptor copied from its CPU SRV. `Texture2D` does not store a `Renderer*`, so either store the ring pointer and offset at creation (creation takes `Renderer&` except the UAV bake creators) or pass the ring to `bind`.
+2. Typeless color textures have two CPU SRVs (UNORM and sRGB). Store the one `cpuHandle()` returns, and handle the debug sampling switch if it changes which SRV is used.
+3. Make sure the 2D apps, MainMenu, RmlUi layers and blood splats bind the ring on their command list before calling `Texture2D::bind`.
+
+### Step D — terrain tables (M)
+
+1. Move the terrain material table and each resident tile's 14-slot table into persistent ring ranges. `copySplat` writes the ring slot.
+2. Tile eviction must free the range only after in-flight lists finish, as `deferDestroyGpu` does for tile heaps today (`Terrain/TerrainGrid.h:188-190`).
+
+### Step E — remaining pipeline heaps (M)
+
+1. Move per-pass pipeline heaps that run every frame (instance cull, foliage cull, movie present, movie NV12 convert, RmlUi, ImGui) onto ring tables, using frame tables when descriptors change every frame.
+2. Load-time or bake-only work (IBL bake, mip generation, terrain generation, erosion, loading screen) can move too, but it matters less. List anything intentionally left and why.
+3. ImGui uses its own backend heap through `ImGui_ImplDX12_RenderDrawData`. Moving it means supplying descriptors from the ring through the backend's allocator callbacks. Do this last, or leave it and say so.
+
+### Risks and edge cases
+
+- `SetDescriptorHeaps` clears descriptor tables. Any code that binds tables and then switches heaps must set its tables again. After migration, the ring stays bound, which removes that hazard.
+- Copying into a shader-visible descriptor that the GPU is reading is undefined. Update persistent slots only after a drain, or write a new range and retire the old one.
+- Persistent region capacity is 65,536 by default (`DescriptorRingHeap::kDefaultPersistent`). Count materials × 6, textures, and terrain tiles × 14, and log if allocation fails.
+- Frame tables are limited to 32 descriptors per table in `RgExecutor::descriptorTable`.
+- GPU handles from the ring are valid only while the ring heap is bound.
+
+### Tests
+
+- `UnitTests/Render/DescriptorRingTests.cpp` already covers the bookkeeping. Add tests for freeing persistent ranges and for allocation failure reporting if you add helpers.
+- `PackedSrvHeapTests` must keep passing while `PackedSrvHeap` is still used.
+
+### Verification
+
+- Build all apps and `UnitTests` Debug; run the full suite.
+- Run Sandbox, SandboxEditor, Sandbox2D and Sandbox2DEditor with the debug layer. Look for "descriptor heap" errors, unbound descriptor tables, or wrong textures.
+- In PIX, check that draws in the G-buffer and forward passes use the ring heap, and count `SetDescriptorHeaps` calls per frame before and after.
+- `rg -n "SetDescriptorHeaps" --glob "!UnitTests/**"` should shrink after each step.
+
+---
+
+## 6. DE6-150: no CI
+
+**Branch:** `ci/de6-150-windows-ci` · **Size:** S · **Prerequisite: Travis registers the self-hosted runner.**
+
+### What's left
+
+- There is no `.github/` directory at `4857d66`.
+- `docs/ci/windows-ci-proposal.md` holds the proposed workflow and the steps to turn it on.
+
+### Prerequisite (Travis, not the agent)
+
+1. Register the PC as a self-hosted runner for `DarkenedGit/DarkEngine6` with labels `self-hosted`, `windows`, `x64`, running under a normal user account.
+2. If the repo is public, set fork pull request workflows to require approval.
+
+Do not add the workflow until Travis confirms the runner is registered and online. Until then the Windows job would queue forever.
+
+### Fix steps (after the prerequisite)
+
+1. Copy the YAML from `docs/ci/windows-ci-proposal.md` to `.github/workflows/ci.yml`.
+2. Keep the triggers as in the proposal: `push` to `main`, `pull_request` to `main`, and `workflow_dispatch`. The `pull_request` trigger is for the GitHub-hosted Linux job. The Windows job keeps `if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'`, so no pull request code, including fork pull requests, runs on the self-hosted machine.
+3. Replace both `actions/checkout@v4` placeholders with full commit SHAs for the release Travis chooses, with the version in a comment.
+4. Keep `permissions: contents: read`, `persist-credentials: false`, and `DE_NO_ASSERT_DIALOG=1`.
+5. Update the proposal's status line to say the workflow is active, and note the runner requirement.
+
+### Risks and edge cases
+
+- The first configure downloads the Agility SDK, DXC and D3D12MA and needs network access.
+- GPU tests use WARP and skip when it is missing; check the skip count on the first run.
+- `ubuntu-latest` must provide g++ 13 or newer and GoogleTest libraries for `scripts/linux-tests/run.sh`.
+- The runner service account needs Visual Studio 2026, CMake and PowerShell.
+
+### Verification
+
+- Do not push. If Travis asks to run it, he pushes or dispatches it himself.
+- Locally, run the same steps: `scripts/check-no-exceptions.ps1`, `scripts/check-layering.ps1`, configure, build `UnitTests` Debug, run `UnitTests.exe`.
+
+---
+
+## 7. DE6-164: Sandbox and Editor duplicate frame assembly (optional, on hold)
+
+**Branch:** `refactor/de6-164-shared-frame` · **Size:** L · **On hold by Travis. Do not start unless he lifts the hold.**
+
+- `SandboxFrame::render` (`Sandbox/SandboxFrame.cpp:233-1219`, 987 lines) and `EditorApp::renderScene3D` (`Editor/EditorRender3D.cpp:223-1083`, 861 lines) assemble the same frame. Of the distinct call names in the Editor function, 157 also appear in the Sandbox one.
+- Short plan: introduce one engine-side world-frame builder that both hosts call, with a host struct of non-owning pointers and callbacks for host-only work (editor gizmos, grid, selection outlines, Sandbox HUD and demo content). Move shared steps one at a time, each step keeping both frames identical, and delete the old copy in the same change. Verify with frame captures from both apps before and after each step.

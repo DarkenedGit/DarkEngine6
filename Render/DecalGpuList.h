@@ -1,15 +1,13 @@
 #pragma once
 
 #include "Render/DecalTypes.h"
+#include "Render/GpuAllocator.h"
 
 #include <cstdint>
 #include <d3d12.h>
-#include <wrl/client.h>
 
 namespace Dark
 {
-
-    using Microsoft::WRL::ComPtr;
 
     // 2-frame UPLOAD ring of DecalGpuInstance. Root SRV virtual addresses, no descriptor.
     class DecalGpuList
@@ -29,7 +27,7 @@ namespace Dark
         bool isValid() const { return m_buffer != nullptr && m_mapped != nullptr; }
 
     private:
-        ComPtr<ID3D12Resource>    m_buffer;
+        GpuResource               m_buffer;
         uint8_t*                  m_mapped       = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS m_gpu          = 0;
         uint32_t                  m_slot         = 0;

@@ -11,8 +11,8 @@ namespace Dark
 
     bool CloudVolumeGpuList::create(ID3D12Device* device)
     {
-        m_volumes.Reset();
-        m_dummy.Reset();
+        m_volumes.reset();
+        m_dummy.reset();
         m_mappedVolumes = nullptr;
         m_mappedDummy   = nullptr;
         m_volumesGpu    = 0;
@@ -26,20 +26,25 @@ namespace Dark
             return false;
         }
 
-        m_volumes = GpuAllocator::createCommittedBuffer(device, kStride * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource cloud volumes", L"DE.CloudVolumes");
-        m_dummy   = GpuAllocator::createCommittedBuffer(device, sizeof(GpuCloudVolume), D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource cloud dummy", L"DE.CloudVolumes.Dummy");
-        if (!m_volumes || !m_dummy)
+        GpuAllocator* allocator = GpuAllocator::fromDevice(device);
+        if (!allocator)
         {
-            m_volumes.Reset();
-            m_dummy.Reset();
+            DE_LOG_ERROR(LogCategory::Render, "CloudVolumeGpuList::create: no GpuAllocator");
+            return false;
+        }
+        if (!allocator->createBuffer(kStride * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.CloudVolumes", m_volumes)
+            || !allocator->createBuffer(sizeof(GpuCloudVolume), D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.CloudVolumes.Dummy", m_dummy))
+        {
+            m_volumes.reset();
+            m_dummy.reset();
             return false;
         }
 
         if (FailedHr(m_volumes->Map(0, nullptr, reinterpret_cast<void**>(&m_mappedVolumes)), "Map cloud volumes")
             || FailedHr(m_dummy->Map(0, nullptr, reinterpret_cast<void**>(&m_mappedDummy)), "Map cloud dummy"))
         {
-            m_volumes.Reset();
-            m_dummy.Reset();
+            m_volumes.reset();
+            m_dummy.reset();
             m_mappedVolumes = nullptr;
             m_mappedDummy   = nullptr;
             return false;

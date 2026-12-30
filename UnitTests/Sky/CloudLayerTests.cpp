@@ -6,6 +6,7 @@
 #include "Water/WaterPipeline.h"
 #include "Sky/CloudLayer.h"
 #include "Sky/Environment.h"
+#include "Render/GpuAllocator.h"
 #include "Render/RhiDevice.h"
 
 #include <cmath>
@@ -113,7 +114,7 @@ TEST(CloudLayer, ConstantLayout)
     EXPECT_EQ(offsetof(SkyEvalParams, cloudTime), 20u * sizeof(float));
     EXPECT_EQ(offsetof(SkyEvalParams, clLightColor), 24u * sizeof(float));
     EXPECT_EQ(SkyPipeline::kRootParameterCount, 3u);
-    EXPECT_EQ((sizeof(WaterFrameConstants) + 255u) & ~255u, 768u);
+    EXPECT_EQ((sizeof(WaterFrameConstants) + 255u) & ~255u, 1024u);
     EXPECT_EQ(SsrPipeline::kSkyEvalCbBytes, 256u);
 }
 
@@ -126,6 +127,8 @@ TEST(CloudLayer, DeviceCreatesDeckPso)
     if (!device)
         GTEST_SKIP() << "no D3D12 device (WARP or hardware)";
 
+    GpuAllocator allocator;
+    ASSERT_TRUE(allocator.init(device.Get()));
     SkyPipeline sky;
     ASSERT_TRUE(sky.create(device.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT));
     EXPECT_TRUE(sky.isValid());

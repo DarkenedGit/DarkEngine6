@@ -4,6 +4,7 @@
 #include "Core/HrCheck.h"
 #include "Core/Log.h"
 
+#include <utility>
 #include <vector>
 
 namespace Dark
@@ -18,22 +19,27 @@ namespace Dark
                 return mesh;
             }
 
-            ID3D12Device*  device  = renderer.device();
             const uint64_t vbBytes = data.positions.size() * sizeof(Math::Vector3f);
             const uint64_t ibBytes = data.indices.size() * sizeof(uint32_t);
 
             mesh.m_vertexCount = static_cast<uint32_t>(data.positions.size());
             mesh.m_indexCount  = static_cast<uint32_t>(data.indices.size());
 
+            GpuAllocator* allocator = renderer.gpuAllocator();
+            if (!allocator)
+            {
+                DE_LOG_ERROR("LineMesh::Create: no GpuAllocator");
+                return {};
+            }
             // A default-heap buffer is created in COMMON. COPY_DEST is ignored and warns (#1328).
-            mesh.m_vb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource line buffer", L"DE.LineMesh.VB");
-            mesh.m_ib = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource line buffer", L"DE.LineMesh.IB");
-            if (!mesh.m_vb || !mesh.m_ib)
+            if (!allocator->createBuffer(vbBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_NONE, L"DE.LineMesh.VB", mesh.m_vb)
+                || !allocator->createBuffer(ibBytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_NONE, L"DE.LineMesh.IB", mesh.m_ib))
                 return {};
 
-            ComPtr<ID3D12Resource> uploadVb = GpuAllocator::createCommittedBuffer(device, vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource line buffer", L"DE.LineMesh.UploadVB");
-            ComPtr<ID3D12Resource> uploadIb = GpuAllocator::createCommittedBuffer(device, ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource line buffer", L"DE.LineMesh.UploadIB");
-            if (!uploadVb || !uploadIb)
+            GpuResource uploadVb;
+            GpuResource uploadIb;
+            if (!allocator->createBuffer(vbBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.LineMesh.UploadVB", uploadVb)
+                || !allocator->createBuffer(ibBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.LineMesh.UploadIB", uploadIb))
                 return {};
 
             {
@@ -51,10 +57,10 @@ namespace Dark
                 uploadIb->Unmap(0, nullptr);
             }
 
-            if (!renderer.submitBufferCopies(mesh.m_vb.Get(), uploadVb.Get(), vbBytes, mesh.m_ib.Get(), uploadIb.Get(), ibBytes))
+            if (!renderer.submitBufferCopies(mesh.m_vb.get(), uploadVb.get(), vbBytes, mesh.m_ib.get(), uploadIb.get(), ibBytes))
                 return {};
-            renderer.deferRelease(uploadVb.Get());
-            renderer.deferRelease(uploadIb.Get());
+            renderer.deferRelease(std::move(uploadVb));
+            renderer.deferRelease(std::move(uploadIb));
 
             mesh.m_vbv.BufferLocation = mesh.m_vb->GetGPUVirtualAddress();
             mesh.m_vbv.StrideInBytes  = sizeof(Math::Vector3f);
@@ -79,8 +85,8 @@ namespace Dark
 
         void LineMesh::deferRelease(Renderer& renderer)
         {
-            renderer.deferRelease(m_vb.Get());
-            renderer.deferRelease(m_ib.Get());
+            renderer.deferRelease(std::move(m_vb));
+            renderer.deferRelease(std::move(m_ib));
             *this = LineMesh{};
         }
 } // namespace Dark::Render

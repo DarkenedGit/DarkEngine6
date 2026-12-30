@@ -1,4 +1,5 @@
 #include "Render/GpuMaterial.h"
+#include "Render/Renderer.h"
 #include "Render/Texture2D.h"
 #include "Core/Log.h"
 
@@ -7,11 +8,7 @@ namespace Dark
 
     bool GpuMaterial::pack(ID3D12Device* device, const Texture2D& albedo, const Texture2D& normal, const Texture2D& orm, const Texture2D& emissive, const Texture2D& uv, Renderer* retire)
     {
-        if (!retirePackedHeap(m_heap, retire))
-            return false;
-        m_heap = PackedSrvHeap{};
-        m_heap.shadowSlot = kShadowSlot;
-        m_heap.srvCount   = kSrvCount;
+        (void)device;
         auto requireSrv = [](const Texture2D& tex, const char* name) -> bool {
             if (tex.valid() && tex.cpuHandle().ptr != 0)
                 return true;
@@ -20,16 +17,22 @@ namespace Dark
         };
         if (!requireSrv(albedo, "albedo") || !requireSrv(normal, "normal") || !requireSrv(orm, "orm") || !requireSrv(emissive, "emissive") || !requireSrv(uv, "uv"))
             return false;
+        if (!retire || !retire->descriptorRing())
+        {
+            DE_LOG_ERROR(LogCategory::Render, "GpuMaterial::pack: no descriptor ring");
+            return false;
+        }
         D3D12_CPU_DESCRIPTOR_HANDLE src[kSrvCount]{};
         src[kAlbedoSlot]   = albedo.cpuHandle();
         src[kNormalSlot]   = normal.cpuHandle();
         src[kOrmSlot]      = orm.cpuHandle();
         src[kEmissiveSlot] = emissive.cpuHandle();
         src[kUvSlot]       = uv.cpuHandle();
-        // Shadow is the last slot, filled later by copyShadow.
-        if (!packFromCpuHandles(device, m_heap, src, kSrvCount, retire))
+        // Shadow is the last slot, filled later by setShadowSrv.
+        if (!m_table.allocate(*retire, src, kSrvCount))
             return false;
-        m_heap.shadowSlot = kShadowSlot;
+        for (UINT i = 0; i < kSrvCount; ++i)
+            m_sources[i] = src[i];
         return true;
     }
 
@@ -44,16 +47,20 @@ namespace Dark
 
     void GpuMaterial::bind(ID3D12GraphicsCommandList* cmd, UINT albedoSrvRootIndex) const
     {
-        if (!cmd || !m_heap.heap)
-            return;
-        ID3D12DescriptorHeap* heaps[] = { m_heap.heap.Get() };
-        cmd->SetDescriptorHeaps(1, heaps);
-        cmd->SetGraphicsRootDescriptorTable(albedoSrvRootIndex, m_heap.gpu);
+        m_table.bind(cmd, albedoSrvRootIndex);
     }
 
     void GpuMaterial::setShadowSrv(ID3D12Device* device, D3D12_CPU_DESCRIPTOR_HANDLE shadowCpu)
     {
-        copyShadow(device, m_heap, shadowCpu);
+        (void)device;
+        m_sources[kShadowSlot] = shadowCpu;
+        m_table.writeSlot(kShadowSlot, shadowCpu);
+    }
+
+    void GpuMaterial::setAlbedoSrv(D3D12_CPU_DESCRIPTOR_HANDLE albedoCpu)
+    {
+        m_sources[kAlbedoSlot] = albedoCpu;
+        m_table.writeSlot(kAlbedoSlot, albedoCpu);
     }
 
 } // namespace Dark

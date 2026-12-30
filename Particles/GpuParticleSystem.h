@@ -14,6 +14,7 @@
 #include <memory>
 #include <vector>
 #include <wrl/client.h>
+#include "Render/GpuAllocator.h"
 
 namespace Dark
 {
@@ -186,12 +187,12 @@ namespace Dark
             bool                   hasSpawned           = false;
             Math::Vector3f         position{};
             Math::Quaternion       rotation = Math::Quaternion::IDENTITY;
-            ComPtr<ID3D12Resource> particles[kFrameCount];
-            ComPtr<ID3D12Resource> events[kFrameCount];
-            ComPtr<ID3D12Resource> counters[kFrameCount];
-            ComPtr<ID3D12Resource> child[kFrameCount];
-            ComPtr<ID3D12Resource> childHead;
-            ComPtr<ID3D12Resource> cb;
+            GpuResource particles[kFrameCount];
+            GpuResource events[kFrameCount];
+            GpuResource counters[kFrameCount];
+            GpuResource child[kFrameCount];
+            GpuResource childHead;
+            GpuResource cb;
             uint8_t*               mapped = nullptr;
             uint32_t               childCapacity = 0;
             int                    descSlot      = -1;
@@ -292,9 +293,9 @@ namespace Dark
         std::vector<EntityID>    m_createFailed;
         AssetRef<Material>           m_billboardMat;
         ComPtr<ID3D12DescriptorHeap> m_viewCpuHeap;
-        ComPtr<ID3D12Resource>       m_dummyDepth;
-        ComPtr<ID3D12Resource>       m_dummyAttrib;
-        ComPtr<ID3D12Resource>       m_dummyUav;
+        GpuResource       m_dummyDepth;
+        GpuResource       m_dummyAttrib;
+        GpuResource       m_dummyUav;
         UINT                         m_viewInc = 0;
         bool                         m_loggedNoPass                 = false;
         bool                         m_descUsed[kMaxSecondaryPools] = {};

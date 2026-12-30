@@ -49,9 +49,9 @@ namespace Dark
         }
 
         bool CreateCubeResource(ID3D12Device* device, uint32_t size, uint32_t mips, D3D12_RESOURCE_FLAGS flags, D3D12_RESOURCE_STATES state, const wchar_t* name,
-                                ComPtr<ID3D12Resource>& out)
+                                GpuResource& out)
         {
-            out.Reset();
+            out.reset();
             D3D12_RESOURCE_DESC desc{};
             desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
             desc.Width            = size;
@@ -71,7 +71,7 @@ namespace Dark
                 clearPtr     = &clear;
             }
 
-            out = GpuAllocator::createCommittedTexture(device, desc, state, clearPtr, "CreateCommittedResource (ibl cube)", name);
+            out = GpuAllocator::createTextureFromDevice(device, desc, state, clearPtr, name);
             return out != nullptr;
         }
 
@@ -113,9 +113,9 @@ namespace Dark
     void GpuIbl::resetGpu()
     {
         m_ready = false;
-        m_envCube.Reset();
-        m_irradiance.Reset();
-        m_prefilter.Reset();
+        m_envCube.reset();
+        m_irradiance.reset();
+        m_prefilter.reset();
         m_cpuSrvHeap.Reset();
         m_envCpu         = {};
         m_irradianceCpu  = {};
@@ -190,16 +190,16 @@ namespace Dark
         m_irradianceCpu.ptr += incr;
         m_prefilterCpu       = m_irradianceCpu;
         m_prefilterCpu.ptr += incr;
-        CreateCubeSrv(device, m_envCube.Get(), 1, m_envCpu);
-        CreateCubeSrv(device, m_irradiance.Get(), 1, m_irradianceCpu);
-        CreateCubeSrv(device, m_prefilter.Get(), settings.prefilterMips, m_prefilterCpu);
+        CreateCubeSrv(device, m_envCube.get(), 1, m_envCpu);
+        CreateCubeSrv(device, m_irradiance.get(), 1, m_irradianceCpu);
+        CreateCubeSrv(device, m_prefilter.get(), settings.prefilterMips, m_prefilterCpu);
 
         // Slot 0 = equirect, slot 1 = 128 cube. Tables resolve at execute, so both must stay live.
         device->CopyDescriptorsSimple(1, m_pipeline.srvCpu(0), equirectGpu.cpuHandle(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         device->CopyDescriptorsSimple(1, m_pipeline.srvCpu(1), m_envCpu, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
         for (uint32_t face = 0; face < 6; ++face)
-            CreateCubeRtv(device, m_envCube.Get(), 0, face, m_pipeline.rtvCpu(face));
+            CreateCubeRtv(device, m_envCube.get(), 0, face, m_pipeline.rtvCpu(face));
 
         if (!m_pipeline.resetCommands(device))
         {
@@ -212,20 +212,20 @@ namespace Dark
         BakeConstants equirectConst{};
         equirectConst.sampleCount = 1;
         DrawCubeFaces(cmd, m_pipeline, m_pipeline.psoEquirect(), 0, 0, settings.equirectToCubeSize, equirectConst);
-        Transition(cmd, m_envCube.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        Transition(cmd, m_envCube.get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
         for (uint32_t face = 0; face < 6; ++face)
-            CreateCubeRtv(device, m_irradiance.Get(), 0, face, m_pipeline.rtvCpu(face));
+            CreateCubeRtv(device, m_irradiance.get(), 0, face, m_pipeline.rtvCpu(face));
 
         BakeConstants irrConst{};
         irrConst.sampleCount = settings.sampleCountIrr;
         DrawCubeFaces(cmd, m_pipeline, m_pipeline.psoIrradiance(), 1, 0, settings.irradianceSize, irrConst);
-        Transition(cmd, m_irradiance.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        Transition(cmd, m_irradiance.get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
         for (uint32_t mip = 0; mip < settings.prefilterMips; ++mip)
         {
             for (uint32_t face = 0; face < 6; ++face)
-                CreateCubeRtv(device, m_prefilter.Get(), mip, face, m_pipeline.rtvCpu(mip * 6u + face));
+                CreateCubeRtv(device, m_prefilter.get(), mip, face, m_pipeline.rtvCpu(mip * 6u + face));
         }
 
         const float invMip = settings.prefilterMips > 1u ? 1.0f / static_cast<float>(settings.prefilterMips - 1u) : 0.0f;
@@ -237,7 +237,7 @@ namespace Dark
             prefConst.sampleCount = settings.sampleCountPref;
             DrawCubeFaces(cmd, m_pipeline, m_pipeline.psoPrefilter(), 1, mip, size, prefConst);
         }
-        Transition(cmd, m_prefilter.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        Transition(cmd, m_prefilter.get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
         if (FailedHr(cmd->Close(), "Close ibl bake list"))
         {
@@ -254,10 +254,10 @@ namespace Dark
         return true;
     }
 
-    bool createBlackIblCube(Renderer& renderer, uint32_t size, ComPtr<ID3D12Resource>& outResource, ComPtr<ID3D12DescriptorHeap>& outCpuHeap,
+    bool createBlackIblCube(Renderer& renderer, uint32_t size, GpuResource& outResource, ComPtr<ID3D12DescriptorHeap>& outCpuHeap,
                             D3D12_CPU_DESCRIPTOR_HANDLE& outCpu)
     {
-        outResource.Reset();
+        outResource.reset();
         outCpuHeap.Reset();
         outCpu = {};
         ID3D12Device* device = renderer.device();
@@ -277,18 +277,17 @@ namespace Dark
         UINT64 uploadBytes = 0;
         device->GetCopyableFootprints(&desc, 0, 6, 0, footprints, numRows, rowSizes, &uploadBytes);
 
-        ComPtr<ID3D12Resource> upload = GpuAllocator::createCommittedBuffer(device, uploadBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
-                                                                            "CreateCommittedResource (ibl dummy upload)", L"DE.Ibl.DummyUpload");
+        GpuResource upload = GpuAllocator::createBufferFromDevice(device, uploadBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, L"DE.Ibl.DummyUpload", D3D12_RESOURCE_FLAG_NONE);
         if (!upload)
         {
-            outResource.Reset();
+            outResource.reset();
             return false;
         }
 
         uint8_t* mapped = nullptr;
         if (FailedHr(upload->Map(0, nullptr, reinterpret_cast<void**>(&mapped)), "Map ibl dummy upload"))
         {
-            outResource.Reset();
+            outResource.reset();
             return false;
         }
         std::memset(mapped, 0, static_cast<size_t>(uploadBytes));
@@ -299,26 +298,26 @@ namespace Dark
         if (FailedHr(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc)), "CreateCommandAllocator (ibl dummy)")
             || FailedHr(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.Get(), nullptr, IID_PPV_ARGS(&list)), "CreateCommandList (ibl dummy)"))
         {
-            outResource.Reset();
+            outResource.reset();
             return false;
         }
 
         for (UINT face = 0; face < 6; ++face)
         {
             D3D12_TEXTURE_COPY_LOCATION dst{};
-            dst.pResource        = outResource.Get();
+            dst.pResource        = outResource.get();
             dst.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
             dst.SubresourceIndex = face;
             D3D12_TEXTURE_COPY_LOCATION src{};
-            src.pResource       = upload.Get();
+            src.pResource       = upload.get();
             src.Type            = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
             src.PlacedFootprint = footprints[face];
             list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
         }
-        Transition(list.Get(), outResource.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        Transition(list.Get(), outResource.get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         if (FailedHr(list->Close(), "Close ibl dummy list"))
         {
-            outResource.Reset();
+            outResource.reset();
             return false;
         }
         ID3D12CommandList* lists[] = { list.Get() };
@@ -331,11 +330,11 @@ namespace Dark
         heapDesc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
         if (FailedHr(device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&outCpuHeap)), "CreateDescriptorHeap (ibl dummy SRV)"))
         {
-            outResource.Reset();
+            outResource.reset();
             return false;
         }
         outCpu = outCpuHeap->GetCPUDescriptorHandleForHeapStart();
-        CreateCubeSrv(device, outResource.Get(), 1, outCpu);
+        CreateCubeSrv(device, outResource.get(), 1, outCpu);
         return true;
     }
 

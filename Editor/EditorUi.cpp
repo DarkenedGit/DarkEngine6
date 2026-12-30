@@ -1363,12 +1363,8 @@ void EditorApp::onUpdate(float dt)
                 if (m_defenseTextLeft < 0.0f)
                     m_defenseTextLeft = 0.0f;
             }
-            if (!pauseHeld && !m_questBanners.empty())
-            {
-                m_questBanners.front().timeLeft -= simDt;
-                if (m_questBanners.front().timeLeft <= 0.0f)
-                    m_questBanners.erase(m_questBanners.begin());
-            }
+            if (!pauseHeld)
+                tickQuestBanners(m_questBanners, simDt);
         }
     }
     else

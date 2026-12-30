@@ -17,6 +17,12 @@
 #include "ECS/FrameEntitySet.h"
 
 #include <cstdint>
+#include <string>
+
+namespace Dark
+{
+    struct AppConfig;
+}
 
 class SandboxApp;
 
@@ -25,6 +31,9 @@ struct SandboxShadowUser
     SandboxApp*                  app          = nullptr;
     const Dark::FrameEntitySet*  acceptedMesh = nullptr;
 };
+
+// Defined in SandboxApp.cpp.
+std::string sceneFileArg(const Dark::AppConfig& cfg);
 
 // Defined in SandboxApp.cpp. SandboxBoot and SandboxDemo call them.
 bool tryCreateTerrainFromContent(Dark::Renderer& renderer, Dark::AssetManager& assets, const Dark::Terrain::SplatMap& splat, Dark::TerrainMaterial& material);

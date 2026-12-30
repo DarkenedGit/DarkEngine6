@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "Terrain/TerrainErosionPipeline.h"
+#include "Render/GpuAllocator.h"
 #include "Render/Texture2D.h"
 #include "Render/RhiDevice.h"
 
@@ -80,6 +81,8 @@ TEST(TerrainErosion, CreateUavR32Float_WithDevice)
     if (!device)
         GTEST_SKIP() << "no D3D12 device (WARP or hardware)";
 
+    Dark::GpuAllocator allocator;
+    ASSERT_TRUE(allocator.init(device.Get()));
     Texture2D tex;
     EXPECT_FALSE(tex.createUavR32Float(device.Get(), 0, 16));
     EXPECT_FALSE(tex.createUavR32Float(device.Get(), 16, 0));
@@ -109,6 +112,8 @@ TEST(TerrainErosion, CreateUav_IntoLiveTexture_FailsAndKeepsIt)
         GTEST_SKIP() << "no D3D12 device (WARP or hardware)";
 
     // No renderer to defer the old resource to: replacing it in place could free it under the GPU.
+    Dark::GpuAllocator allocator;
+    ASSERT_TRUE(allocator.init(device.Get()));
     Texture2D tex;
     ASSERT_TRUE(tex.createUavR32Float(device.Get(), 16, 16));
     ID3D12Resource* const before = tex.resource();
@@ -124,6 +129,8 @@ TEST(TerrainErosion, CreateUavRgba32Float_WithDevice)
     if (!device)
         GTEST_SKIP() << "no D3D12 device (WARP or hardware)";
 
+    Dark::GpuAllocator allocator;
+    ASSERT_TRUE(allocator.init(device.Get()));
     Texture2D tex;
     ASSERT_TRUE(tex.createUavRgba32Float(device.Get(), 8, 8));
     const D3D12_RESOURCE_DESC desc = tex.resource()->GetDesc();

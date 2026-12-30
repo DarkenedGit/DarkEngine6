@@ -472,9 +472,9 @@ namespace Dark::Terrain
             recordTransition(cmd, resource, before, after);
         }
 
-        bool CreateBuffer(ID3D12Device* device, UINT64 bytes, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES state, const wchar_t* name, ComPtr<ID3D12Resource>& out)
+        bool CreateBuffer(ID3D12Device* device, UINT64 bytes, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES state, const wchar_t* name, GpuResource& out)
         {
-            out = GpuAllocator::createCommittedBuffer(device, bytes, heapType, state, "CreateCommittedResource (terrain bake buffer)", name);
+            out = GpuAllocator::createBufferFromDevice(device, bytes, heapType, state, name, D3D12_RESOURCE_FLAG_NONE);
             return out != nullptr;
         }
 
@@ -550,8 +550,8 @@ namespace Dark::Terrain
             UINT64                             total   = 0;
             device->GetCopyableFootprints(&texDesc, 0, 1, 0, &fp, &rows, &rowSize, &total);
 
-            ComPtr<ID3D12Resource> upload;
-            ComPtr<ID3D12Resource> readback;
+            GpuResource upload;
+            GpuResource readback;
             if (!CreateBuffer(device, total, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, L"DE.TerrainBake.Upload", upload) ||
                 !CreateBuffer(device, total, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, L"DE.TerrainBake.Readback", readback))
                 return false;
@@ -582,8 +582,8 @@ namespace Dark::Terrain
                     water.detach();
                     flux.detach();
                     sediment.detach();
-                    upload.Detach();
-                    readback.Detach();
+                    upload.detachWithoutRelease();
+                    readback.detachWithoutRelease();
                     fence.Detach();
                     return;
                 }
@@ -604,7 +604,7 @@ namespace Dark::Terrain
             dstLoc.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
             dstLoc.SubresourceIndex = 0;
             D3D12_TEXTURE_COPY_LOCATION srcLoc{};
-            srcLoc.pResource       = upload.Get();
+            srcLoc.pResource       = upload.get();
             srcLoc.Type            = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
             srcLoc.PlacedFootprint = fp;
             cmd->CopyTextureRegion(&dstLoc, 0, 0, 0, &srcLoc, nullptr);
@@ -748,7 +748,7 @@ namespace Dark::Terrain
 
             Transition(cmd, srcTex->resource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
             D3D12_TEXTURE_COPY_LOCATION rbDst{};
-            rbDst.pResource       = readback.Get();
+            rbDst.pResource       = readback.get();
             rbDst.Type            = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
             rbDst.PlacedFootprint = fp;
             D3D12_TEXTURE_COPY_LOCATION rbSrc{};

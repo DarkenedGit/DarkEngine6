@@ -32,7 +32,7 @@ namespace Dark
             m_lutUpload->Unmap(0, nullptr);
         m_lutMapped = nullptr;
         m_lutGpu    = 0;
-        m_lutUpload.Reset();
+        m_lutUpload.reset();
         m_pso.Reset();
         m_rootSignature.Reset();
     }
@@ -120,10 +120,10 @@ namespace Dark
             return false;
         }
 
-        m_lutUpload = GpuAllocator::createCommittedBuffer(device, static_cast<UINT64>(kLutBytes) * kFrames, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
-                                                          "CreateCommittedResource (vision modes LUT)", L"DE.VisionModes.Lut");
-        if (!m_lutUpload ||
-            FailedHr(m_lutUpload->Map(0, nullptr, reinterpret_cast<void**>(&m_lutMapped)), "Map (vision modes LUT)"))
+        GpuAllocator* allocator = GpuAllocator::fromDevice(device);
+        if (!allocator || !allocator->createBuffer(static_cast<UINT64>(kLutBytes) * kFrames, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE,
+                                                   L"DE.VisionModes.Lut", m_lutUpload)
+            || FailedHr(m_lutUpload->Map(0, nullptr, reinterpret_cast<void**>(&m_lutMapped)), "Map (vision modes LUT)"))
         {
             release();
             return false;

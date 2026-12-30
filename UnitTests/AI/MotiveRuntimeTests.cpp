@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "AI/AiComponents.h"
+#include "AI/AiRandom.h"
 #include "AI/AiSystem.h"
 #include "AI/Awareness.h"
 #include "AI/Motive.h"
@@ -1148,8 +1149,7 @@ namespace
 
     float patrolFrac(EntityID id)
     {
-        const float x = std::sin(static_cast<float>(id) * 12.9898f + 78.233f) * 43758.5453f;
-        return 0.32f + 0.08f * (x - std::floor(x));
+        return 0.32f + 0.08f * AI::aiUnit(id, 1.0f);
     }
 
     float xzMoved(const Vector3f& from, const Vector3f& to)

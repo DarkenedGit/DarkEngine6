@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Render/FrameSetup.h"
+#include "Render/GpuAllocator.h"
 
 #include <cstdint>
 #include <d3d12.h>
@@ -32,7 +33,7 @@ namespace Dark
     private:
         UINT slotIndex(uint32_t frameIndex) const { return frameIndex % kFrames; }
 
-        Microsoft::WRL::ComPtr<ID3D12Resource>      m_upload;
+        GpuResource                                 m_upload;
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_cpuHeap;
         uint8_t*                                    m_mapped = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS                   m_gpu    = 0;

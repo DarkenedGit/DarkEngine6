@@ -18,6 +18,7 @@
 #include "Math/Vector3f.h"
 #include "Network/NetTypes.h"
 #include "Render/MeshGen.h"
+#include "Render/DescriptorRingHeap.h"
 #include "Render/Profile.h"
 #include "Scene/EntityInput.h"
 #include "Scene/SceneCatalog.h"
@@ -1005,6 +1006,8 @@ void Sandbox2DApp::onRender()
 {
     renderer().beginFrame();
     auto* cmd = renderer().commandList();
+    if (DescriptorRingHeap* ring = renderer().descriptorRing())
+        ring->bind(cmd);
 
     m_spritePipe.bind(cmd);
 

@@ -10,6 +10,7 @@
 #include <d3d12.h>
 #include <vector>
 #include <wrl/client.h>
+#include "Render/GpuAllocator.h"
 
 namespace Dark
 {
@@ -52,7 +53,7 @@ namespace Dark
         AssetRef<Material> m_billboardMat;
         AssetRef<Material> m_ribbonMat;
 
-        Microsoft::WRL::ComPtr<ID3D12Resource> m_uploadVB;
+        GpuResource m_uploadVB;
         uint8_t*                               m_mapped              = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS              m_gpu                 = 0;
         uint32_t                               m_capacityQuads       = 0;

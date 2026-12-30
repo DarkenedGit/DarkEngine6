@@ -5,6 +5,7 @@
 
 #include <d3d12.h>
 #include <wrl/client.h>
+#include "Render/GpuAllocator.h"
 
 namespace Dark
 {
@@ -36,9 +37,9 @@ namespace Dark
         void resetGpu();
 
         IblBakePipeline             m_pipeline;
-        ComPtr<ID3D12Resource>      m_envCube;
-        ComPtr<ID3D12Resource>      m_irradiance;
-        ComPtr<ID3D12Resource>      m_prefilter;
+        GpuResource      m_envCube;
+        GpuResource      m_irradiance;
+        GpuResource      m_prefilter;
         ComPtr<ID3D12DescriptorHeap> m_cpuSrvHeap; // FLAG_NONE: env, irr, pref
         D3D12_CPU_DESCRIPTOR_HANDLE m_envCpu{};
         D3D12_CPU_DESCRIPTOR_HANDLE m_irradianceCpu{};
@@ -46,7 +47,7 @@ namespace Dark
         bool                        m_ready = false;
     };
 
-    bool createBlackIblCube(Renderer& renderer, uint32_t size, ComPtr<ID3D12Resource>& outResource, ComPtr<ID3D12DescriptorHeap>& outCpuHeap,
+    bool createBlackIblCube(Renderer& renderer, uint32_t size, GpuResource& outResource, ComPtr<ID3D12DescriptorHeap>& outCpuHeap,
                             D3D12_CPU_DESCRIPTOR_HANDLE& outCpu);
 
 } // namespace Dark

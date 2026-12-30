@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <d3d12.h>
 #include <wrl/client.h>
+#include "Render/GpuAllocator.h"
 
 namespace Dark
 {
@@ -177,11 +178,11 @@ private:
     ComPtr<ID3D12PipelineState>  m_psoStreamSolid;
     ComPtr<ID3D12PipelineState>  m_psoStreamWire;
     ComPtr<ID3D12PipelineState>  m_psoStreamPoint;
-    ComPtr<ID3D12Resource>       m_cbUpload;
-    ComPtr<ID3D12Resource>       m_dummyLights;
+    GpuResource       m_cbUpload;
+    GpuResource       m_dummyLights;
     ComPtr<ID3D12DescriptorHeap> m_dummyHeap; // CPU only: the two SSR dummy SRVs
-    ComPtr<ID3D12Resource>       m_dummySsrColor;
-    ComPtr<ID3D12Resource>       m_dummySsrDepth;
+    GpuResource       m_dummySsrColor;
+    GpuResource       m_dummySsrDepth;
     UINT8*                       m_cbMapped = nullptr;
     D3D12_GPU_VIRTUAL_ADDRESS    m_cbGpu    = 0;
     D3D12_GPU_VIRTUAL_ADDRESS    m_dummyGpu = 0;

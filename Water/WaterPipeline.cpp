@@ -49,11 +49,11 @@ bool WaterPipeline::create(ID3D12Device* device, DXGI_FORMAT colorFormat)
     m_psoStreamSolid.Reset();
     m_psoStreamWire.Reset();
     m_psoStreamPoint.Reset();
-    m_cbUpload.Reset();
-    m_dummyLights.Reset();
+    m_cbUpload.reset();
+    m_dummyLights.reset();
     m_dummyHeap.Reset();
-    m_dummySsrColor.Reset();
-    m_dummySsrDepth.Reset();
+    m_dummySsrColor.reset();
+    m_dummySsrDepth.reset();
     m_cbMapped = nullptr;
     m_cbGpu    = 0;
     m_dummyGpu = 0;
@@ -299,12 +299,12 @@ bool WaterPipeline::create(ID3D12Device* device, DXGI_FORMAT colorFormat)
         m_psoStreamSolid.Reset();
         m_psoStreamWire.Reset();
         m_psoStreamPoint.Reset();
-        m_cbUpload.Reset();
-        m_dummyLights.Reset();
+        m_cbUpload.reset();
+        m_dummyLights.reset();
         m_cbMapped = nullptr;
         m_dummyHeap.Reset();
-        m_dummySsrColor.Reset();
-        m_dummySsrDepth.Reset();
+        m_dummySsrColor.reset();
+        m_dummySsrDepth.reset();
         return false;
     }
 
@@ -314,25 +314,23 @@ bool WaterPipeline::create(ID3D12Device* device, DXGI_FORMAT colorFormat)
 
 bool WaterPipeline::createConstantBuffers(ID3D12Device* device)
 {
-    m_cbUpload = GpuAllocator::createCommittedBuffer(device, static_cast<UINT64>(cbBytes()) * kBufferedFrames * kMaxWaterDrawsPerFrame, D3D12_HEAP_TYPE_UPLOAD,
-                                                     D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource water CBV", L"DE.Water.Constants");
+    m_cbUpload = GpuAllocator::createBufferFromDevice(device, static_cast<UINT64>(cbBytes()) * kBufferedFrames * kMaxWaterDrawsPerFrame, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, L"DE.Water.Constants", D3D12_RESOURCE_FLAG_NONE);
     if (!m_cbUpload)
     {
         return false;
     }
 
-    m_dummyLights = GpuAllocator::createCommittedBuffer(device, 64, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource water dummy lights",
-                                                        L"DE.Water.DummyLights");
+    m_dummyLights = GpuAllocator::createBufferFromDevice(device, 64, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, L"DE.Water.DummyLights", D3D12_RESOURCE_FLAG_NONE);
     if (!m_dummyLights)
     {
-        m_cbUpload.Reset();
+        m_cbUpload.reset();
         return false;
     }
 
     if (FailedHr(m_cbUpload->Map(0, nullptr, reinterpret_cast<void**>(&m_cbMapped)), "Map water CBV"))
     {
-        m_cbUpload.Reset();
-        m_dummyLights.Reset();
+        m_cbUpload.reset();
+        m_dummyLights.reset();
         m_cbMapped = nullptr;
         return false;
     }
@@ -340,8 +338,8 @@ bool WaterPipeline::createConstantBuffers(ID3D12Device* device)
     UINT8* dummyMapped = nullptr;
     if (FailedHr(m_dummyLights->Map(0, nullptr, reinterpret_cast<void**>(&dummyMapped)), "Map water dummy lights"))
     {
-        m_cbUpload.Reset();
-        m_dummyLights.Reset();
+        m_cbUpload.reset();
+        m_dummyLights.reset();
         m_cbMapped = nullptr;
         return false;
     }
@@ -360,8 +358,8 @@ UINT WaterPipeline::cbBytes() const
 
 bool WaterPipeline::createSsrDummies(ID3D12Device* device)
 {
-    m_dummySsrColor.Reset();
-    m_dummySsrDepth.Reset();
+    m_dummySsrColor.reset();
+    m_dummySsrDepth.reset();
     if (!device)
         return false;
 
@@ -376,22 +374,20 @@ bool WaterPipeline::createSsrDummies(ID3D12Device* device)
     rd.Flags            = D3D12_RESOURCE_FLAG_NONE;
 
     rd.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-    m_dummySsrColor = GpuAllocator::createCommittedTexture(device, rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, "CreateCommittedResource water SSR color dummy",
-                                                           L"DE.Water.SsrDummyColor");
+    m_dummySsrColor = GpuAllocator::createTextureFromDevice(device, rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, L"DE.Water.SsrDummyColor");
     if (!m_dummySsrColor)
     {
         return false;
     }
     rd.Format = DXGI_FORMAT_R32_FLOAT;
-    m_dummySsrDepth = GpuAllocator::createCommittedTexture(device, rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, "CreateCommittedResource water SSR depth dummy",
-                                                           L"DE.Water.SsrDummyDepth");
+    m_dummySsrDepth = GpuAllocator::createTextureFromDevice(device, rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, L"DE.Water.SsrDummyDepth");
     if (!m_dummySsrDepth)
     {
-        m_dummySsrColor.Reset();
+        m_dummySsrColor.reset();
         return false;
     }
-    writeTex2dSrv(device, m_dummySsrColor.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, ssrDummyColorCpu());
-    writeTex2dSrv(device, m_dummySsrDepth.Get(), DXGI_FORMAT_R32_FLOAT, ssrDummyDepthCpu());
+    writeTex2dSrv(device, m_dummySsrColor.get(), DXGI_FORMAT_R16G16B16A16_FLOAT, ssrDummyColorCpu());
+    writeTex2dSrv(device, m_dummySsrDepth.get(), DXGI_FORMAT_R32_FLOAT, ssrDummyDepthCpu());
     return true;
 }
 

@@ -295,7 +295,7 @@ void SandboxHud::drawQuestHud()
     Vector3f target;
     const Entity              pawn = app().possessedBody();
     const TransformComponent* pxf  = pawn.valid() ? app().world().get<TransformComponent>(pawn) : nullptr;
-    if (!pxf || app().m_play.quest().complete() || !app().questTarget(target))
+    if (!pxf || app().m_play.quest().complete() || !app().m_play.quest().objectiveTarget(app().world(), pawn, target))
         return;
     Dark::drawObjectiveDiamond(dl, vp->Pos, vp->Size, app().m_sceneWorld.camera.GetViewProj(), target, pxf->position);
 }

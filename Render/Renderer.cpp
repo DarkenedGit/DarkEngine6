@@ -1,5 +1,6 @@
 #include "Render/Renderer.h"
 #include "Render/FenceWait.h"
+#include "Render/DescriptorRing.h"
 #include "Render/DescriptorRingHeap.h"
 #include "Render/EnhancedBarrierEmitter.h"
 #include "Render/GpuIbl.h"
@@ -169,8 +170,8 @@ namespace Dark
         m_texUpdateDirect.list.Detach();
         m_commandList.Detach();
         m_computeList.Detach();
-        m_captureReadback.Detach();
-        m_iblDummyCube.Detach();
+        m_captureReadback.detachWithoutRelease();
+        m_iblDummyCube.detachWithoutRelease();
         m_iblDummyCubeCpuHeap.Detach();
         m_texUpdateFence.Detach();
         m_fence.Detach();
@@ -950,31 +951,51 @@ namespace Dark
         m_shadowListRecorded = true;
     }
 
-    bool Renderer::present()
+    bool Renderer::deviceRemoved() const
+    {
+        if (m_gpuUnreachable)
+            return true;
+        if (!m_device)
+            return false;
+        return FAILED(m_device->GetDeviceRemovedReason());
+    }
+
+    PresentStatus Renderer::presentStatus()
     {
         if (!m_valid || !m_swapChain)
         {
             DE_LOG_ERROR(LogCategory::Render, "Present: renderer not initialized");
-            return false;
+            return PresentStatus::Failed;
         }
         if (!m_frameSubmitted)
         {
             DE_LOG_ERROR(LogCategory::Render, "Present: no frame submitted");
-            return false;
+            return PresentStatus::Failed;
         }
 
         const HRESULT hr = m_swapChain->Present(m_vsync ? 1u : 0u, 0);
         if (FAILED(hr))
         {
             const HRESULT removed = m_device ? m_device->GetDeviceRemovedReason() : S_OK;
-            if (FAILED(removed))
+            const PresentStatus status = classifyPresent(hr, removed);
+            if (status == PresentStatus::DeviceRemoved)
+            {
+                m_gpuUnreachable = true;
                 logDeviceRemoved("Present");
+            }
             else
                 DE_LOG_ERROR(LogCategory::Render, "Present failed (HRESULT 0x{:08X})", static_cast<unsigned>(hr));
-            return false;
+            return status;
         }
 
-        return moveToNextFrame();
+        if (!moveToNextFrame())
+            return deviceRemoved() ? PresentStatus::DeviceRemoved : PresentStatus::Failed;
+        return PresentStatus::Ok;
+    }
+
+    bool Renderer::present()
+    {
+        return presentStatus() == PresentStatus::Ok;
     }
 
     bool Renderer::moveToNextFrame()
@@ -1080,6 +1101,13 @@ namespace Dark
         m_deferredGpu.retire(std::move(r), nextGraphicsSignal());
     }
 
+    void Renderer::deferFreeDescriptors(uint32_t offset, uint32_t count)
+    {
+        if (!m_descriptorRing || offset == DescriptorRing::kInvalid || count == 0)
+            return;
+        m_descriptorRing->deferFree(offset, count, nextGraphicsSignal());
+    }
+
     GpuAllocator* Renderer::gpuAllocator() const
     {
         return m_targets && m_targets->valid() ? &m_targets->allocator() : nullptr;
@@ -1087,7 +1115,10 @@ namespace Dark
 
     void Renderer::pumpDeferredReleases()
     {
-        m_deferredGpu.collect(completedGraphicsFence());
+        const uint64_t completed = completedGraphicsFence();
+        m_deferredGpu.collect(completed);
+        if (m_descriptorRing)
+            m_descriptorRing->collectPersistent(completed);
     }
 
     bool Renderer::acquireUploadList(UploadListPool& pool, ID3D12Fence* fence, D3D12_COMMAND_LIST_TYPE type, const char* what, UploadList& out)

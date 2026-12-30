@@ -112,7 +112,7 @@ namespace Dark
         }
         m_splat              = std::move(other.m_splat);
         m_params             = other.m_params;
-        m_heap               = std::move(other.m_heap);
+        m_table              = std::move(other.m_table);
         std::memcpy(m_packedSrc, other.m_packedSrc, sizeof(m_packedSrc));
         std::memset(other.m_packedSrc, 0, sizeof(other.m_packedSrc));
         m_layerSamplingRaw   = other.m_layerSamplingRaw;
@@ -120,8 +120,7 @@ namespace Dark
         other.m_cache            = nullptr;
         other.m_layerSamplingRaw = false;
         other.m_params           = {};
-        if (m_cache)
-            m_cache->registerPackedHeap(&m_heap);
+        // The ring-shadow registration stays on the stolen index. Do not register again.
         return *this;
     }
 
@@ -129,7 +128,8 @@ namespace Dark
     {
         if (m_cache)
         {
-            m_cache->unregisterPackedHeap(&m_heap);
+            if (m_table.valid())
+                m_cache->unregisterRingShadow(m_table.ring(), m_table.offset() + kShadowSlot);
             m_cache = nullptr;
         }
     }
@@ -150,13 +150,10 @@ namespace Dark
     bool TerrainMaterial::packSrvHeap(Renderer& renderer)
     {
         unbindCache();
-        if (!retirePackedHeap(m_heap, &renderer))
-            return false;
-        m_heap = PackedSrvHeap{};
+        m_table.release();
         for (int i = 0; i < Terrain::kMaxTerrainLayers; ++i)
             m_albedoSrv[i] = nullptr;
-        ID3D12Device* device = renderer.device();
-        if (!device)
+        if (!renderer.device() || !renderer.descriptorRing())
             return false;
 
         GpuResourceCache& cache = renderer.gpuResources();
@@ -196,19 +193,16 @@ namespace Dark
             m_albedoSrv[i] = alb;
         }
         src[kSplatSlot] = m_splat.cpuHandle();
-        // Slot 13 (shadow) filled by GpuResourceCache::setShadowSrv.
+        // Slot 13 (shadow) filled by registerRingShadow / setShadowSrv.
         std::memcpy(m_packedSrc, src, sizeof(m_packedSrc));
-        if (!packFromCpuHandles(device, m_heap, src, TerrainPipeline::kSrvCount, &renderer))
+        if (!m_table.allocate(renderer, src, TerrainPipeline::kSrvCount))
             return false;
-        m_heap.shadowSlot = kShadowSlot;
-        m_heap.splatSlot  = kSplatSlot;
-        m_heap.srvCount   = TerrainPipeline::kSrvCount;
-        m_cache           = &cache;
-        m_cache->registerPackedHeap(&m_heap);
-        // The heap was just packed; it has not been submitted, so the copy is safe without a drain.
+        m_cache = &cache;
+        m_cache->registerRingShadow(m_table.ring(), m_table.offset() + kShadowSlot);
+        // The table was just packed; it has not been submitted, so the copy is safe without a drain.
         if (m_layerSamplingRaw)
-            copyLayerSampling(device);
-        DE_LOG_INFO(LogCategory::Render, "TerrainMaterial: 14-slot heap ready (bindLayout=1)");
+            copyLayerSampling();
+        DE_LOG_INFO(LogCategory::Render, "TerrainMaterial: 14-slot ring table ready (bindLayout=1)");
         return true;
     }
 
@@ -222,9 +216,8 @@ namespace Dark
         return true;
     }
 
-    bool TerrainMaterial::packTileHeap(Renderer* renderer, PackedSrvHeap& out, D3D12_CPU_DESCRIPTOR_HANDLE splatCpu) const
+    bool TerrainMaterial::packTileHeap(Renderer* renderer, PackedSrvHeap& out, PersistentSrvTable* table, D3D12_CPU_DESCRIPTOR_HANDLE splatCpu) const
     {
-        ID3D12Device* device = renderer ? renderer->device() : nullptr;
         out.shadowSlot = kShadowSlot;
         out.splatSlot  = kSplatSlot;
         out.srvCount   = kSrvCount;
@@ -234,16 +227,21 @@ namespace Dark
         if (haveTemplate)
             src[kSplatSlot] = splatCpu.ptr != 0 ? splatCpu : src[kSplatSlot];
 
-        if (device && haveTemplate)
-        {
-            if (!packFromCpuHandles(device, out, src, kSrvCount, renderer))
-                return false;
-            out.shadowSlot = kShadowSlot;
-            out.splatSlot  = kSplatSlot;
-            out.srvCount   = kSrvCount;
-        }
+        const D3D12_CPU_DESCRIPTOR_HANDLE splatSrc = splatCpu.ptr != 0 ? splatCpu : src[kSplatSlot];
+        // CPU metadata even when there is no device. Does not write a ring slot by itself.
+        copySplat(renderer ? renderer->device() : nullptr, out, splatSrc);
 
-        copySplat(device, out, splatCpu.ptr != 0 ? splatCpu : src[kSplatSlot]);
+        if (!renderer || !table || !haveTemplate)
+            return true;
+        if (!renderer->descriptorRing())
+        {
+            DE_LOG_ERROR(LogCategory::Render, "TerrainMaterial::packTileHeap: no descriptor ring");
+            return false;
+        }
+        if (!table->allocate(*renderer, src, kSrvCount))
+            return false;
+        // New range: the shadow copy does not need a drain. Splat is already in src[kSplatSlot].
+        renderer->gpuResources().registerRingShadow(table->ring(), table->offset() + kShadowSlot);
         return true;
     }
 
@@ -372,14 +370,12 @@ namespace Dark
         return packSrvHeap(renderer);
     }
 
-    // Writes a shader-visible heap. setLayerSamplingRaw drains first when the heap may be bound
-    // by submitted work; packSrvHeap writes a heap it has just created.
-    void TerrainMaterial::copyLayerSampling(ID3D12Device* device)
+    // Writes ring slots. setLayerSamplingRaw drains first when a submitted list may be reading
+    // them; packSrvHeap writes a table it has just created.
+    void TerrainMaterial::copyLayerSampling()
     {
-        if (!device || !m_heap.heap)
+        if (!m_table.valid())
             return;
-        const UINT incr = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        const D3D12_CPU_DESCRIPTOR_HANDLE start = m_heap.heap->GetCPUDescriptorHandleForHeapStart();
         for (int i = 0; i < Terrain::kMaxTerrainLayers; ++i)
         {
             const Texture2D* tex = albedoTex(i);
@@ -388,34 +384,27 @@ namespace Dark
             const D3D12_CPU_DESCRIPTOR_HANDLE src = m_layerSamplingRaw ? tex->cpuHandleRaw() : tex->cpuHandle();
             if (src.ptr == 0)
                 continue;
-            D3D12_CPU_DESCRIPTOR_HANDLE dst = start;
-            dst.ptr += static_cast<SIZE_T>(layerAlbedoSlot(static_cast<UINT>(i))) * incr;
-            device->CopyDescriptorsSimple(1, dst, src, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            m_table.writeSlot(layerAlbedoSlot(static_cast<UINT>(i)), src);
         }
     }
 
     void TerrainMaterial::setLayerSamplingRaw(Renderer& renderer, bool raw)
     {
         m_layerSamplingRaw = raw;
-        ID3D12Device* device = renderer.device();
-        if (!device || !m_heap.heap)
+        if (!renderer.device() || !m_table.valid())
             return;
         if (!renderer.waitForGpu())
         {
             // Leave the old descriptors in place. m_layerSamplingRaw is already set, so a later pack gets the new mode.
-            DE_LOG_ERROR(LogCategory::Render, "TerrainMaterial::setLayerSamplingRaw: GPU drain failed; live heap keeps the previous albedo SRVs");
+            DE_LOG_ERROR(LogCategory::Render, "TerrainMaterial::setLayerSamplingRaw: GPU drain failed; live table keeps the previous albedo SRVs");
             return;
         }
-        copyLayerSampling(device);
+        copyLayerSampling();
     }
 
     void TerrainMaterial::bind(ID3D12GraphicsCommandList* cmd, UINT srvTableRootIndex) const
     {
-        if (!cmd || !m_heap.heap)
-            return;
-        ID3D12DescriptorHeap* heaps[] = { m_heap.heap.Get() };
-        cmd->SetDescriptorHeaps(1, heaps);
-        cmd->SetGraphicsRootDescriptorTable(srvTableRootIndex, m_heap.gpu);
+        m_table.bind(cmd, srvTableRootIndex);
     }
 
     void TerrainMaterial::applySurface(TerrainGBufferConstants& constants, float worldSizeX, float worldSizeZ) const

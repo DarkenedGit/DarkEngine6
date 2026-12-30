@@ -151,7 +151,7 @@ bool LocalShadowSystem::create(ID3D12Device* device, const LocalShadowSettings& 
 
 bool LocalShadowSystem::createDummy(ID3D12Device* device)
 {
-    m_dummy.Reset();
+    m_dummy.reset();
     m_dummyHeap.Reset();
 
     D3D12_RESOURCE_DESC desc{};
@@ -164,7 +164,7 @@ bool LocalShadowSystem::createDummy(ID3D12Device* device)
     desc.SampleDesc       = { 1, 0 };
     desc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 
-    m_dummy = GpuAllocator::createCommittedTexture(device, desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, "CreateCommittedResource local shadow dummy", L"DE.LocalShadow.Dummy");
+    m_dummy = GpuAllocator::createTextureFromDevice(device, desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, L"DE.LocalShadow.Dummy");
     if (!m_dummy)
         return false;
 
@@ -174,18 +174,17 @@ bool LocalShadowSystem::createDummy(ID3D12Device* device)
     UINT64                             uploadBytes = 0;
     device->GetCopyableFootprints(&desc, 0, 1, 0, &footprint, &rows, &rowSize, &uploadBytes);
 
-    ComPtr<ID3D12Resource> upload = GpuAllocator::createCommittedBuffer(device, uploadBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
-                                                                        "CreateCommittedResource local shadow dummy upload", L"DE.LocalShadow.DummyUpload");
+    GpuResource upload = GpuAllocator::createBufferFromDevice(device, uploadBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, L"DE.LocalShadow.DummyUpload", D3D12_RESOURCE_FLAG_NONE);
     if (!upload)
     {
-        m_dummy.Reset();
+        m_dummy.reset();
         return false;
     }
 
     void* mapped = nullptr;
     if (FailedHr(upload->Map(0, nullptr, &mapped), "Map local shadow dummy upload"))
     {
-        m_dummy.Reset();
+        m_dummy.reset();
         return false;
     }
     std::memset(mapped, 0, static_cast<size_t>(uploadBytes));
@@ -202,7 +201,7 @@ bool LocalShadowSystem::createDummy(ID3D12Device* device)
         || FailedHr(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, alloc.Get(), nullptr, IID_PPV_ARGS(&list)), "CreateCommandList (local shadow dummy)")
         || FailedHr(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)), "CreateFence (local shadow dummy)"))
     {
-        m_dummy.Reset();
+        m_dummy.reset();
         return false;
     }
 
@@ -210,21 +209,21 @@ bool LocalShadowSystem::createDummy(ID3D12Device* device)
     if (!event)
     {
         DE_LOG_ERROR(LogCategory::Render, "CreateEventW (local shadow dummy) failed");
-        m_dummy.Reset();
+        m_dummy.reset();
         return false;
     }
 
     D3D12_TEXTURE_COPY_LOCATION dst{};
-    dst.pResource        = m_dummy.Get();
+    dst.pResource        = m_dummy.get();
     dst.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     dst.SubresourceIndex = 0;
     D3D12_TEXTURE_COPY_LOCATION src{};
-    src.pResource       = upload.Get();
+    src.pResource       = upload.get();
     src.Type            = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
     src.PlacedFootprint = footprint;
     list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
 
-    recordTransition(list.Get(), m_dummy.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    recordTransition(list.Get(), m_dummy.get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
     bool ok = !FailedHr(list->Close(), "Close (local shadow dummy)");
     if (ok)
@@ -237,8 +236,8 @@ bool LocalShadowSystem::createDummy(ID3D12Device* device)
         {
             event = nullptr; // still armed; leaked so a late signal cannot hit a reused handle
             // Queue may still reference these; Detach so the destructors do not Release them.
-            m_dummy.Detach();
-            upload.Detach();
+            m_dummy.detachWithoutRelease();
+            upload.detachWithoutRelease();
             alloc.Detach();
             list.Detach();
             queue.Detach();
@@ -250,7 +249,7 @@ bool LocalShadowSystem::createDummy(ID3D12Device* device)
         CloseHandle(event);
     if (!ok)
     {
-        m_dummy.Reset();
+        m_dummy.reset();
         return false;
     }
 
@@ -260,7 +259,7 @@ bool LocalShadowSystem::createDummy(ID3D12Device* device)
     heapDesc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
     if (FailedHr(device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_dummyHeap)), "CreateDescriptorHeap local shadow dummy SRV"))
     {
-        m_dummy.Reset();
+        m_dummy.reset();
         return false;
     }
 
@@ -270,24 +269,23 @@ bool LocalShadowSystem::createDummy(ID3D12Device* device)
     srv.ViewDimension           = D3D12_SRV_DIMENSION_TEXTURE2D;
     srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     srv.Texture2D.MipLevels     = 1;
-    device->CreateShaderResourceView(m_dummy.Get(), &srv, m_cpu.arraySrv);
+    device->CreateShaderResourceView(m_dummy.get(), &srv, m_cpu.arraySrv);
     return true;
 }
 
 bool LocalShadowSystem::createRecords(ID3D12Device* device)
 {
-    m_records.Reset();
+    m_records.reset();
     m_recordsMap = nullptr;
     m_cpu.recordsSrv = {};
 
-    m_records = GpuAllocator::createCommittedBuffer(device, sizeof(GpuLocalShadowRecord) * kLocalShadowRecordCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
-                                                    "CreateCommittedResource local shadow records", L"DE.LocalShadow.Records");
+    m_records = GpuAllocator::createBufferFromDevice(device, sizeof(GpuLocalShadowRecord) * kLocalShadowRecordCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, L"DE.LocalShadow.Records", D3D12_RESOURCE_FLAG_NONE);
     if (!m_records)
         return false;
 
     if (FailedHr(m_records->Map(0, nullptr, reinterpret_cast<void**>(&m_recordsMap)), "Map local shadow records"))
     {
-        m_records.Reset();
+        m_records.reset();
         return false;
     }
     std::memset(m_recordsMap, 0, sizeof(GpuLocalShadowRecord) * kLocalShadowRecordCount);
@@ -302,7 +300,7 @@ bool LocalShadowSystem::createRecords(ID3D12Device* device)
         heapDesc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
         if (FailedHr(device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_srvHeap)), "CreateDescriptorHeap local shadow SRV"))
         {
-            m_records.Reset();
+            m_records.reset();
             m_recordsMap = nullptr;
             return false;
         }
@@ -320,20 +318,20 @@ bool LocalShadowSystem::createRecords(ID3D12Device* device)
     srv.Buffer.NumElements      = kLocalShadowRecordCount;
     srv.Buffer.StructureByteStride = sizeof(GpuLocalShadowRecord);
     srv.Buffer.Flags            = D3D12_BUFFER_SRV_FLAG_NONE;
-    device->CreateShaderResourceView(m_records.Get(), &srv, m_cpu.recordsSrv);
+    device->CreateShaderResourceView(m_records.get(), &srv, m_cpu.recordsSrv);
     return true;
 }
 
 void LocalShadowSystem::release()
 {
-    forgetResource(m_resource.Get());
+    forgetResource(m_resource.get());
     *this = LocalShadowSystem{};
 }
 
 bool LocalShadowSystem::createArray(ID3D12Device* device)
 {
-    forgetResource(m_resource.Get());
-    m_resource.Reset();
+    forgetResource(m_resource.get());
+    m_resource.reset();
     m_dsvHeap.Reset();
 
     D3D12_RESOURCE_DESC desc{};
@@ -351,7 +349,7 @@ bool LocalShadowSystem::createArray(ID3D12Device* device)
     clear.Format             = DXGI_FORMAT_D32_FLOAT;
     clear.DepthStencil.Depth = kDepthClear;
 
-    m_resource = GpuAllocator::createCommittedTexture(device, desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, "CreateCommittedResource local shadow map", L"DE.LocalShadow.Map");
+    m_resource = GpuAllocator::createTextureFromDevice(device, desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, L"DE.LocalShadow.Map");
     if (!m_resource)
         return false;
 
@@ -360,7 +358,7 @@ bool LocalShadowSystem::createArray(ID3D12Device* device)
     dsvHeapDesc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
     if (FailedHr(device->CreateDescriptorHeap(&dsvHeapDesc, IID_PPV_ARGS(&m_dsvHeap)), "CreateDescriptorHeap local shadow DSV"))
     {
-        m_resource.Reset();
+        m_resource.reset();
         return false;
     }
 
@@ -376,7 +374,7 @@ bool LocalShadowSystem::createArray(ID3D12Device* device)
             dsvDesc.Texture2DArray.MipSlice         = 0;
             dsvDesc.Texture2DArray.FirstArraySlice  = static_cast<UINT>(frame * kLocalShadowSlicesPerFrame + i);
             dsvDesc.Texture2DArray.ArraySize        = 1;
-            device->CreateDepthStencilView(m_resource.Get(), &dsvDesc, dsv);
+            device->CreateDepthStencilView(m_resource.get(), &dsvDesc, dsv);
             m_dsvCpu[frame][i] = dsv;
             dsv.ptr += m_dsvIncr;
         }
@@ -390,7 +388,7 @@ bool LocalShadowSystem::createArray(ID3D12Device* device)
         heapDesc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
         if (FailedHr(device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_srvHeap)), "CreateDescriptorHeap local shadow SRV"))
         {
-            m_resource.Reset();
+            m_resource.reset();
             return false;
         }
     }
@@ -403,9 +401,9 @@ bool LocalShadowSystem::createArray(ID3D12Device* device)
     srv.Texture2DArray.MipLevels       = 1;
     srv.Texture2DArray.ArraySize       = kLocalShadowSlicesPerFrame * kLocalShadowFrames;
     srv.Texture2DArray.FirstArraySlice = 0;
-    device->CreateShaderResourceView(m_resource.Get(), &srv, arraySrv);
+    device->CreateShaderResourceView(m_resource.get(), &srv, arraySrv);
     m_cpu.arraySrv = arraySrv;
-    trackResource(m_resource.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    trackResource(m_resource.get(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
     return true;
 }
 

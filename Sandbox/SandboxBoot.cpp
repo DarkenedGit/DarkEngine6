@@ -1500,7 +1500,7 @@ bool SandboxApp::advanceSpawnBatch()
             return true;
         case SandboxBootLoad::SpawnPhase::Quest:
             if (!m_play.sceneQuest().empty())
-                startQuest(m_play.sceneQuest());
+                m_play.startQuest(m_play.sceneQuest());
             m_play.clearFacility();
             if (m_play.facility().defs.empty())
             {

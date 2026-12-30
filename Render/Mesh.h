@@ -1,17 +1,15 @@
 #pragma once
 
 #include "Assets/MeshData.h"
+#include "Render/GpuAllocator.h"
 
 #include <cstdint>
 #include <d3d12.h>
 #include <vector>
-#include <wrl/client.h>
 
 namespace Dark
 {
     class Renderer;
-
-    using Microsoft::WRL::ComPtr;
 
     // Interleaved vertex matching the BasicMesh shader input layout.
     struct MeshVertex
@@ -87,8 +85,8 @@ namespace Dark
         static bool uploadBuffers(Renderer& renderer, const void* verts, uint64_t vbBytes, uint32_t stride, const uint32_t* indices, uint32_t indexCount, Mesh& out);
         static uint32_t allocateSortKey();
 
-        ComPtr<ID3D12Resource>   m_vb;
-        ComPtr<ID3D12Resource>   m_ib;
+        GpuResource              m_vb;
+        GpuResource              m_ib;
         D3D12_VERTEX_BUFFER_VIEW m_vbv{};
         D3D12_INDEX_BUFFER_VIEW  m_ibv{};
         uint32_t                 m_indexCount  = 0;

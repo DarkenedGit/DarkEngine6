@@ -260,6 +260,8 @@ TEST(SkinnedInstance, WarpKeepsTheOtherFrameSlot)
     if (!device)
         GTEST_SKIP() << "no WARP device at feature level 11_0";
 
+    GpuAllocator gpuAlloc;
+    ASSERT_TRUE(gpuAlloc.init(device.Get()));
     SkinnedInstanceBuffer buffer;
     ASSERT_TRUE(buffer.create(device.Get()));
     EXPECT_TRUE(buffer.isValid());
@@ -606,6 +608,8 @@ TEST(SkinnedInstance, GpuCullMatchesTheFrustumOnItsOwnBuffers)
     if (!device)
         GTEST_SKIP() << "no WARP device at feature level 11_0";
 
+    GpuAllocator gpuAlloc;
+    ASSERT_TRUE(gpuAlloc.init(device.Get()));
     SkinnedInstanceBuffer buffer;
     ASSERT_TRUE(buffer.create(device.Get()));
     ASSERT_TRUE(buffer.isValid());

@@ -8,6 +8,7 @@
 #include "Render/GpuResourceCache.h"
 #include "Render/LocalShadowSystem.h"
 #include "Render/Mesh.h"
+#include "Render/DescriptorRingHeap.h"
 #include "Render/Renderer.h"
 #include "Render/ShadowInputs.h"
 #include "Render/ShadowSystem.h"
@@ -171,6 +172,8 @@ namespace Dark
             job->renderer->noteShadowListReset();
 
             ID3D12GraphicsCommandList* cmd = job->list;
+            if (DescriptorRingHeap* ring = job->renderer->descriptorRing())
+                ring->bind(cmd);
             if (job->drawList && job->drawList->gpuCullActive() && job->cascadeEnd > job->cascadeBegin)
             {
                 const RenderPassKind depthPass = RenderPassKind::Depth;
@@ -371,6 +374,11 @@ namespace Dark
         m_staticShadowCulled  = false;
         m_skinnedShadowCulled = false;
         m_shadowCullChecked   = false;
+        DescriptorRingHeap* ring = frame.renderer ? frame.renderer->descriptorRing() : nullptr;
+        if (frame.drawList)
+            frame.drawList->setFrameRing(ring);
+        if (frame.skinned)
+            frame.skinned->setFrameRing(ring);
     }
 
     const char* ShadowFeature::Entry::name() const

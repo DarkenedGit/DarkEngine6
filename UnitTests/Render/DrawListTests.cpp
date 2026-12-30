@@ -431,6 +431,8 @@ TEST(DrawList, UploadKeepsSortedSlotAndRecords)
     if (!device)
         GTEST_SKIP() << "no WARP device at feature level 11_0";
 
+    GpuAllocator gpuAlloc;
+    ASSERT_TRUE(gpuAlloc.init(device.Get()));
     Mesh meshA = Mesh::takeSortIdentity();
     Mesh meshB = Mesh::takeSortIdentity();
     DrawList list;
@@ -500,6 +502,8 @@ TEST(DrawList, IndirectArgsKeepZeroStartInstance)
     if (!device)
         GTEST_SKIP() << "no WARP device at feature level 11_0";
 
+    GpuAllocator gpuAlloc;
+    ASSERT_TRUE(gpuAlloc.init(device.Get()));
     Mesh meshA = Mesh::takeSortIdentity();
     Mesh meshB = Mesh::takeSortIdentity();
     DrawList list;
@@ -633,6 +637,8 @@ TEST(DrawList, ComputeCullMatchesCpuOracle)
     if (FAILED(device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue))))
         GTEST_SKIP() << "CreateCommandQueue failed";
 
+    GpuAllocator gpuAlloc;
+    ASSERT_TRUE(gpuAlloc.init(device.Get()));
     DrawList list;
     ASSERT_TRUE(list.create(device.Get()));
     ASSERT_TRUE(list.indirectReady());

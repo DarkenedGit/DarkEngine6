@@ -777,9 +777,12 @@ void TerrainGrid::unregisterTileHeap(TileSlot& slot)
 {
     if (slot.cache)
     {
+        if (slot.table.valid())
+            slot.cache->unregisterRingShadow(slot.table.ring(), slot.table.offset() + TerrainMaterial::kShadowSlot);
         slot.cache->unregisterPackedHeap(&slot.heap);
         slot.cache = nullptr;
     }
+    slot.table.release();
     deferDestroyGpu(std::move(slot.heap), {});
     slot.heap       = PackedSrvHeap{};
     slot.heapPacked = false;
@@ -924,17 +927,14 @@ bool TerrainGrid::packTileSplat(
 
     if (material && material->isValid())
     {
-        if (!material->packTileHeap(renderer, slot.heap, splatCpu))
+        if (!material->packTileHeap(renderer, slot.heap, &slot.table, splatCpu))
             return false;
     }
     else
         copySplat(device, slot.heap, splatCpu);
 
-    if (cache)
-    {
-        cache->registerPackedHeap(&slot.heap);
+    if (cache && slot.table.valid())
         slot.cache = cache;
-    }
     slot.heapPacked = true;
     return true;
 }
@@ -956,9 +956,8 @@ bool TerrainGrid::packTileHeapGpu(Renderer& renderer, TileSlot& slot, const Terr
     slot.splatTexture = std::move(uploaded);
 
     unregisterTileHeap(slot);
-    if (!material.packTileHeap(&renderer, slot.heap, slot.splatTexture.cpuHandle()))
+    if (!material.packTileHeap(&renderer, slot.heap, &slot.table, slot.splatTexture.cpuHandle()))
         return false;
-    renderer.gpuResources().registerPackedHeap(&slot.heap);
     slot.cache      = &renderer.gpuResources();
     slot.heapPacked = true;
     return true;
@@ -1357,7 +1356,7 @@ void TerrainGrid::drawGBuffer(
             const TileSlot& slot = m_slots[tz][tx];
             if (!slot.resident || !slot.heapPacked)
                 continue;
-            slot.world.drawGBuffer(cmd, pipeline, material, camera, frustum, debug, prevViewProj, &slot.heap);
+            slot.world.drawGBuffer(cmd, pipeline, material, camera, frustum, debug, prevViewProj, &slot.table);
         }
     }
 }

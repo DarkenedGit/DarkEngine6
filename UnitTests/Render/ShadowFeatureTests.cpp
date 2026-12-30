@@ -247,11 +247,11 @@ TEST(ShadowFeature, ExecutesFrameCullBeforeTheGBufferAndTheShadowsAfterIt)
         const std::vector<PassId>& order = features.compiledOrder();
         ASSERT_GE(order.size(), 4u);
         const std::vector<PassId> head(order.begin(), order.begin() + 4);
-        EXPECT_EQ(head, (std::vector<PassId>{ PassId::FrameCull, PassId::GBuffer, PassId::Shadows, PassId::Decals })) << editor;
+        EXPECT_EQ(head, (std::vector<PassId>{ PassId::FrameCull, PassId::ParticleSim, PassId::GBuffer, PassId::Shadows })) << editor;
         ASSERT_TRUE(g.execute());
         ASSERT_GE(ran.size(), 2u);
-        EXPECT_EQ(ran[0], PassId::GBuffer);
-        EXPECT_EQ(ran[1], PassId::Decals);
+        EXPECT_EQ(ran[0], PassId::ParticleSim);
+        EXPECT_EQ(ran[1], PassId::GBuffer);
         // One prepare for the frame, from FrameCull; Shadows does not prepare again.
         EXPECT_EQ(casters.calls, std::vector<std::string>{ "prepare" });
     }

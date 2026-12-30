@@ -101,7 +101,7 @@ TEST(DialogueSave, BadStringLeavesMemoryUnchanged)
     ASSERT_TRUE(componentJson(root, "DialogueMemory", comp));
     (*comp)["onceHeard"] = nlohmann::ordered_json::array({ nlohmann::ordered_json::object({ { "id", std::string(80, 'x') } }) });
     rehashPayload(root);
-    EXPECT_EQ(save.applyPayloadText(world, root.dump(2)), Save::SaveResult::Ok);
+    EXPECT_EQ(save.applyPayloadText(world, root.dump(2)), Save::SaveResult::ComponentInvalid);
     EXPECT_EQ(world.get<DialogueMemoryComponent>(e)->lines.onceHeard, std::vector<std::string>({ "keep" }));
 }
 

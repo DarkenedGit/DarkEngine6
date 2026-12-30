@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <wrl/client.h>
+#include "Render/GpuAllocator.h"
 
 struct ID3D12Device;
 struct ID3D12GraphicsCommandList;
@@ -73,18 +74,18 @@ namespace Dark
         bool                        m_writeSurfaceTag = false;
         Mesh                        m_mesh[3];
 
-        ComPtr<ID3D12Resource>    m_blades; // DEFAULT heap, one copy shared by every frame
-        ComPtr<ID3D12Resource>    m_stage;  // UPLOAD heap, kUploadBytesPerFrame per frame slot
-        ComPtr<ID3D12Resource>    m_wind;
-        ComPtr<ID3D12Resource>    m_cb;
+        GpuResource    m_blades; // DEFAULT heap, one copy shared by every frame
+        GpuResource    m_stage;  // UPLOAD heap, kUploadBytesPerFrame per frame slot
+        GpuResource    m_wind;
+        GpuResource    m_cb;
         uint8_t*                  m_stageMap = nullptr;
         uint8_t*                  m_windMap  = nullptr;
         uint8_t*                  m_cbMap    = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS m_bladeGpu    = 0;
         D3D12_GPU_VIRTUAL_ADDRESS m_windGpu     = 0;
         D3D12_GPU_VIRTUAL_ADDRESS m_cbGpu       = 0;
-        ComPtr<ID3D12Resource>    m_identity;      // DEFAULT heap
-        ComPtr<ID3D12Resource>    m_identityStage; // filled in create, copied by the first draw, then released
+        GpuResource    m_identity;      // DEFAULT heap
+        GpuResource    m_identityStage; // filled in create, copied by the first draw, then released
         D3D12_GPU_VIRTUAL_ADDRESS m_identityGpu = 0;
         D3D12_RESOURCE_STATES     m_bladeState  = D3D12_RESOURCE_STATE_COMMON;
         Terrain::GrassRangeSet    m_pending[4];

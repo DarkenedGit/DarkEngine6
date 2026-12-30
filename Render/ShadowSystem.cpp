@@ -34,7 +34,7 @@ bool ShadowSystem::create(ID3D12Device* device, const ShadowSettings& settings)
 
 void ShadowSystem::release()
 {
-    forgetResource(m_resource.Get());
+    forgetResource(m_resource.get());
     *this = ShadowSystem{};
 }
 
@@ -43,11 +43,11 @@ bool ShadowSystem::createResources(ID3D12Device* device)
     if (!device)
         return false;
 
-    forgetResource(m_resource.Get());
-    m_resource.Reset();
+    forgetResource(m_resource.get());
+    m_resource.reset();
     m_dsvHeap.Reset();
     m_srvHeap.Reset();
-    m_cbUpload.Reset();
+    m_cbUpload.reset();
     m_cbMapped = nullptr;
 
     D3D12_RESOURCE_DESC desc{};
@@ -65,12 +65,12 @@ bool ShadowSystem::createResources(ID3D12Device* device)
     clear.Format             = DXGI_FORMAT_D32_FLOAT;
     clear.DepthStencil.Depth = kDepthClear;
 
-    m_resource = GpuAllocator::createCommittedTexture(device, desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, "CreateCommittedResource shadow map", L"DE.Shadow.Map");
+    m_resource = GpuAllocator::createTextureFromDevice(device, desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, L"DE.Shadow.Map");
     if (!m_resource)
     {
         return false;
     }
-    trackResource(m_resource.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    trackResource(m_resource.get(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
 
     D3D12_DESCRIPTOR_HEAP_DESC dsvHeapDesc{};
     dsvHeapDesc.NumDescriptors = static_cast<UINT>(m_cascadeCount * kBufferedFrames);
@@ -90,7 +90,7 @@ bool ShadowSystem::createResources(ID3D12Device* device)
             dsvDesc.Texture2DArray.MipSlice        = 0;
             dsvDesc.Texture2DArray.FirstArraySlice = static_cast<UINT>(frame * m_cascadeCount + i);
             dsvDesc.Texture2DArray.ArraySize       = 1;
-            device->CreateDepthStencilView(m_resource.Get(), &dsvDesc, dsv);
+            device->CreateDepthStencilView(m_resource.get(), &dsvDesc, dsv);
             m_dsvCpu[frame][i] = dsv;
             dsv.ptr += m_dsvIncr;
         }
@@ -111,10 +111,9 @@ bool ShadowSystem::createResources(ID3D12Device* device)
     srvDesc.Texture2DArray.MipLevels      = 1;
     srvDesc.Texture2DArray.ArraySize      = static_cast<UINT>(m_cascadeCount * kBufferedFrames);
     srvDesc.Texture2DArray.FirstArraySlice = 0;
-    device->CreateShaderResourceView(m_resource.Get(), &srvDesc, m_srvCpu);
+    device->CreateShaderResourceView(m_resource.get(), &srvDesc, m_srvCpu);
 
-    m_cbUpload = GpuAllocator::createCommittedBuffer(device, static_cast<UINT64>(cbBytes()) * kBufferedFrames, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
-                                                     "CreateCommittedResource shadow CBV", L"DE.Shadow.Constants");
+    m_cbUpload = GpuAllocator::createBufferFromDevice(device, static_cast<UINT64>(cbBytes()) * kBufferedFrames, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, L"DE.Shadow.Constants", D3D12_RESOURCE_FLAG_NONE);
     if (!m_cbUpload)
     {
         return false;

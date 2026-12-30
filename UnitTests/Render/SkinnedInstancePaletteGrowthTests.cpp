@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "Animation/Pose.h"
+#include "Render/GpuAllocator.h"
 #include "Render/Mesh.h"
 #include "Render/RhiDevice.h"
 #include "Render/SkinningRingConfig.h"
@@ -140,6 +141,8 @@ TEST(SkinnedInstancePaletteGrowth, WarpGrownUploadHoldsEveryPalette)
     if (!device)
         GTEST_SKIP() << "no WARP device";
 
+    GpuAllocator allocator;
+    ASSERT_TRUE(allocator.init(device.Get()));
     Mesh mesh = Mesh::takeSortIdentity();
     SkinnedInstanceBuffer buffer;
     ASSERT_TRUE(buffer.create(device.Get()));

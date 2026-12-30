@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <d3d12.h>
 #include <unknwn.h>
@@ -31,7 +32,19 @@ namespace Dark
         {
             return m_resource.Get();
         }
+        ID3D12Resource* operator->() const
+        {
+            return m_resource.Get();
+        }
         explicit operator bool() const
+        {
+            return m_resource != nullptr;
+        }
+        bool operator==(std::nullptr_t) const
+        {
+            return m_resource == nullptr;
+        }
+        bool operator!=(std::nullptr_t) const
         {
             return m_resource != nullptr;
         }
@@ -47,6 +60,13 @@ namespace Dark
         void reset();
         // Gives up every reference without Release: the GPU may still be using them.
         void detachWithoutRelease();
+        // Takes ownership of a raw resource that has no D3D12MA allocation (test stubs).
+        void adopt(ID3D12Resource* resource)
+        {
+            reset();
+            if (resource)
+                m_resource.Attach(resource);
+        }
 
     private:
         friend class GpuAllocator;
@@ -91,22 +111,45 @@ namespace Dark
         {
             return m_device.Get();
         }
+        // The allocator last init()'d on this device, or nullptr. shutdown() clears it. Not a process
+        // global: shells that only receive the device (and cannot take a GpuAllocator&) use it so the
+        // resource still comes from D3D12MA. Code that has a Renderer uses Renderer::gpuAllocator().
+        static GpuAllocator* fromDevice(ID3D12Device* device);
 
         // DEFAULT heap texture. name is set on the resource and the allocation.
         bool createTexture(const D3D12_RESOURCE_DESC& desc, D3D12_RESOURCE_STATES initial, const D3D12_CLEAR_VALUE* clear, const wchar_t* name, GpuResource& out);
         // Buffer on the given heap type (DEFAULT, UPLOAD or READBACK).
         bool createBuffer(uint64_t bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES initial, D3D12_RESOURCE_FLAGS flags, const wchar_t* name, GpuResource& out);
-        // Committed buffer for code that holds only the device. It is outside D3D12MA, so it is not
-        // in stats() or the budget; use createBuffer where an allocator is reachable. Null (logged
+
+        // Device-only call sites. Uses the allocator init() published on this device. Code that has a
+        // Renderer calls createBuffer / createTexture on gpuAllocator() directly. Empty when the device
+        // has no allocator.
+        static GpuResource createBufferFromDevice(ID3D12Device* device, uint64_t bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES initial, const wchar_t* name,
+                                                  D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE)
+        {
+            GpuResource out;
+            if (GpuAllocator* allocator = fromDevice(device))
+                allocator->createBuffer(bytes, heap, initial, flags, name, out);
+            return out;
+        }
+        static GpuResource createTextureFromDevice(ID3D12Device* device, const D3D12_RESOURCE_DESC& desc, D3D12_RESOURCE_STATES initial, const D3D12_CLEAR_VALUE* clear, const wchar_t* name)
+        {
+            GpuResource out;
+            if (GpuAllocator* allocator = fromDevice(device))
+                allocator->createTexture(desc, initial, clear, name, out);
+            return out;
+        }
+        // Committed buffer for tests and for code that truly has no allocator. It is outside D3D12MA, so
+        // it is not in stats() or the budget. Production resources go through createBuffer. Null (logged
         // with `what`) on failure. name is the PIX and debug-layer name; null only in tests.
         static Microsoft::WRL::ComPtr<ID3D12Resource> createCommittedBuffer(ID3D12Device* device, uint64_t bytes, D3D12_HEAP_TYPE heap, D3D12_RESOURCE_STATES initial, const char* what,
                                                                             const wchar_t* name, D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE);
 
-        // DEFAULT-heap texture for code that holds only the device. It is outside D3D12MA, so it is
-        // not in stats() or the budget; use createTexture where an allocator is reachable. A texture is
-        // created in the enhanced layout `initial` maps to (Dark::createCommittedResource), so its first
-        // Barrier() is not a legacy interop. Null (logged with `what`) on failure, a null device or a
-        // buffer desc. name is the PIX and debug-layer name; null only in tests.
+        // DEFAULT-heap texture for tests and for code that truly has no allocator. It is outside D3D12MA,
+        // so it is not in stats() or the budget. Production resources go through createTexture. A texture
+        // is created in the enhanced layout `initial` maps to (Dark::createCommittedResource), so its
+        // first Barrier() is not a legacy interop. Null (logged with `what`) on failure, a null device or
+        // a buffer desc. name is the PIX and debug-layer name; null only in tests.
         static Microsoft::WRL::ComPtr<ID3D12Resource> createCommittedTexture(ID3D12Device* device, const D3D12_RESOURCE_DESC& desc, D3D12_RESOURCE_STATES initial,
                                                                              const D3D12_CLEAR_VALUE* clear, const char* what, const wchar_t* name);
 

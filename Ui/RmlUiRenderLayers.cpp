@@ -3,6 +3,7 @@
 
 #include "Core/Log.h"
 #include "Render/EnhancedBarrierEmitter.h"
+#include "Render/DescriptorRingHeap.h"
 #include "Render/Renderer.h"
 
 #include <cmath>
@@ -13,6 +14,7 @@
 #pragma warning(push)
 #pragma warning(disable : 4100 4127 4189 4201 4244 4267 4458 4701 4702 4996)
 #include <RmlUi/Core.h>
+#include <utility>
 #pragma warning(pop)
 
 namespace RmlUiDetail
@@ -582,7 +584,7 @@ namespace RmlUiDetail
         std::memcpy(constants, finalM, sizeof(finalM));
         constants[16] = 0.0f;
 
-        // SetDescriptorHeaps clears descriptor tables. Bind the white SRV first, then the root CBV.
+        // The ring is already bound. Bind the white SRV, then the root CBV.
         m_cmd->SetGraphicsRootSignature(m_root.Get());
         m_cmd->SetPipelineState(pso);
         if (m_clipOn)
@@ -636,20 +638,20 @@ namespace RmlUiDetail
         desc.SampleDesc.Count = 1;
         desc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 
-        ComPtr<ID3D12Resource> copy = Dark::GpuAllocator::createCommittedTexture(device, desc, D3D12_RESOURCE_STATE_COMMON, nullptr, "RmlUi box shadow texture", L"DE.RmlUiBoxShadow");
+        Dark::GpuResource copy = Dark::GpuAllocator::createTextureFromDevice(device, desc, D3D12_RESOURCE_STATE_COMMON, nullptr, L"DE.RmlUiBoxShadow");
         if (!copy)
             return 0;
-        Dark::trackResource(copy.Get(), D3D12_RESOURCE_STATE_COMMON);
+        Dark::trackResource(copy.get(), D3D12_RESOURCE_STATE_COMMON);
 
         D3D12_DESCRIPTOR_HEAP_DESC srvHeapDesc{};
         srvHeapDesc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         srvHeapDesc.NumDescriptors = 1;
-        srvHeapDesc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        srvHeapDesc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
         ComPtr<ID3D12DescriptorHeap> srvHeap;
         if (failedHr(device->CreateDescriptorHeap(&srvHeapDesc, IID_PPV_ARGS(&srvHeap)), "RmlUi box shadow srv"))
         {
-            Dark::forgetResource(copy.Get());
-            m_renderer->deferRelease(copy.Get());
+            Dark::forgetResource(copy.get());
+            m_renderer->deferRelease(std::move(copy));
             return 0;
         }
         srvHeap->SetName(L"DE.RmlUiBoxShadowSrv");
@@ -658,21 +660,32 @@ namespace RmlUiDetail
         srvDesc.ViewDimension           = D3D12_SRV_DIMENSION_TEXTURE2D;
         srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         srvDesc.Texture2D.MipLevels     = 1;
-        device->CreateShaderResourceView(copy.Get(), &srvDesc, srvHeap->GetCPUDescriptorHandleForHeapStart());
+        const D3D12_CPU_DESCRIPTOR_HANDLE cpuSrv = srvHeap->GetCPUDescriptorHandleForHeapStart();
+        device->CreateShaderResourceView(copy.get(), &srvDesc, cpuSrv);
+        Dark::DescriptorRingHeap* ring = m_renderer->descriptorRing();
+        const uint32_t            ringOffset = ring ? ring->allocatePersistentLogged(1) : Dark::DescriptorRing::kInvalid;
+        if (!ring || ringOffset == Dark::DescriptorRing::kInvalid)
+        {
+            Dark::forgetResource(copy.get());
+            m_renderer->deferRelease(std::move(copy));
+            m_renderer->deferRelease(srvHeap.Get());
+            return 0;
+        }
+        ring->copySlots(ringOffset, &cpuSrv, 1);
 
         // The layer is bound as a render target. Unbind it before the copy barrier.
         m_cmd->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
         {
             Dark::EnhancedBarrierList barriers(m_cmd);
-            barriers.transitionTo(layer.res.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE);
-            barriers.transitionTo(copy.Get(), D3D12_RESOURCE_STATE_COPY_DEST);
+            barriers.transitionTo(layer.res.get(), D3D12_RESOURCE_STATE_COPY_SOURCE);
+            barriers.transitionTo(copy.get(), D3D12_RESOURCE_STATE_COPY_DEST);
         }
         D3D12_TEXTURE_COPY_LOCATION src{};
-        src.pResource        = layer.res.Get();
+        src.pResource        = layer.res.get();
         src.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         src.SubresourceIndex = 0;
         D3D12_TEXTURE_COPY_LOCATION dst = src;
-        dst.pResource                   = copy.Get();
+        dst.pResource                   = copy.get();
         D3D12_BOX box{};
         box.left   = static_cast<UINT>(region.left);
         box.top    = static_cast<UINT>(region.top);
@@ -683,16 +696,16 @@ namespace RmlUiDetail
         m_cmd->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
         {
             Dark::EnhancedBarrierList barriers(m_cmd);
-            barriers.transitionTo(layer.res.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET);
-            barriers.transitionTo(copy.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            barriers.transitionTo(layer.res.get(), D3D12_RESOURCE_STATE_RENDER_TARGET);
+            barriers.transitionTo(copy.get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }
         bindColorTarget();
 
         const Rml::TextureHandle handle = allocTex(0.0f);
         TexSlot&                 slot   = m_textures[static_cast<size_t>(handle - 1)];
-        slot.copy                      = std::move(copy);
-        slot.srvHeap                   = std::move(srvHeap);
-        slot.srv                       = slot.srvHeap->GetGPUDescriptorHandleForHeapStart();
+        slot.copy       = std::move(copy);
+        slot.srvHeap    = std::move(srvHeap);
+        slot.ringOffset = ringOffset;
         if (!m_loggedShadow)
         {
             m_loggedShadow = true;
@@ -719,15 +732,15 @@ namespace RmlUiDetail
         m_cmd->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
         {
             Dark::EnhancedBarrierList barriers(m_cmd);
-            barriers.transitionTo(layer.res.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE);
-            barriers.transitionTo(m_mask.res.Get(), D3D12_RESOURCE_STATE_COPY_DEST);
+            barriers.transitionTo(layer.res.get(), D3D12_RESOURCE_STATE_COPY_SOURCE);
+            barriers.transitionTo(m_mask.res.get(), D3D12_RESOURCE_STATE_COPY_DEST);
         }
         D3D12_TEXTURE_COPY_LOCATION src{};
-        src.pResource        = layer.res.Get();
+        src.pResource        = layer.res.get();
         src.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         src.SubresourceIndex = 0;
         D3D12_TEXTURE_COPY_LOCATION dst = src;
-        dst.pResource                   = m_mask.res.Get();
+        dst.pResource                   = m_mask.res.get();
         D3D12_BOX box{};
         box.right  = m_layerW;
         box.bottom = m_layerH;
@@ -735,8 +748,8 @@ namespace RmlUiDetail
         m_cmd->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
         {
             Dark::EnhancedBarrierList barriers(m_cmd);
-            barriers.transitionTo(layer.res.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET);
-            barriers.transitionTo(m_mask.res.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            barriers.transitionTo(layer.res.get(), D3D12_RESOURCE_STATE_RENDER_TARGET);
+            barriers.transitionTo(m_mask.res.get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }
         bindColorTarget();
 
@@ -803,7 +816,7 @@ namespace RmlUiDetail
         if (!m_cmd || !layer.res)
             return;
         Dark::EnhancedBarrierList barriers(m_cmd);
-        barriers.transitionTo(layer.res.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET);
+        barriers.transitionTo(layer.res.get(), D3D12_RESOURCE_STATE_RENDER_TARGET);
     }
 
     void RmlRender::toShaderResource(LayerTex& layer)
@@ -811,7 +824,7 @@ namespace RmlUiDetail
         if (!m_cmd || !layer.res)
             return;
         Dark::EnhancedBarrierList barriers(m_cmd);
-        barriers.transitionTo(layer.res.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        barriers.transitionTo(layer.res.get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }
 
     bool RmlRender::copyBackBuffer()
@@ -829,14 +842,14 @@ namespace RmlUiDetail
         {
             Dark::EnhancedBarrierList barriers(m_cmd);
             barriers.transitionTo(back, D3D12_RESOURCE_STATE_COPY_SOURCE);
-            barriers.transitionTo(m_backdrop.res.Get(), D3D12_RESOURCE_STATE_COPY_DEST);
+            barriers.transitionTo(m_backdrop.res.get(), D3D12_RESOURCE_STATE_COPY_DEST);
         }
         D3D12_TEXTURE_COPY_LOCATION src{};
         src.pResource        = back;
         src.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         src.SubresourceIndex = 0;
         D3D12_TEXTURE_COPY_LOCATION dst = src;
-        dst.pResource                   = m_backdrop.res.Get();
+        dst.pResource                   = m_backdrop.res.get();
         D3D12_BOX box{};
         box.right  = m_layerW;
         box.bottom = m_layerH;
@@ -845,7 +858,7 @@ namespace RmlUiDetail
         {
             Dark::EnhancedBarrierList barriers(m_cmd);
             barriers.transitionTo(back, D3D12_RESOURCE_STATE_RENDER_TARGET);
-            barriers.transitionTo(m_backdrop.res.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            barriers.transitionTo(m_backdrop.res.get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }
         return true;
     }
@@ -853,7 +866,8 @@ namespace RmlUiDetail
     void RmlRender::drawFull(LayerTex& source, ID3D12PipelineState* pso, float opacity, float texelX, float texelY, const float weights[8],
         LayerTex* mask, const float* colorMatrix)
     {
-        if (!m_cmd || !pso || !source.res || !m_layerSrvHeap || !m_root)
+        Dark::DescriptorRingHeap* ring = m_renderer ? m_renderer->descriptorRing() : nullptr;
+        if (!m_cmd || !pso || !source.res || !m_layerSrvHeap || !m_root || !ring || source.srv.ptr == 0)
             return;
         toShaderResource(source);
         if (mask && mask->res)
@@ -877,13 +891,24 @@ namespace RmlUiDetail
             constants[23] = constants[21];
         std::memcpy(constants + 24, weights, sizeof(float) * 8);
 
+        const D3D12_GPU_DESCRIPTOR_HANDLE sourceGpu = ring->frameTable(&source.srv, 1);
+        if (sourceGpu.ptr == 0)
+            return;
+        D3D12_GPU_DESCRIPTOR_HANDLE maskGpu{};
+        if (mask && mask->res)
+        {
+            if (mask->srv.ptr == 0)
+                return;
+            maskGpu = ring->frameTable(&mask->srv, 1);
+            if (maskGpu.ptr == 0)
+                return;
+        }
+
         m_cmd->SetGraphicsRootSignature(m_root.Get());
         m_cmd->SetPipelineState(pso);
-        ID3D12DescriptorHeap* heaps[] = { m_layerSrvHeap.Get() };
-        m_cmd->SetDescriptorHeaps(1, heaps);
-        m_cmd->SetGraphicsRootDescriptorTable(1, source.srv);
+        m_cmd->SetGraphicsRootDescriptorTable(1, sourceGpu);
         if (mask && mask->res)
-            m_cmd->SetGraphicsRootDescriptorTable(3, mask->srv);
+            m_cmd->SetGraphicsRootDescriptorTable(3, maskGpu);
         m_cmd->SetGraphicsRoot32BitConstants(0, 32, constants, 0);
         if (pso == m_psoFullCompositeClip.Get())
             m_cmd->OMSetStencilRef(m_stencilRef);
@@ -920,7 +945,7 @@ namespace RmlUiDetail
             rtvHeap.NumDescriptors = kLayerSlots + 4;
             D3D12_DESCRIPTOR_HEAP_DESC srvHeap = rtvHeap;
             srvHeap.Type                       = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-            srvHeap.Flags                      = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+            srvHeap.Flags                      = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
             if (failedHr(device->CreateDescriptorHeap(&rtvHeap, IID_PPV_ARGS(&m_layerRtvHeap)), "RmlUi layer RTV heap")
                 || failedHr(device->CreateDescriptorHeap(&srvHeap, IID_PPV_ARGS(&m_layerSrvHeap)), "RmlUi layer SRV heap"))
             {
@@ -963,10 +988,10 @@ namespace RmlUiDetail
     {
         if (layer.res)
         {
-            Dark::forgetResource(layer.res.Get());
+            Dark::forgetResource(layer.res.get());
             if (m_renderer)
-                m_renderer->deferRelease(layer.res.Get());
-            layer.res.Reset();
+                m_renderer->deferRelease(std::move(layer.res));
+            layer.res.reset();
         }
 
         D3D12_RESOURCE_DESC desc{};
@@ -985,10 +1010,10 @@ namespace RmlUiDetail
         clear.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
         wchar_t name[32] = {};
         swprintf_s(name, L"DE.RmlUiLayer%u", static_cast<unsigned>(slot));
-        layer.res = Dark::GpuAllocator::createCommittedTexture(device, desc, D3D12_RESOURCE_STATE_RENDER_TARGET, &clear, "RmlUi layer target", name);
+        layer.res = Dark::GpuAllocator::createTextureFromDevice(device, desc, D3D12_RESOURCE_STATE_RENDER_TARGET, &clear, name);
         if (!layer.res)
             return false;
-        Dark::trackResource(layer.res.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET);
+        Dark::trackResource(layer.res.get(), D3D12_RESOURCE_STATE_RENDER_TARGET);
 
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_layerRtvHeap->GetCPUDescriptorHandleForHeapStart();
         D3D12_CPU_DESCRIPTOR_HANDLE srv = m_layerSrvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -997,16 +1022,15 @@ namespace RmlUiDetail
         D3D12_RENDER_TARGET_VIEW_DESC rtvDesc{};
         rtvDesc.Format        = DXGI_FORMAT_R8G8B8A8_UNORM;
         rtvDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
-        device->CreateRenderTargetView(layer.res.Get(), &rtvDesc, rtv);
+        device->CreateRenderTargetView(layer.res.get(), &rtvDesc, rtv);
         D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
         srvDesc.Format                  = DXGI_FORMAT_R8G8B8A8_UNORM;
         srvDesc.ViewDimension           = D3D12_SRV_DIMENSION_TEXTURE2D;
         srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         srvDesc.Texture2D.MipLevels     = 1;
-        device->CreateShaderResourceView(layer.res.Get(), &srvDesc, srv);
+        device->CreateShaderResourceView(layer.res.get(), &srvDesc, srv);
         layer.rtv = rtv;
-        layer.srv = m_layerSrvHeap->GetGPUDescriptorHandleForHeapStart();
-        layer.srv.ptr += static_cast<UINT64>(slot) * m_layerSrvStride;
+        layer.srv = srv;
         return true;
     }
 
@@ -1031,9 +1055,9 @@ namespace RmlUiDetail
     {
         if (!layer.res)
             return;
-        Dark::forgetResource(layer.res.Get());
-        renderer.deferRelease(layer.res.Get());
-        layer.res.Reset();
+        Dark::forgetResource(layer.res.get());
+        renderer.deferRelease(std::move(layer.res));
+        layer.res.reset();
         layer.rtv = {};
         layer.srv = {};
     }

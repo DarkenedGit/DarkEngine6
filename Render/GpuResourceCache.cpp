@@ -3,6 +3,7 @@
 #include "Assets/Image.h"
 #include "Assets/Material.h"
 #include "Assets/Model.h"
+#include "Render/DescriptorRingHeap.h"
 #include "Render/GpuIbl.h"
 #include "Render/GpuMaterial.h"
 #include "Render/Mesh.h"
@@ -16,20 +17,16 @@ namespace Dark
 
     namespace
     {
-        // Writes a shader-visible heap. Callers drain first when the heap may be bound by submitted work;
-        // ensureMaterial writes a heap that pack() has just created.
-        void copyAlbedoSlot(ID3D12Device* device, GpuMaterial& gpu, const Texture2D& tex, bool raw)
+        // Writes a ring slot. Callers drain first when a submitted list may be reading it.
+        // ensureMaterial writes a table that pack() has just created.
+        void copyAlbedoSlot(GpuMaterial& gpu, const Texture2D& tex, bool raw)
         {
-            if (!device || !gpu.isValid())
+            if (!gpu.isValid())
                 return;
             const D3D12_CPU_DESCRIPTOR_HANDLE src = raw ? tex.cpuHandleRaw() : tex.cpuHandle();
             if (src.ptr == 0)
                 return;
-            PackedSrvHeap& heap = gpu.packedHeap();
-            const UINT     incr = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-            D3D12_CPU_DESCRIPTOR_HANDLE dst = heap.heap->GetCPUDescriptorHandleForHeapStart();
-            dst.ptr += static_cast<SIZE_T>(GpuMaterial::kAlbedoSlot) * incr;
-            device->CopyDescriptorsSimple(1, dst, src, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            gpu.setAlbedoSrv(src);
         }
 
         AssetID mapAssetId(const AssetRef<Image>& image)
@@ -79,6 +76,35 @@ namespace Dark
             {
                 m_packedHeaps[i] = m_packedHeaps.back();
                 m_packedHeaps.pop_back();
+                return;
+            }
+        }
+    }
+
+    void GpuResourceCache::registerRingShadow(DescriptorRingHeap* ring, uint32_t index)
+    {
+        if (!ring || index == DescriptorRing::kInvalid)
+            return;
+        for (const RingShadowSlot& slot : m_ringShadows)
+        {
+            if (slot.ring == ring && slot.index == index)
+                return;
+        }
+        m_ringShadows.push_back(RingShadowSlot{ ring, index });
+        if (m_shadowCpu.ptr != 0)
+            ring->copySlots(index, &m_shadowCpu, 1);
+    }
+
+    void GpuResourceCache::unregisterRingShadow(DescriptorRingHeap* ring, uint32_t index)
+    {
+        if (!ring)
+            return;
+        for (size_t i = 0; i < m_ringShadows.size(); ++i)
+        {
+            if (m_ringShadows[i].ring == ring && m_ringShadows[i].index == index)
+            {
+                m_ringShadows[i] = m_ringShadows.back();
+                m_ringShadows.pop_back();
                 return;
             }
         }
@@ -237,7 +263,6 @@ namespace Dark
             if (ids[GpuMaterial::kAlbedoSlot] == albedoId && ids[GpuMaterial::kNormalSlot] == normalId && ids[GpuMaterial::kOrmSlot] == ormId
                 && ids[GpuMaterial::kEmissiveSlot] == emisId && ids[GpuMaterial::kUvSlot] == uvId)
                 return true;
-            unregisterPackedHeap(&it->second.gpu->packedHeap());
         }
 
         if (!ensureDefaultMaps())
@@ -286,11 +311,11 @@ namespace Dark
             return false;
         packed->setPackedMapIds(albedoId, normalId, ormId, emisId, uvId);
 
-        registerPackedHeap(&packed->packedHeap());
+        // The table was just packed and has not been submitted.
         if (m_shadowCpu.ptr != 0)
-            copyShadow(m_renderer->device(), packed->packedHeap(), m_shadowCpu);
+            packed->setShadowSrv(m_renderer->device(), m_shadowCpu);
         if (m_albedoSamplingRaw)
-            copyAlbedoSlot(m_renderer->device(), *packed, *albedoTex, true);
+            copyAlbedoSlot(*packed, *albedoTex, true);
 
         if (created)
         {
@@ -521,24 +546,43 @@ namespace Dark
             return;
         ID3D12Device* device = m_renderer->device();
 
-        // Registered heaps are shader-visible and may be bound by submitted work: a CPU write
-        // into one is undefined until that work has finished. Drain once, then patch them all.
-        bool anyLive = false;
+        // Live tables may be bound by submitted work: a CPU write into one is undefined until
+        // that work has finished. Drain once, then patch them all.
+        bool anyLive = !m_ringShadows.empty();
         for (const PackedSrvHeap* heap : m_packedHeaps)
             anyLive = anyLive || (heap && heap->heap);
+        if (!anyLive)
+        {
+            for (const auto& kv : m_materials)
+                anyLive = anyLive || (kv.second.gpu && kv.second.gpu->isValid());
+        }
         if (!anyLive)
             return;
         if (!m_renderer->waitForGpu())
         {
             // Leave the old descriptor in place. m_shadowCpu is already set, so later packs get the new one.
-            DE_LOG_ERROR(LogCategory::Render, "GpuResourceCache::setShadowSrv: GPU drain failed; live heaps keep the previous shadow SRV");
+            DE_LOG_ERROR(LogCategory::Render, "GpuResourceCache::setShadowSrv: GPU drain failed; live tables keep the previous shadow SRV");
             return;
+        }
+        for (auto& kv : m_materials)
+        {
+            if (!kv.second.gpu || !kv.second.gpu->isValid())
+                continue;
+            kv.second.gpu->setShadowSrv(device, shadowCpu);
+            ++m_shadowPatches;
         }
         for (PackedSrvHeap* heap : m_packedHeaps)
         {
             if (!heap)
                 continue;
             copyShadow(device, *heap, shadowCpu);
+            ++m_shadowPatches;
+        }
+        for (const RingShadowSlot& slot : m_ringShadows)
+        {
+            if (!slot.ring)
+                continue;
+            slot.ring->copySlots(slot.index, &shadowCpu, 1);
             ++m_shadowPatches;
         }
     }
@@ -548,10 +592,9 @@ namespace Dark
         m_albedoSamplingRaw = raw;
         if (!m_renderer || !m_renderer->device())
             return;
-        ID3D12Device* device = m_renderer->device();
 
-        // Interned material heaps are shader-visible and may be bound by submitted work: a CPU write
-        // into one is undefined until that work has finished. Drain once, then patch them all.
+        // Interned material tables may be bound by submitted work: a CPU write into one is
+        // undefined until that work has finished. Drain once, then patch them all.
         bool anyLive = false;
         for (const auto& kv : m_materials)
             anyLive = anyLive || (kv.second.gpu && kv.second.gpu->isValid());
@@ -574,7 +617,7 @@ namespace Dark
             std::shared_ptr<Texture2D> tex = texture(cpu->albedo()->id);
             if (!tex || !tex->valid())
                 continue;
-            copyAlbedoSlot(device, *entry.gpu, *tex, raw);
+            copyAlbedoSlot(*entry.gpu, *tex, raw);
         }
     }
 
@@ -619,8 +662,6 @@ namespace Dark
         {
             if (it->second.cpu.expired())
             {
-                if (it->second.gpu)
-                    unregisterPackedHeap(&it->second.gpu->packedHeap());
                 Retired retired;
                 retired.material = std::move(it->second.gpu);
                 hold(std::move(retired));
@@ -664,6 +705,7 @@ namespace Dark
     {
         m_boundIbl.reset();
         m_packedHeaps.clear();
+        m_ringShadows.clear();
         m_retired.clear();
         m_models.clear();
         m_materials.clear();

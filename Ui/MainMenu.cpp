@@ -7,6 +7,7 @@
 #include "Math/Matrix4f.h"
 #include "Render/MeshGen.h"
 #include "Render/Profile.h"
+#include "Render/DescriptorRingHeap.h"
 #include "Render/Renderer.h"
 
 #include <cstring>
@@ -636,6 +637,8 @@ namespace Dark
         const uint32_t viewH = renderer.height();
         if (!cmd || viewW < 8 || viewH < 8)
             return;
+        if (DescriptorRingHeap* ring = renderer.descriptorRing())
+            ring->bind(cmd);
 
         const GpuScope menu(cmd, "Main Menu", ProfileColor::Menu);
         const Layout layout = computeLayout(viewW, viewH);

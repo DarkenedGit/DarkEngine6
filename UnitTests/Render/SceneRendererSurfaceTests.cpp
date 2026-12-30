@@ -32,7 +32,7 @@ namespace
     template <class S> constexpr bool kReachesResolvePasses =
         requires(S& s, FeatureBuilder& b, Renderer& r, const Camera3D& c, const DeferredResolveInput& in) { s.addDecalsPasses(b, r, c, in); } ||
         requires(S& s, FeatureBuilder& b, Renderer& r, const Camera3D& c, const GtaoSettings& g) { s.addGtaoPasses(b, r, c, g); } ||
-        requires(S& s, FeatureBuilder& b, Renderer& r, const Camera3D& c, const SsrSettings& g) { s.addSsrPasses(b, r, c, g); } ||
+        requires(S& s, FeatureBuilder& b, Renderer& r, const Camera3D& c, const SsrSettings& g, const IEnvironmentProvider* env) { s.addSsrPasses(b, r, c, g, env); } ||
         requires(S& s, FeatureBuilder& b, Renderer& r, const DeferredResolveInput& in) { s.addLightingPasses(b, r, in); } ||
         requires(S& s, FeatureBuilder& b, Renderer& r, World& w, const Camera3D& c, const DeferredResolveInput& in) { s.addLocalVolumesPasses(b, r, w, c, in); };
     template <class S> constexpr bool kReachesFramePasses =

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Render/FrameSetup.h"
+#include "Render/GpuAllocator.h"
 #include "Sky/Environment.h"
 
 #include <cstddef>
@@ -94,7 +95,7 @@ private:
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_pso;
     ComPtr<ID3D12PipelineState> m_psoCloud;
-    ComPtr<ID3D12Resource>      m_skyCb;
+    GpuResource                 m_skyCb;
     uint8_t*                    m_skyMapped = nullptr;
     D3D12_GPU_VIRTUAL_ADDRESS   m_skyGpu    = 0;
 };

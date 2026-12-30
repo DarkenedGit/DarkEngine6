@@ -17,6 +17,8 @@ struct ID3D12Resource;
 namespace Dark
 {
 
+class DescriptorRingHeap;
+class GpuAllocator;
 class GpuModel;
 class GpuResourceCache;
 
@@ -61,6 +63,8 @@ public:
     // and leaves other views' flags alone. profile false skips GpuScope (shadow list).
     // firstView/endView limit which view indices this list transitions.
     bool dispatchCull(ID3D12GraphicsCommandList* cmd, const RenderPassKind* pass = nullptr, bool profile = true, CullResourceSet set = CullResourceSet::Camera, uint32_t firstView = 0, uint32_t endView = kMaxStaticViews);
+    // Production sets the renderer ring each frame. Null keeps InstanceCull's private heap.
+    void setFrameRing(DescriptorRingHeap* ring) { m_frameRing = ring; }
 
     // Planes and pass kind for views built while the GPU cull is on.
     // batchCount and itemCount stay 0. The caller fills those for its own list.
@@ -137,8 +141,8 @@ private:
     void uploadInstances() const;
     void uploadCullData() const;
     void uploadIndices(ViewId view) const;
-    bool setupIndirect(ID3D12Device* device, GpuUploads& gpu);
-    void setupCull(ID3D12Device* device, GpuUploads& gpu);
+    bool setupIndirect(ID3D12Device* device, GpuAllocator& allocator, GpuUploads& gpu);
+    void setupCull(ID3D12Device* device, GpuAllocator& allocator, GpuUploads& gpu);
     bool copyViewArgs(ID3D12GraphicsCommandList* cmd, ViewId view) const;
     uint32_t gatherCullViews(const RenderPassKind* pass, uint32_t firstView, uint32_t endView, CullViewDesc* views) const;
 
@@ -150,6 +154,7 @@ private:
     mutable std::array<bool, kMaxStaticViews> m_argsCopied{};
     std::unique_ptr<GpuUploads> m_gpu;
     std::unique_ptr<InstanceCull> m_cull;
+    DescriptorRingHeap*           m_frameRing = nullptr;
     mutable bool m_compiled = false;
     mutable std::vector<RenderItem> m_items;
     mutable std::vector<uint32_t> m_itemGBuffer;

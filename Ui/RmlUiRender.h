@@ -3,6 +3,7 @@
 // RmlUi render interface on D3D12 (private to Ui/RmlUi*.cpp). Geometry, textures, scissor and clip
 // masks are in RmlUiRender.cpp; layers, filters, gradients and box shadows in RmlUiRenderLayers.cpp.
 
+#include "Render/DescriptorRing.h"
 #include "Render/Texture2D.h"
 #include "Ui/RmlUploadPool.h"
 
@@ -16,6 +17,7 @@
 
 #include <cstdint>
 #include <vector>
+#include "Render/GpuAllocator.h"
 
 namespace Dark
 {
@@ -47,9 +49,9 @@ namespace RmlUiDetail
         bool                             live  = false;
         float                            flipV = 0.0f;
         Dark::Texture2D                  texture;
-        ComPtr<ID3D12Resource>           copy;
-        ComPtr<ID3D12DescriptorHeap>     srvHeap;
-        D3D12_GPU_DESCRIPTOR_HANDLE      srv{};
+        Dark::GpuResource           copy;
+        ComPtr<ID3D12DescriptorHeap>     srvHeap; // CPU-only source for the ring slot
+        uint32_t                         ringOffset = Dark::DescriptorRing::kInvalid;
     };
 
     struct ShaderSlot
@@ -60,7 +62,7 @@ namespace RmlUiDetail
 
     struct UploadPage
     {
-        ComPtr<ID3D12Resource>    res;
+        Dark::GpuResource    res;
         uint8_t*                  mapped = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS gpu    = 0;
     };
@@ -173,9 +175,9 @@ namespace RmlUiDetail
 
         struct LayerTex
         {
-            ComPtr<ID3D12Resource>      res;
+            Dark::GpuResource           res;
             D3D12_CPU_DESCRIPTOR_HANDLE rtv{};
-            D3D12_GPU_DESCRIPTOR_HANDLE srv{};
+            D3D12_CPU_DESCRIPTOR_HANDLE srv{}; // FLAG_NONE; drawFull copies it into a frame table
         };
 
         struct FilterSlot
@@ -226,7 +228,7 @@ namespace RmlUiDetail
         ComPtr<ID3D12PipelineState> m_psoClip;
         ComPtr<ID3D12PipelineState> m_psoMaskReplace;
         ComPtr<ID3D12PipelineState> m_psoMaskIncr;
-        ComPtr<ID3D12Resource>      m_stencil;
+        Dark::GpuResource      m_stencil;
         ComPtr<ID3D12DescriptorHeap> m_dsvHeap;
         D3D12_CPU_DESCRIPTOR_HANDLE m_dsvCpu{};
         Dark::Texture2D        m_white;

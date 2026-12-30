@@ -9,6 +9,7 @@
 
 #include <cstring>
 #include <vector>
+#include <utility>
 
 namespace Dark
 {
@@ -147,9 +148,8 @@ namespace Dark
 
     void Texture2D::deferRelease(Renderer& renderer)
     {
-        renderer.deferRelease(m_resource.Get());
+        renderer.deferRelease(std::move(m_resource));
         renderer.deferRelease(m_cpuSrvHeap.Get());
-        renderer.deferRelease(m_srvHeap.Get());
         *this = Texture2D{};
     }
 
@@ -352,19 +352,17 @@ namespace Dark
     bool Texture2D::createUavTyped(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format)
     {
         // No renderer to defer the old objects to: a live texture is never replaced here.
-        if (m_resource || m_srvHeap || m_cpuSrvHeap)
+        if (m_resource || m_cpuSrvHeap || m_table.valid())
         {
             DE_LOG_ERROR(LogCategory::Render, "Texture2D::createUavTyped: texture already holds GPU objects; create into a new Texture2D");
             return false;
         }
-        m_resource.Reset();
+        m_resource.reset();
         m_cpuSrvHeap.Reset();
-        m_srvHeap.Reset();
         m_cpuHandle     = {};
         m_cpuHandleRaw  = {};
         m_cpuHandleSrgb = {};
         m_cpuHandleUav  = {};
-        m_gpuHandle     = {};
         m_width         = 0;
         m_height        = 0;
         m_mipCount      = 0;
@@ -391,7 +389,7 @@ namespace Dark
         texDesc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         texDesc.Flags            = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 
-        m_resource = GpuAllocator::createCommittedTexture(device, texDesc, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, "CreateCommittedResource UAV bake", L"DE.Texture2D.UavBake");
+        m_resource = GpuAllocator::createTextureFromDevice(device, texDesc, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, L"DE.Texture2D.UavBake");
         if (!m_resource)
             return false;
 
@@ -402,17 +400,7 @@ namespace Dark
         cpuHeapDesc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
         if (FailedHr(device->CreateDescriptorHeap(&cpuHeapDesc, IID_PPV_ARGS(&m_cpuSrvHeap)), "CreateDescriptorHeap UAV bake CPU"))
         {
-            m_resource.Reset();
-            return false;
-        }
-
-        D3D12_DESCRIPTOR_HEAP_DESC gpuHeapDesc = cpuHeapDesc;
-        gpuHeapDesc.NumDescriptors             = 1;
-        gpuHeapDesc.Flags                      = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        if (FailedHr(device->CreateDescriptorHeap(&gpuHeapDesc, IID_PPV_ARGS(&m_srvHeap)), "CreateDescriptorHeap UAV bake GPU SRV"))
-        {
-            m_cpuSrvHeap.Reset();
-            m_resource.Reset();
+            m_resource.reset();
             return false;
         }
 
@@ -421,11 +409,9 @@ namespace Dark
         m_cpuHandle     = m_cpuHandleRaw;
         m_cpuHandleUav  = m_cpuHandleRaw;
         m_cpuHandleUav.ptr += incr;
-        m_gpuHandle = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
 
-        CreateTexSrv(device, m_resource.Get(), format, 1, m_cpuHandle);
-        CreateTexUav(device, m_resource.Get(), format, m_cpuHandleUav);
-        CreateTexSrv(device, m_resource.Get(), format, 1, m_srvHeap->GetCPUDescriptorHandleForHeapStart());
+        CreateTexSrv(device, m_resource.get(), format, 1, m_cpuHandle);
+        CreateTexUav(device, m_resource.get(), format, m_cpuHandleUav);
 
         m_width    = width;
         m_height   = height;
@@ -499,17 +485,14 @@ namespace Dark
 
         // A live texture may still be sampled or copied. deferRelease instead of freeing it.
         if (m_resource)
-            renderer.deferRelease(m_resource.Get());
-        if (m_srvHeap)
-            renderer.deferRelease(m_srvHeap.Get());
-        m_resource.Reset();
+            renderer.deferRelease(std::move(m_resource));
+        m_table.release();
+        m_resource.reset();
         m_cpuSrvHeap.Reset();
-        m_srvHeap.Reset();
         m_cpuHandle     = {};
         m_cpuHandleRaw  = {};
         m_cpuHandleSrgb = {};
         m_cpuHandleUav  = {};
-        m_gpuHandle     = {};
         m_width         = 0;
         m_height        = 0;
         m_mipCount      = 0;
@@ -533,7 +516,7 @@ namespace Dark
         texDesc.Flags            = gpuGen ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_NONE;
 
         // COMMON. submitTextureCopies transitions COPY_DEST, copies, then SRV.
-        m_resource = GpuAllocator::createCommittedTexture(device, texDesc, D3D12_RESOURCE_STATE_COMMON, nullptr, "CreateCommittedResource texture", L"DE.Texture2D");
+        m_resource = GpuAllocator::createTextureFromDevice(device, texDesc, D3D12_RESOURCE_STATE_COMMON, nullptr, L"DE.Texture2D");
         if (!m_resource)
         {
             return false;
@@ -551,7 +534,7 @@ namespace Dark
         if (uploadBytes == 0)
         {
             DE_LOG_ERROR(LogCategory::Render, "Texture2D: empty upload footprint");
-            m_resource.Reset();
+            m_resource.reset();
             return false;
         }
         for (uint32_t mip = 0; mip < levelCount; ++mip)
@@ -559,23 +542,22 @@ namespace Dark
             if (numRows[mip] != levels[mip].height || rowSizes[mip] < static_cast<UINT64>(levels[mip].width) * bytesPerPixel)
             {
                 DE_LOG_ERROR(LogCategory::Render, "Texture2D: footprint does not match mip {}", mip);
-                m_resource.Reset();
+                m_resource.reset();
                 return false;
             }
         }
 
-        ComPtr<ID3D12Resource> upload = GpuAllocator::createCommittedBuffer(device, uploadBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
-                                                                            "CreateCommittedResource texture upload", L"DE.Texture2D.Upload");
+        GpuResource upload = GpuAllocator::createBufferFromDevice(device, uploadBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, L"DE.Texture2D.Upload", D3D12_RESOURCE_FLAG_NONE);
         if (!upload)
         {
-            m_resource.Reset();
+            m_resource.reset();
             return false;
         }
 
         uint8_t* mapped = nullptr;
         if (FailedHr(upload->Map(0, nullptr, reinterpret_cast<void**>(&mapped)), "Map texture upload"))
         {
-            m_resource.Reset();
+            m_resource.reset();
             return false;
         }
 
@@ -592,14 +574,14 @@ namespace Dark
         upload->Unmap(0, nullptr);
 
         bool       queued = false;
-        const bool submitted = renderer.submitTextureCopies(m_resource.Get(), upload.Get(), footprints.data(), levelCount, &queued);
+        const bool submitted = renderer.submitTextureCopies(m_resource.get(), upload.get(), footprints.data(), levelCount, &queued);
         if (queued)
-            renderer.deferRelease(upload.Get());
-        if (!submitted || (gpuGen && !renderer.generateTextureMips(m_resource.Get(), footprintFormat, gpuMips, width, height)))
+            renderer.deferRelease(std::move(upload));
+        if (!submitted || (gpuGen && !renderer.generateTextureMips(m_resource.get(), footprintFormat, gpuMips, width, height)))
         {
             if (queued)
-                renderer.deferRelease(m_resource.Get());
-            m_resource.Reset();
+                renderer.deferRelease(std::move(m_resource));
+            m_resource.reset();
             return false;
         }
 
@@ -612,24 +594,12 @@ namespace Dark
         cpuHeapDesc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
         if (FailedHr(device->CreateDescriptorHeap(&cpuHeapDesc, IID_PPV_ARGS(&m_cpuSrvHeap)), "CreateDescriptorHeap texture CPU SRV"))
         {
-            renderer.deferRelease(m_resource.Get());
-            m_resource.Reset();
-            return false;
-        }
-
-        D3D12_DESCRIPTOR_HEAP_DESC gpuHeapDesc = cpuHeapDesc;
-        gpuHeapDesc.NumDescriptors             = 1;
-        gpuHeapDesc.Flags                      = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        if (FailedHr(device->CreateDescriptorHeap(&gpuHeapDesc, IID_PPV_ARGS(&m_srvHeap)), "CreateDescriptorHeap texture GPU SRV"))
-        {
-            renderer.deferRelease(m_resource.Get());
-            m_cpuSrvHeap.Reset();
-            m_resource.Reset();
+            renderer.deferRelease(std::move(m_resource));
+            m_resource.reset();
             return false;
         }
 
         m_cpuHandleRaw = m_cpuSrvHeap->GetCPUDescriptorHandleForHeapStart();
-        m_gpuHandle    = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
 
         if (typelessColor)
         {
@@ -637,17 +607,28 @@ namespace Dark
             const UINT incr = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
             m_cpuHandleSrgb = m_cpuHandleRaw;
             m_cpuHandleSrgb.ptr += incr;
-            CreateTexSrv(device, m_resource.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, resourceMips, m_cpuHandleRaw);
-            CreateTexSrv(device, m_resource.Get(), DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, resourceMips, m_cpuHandleSrgb);
+            CreateTexSrv(device, m_resource.get(), DXGI_FORMAT_R8G8B8A8_UNORM, resourceMips, m_cpuHandleRaw);
+            CreateTexSrv(device, m_resource.get(), DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, resourceMips, m_cpuHandleSrgb);
             m_cpuHandle = m_cpuHandleSrgb;
         }
         else
         {
             m_cpuHandle     = m_cpuHandleRaw;
             m_cpuHandleSrgb = {};
-            CreateTexSrv(device, m_resource.Get(), srvFormat, resourceMips, m_cpuHandle);
+            CreateTexSrv(device, m_resource.get(), srvFormat, resourceMips, m_cpuHandle);
         }
-        CreateTexSrv(device, m_resource.Get(), srvFormat, resourceMips, m_srvHeap->GetCPUDescriptorHandleForHeapStart());
+
+        if (!m_table.allocate(renderer, &m_cpuHandle, 1))
+        {
+            renderer.deferRelease(std::move(m_resource));
+            renderer.deferRelease(m_cpuSrvHeap.Get());
+            m_cpuSrvHeap.Reset();
+            m_resource.reset();
+            m_cpuHandle     = {};
+            m_cpuHandleRaw  = {};
+            m_cpuHandleSrgb = {};
+            return false;
+        }
 
         m_width    = width;
         m_height   = height;
@@ -657,12 +638,9 @@ namespace Dark
 
     void Texture2D::bind(ID3D12GraphicsCommandList* cmd, UINT rootParameterIndex) const
     {
-        if (!cmd || !valid() || !m_srvHeap)
+        if (!cmd || !valid())
             return;
-
-        ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get() };
-        cmd->SetDescriptorHeaps(1, heaps);
-        cmd->SetGraphicsRootDescriptorTable(rootParameterIndex, m_gpuHandle);
+        m_table.bind(cmd, rootParameterIndex);
     }
 
 } // namespace Dark

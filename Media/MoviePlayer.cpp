@@ -798,7 +798,7 @@ namespace Dark
 
         renderer.bindColorTargetOnly();
         const float rect[4] = { box.x0, box.y0, box.x1, box.y1 };
-        m_present->draw(renderer.commandList(), m_frames->shaderHeap(), srv, rect, opacity);
+        m_present->draw(renderer.commandList(), renderer.descriptorRing(), srv, rect, opacity);
     }
 
 

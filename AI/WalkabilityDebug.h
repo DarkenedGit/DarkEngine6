@@ -2,6 +2,7 @@
 
 #include "Math/Matrix4f.h"
 #include "AI/DebugColorMesh.h"
+#include "Render/GpuAllocator.h"
 
 #include <cstdint>
 #include <d3d12.h>
@@ -25,8 +26,8 @@ namespace Dark
 
         Microsoft::WRL::ComPtr<ID3D12RootSignature> m_root;
         Microsoft::WRL::ComPtr<ID3D12PipelineState> m_pso;
-        Microsoft::WRL::ComPtr<ID3D12Resource>      m_vb;
-        Microsoft::WRL::ComPtr<ID3D12Resource>      m_ib;
+        GpuResource                                 m_vb;
+        GpuResource                                 m_ib;
         D3D12_VERTEX_BUFFER_VIEW                    m_vbv{};
         D3D12_INDEX_BUFFER_VIEW                     m_ibv{};
         uint32_t                                    m_indexCount = 0;

@@ -4,11 +4,11 @@
 #include "Assets/AssetHandle.h"
 #include "ECS/Entity.h"
 #include "Math/Matrix4f.h"
+#include "Render/GpuAllocator.h"
 #include "Render/LinePipeline.h"
 #include "Render/Mesh.h"
 
 #include <d3d12.h>
-#include <wrl/client.h>
 
 class SandboxApp;
 
@@ -55,8 +55,8 @@ private:
     Dark::Mesh   m_crossMesh;
     float        m_spinSpeed = 0.8f;
     Dark::LinePipeline                     m_skelLinePipeline;
-    Microsoft::WRL::ComPtr<ID3D12Resource> m_skelLineVb[2];
-    Microsoft::WRL::ComPtr<ID3D12Resource> m_skelLineIb[2];
+    Dark::GpuResource m_skelLineVb[2];
+    Dark::GpuResource m_skelLineIb[2];
     D3D12_VERTEX_BUFFER_VIEW               m_skelLineVbv[2]{};
     D3D12_INDEX_BUFFER_VIEW                m_skelLineIbv[2]{};
 };

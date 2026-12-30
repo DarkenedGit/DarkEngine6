@@ -19,7 +19,7 @@ namespace Dark
     {
         if (m_buffer && m_mapped)
             m_buffer->Unmap(0, nullptr);
-        m_buffer.Reset();
+        m_buffer.reset();
         m_mapped       = nullptr;
         m_gpu          = 0;
         m_slot         = 0;
@@ -35,13 +35,18 @@ namespace Dark
         static_assert(sizeof(DecalGpuInstance) == 224, "decal instance bytes");
         static_assert(DecalGpuList::kCapacity == DecalPool::kCapacity, "decal upload cap");
 
-        m_buffer = GpuAllocator::createCommittedBuffer(device, kFrameBytes * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource decal instances", L"DE.Decals.Instances");
-        if (!m_buffer)
+        GpuAllocator* allocator = GpuAllocator::fromDevice(device);
+        if (!allocator)
+        {
+            DE_LOG_ERROR(LogCategory::Render, "DecalGpuList::create: no GpuAllocator");
+            return false;
+        }
+        if (!allocator->createBuffer(kFrameBytes * kFrameCount, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.Decals.Instances", m_buffer))
             return false;
 
         if (FailedHr(m_buffer->Map(0, nullptr, reinterpret_cast<void**>(&m_mapped)), "Map decal instances"))
         {
-            m_buffer.Reset();
+            m_buffer.reset();
             m_mapped = nullptr;
             return false;
         }

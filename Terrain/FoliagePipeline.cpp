@@ -19,6 +19,7 @@
 #include "Render/MaterialSurface.h"
 #include "Render/MeshConstants.h"
 #include "Render/Profile.h"
+#include "Render/DescriptorRingHeap.h"
 #include "Render/Renderer.h"
 #include "Render/ShaderCompile.h"
 #include "Render/LocalShadowMath.h"
@@ -32,6 +33,7 @@
 #include <cstddef>
 #include <cstring>
 #include <vector>
+#include <utility>
 
 namespace Dark
 {
@@ -141,14 +143,16 @@ namespace Dark
         static_assert(kCullCbStride >= sizeof(FoliageCullConstants), "foliage cull cb");
         static_assert(kCullCbStride % 256u == 0u, "foliage cull cb align");
 
-        ComPtr<ID3D12Resource> createUpload(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
+        GpuResource createUpload(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
         {
-            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what, name);
+            (void)what;
+            return GpuAllocator::createBufferFromDevice(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, name, D3D12_RESOURCE_FLAG_NONE);
         }
 
-        ComPtr<ID3D12Resource> createUav(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
+        GpuResource createUav(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
         {
-            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, what, name, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+            (void)what;
+            return GpuAllocator::createBufferFromDevice(device, bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, name, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         }
 
         void transitionBuffer(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
@@ -423,13 +427,13 @@ namespace Dark
         ComPtr<ID3D12CommandSignature> signature;
         ComPtr<ID3D12DescriptorHeap>   heap;
         ComPtr<ID3D12DescriptorHeap>   cpuHeap;
-        ComPtr<ID3D12Resource>         indices[FoliagePipeline::kCullFrameSlots];
-        ComPtr<ID3D12Resource>         counters[FoliagePipeline::kCullFrameSlots];
-        ComPtr<ID3D12Resource>         args[FoliagePipeline::kCullFrameSlots];
-        ComPtr<ID3D12Resource>         prefix[FoliagePipeline::kCullFrameSlots];
-        ComPtr<ID3D12Resource>         cursor[FoliagePipeline::kCullFrameSlots];
-        ComPtr<ID3D12Resource>         cb;
-        ComPtr<ID3D12Resource>         variantInfo;
+        GpuResource         indices[FoliagePipeline::kCullFrameSlots];
+        GpuResource         counters[FoliagePipeline::kCullFrameSlots];
+        GpuResource         args[FoliagePipeline::kCullFrameSlots];
+        GpuResource         prefix[FoliagePipeline::kCullFrameSlots];
+        GpuResource         cursor[FoliagePipeline::kCullFrameSlots];
+        GpuResource         cb;
+        GpuResource         variantInfo;
         uint8_t*                       cbMap      = nullptr;
         uint8_t*                       variantMap = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS      cbGpu      = 0;
@@ -443,11 +447,11 @@ namespace Dark
         D3D12_RESOURCE_STATES          prefixState[FoliagePipeline::kCullFrameSlots] = { D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS };
         ComPtr<ID3D12DescriptorHeap>   depthHeap;
         ComPtr<ID3D12DescriptorHeap>   depthCpuHeap;
-        ComPtr<ID3D12Resource>         depthIndices[FoliagePipeline::kCullFrameSlots];
-        ComPtr<ID3D12Resource>         depthCounters[FoliagePipeline::kCullFrameSlots];
-        ComPtr<ID3D12Resource>         depthArgs[FoliagePipeline::kCullFrameSlots];
-        ComPtr<ID3D12Resource>         depthPrefix[FoliagePipeline::kCullFrameSlots];
-        ComPtr<ID3D12Resource>         depthCursor[FoliagePipeline::kCullFrameSlots];
+        GpuResource         depthIndices[FoliagePipeline::kCullFrameSlots];
+        GpuResource         depthCounters[FoliagePipeline::kCullFrameSlots];
+        GpuResource         depthArgs[FoliagePipeline::kCullFrameSlots];
+        GpuResource         depthPrefix[FoliagePipeline::kCullFrameSlots];
+        GpuResource         depthCursor[FoliagePipeline::kCullFrameSlots];
         D3D12_CPU_DESCRIPTOR_HANDLE    depthCpu[FoliagePipeline::kCullFrameSlots]{};
         D3D12_GPU_DESCRIPTOR_HANDLE    depthGpu[FoliagePipeline::kCullFrameSlots]{};
         D3D12_CPU_DESCRIPTOR_HANDLE    depthCursorCpu[FoliagePipeline::kCullFrameSlots]{};
@@ -782,11 +786,11 @@ namespace Dark
         m_viewGpu   = 0;
         m_kindGpu   = 0;
         m_cpuPrefixGpu = 0;
-        m_worlds.Reset();
-        m_indices.Reset();
-        m_viewCb.Reset();
-        m_kinds.Reset();
-        m_cpuPrefix.Reset();
+        m_worlds.reset();
+        m_indices.reset();
+        m_viewCb.reset();
+        m_kinds.reset();
+        m_cpuPrefix.reset();
         m_gbPso.Reset();
         m_gbPsoTwoSided.Reset();
         m_gbSurfaceTag.Reset();
@@ -837,21 +841,21 @@ namespace Dark
                 m_renderer->deferRelease(m_cull->argsPso.Get());
                 m_renderer->deferRelease(m_cull->signature.Get());
                 m_renderer->deferRelease(m_cull->heap.Get());
-                m_renderer->deferRelease(m_cull->cb.Get());
-                m_renderer->deferRelease(m_cull->variantInfo.Get());
+                m_renderer->deferRelease(std::move(m_cull->cb));
+                m_renderer->deferRelease(std::move(m_cull->variantInfo));
                 m_renderer->deferRelease(m_cull->depthHeap.Get());
                 for (uint32_t slot = 0; slot < kCullFrameSlots; ++slot)
                 {
-                    m_renderer->deferRelease(m_cull->indices[slot].Get());
-                    m_renderer->deferRelease(m_cull->counters[slot].Get());
-                    m_renderer->deferRelease(m_cull->args[slot].Get());
-                    m_renderer->deferRelease(m_cull->prefix[slot].Get());
-                    m_renderer->deferRelease(m_cull->cursor[slot].Get());
-                    m_renderer->deferRelease(m_cull->depthIndices[slot].Get());
-                    m_renderer->deferRelease(m_cull->depthCounters[slot].Get());
-                    m_renderer->deferRelease(m_cull->depthArgs[slot].Get());
-                    m_renderer->deferRelease(m_cull->depthPrefix[slot].Get());
-                    m_renderer->deferRelease(m_cull->depthCursor[slot].Get());
+                    m_renderer->deferRelease(std::move(m_cull->indices[slot]));
+                    m_renderer->deferRelease(std::move(m_cull->counters[slot]));
+                    m_renderer->deferRelease(std::move(m_cull->args[slot]));
+                    m_renderer->deferRelease(std::move(m_cull->prefix[slot]));
+                    m_renderer->deferRelease(std::move(m_cull->cursor[slot]));
+                    m_renderer->deferRelease(std::move(m_cull->depthIndices[slot]));
+                    m_renderer->deferRelease(std::move(m_cull->depthCounters[slot]));
+                    m_renderer->deferRelease(std::move(m_cull->depthArgs[slot]));
+                    m_renderer->deferRelease(std::move(m_cull->depthPrefix[slot]));
+                    m_renderer->deferRelease(std::move(m_cull->depthCursor[slot]));
                 }
             }
         }
@@ -1029,8 +1033,8 @@ namespace Dark
             uav.ViewDimension       = D3D12_UAV_DIMENSION_BUFFER;
             uav.Buffer.FirstElement = 0;
             uav.Buffer.NumElements  = kVariantSlots;
-            device->CreateUnorderedAccessView(cull->counters[slot].Get(), nullptr, &uav, gpuCpu);
-            device->CreateUnorderedAccessView(cull->counters[slot].Get(), nullptr, &uav, cpu);
+            device->CreateUnorderedAccessView(cull->counters[slot].get(), nullptr, &uav, gpuCpu);
+            device->CreateUnorderedAccessView(cull->counters[slot].get(), nullptr, &uav, cpu);
             gpuCpu.ptr += increment;
             cpu.ptr += increment;
             gpu.ptr += increment;
@@ -1044,8 +1048,8 @@ namespace Dark
             cursorUav.ViewDimension       = D3D12_UAV_DIMENSION_BUFFER;
             cursorUav.Buffer.FirstElement = 0;
             cursorUav.Buffer.NumElements  = kVariantSlots;
-            device->CreateUnorderedAccessView(cull->cursor[slot].Get(), nullptr, &cursorUav, gpuCpu);
-            device->CreateUnorderedAccessView(cull->cursor[slot].Get(), nullptr, &cursorUav, cpu);
+            device->CreateUnorderedAccessView(cull->cursor[slot].get(), nullptr, &cursorUav, gpuCpu);
+            device->CreateUnorderedAccessView(cull->cursor[slot].get(), nullptr, &cursorUav, cpu);
             gpuCpu.ptr += increment;
             cpu.ptr += increment;
             gpu.ptr += increment;
@@ -1101,10 +1105,10 @@ namespace Dark
                     cull->depthPrefix[slot]   = createUav(device, prefixBytes, "CreateCommittedResource (foliage cull depth prefix)", depthPrefixNames[slot]);
                     cull->depthCursor[slot]   = createUav(device, prefixBytes, "CreateCommittedResource (foliage cull depth cursor)", depthCursorNames[slot]);
                     if (!cull->depthIndices[slot] || !cull->depthCounters[slot] || !cull->depthArgs[slot] || !cull->depthPrefix[slot] || !cull->depthCursor[slot]
-                        || cull->depthIndices[slot].Get() == cull->indices[slot].Get()
-                        || cull->depthArgs[slot].Get() == cull->args[slot].Get()
-                        || cull->depthPrefix[slot].Get() == cull->prefix[slot].Get()
-                        || cull->depthCursor[slot].Get() == cull->cursor[slot].Get())
+                        || cull->depthIndices[slot].get() == cull->indices[slot].get()
+                        || cull->depthArgs[slot].get() == cull->args[slot].get()
+                        || cull->depthPrefix[slot].get() == cull->prefix[slot].get()
+                        || cull->depthCursor[slot].get() == cull->cursor[slot].get())
                     {
                         buffersOk = false;
                         break;
@@ -1116,8 +1120,8 @@ namespace Dark
                     depthUav.ViewDimension       = D3D12_UAV_DIMENSION_BUFFER;
                     depthUav.Buffer.FirstElement = 0;
                     depthUav.Buffer.NumElements  = kVariantSlots;
-                    device->CreateUnorderedAccessView(cull->depthCounters[slot].Get(), nullptr, &depthUav, depthGpuCpu);
-                    device->CreateUnorderedAccessView(cull->depthCounters[slot].Get(), nullptr, &depthUav, depthCpu);
+                    device->CreateUnorderedAccessView(cull->depthCounters[slot].get(), nullptr, &depthUav, depthGpuCpu);
+                    device->CreateUnorderedAccessView(cull->depthCounters[slot].get(), nullptr, &depthUav, depthCpu);
                     depthGpuCpu.ptr += depthIncrement;
                     depthCpu.ptr += depthIncrement;
                     depthGpu.ptr += depthIncrement;
@@ -1136,8 +1140,8 @@ namespace Dark
                         cursorUav.ViewDimension       = D3D12_UAV_DIMENSION_BUFFER;
                         cursorUav.Buffer.FirstElement = 0;
                         cursorUav.Buffer.NumElements  = kVariantSlots;
-                        device->CreateUnorderedAccessView(cull->depthCursor[slot].Get(), nullptr, &cursorUav, depthGpuCpu);
-                        device->CreateUnorderedAccessView(cull->depthCursor[slot].Get(), nullptr, &cursorUav, depthCpu);
+                        device->CreateUnorderedAccessView(cull->depthCursor[slot].get(), nullptr, &cursorUav, depthGpuCpu);
+                        device->CreateUnorderedAccessView(cull->depthCursor[slot].get(), nullptr, &cursorUav, depthCpu);
                         depthGpuCpu.ptr += depthIncrement;
                         depthCpu.ptr += depthIncrement;
                         depthGpu.ptr += depthIncrement;
@@ -1150,11 +1154,11 @@ namespace Dark
                 cull->depthCpuHeap.Reset();
                 for (uint32_t slot = 0; slot < kCullFrameSlots; ++slot)
                 {
-                    cull->depthIndices[slot].Reset();
-                    cull->depthCounters[slot].Reset();
-                    cull->depthArgs[slot].Reset();
-                    cull->depthPrefix[slot].Reset();
-                    cull->depthCursor[slot].Reset();
+                    cull->depthIndices[slot].reset();
+                    cull->depthCounters[slot].reset();
+                    cull->depthArgs[slot].reset();
+                    cull->depthPrefix[slot].reset();
+                    cull->depthCursor[slot].reset();
                 }
                 DE_LOG_WARN(LogCategory::Render, "FoliagePipeline: depth cull set unavailable; shadow worker stays on the camera set");
             }
@@ -1174,14 +1178,14 @@ namespace Dark
     {
         if (!m_cull || frameSlot >= kCullFrameSlots)
             return nullptr;
-        return m_cull->args[frameSlot].Get();
+        return m_cull->args[frameSlot].get();
     }
 
     ID3D12Resource* FoliagePipeline::cullIndexResource(uint32_t frameSlot) const
     {
         if (!m_cull || frameSlot >= kCullFrameSlots)
             return nullptr;
-        return m_cull->indices[frameSlot].Get();
+        return m_cull->indices[frameSlot].get();
     }
 
     bool FoliagePipeline::depthResourceSetReady() const
@@ -1192,15 +1196,15 @@ namespace Dark
         {
             if (!m_cull->depthIndices[slot] || !m_cull->depthCounters[slot] || !m_cull->depthArgs[slot] || !m_cull->depthPrefix[slot] || !m_cull->depthCursor[slot])
                 return false;
-            if (m_cull->depthIndices[slot].Get() == m_cull->indices[slot].Get())
+            if (m_cull->depthIndices[slot].get() == m_cull->indices[slot].get())
                 return false;
-            if (m_cull->depthArgs[slot].Get() == m_cull->args[slot].Get())
+            if (m_cull->depthArgs[slot].get() == m_cull->args[slot].get())
                 return false;
-            if (m_cull->depthCounters[slot].Get() == m_cull->counters[slot].Get())
+            if (m_cull->depthCounters[slot].get() == m_cull->counters[slot].get())
                 return false;
-            if (m_cull->depthPrefix[slot].Get() == m_cull->prefix[slot].Get())
+            if (m_cull->depthPrefix[slot].get() == m_cull->prefix[slot].get())
                 return false;
-            if (m_cull->depthCursor[slot].Get() == m_cull->cursor[slot].Get())
+            if (m_cull->depthCursor[slot].get() == m_cull->cursor[slot].get())
                 return false;
         }
         return true;
@@ -1319,11 +1323,11 @@ namespace Dark
             }
         }
 
-        ID3D12Resource* indices  = (depth ? cull.depthIndices[frameSlot] : cull.indices[frameSlot]).Get();
-        ID3D12Resource* counters = (depth ? cull.depthCounters[frameSlot] : cull.counters[frameSlot]).Get();
-        ID3D12Resource* args     = (depth ? cull.depthArgs[frameSlot] : cull.args[frameSlot]).Get();
-        ID3D12Resource* prefix   = (depth ? cull.depthPrefix[frameSlot] : cull.prefix[frameSlot]).Get();
-        ID3D12Resource* cursor   = (depth ? cull.depthCursor[frameSlot] : cull.cursor[frameSlot]).Get();
+        ID3D12Resource* indices  = (depth ? cull.depthIndices[frameSlot] : cull.indices[frameSlot]).get();
+        ID3D12Resource* counters = (depth ? cull.depthCounters[frameSlot] : cull.counters[frameSlot]).get();
+        ID3D12Resource* args     = (depth ? cull.depthArgs[frameSlot] : cull.args[frameSlot]).get();
+        ID3D12Resource* prefix   = (depth ? cull.depthPrefix[frameSlot] : cull.prefix[frameSlot]).get();
+        ID3D12Resource* cursor   = (depth ? cull.depthCursor[frameSlot] : cull.cursor[frameSlot]).get();
         if (!indices || !counters || !args || !prefix || !cursor)
             return false;
         if (argState != D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
@@ -1342,13 +1346,24 @@ namespace Dark
             prefixState = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         }
 
-        ID3D12DescriptorHeap* heap = depth ? cull.depthHeap.Get() : cull.heap.Get();
         D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle = depth ? cull.depthGpu[frameSlot] : cull.gpu[frameSlot];
         D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = depth ? cull.depthCpu[frameSlot] : cull.cpu[frameSlot];
         D3D12_GPU_DESCRIPTOR_HANDLE cursorGpu = depth ? cull.depthCursorGpu[frameSlot] : cull.cursorGpu[frameSlot];
         D3D12_CPU_DESCRIPTOR_HANDLE cursorCpu = depth ? cull.depthCursorCpu[frameSlot] : cull.cursorCpu[frameSlot];
-        ID3D12DescriptorHeap* heaps[] = { heap };
-        cmd->SetDescriptorHeaps(1, heaps);
+        DescriptorRingHeap* ring = m_renderer ? m_renderer->descriptorRing() : nullptr;
+        if (ring)
+        {
+            gpuHandle = ring->frameTable(&cpuHandle, 1);
+            cursorGpu = ring->frameTable(&cursorCpu, 1);
+            if (gpuHandle.ptr == 0 || cursorGpu.ptr == 0)
+                return false;
+        }
+        else
+        {
+            ID3D12DescriptorHeap* heap    = depth ? cull.depthHeap.Get() : cull.heap.Get();
+            ID3D12DescriptorHeap* heaps[] = { heap };
+            cmd->SetDescriptorHeaps(1, heaps);
+        }
         cmd->SetComputeRootSignature(cull.root.Get());
         cmd->SetComputeRootConstantBufferView(kCullConstants, cull.cbGpu + cbOff);
         cmd->SetComputeRootShaderResourceView(kCullWorlds, desc.worlds);
@@ -1952,7 +1967,7 @@ namespace Dark
                     cmd->SetGraphicsRootShaderResourceView(kGbWorlds, worldVa);
                     cmd->SetGraphicsRootShaderResourceView(kGbIndices, indexVa);
                     if (m_gpuCull && m_cull)
-                        part.mesh.drawIndirect(cmd, m_cull->signature.Get(), m_cull->args[m_activeSlot].Get(), cullArgumentOffset(m_activeView, static_cast<uint32_t>(i), variant, partSlot));
+                        part.mesh.drawIndirect(cmd, m_cull->signature.Get(), m_cull->args[m_activeSlot].get(), cullArgumentOffset(m_activeView, static_cast<uint32_t>(i), variant, partSlot));
                     else
                         part.mesh.drawInstanced(cmd, count);
                 });
@@ -2044,7 +2059,7 @@ namespace Dark
                     cmd->SetGraphicsRootShaderResourceView(kDepthWorlds, worldVa);
                     cmd->SetGraphicsRootShaderResourceView(kDepthIndices, indexVa);
                     if (m_gpuCull && m_cull)
-                        part.mesh.drawIndirect(cmd, m_cull->signature.Get(), m_cull->args[m_activeSlot].Get(), cullArgumentOffset(m_activeView, static_cast<uint32_t>(i), variant, partSlot));
+                        part.mesh.drawIndirect(cmd, m_cull->signature.Get(), m_cull->args[m_activeSlot].get(), cullArgumentOffset(m_activeView, static_cast<uint32_t>(i), variant, partSlot));
                     else
                         part.mesh.drawInstanced(cmd, count);
                 });
@@ -2159,7 +2174,7 @@ namespace Dark
                 indexVa = m_cull->depthIndices[retained.slot]->GetGPUVirtualAddress() + cullIndexByteOffset(retained.desc.viewIndex, part.kind);
             cmd->SetGraphicsRootShaderResourceView(kDepthIndices, indexVa);
             if (gpuDraw)
-                part.mesh->drawIndirect(cmd, m_cull->signature.Get(), m_cull->depthArgs[retained.slot].Get(), cullArgumentOffset(retained.desc.viewIndex, part.kind, part.variant, part.partSlot));
+                part.mesh->drawIndirect(cmd, m_cull->signature.Get(), m_cull->depthArgs[retained.slot].get(), cullArgumentOffset(retained.desc.viewIndex, part.kind, part.variant, part.partSlot));
             else
                 part.mesh->drawInstanced(cmd, count);
         }

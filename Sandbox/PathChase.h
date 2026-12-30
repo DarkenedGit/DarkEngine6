@@ -7,10 +7,10 @@
 #include "Math/Sphere3f.h"
 #include "Math/Matrix4f.h"
 #include "Math/Vector3f.h"
+#include "Render/GpuAllocator.h"
 #include "Render/LinePipeline.h"
 
 #include <d3d12.h>
-#include <wrl/client.h>
 #include <vector>
 
 namespace Dark
@@ -109,8 +109,8 @@ namespace Dark
         float           m_agentR = 0.8f;
 
         static constexpr uint32_t kMaxLineVerts = 2048;
-        Microsoft::WRL::ComPtr<ID3D12Resource> m_lineVb[2];
-        Microsoft::WRL::ComPtr<ID3D12Resource> m_lineIb[2];
+        GpuResource m_lineVb[2];
+        GpuResource m_lineIb[2];
         D3D12_VERTEX_BUFFER_VIEW m_lineVbv[2]{};
         D3D12_INDEX_BUFFER_VIEW  m_lineIbv[2]{};
     };

@@ -534,16 +534,30 @@ namespace Dark
         m_renderer.setClearColor(bg[0], bg[1], bg[2], bg[3]);
 
         DE_LOG_INFO("LoadingScreen: first present (clear)");
-        bool ok = false;
-        if (m_renderer.beginFrame())
-            ok = m_renderer.endFrame() && m_renderer.present();
+        const bool began = m_renderer.beginFrame();
+        const bool ended = began && m_renderer.endFrame();
+        const PresentStatus presented = ended ? m_renderer.presentStatus() : PresentStatus::Failed;
 
         m_renderer.setClearColor(savedClear[0], savedClear[1], savedClear[2], savedClear[3]);
-        if (!ok)
+        if (!began || !ended)
         {
             DE_LOG_ERROR(LogCategory::Render, "Present failed; stopping");
             m_running = false;
+            return;
         }
+        if (presented != PresentStatus::Ok)
+            failPresent(presented);
+    }
+
+    void Application::failPresent(PresentStatus status)
+    {
+        const bool removed = status == PresentStatus::DeviceRemoved;
+        if (removed)
+            DE_LOG_ERROR(LogCategory::Render, "Present failed; device removed; stopping");
+        else
+            DE_LOG_ERROR(LogCategory::Render, "Present failed; stopping");
+        onDeviceLost(removed);
+        m_running = false;
     }
 
     bool Application::pumpSplashFrame()
@@ -603,10 +617,18 @@ namespace Dark
         frameNoteBeginFrame(m_jobs, m_renderer.frameIndex());
         m_loading.draw(m_renderer, makeDrawState());
         const bool joined = frameJoinRender(m_jobs, m_renderer.frameIndex());
-        if (!joined || !m_renderer.endFrame() || !m_renderer.present())
+        if (!joined || !m_renderer.endFrame())
         {
             DE_LOG_ERROR(LogCategory::Render, "Present failed; stopping");
             m_running        = false;
+            m_bootPresenting = false;
+            m_renderer.setClearColor(savedClear[0], savedClear[1], savedClear[2], savedClear[3]);
+            return false;
+        }
+        const PresentStatus presented = m_renderer.presentStatus();
+        if (presented != PresentStatus::Ok)
+        {
+            failPresent(presented);
             m_bootPresenting = false;
             m_renderer.setClearColor(savedClear[0], savedClear[1], savedClear[2], savedClear[3]);
             return false;
@@ -828,9 +850,10 @@ namespace Dark
                 break;
 
             t0 = m_window.getTime();
-            if (!m_renderer.present())
+            const PresentStatus presented = m_renderer.presentStatus();
+            if (presented != PresentStatus::Ok)
             {
-                DE_LOG_ERROR(LogCategory::Render, "Present failed; stopping");
+                failPresent(presented);
                 break;
             }
             m_debug.perf().add(PerfSlot::Present, static_cast<float>(m_window.getTime() - t0));

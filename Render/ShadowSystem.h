@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <d3d12.h>
 #include <wrl/client.h>
+#include "Render/GpuAllocator.h"
 
 namespace Dark
 {
@@ -54,7 +55,7 @@ public:
 
     const ShadowPipeline& pipeline() const { return m_pipeline; }
     // The shadow map the frame graph imports (with srvCpu() as its view).
-    ID3D12Resource*       resource() const { return m_resource.Get(); }
+    ID3D12Resource*       resource() const { return m_resource.get(); }
     const ShadowSettings& settings() const { return m_settings; }
     const CascadeData&    cascade(int i) const { return m_cascades[i]; }
     int  cascadeCount() const { return m_cascadeCount; }
@@ -95,10 +96,10 @@ private:
     bool           m_profileShadows  = false;
     bool           m_profileCascade  = false;
 
-    ComPtr<ID3D12Resource>       m_resource;
+    GpuResource       m_resource;
     ComPtr<ID3D12DescriptorHeap> m_dsvHeap;
     ComPtr<ID3D12DescriptorHeap> m_srvHeap;
-    ComPtr<ID3D12Resource>       m_cbUpload;
+    GpuResource       m_cbUpload;
     D3D12_CPU_DESCRIPTOR_HANDLE  m_dsvCpu[kBufferedFrames][kMaxShadowCascades]{};
     D3D12_CPU_DESCRIPTOR_HANDLE  m_srvCpu{};
     UINT                         m_dsvIncr  = 0;

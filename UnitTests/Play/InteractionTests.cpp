@@ -239,7 +239,7 @@ TEST(InteractSave, KindAndRangeRoundTrip)
     (*comp)["kind"]  = "Loot";
     (*comp)["range"] = 1001.0f;
     rehashPayload(root);
-    ASSERT_EQ(save.applyPayloadText(world, root.dump()), Save::SaveResult::Ok);
+    ASSERT_EQ(save.applyPayloadText(world, root.dump()), Save::SaveResult::ComponentInvalid);
     EXPECT_EQ(live->kind, InteractKind::Power);
     EXPECT_FLOAT_EQ(live->range, 4.0f);
 }

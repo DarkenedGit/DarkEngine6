@@ -298,14 +298,14 @@ namespace Dark
     {
         const uint64_t verts = static_cast<uint64_t>(kLeafQuadCapacity) * 6u * kFrameCount;
         const uint64_t bytes = verts * sizeof(ParticleVertex);
-        m_upload = GpuAllocator::createCommittedBuffer(renderer.device(), bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "Leaf upload VB", L"DE.Leaf.UploadVB");
+        m_upload = GpuAllocator::createBufferFromDevice(renderer.device(), bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, L"DE.Leaf.UploadVB", D3D12_RESOURCE_FLAG_NONE);
         if (!m_upload)
             return false;
         D3D12_RANGE readRange{ 0, 0 };
         void* mapped = nullptr;
         if (FailedHr(m_upload->Map(0, &readRange, &mapped), "Map leaf VB"))
         {
-            m_upload.Reset();
+            m_upload.reset();
             return false;
         }
         m_mapped = static_cast<uint8_t*>(mapped);
@@ -349,7 +349,7 @@ namespace Dark
             m_upload->Unmap(0, nullptr);
         m_mapped = nullptr;
         m_gpu    = 0;
-        m_upload.Reset();
+        m_upload.reset();
         m_sprite.reset();
         m_ready    = false;
         m_renderer = nullptr;

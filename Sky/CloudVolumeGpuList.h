@@ -1,15 +1,13 @@
 #pragma once
 
+#include "Render/GpuAllocator.h"
 #include "Sky/CloudVolume.h"
 
 #include <cstdint>
 #include <d3d12.h>
-#include <wrl/client.h>
 
 namespace Dark
 {
-
-    using Microsoft::WRL::ComPtr;
 
     class CloudVolumeGpuList
     {
@@ -30,8 +28,8 @@ namespace Dark
     private:
         static constexpr UINT64 kStride = static_cast<UINT64>(kMaxCloudVolumes) * sizeof(GpuCloudVolume);
 
-        ComPtr<ID3D12Resource>        m_volumes;
-        ComPtr<ID3D12Resource>        m_dummy;
+        GpuResource                   m_volumes;
+        GpuResource                   m_dummy;
         UINT8*                        m_mappedVolumes = nullptr;
         UINT8*                        m_mappedDummy   = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS     m_volumesGpu    = 0;

@@ -1,5 +1,8 @@
 #include "Game/CamouflageCopyRect.h"
 
+#include "Animation/Pose.h"
+#include "Assets/MeshData.h"
+#include "Assets/Model.h"
 #include "Math/MathHelper.h"
 #include "Math/Vector4f.h"
 
@@ -8,6 +11,144 @@
 
 namespace Dark
 {
+    namespace
+    {
+
+        // A few slots, so a model with several skinned parts keeps every part's bind boxes.
+        // End vertices are part of the key so a recycled address is not treated as the same mesh.
+        struct BindCache
+        {
+            const MeshData*       mesh         = nullptr;
+            const Math::Vector3f* positionData = nullptr;
+            size_t                vertexCount  = 0;
+            Math::Vector3f        first{};
+            Math::Vector3f        last{};
+            uint32_t              firstPacked = 0;
+            uint32_t              lastPacked  = 0;
+            Math::Vector4f        firstWeight{};
+            bool                  ready   = false;
+            bool                  invalid = false;
+            uint8_t               used[AnimPose::kMaxBones]{};
+            Math::AABox3f         boxes[AnimPose::kMaxBones]{};
+        };
+
+        // Enough for the player parts queried in one frame, plus a second body.
+        constexpr uint32_t kBindCacheSlots = 8;
+
+        struct BindCacheSet
+        {
+            BindCache slots[kBindCacheSlots]{};
+            uint32_t  next = 0;
+        };
+
+        BindCacheSet& skinnedBindCache()
+        {
+            static BindCacheSet cache;
+            return cache;
+        }
+
+        bool exactVec3(const Math::Vector3f& a, const Math::Vector3f& b)
+        {
+            return a.x == b.x && a.y == b.y && a.z == b.z;
+        }
+
+        bool exactVec4(const Math::Vector4f& a, const Math::Vector4f& b)
+        {
+            return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
+        }
+
+        bool sameBindMesh(const BindCache& cache, const MeshData& mesh)
+        {
+            if (!cache.ready || cache.mesh != &mesh || cache.vertexCount != mesh.positions.size())
+                return false;
+            if (mesh.positions.empty() || mesh.jointPacked.empty() || mesh.weights.empty())
+                return false;
+            return cache.positionData == mesh.positions.data() && exactVec3(cache.first, mesh.positions.front()) && exactVec3(cache.last, mesh.positions.back())
+                && cache.firstPacked == mesh.jointPacked.front() && cache.lastPacked == mesh.jointPacked.back() && exactVec4(cache.firstWeight, mesh.weights.front());
+        }
+
+        void rebuildBind(BindCache& cache, const MeshData& mesh)
+        {
+            cache.mesh         = &mesh;
+            cache.positionData = mesh.positions.data();
+            cache.vertexCount  = mesh.positions.size();
+            cache.first        = mesh.positions.front();
+            cache.last         = mesh.positions.back();
+            cache.firstPacked  = mesh.jointPacked.front();
+            cache.lastPacked   = mesh.jointPacked.back();
+            cache.firstWeight  = mesh.weights.front();
+            cache.ready        = true;
+            cache.invalid      = false;
+            for (uint32_t j = 0; j < AnimPose::kMaxBones; ++j)
+                cache.used[j] = 0;
+
+            const size_t n = mesh.positions.size();
+            for (size_t v = 0; v < n; ++v)
+            {
+                const Math::Vector4f weight = mesh.weights[v];
+                const float          w[4]   = { weight.x, weight.y, weight.z, weight.w };
+                const uint32_t       packed = mesh.jointPacked[v];
+                bool                 any    = false;
+                for (uint32_t k = 0; k < 4u; ++k)
+                {
+                    if (!(w[k] > 0.0f))
+                        continue;
+                    any                  = true;
+                    const uint32_t joint = (packed >> (k * 8u)) & 255u;
+                    if (joint >= AnimPose::kMaxBones)
+                    {
+                        cache.invalid = true;
+                        return;
+                    }
+                    if (cache.used[joint] == 0)
+                    {
+                        cache.used[joint]  = 1;
+                        cache.boxes[joint] = Math::AABox3f::Empty();
+                    }
+                    cache.boxes[joint].ExpandToInclude(mesh.positions[v]);
+                }
+                if (!any)
+                {
+                    cache.invalid = true;
+                    return;
+                }
+            }
+        }
+
+        BindCache& bindSlot(BindCacheSet& cache, const MeshData& mesh)
+        {
+            for (BindCache& slot : cache.slots)
+            {
+                if (sameBindMesh(slot, mesh))
+                    return slot;
+            }
+            BindCache& slot = cache.slots[cache.next];
+            cache.next      = (cache.next + 1u) % kBindCacheSlots;
+            rebuildBind(slot, mesh);
+            return slot;
+        }
+
+        bool addCamouflagePart(const Model::Part& part, const AnimPose* pose, Math::AABox3f& unionBox)
+        {
+            if (part.skinned && !part.mesh.jointPacked.empty())
+            {
+                Math::AABox3f partBox = Math::AABox3f::Empty();
+                if (!camouflageSkinnedBounds(part.mesh, pose, part.localToRoot, partBox))
+                    return false;
+                unionBox.ExpandToInclude(partBox);
+                return true;
+            }
+
+            Math::AABox3f bind = Math::AABox3f::Empty();
+            for (const Math::Vector3f& p : part.mesh.positions)
+                bind.ExpandToInclude(p);
+            if (!bind.IsValid())
+                return true;
+            unionBox.ExpandToInclude(bind.Transformed(part.localToRoot));
+            return true;
+        }
+
+    } // namespace
 
     uint32_t camouflageSamplePadPixels(uint32_t viewportExtent, float distort)
     {
@@ -126,6 +267,62 @@ namespace Dark
             return out;
         }
         return camouflageCopyRect(bodies, count, viewProj, viewportWidth, viewportHeight, distort);
+    }
+
+    bool camouflageSkinnedBounds(const MeshData& mesh, const AnimPose* pose, const Math::Matrix4f& localToRoot, Math::AABox3f& outModelSpace)
+    {
+        if (!pose || pose->boneCount == 0)
+            return false;
+        if (mesh.positions.empty() || mesh.jointPacked.size() != mesh.positions.size() || mesh.weights.size() != mesh.positions.size())
+            return false;
+
+        const BindCache& cache = bindSlot(skinnedBindCache(), mesh);
+        if (cache.invalid)
+            return false;
+
+        // Union of posed joint boxes contains any blend of those vertices. Morphs are ignored.
+        Math::AABox3f posed = Math::AABox3f::Empty();
+        for (uint32_t j = 0; j < AnimPose::kMaxBones; ++j)
+        {
+            if (cache.used[j] == 0)
+                continue;
+            if (j >= pose->boneCount)
+                return false;
+            Math::Vector3f corners[8];
+            cache.boxes[j].GetCorners(corners);
+            for (const Math::Vector3f& corner : corners)
+            {
+                const Math::Vector4f skinned = pose->palette[j] * Math::Vector4f(corner, 1.0f);
+                const Math::Vector4f model   = localToRoot * skinned;
+                posed.ExpandToInclude(model.xyz());
+            }
+        }
+        if (!posed.IsValid())
+            return false;
+        outModelSpace = posed;
+        return true;
+    }
+
+    bool camouflagePosedBodyBounds(const Model& model, const AnimPose* pose, Math::AABox3f& outModelSpace)
+    {
+        if (!pose)
+            return false;
+
+        Math::AABox3f unionBox = Math::AABox3f::Empty();
+        for (const Model::Part& part : model.opaque())
+        {
+            if (!addCamouflagePart(part, pose, unionBox))
+                return false;
+        }
+        for (const Model::Part& part : model.translucent())
+        {
+            if (!addCamouflagePart(part, pose, unionBox))
+                return false;
+        }
+        if (!unionBox.IsValid())
+            return false;
+        outModelSpace = unionBox;
+        return true;
     }
 
 } // namespace Dark

@@ -50,6 +50,28 @@ TEST(GpuBufferFactory, CommittedUploadAndDefaultBuffersHaveTheRequestedSize)
     EXPECT_EQ(uav->GetDesc().Flags, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
 }
 
+TEST(GpuBufferFactory, AllocatorUploadBufferIsOwnedAndUninitializedAllocatorFails)
+{
+    ComPtr<ID3D12Device> device = Dark::createWarpTestDevice();
+    if (!device)
+        GTEST_SKIP() << "no D3D12 device (WARP or hardware)";
+
+    Dark::GpuAllocator allocator;
+    ASSERT_TRUE(allocator.init(device.Get()));
+    Dark::GpuResource buffer;
+    ASSERT_TRUE(allocator.createBuffer(1024, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.Test.AllocUpload", buffer));
+    ASSERT_NE(buffer.get(), nullptr);
+    EXPECT_EQ(buffer.get()->GetDesc().Width, 1024u);
+    EXPECT_NE(buffer.allocation(), nullptr);
+
+    Dark::GpuAllocator uninit;
+    Dark::GpuResource  empty;
+    EXPECT_FALSE(uninit.createBuffer(1024, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.Test.NoAlloc", empty));
+    EXPECT_FALSE(static_cast<bool>(empty));
+    EXPECT_EQ(empty.get(), nullptr);
+    EXPECT_EQ(empty.allocation(), nullptr);
+}
+
 namespace
 {
     D3D12_RESOURCE_DESC smallTextureDesc(D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE)

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Assets/AssetHandle.h"
-#include "Render/PackedSrvHeap.h"
+#include "Render/PersistentSrvTable.h"
 
 #include <cstdint>
 #include <d3d12.h>
@@ -11,7 +11,8 @@ namespace Dark
 
     class Texture2D;
 
-    // D3D12 bind group for a mesh material: maps + shadow (last) in one SHADER_VISIBLE heap.
+    // D3D12 bind group for a mesh material: maps + shadow (last) in one persistent ring table.
+    // bind() sets the root table. The ring heap is already bound on that command list.
     class GpuMaterial
     {
     public:
@@ -24,23 +25,24 @@ namespace Dark
         static constexpr UINT kMapSrvCount  = 5; // G-buffer table (maps + UV, no shadow)
         static constexpr UINT kSrvCount     = 6; // forward table
 
-        // A live heap is retired through retire (see retirePackedHeap); with no retire, re-packing fails.
+        // Copies the five map SRVs into a persistent ring table. Shadow stays empty until setShadowSrv.
+        // Re-pack defers the previous range. Null retire, or a renderer with no ring, fails after the SRV check.
         bool pack(ID3D12Device* device, const Texture2D& albedo, const Texture2D& normal, const Texture2D& orm, const Texture2D& emissive, const Texture2D& uv, Renderer* retire);
         void bind(ID3D12GraphicsCommandList* cmd, UINT albedoSrvRootIndex) const;
-        // In-place write: only with no submitted work reading the heap (see copyShadow).
+        // In-place write of the shadow slot. The caller drains when a submitted list may be reading it.
         void setShadowSrv(ID3D12Device* device, D3D12_CPU_DESCRIPTOR_HANDLE shadowCpu);
+        // In-place write of the albedo slot (debug UNORM vs sRGB). Same drain rule as setShadowSrv.
+        void setAlbedoSrv(D3D12_CPU_DESCRIPTOR_HANDLE albedoCpu);
 
         void           setPackedMapIds(AssetID albedo, AssetID normal, AssetID orm, AssetID emissive, AssetID uv);
         const AssetID* packedMapIds() const { return m_packedMapIds; }
 
-        bool isValid() const { return m_heap.heap != nullptr; }
-
-        PackedSrvHeap&       packedHeap() { return m_heap; }
-        const PackedSrvHeap& packedHeap() const { return m_heap; }
+        bool isValid() const { return m_table.valid(); }
 
     private:
-        PackedSrvHeap m_heap;
-        AssetID       m_packedMapIds[kMapSrvCount]{};
+        PersistentSrvTable              m_table;
+        D3D12_CPU_DESCRIPTOR_HANDLE     m_sources[kSrvCount]{};
+        AssetID                         m_packedMapIds[kMapSrvCount]{};
     };
 
     // G-buffer table: t0-t3 space0, then the UV mask at t0 space1. One root DWORD.

@@ -5,6 +5,7 @@
 #include "Render/GpuRetireQueue.h"
 #include "Render/LightingViews.h"
 #include "Render/RenderTargetPool.h"
+#include "Render/PresentStatus.h"
 #include "Render/ResourceStateTracker.h"
 #include "Render/RhiDevice.h"
 #include "Core/UiPalette.h"
@@ -175,8 +176,11 @@ namespace Dark
         {
             return m_submitOrder.partsSubmitted();
         }
-        // true if SUCCEEDED(hr), including DXGI_STATUS_OCCLUDED.
-        bool present();
+        // Ok includes DXGI_STATUS_OCCLUDED. DeviceRemoved is sticky for deviceRemoved().
+        PresentStatus presentStatus();
+        bool          present();
+        // True when a fence wait already gave up, or GetDeviceRemovedReason() fails.
+        bool deviceRemoved() const;
 
         void setVsync(bool vsync) { m_vsync = vsync; }
 
@@ -270,6 +274,9 @@ namespace Dark
         // Same fence rule for a GpuAllocator resource (resource, allocation, pool, allocator).
         // Leaves r empty.
         void deferRelease(GpuResource&& r);
+        // Persistent ring descriptors. Freed once the graphics fence passes this frame's signal.
+        // kInvalid and a zero count are not queued.
+        void deferFreeDescriptors(uint32_t offset, uint32_t count);
         // Releases what the graphics fence has passed. Does not depend on frames advancing.
         void pumpDeferredReleases();
         // The value this frame's graphics-queue Signal will use. 0 without a device.
@@ -483,7 +490,7 @@ namespace Dark
         bool (*m_renderJoin)(void* user)                       = nullptr;
         void*                              m_renderJoinUser    = nullptr;
         bool                               m_splitShadowLogged = false;
-        ComPtr<ID3D12Resource>            m_captureReadback;
+        GpuResource                       m_captureReadback;
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT m_captureFootprint{};
         UINT64                             m_captureBytes = 0; // GetCopyableFootprints total; the Map range
         std::filesystem::path             m_capturePath;
@@ -531,7 +538,7 @@ namespace Dark
         std::unique_ptr<Texture2D>        m_iblBrdfLut;
         std::unique_ptr<Texture2D>        m_iblDummyLut;
         std::unique_ptr<Texture2D>        m_ssrDummy;
-        ComPtr<ID3D12Resource>            m_iblDummyCube;
+        GpuResource                       m_iblDummyCube;
         ComPtr<ID3D12DescriptorHeap>      m_iblDummyCubeCpuHeap;
         D3D12_CPU_DESCRIPTOR_HANDLE       m_iblDummyCubeCpu{};
         std::unique_ptr<GpuResourceCache> m_gpuResources;

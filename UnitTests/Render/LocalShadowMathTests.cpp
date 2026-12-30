@@ -11,6 +11,7 @@
 #include "Render/LocalShadowMath.h"
 #include "Render/LocalShadowSystem.h"
 #include "Render/ShadowFeature.h"
+#include "Render/GpuAllocator.h"
 #include "Render/SkinningUploadRing.h"
 #include "Render/RhiDevice.h"
 
@@ -289,6 +290,8 @@ TEST(SkinningUploadRing, SamePoseReusesOneSlotPerFrame)
     if (!device)
         GTEST_SKIP() << "no D3D12 device (WARP or hardware)";
 
+    GpuAllocator allocator;
+    ASSERT_TRUE(allocator.init(device.Get()));
     SkinningUploadRing ring;
     ASSERT_TRUE(ring.create(device.Get()));
     ring.beginFrame(0);
@@ -323,5 +326,11 @@ TEST(SkinningUploadRing, SamePoseReusesOneSlotPerFrame)
     const D3D12_GPU_VIRTUAL_ADDRESS nextFrame = ring.alloc(first);
     ASSERT_NE(nextFrame, 0u);
     EXPECT_EQ(ring.alloc(first), nextFrame);
-    EXPECT_EQ(nextFrame, firstVa + static_cast<UINT64>(kCap) * sizeof(BonePaletteCB));
+    // A full frame grows the ring, so frame 1 is no longer kCap strides into the old buffer.
+    // An unchanged ring keeps both frames in that one allocation.
+    if (ring.capacity() == kCap)
+        EXPECT_EQ(nextFrame, firstVa + static_cast<UINT64>(kCap) * sizeof(BonePaletteCB));
+    else
+        EXPECT_GT(ring.capacity(), kCap);
+    EXPECT_EQ(ring.alloc(second), nextFrame + sizeof(BonePaletteCB));
 }

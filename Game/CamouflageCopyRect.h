@@ -8,6 +8,10 @@
 namespace Dark
 {
 
+    struct MeshData;
+    struct AnimPose;
+    class Model;
+
     // UV footprint of Camouflage.hlsl. Must match PSMain and the constants CamouflagePipeline writes:
     // offset = n.xy * (distort * (0.35 + 0.85 * (1 - ndotv))) + wobble, then the red channel
     // scales that by 1.12. |n.xy| is at most 1 per axis.
@@ -53,5 +57,15 @@ namespace Dark
     // Otherwise this is camouflageCopyRect. viewProj is this frame's camera projection.
     CamouflageCopyRect camouflageBodyCopyRect(const CamouflageBodyBounds* bodies, uint32_t count, bool skinned, const Math::Matrix4f& viewProj, uint32_t viewportWidth, uint32_t viewportHeight,
                                               float distort = kCamouflageDistort);
+
+    // Posed AABB in Model::bounds space (after localToRoot, before the entity matrix).
+    // False when the pose or joint weights cannot be bounded; the caller copies the whole target.
+    // Per-joint bind boxes are cached for a few recent meshes, keyed by address and vertex count.
+    bool camouflageSkinnedBounds(const MeshData& mesh, const AnimPose* pose, const Math::Matrix4f& localToRoot, Math::AABox3f& outModelSpace);
+
+    // Union of opaque and translucent parts in that space. A rigid part, or a skinned part with
+    // empty jointPacked, uses its bind positions. False when the pose is missing, a skinned part
+    // with joint data cannot be bounded, or no part contributes a box.
+    bool camouflagePosedBodyBounds(const Model& model, const AnimPose* pose, Math::AABox3f& outModelSpace);
 
 } // namespace Dark

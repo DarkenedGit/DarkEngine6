@@ -37,17 +37,17 @@ namespace Dark
         bool (*g_testHook)(void* user, int op, uint64_t bytes, ID3D12Resource** out) = nullptr;
         void* g_testHookUser = nullptr;
 
-        ComPtr<ID3D12Resource> hookedResource(UINT64 bytes)
+        GpuResource hookedResource(UINT64 bytes)
         {
             ID3D12Resource* raw = nullptr;
             if (!g_testHook(g_testHookUser, kGpuParticleTestCommit, bytes, &raw) || !raw)
             {
                 if (raw)
                     raw->Release();
-                return nullptr;
+                return {};
             }
-            ComPtr<ID3D12Resource> res;
-            res.Attach(raw);
+            GpuResource res;
+            res.adopt(raw);
             return res;
         }
 
@@ -91,22 +91,24 @@ namespace Dark
             return want && childCapacity != desc.secondary.maxParticles;
         }
 
-        ComPtr<ID3D12Resource> createDefaultBuffer(ID3D12Device* device, UINT64 bytes, D3D12_RESOURCE_STATES state, const char* what, const wchar_t* name)
+        GpuResource createDefaultBuffer(ID3D12Device* device, UINT64 bytes, D3D12_RESOURCE_STATES state, const char* what, const wchar_t* name)
         {
             if (g_testHook)
                 return hookedResource(bytes);
             if (!device)
-                return nullptr;
-            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_DEFAULT, state, what, name, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+                return {};
+            (void)what;
+            return GpuAllocator::createBufferFromDevice(device, bytes, D3D12_HEAP_TYPE_DEFAULT, state, name, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         }
 
-        ComPtr<ID3D12Resource> createUploadBuffer(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
+        GpuResource createUploadBuffer(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
         {
             if (g_testHook)
                 return hookedResource(bytes);
             if (!device)
-                return nullptr;
-            return GpuAllocator::createCommittedBuffer(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what, name);
+                return {};
+            (void)what;
+            return GpuAllocator::createBufferFromDevice(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, name, D3D12_RESOURCE_FLAG_NONE);
         }
 
         void transitionResource(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES& state, D3D12_RESOURCE_STATES after)
@@ -145,8 +147,9 @@ namespace Dark
             return false;
         }
 
-        ComPtr<ID3D12Resource> createDummyTexture(ID3D12Device* device, DXGI_FORMAT format, const char* what, const wchar_t* name)
+        GpuResource createDummyTexture(ID3D12Device* device, DXGI_FORMAT format, const char* what, const wchar_t* name)
         {
+            (void)what;
             D3D12_RESOURCE_DESC desc{};
             desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
             desc.Width            = 1;
@@ -156,7 +159,7 @@ namespace Dark
             desc.Format           = format;
             desc.SampleDesc       = { 1, 0 };
             desc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-            return GpuAllocator::createCommittedTexture(device, desc, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, nullptr, what, name);
+            return GpuAllocator::createTextureFromDevice(device, desc, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, nullptr, name);
         }
 
         void createTextureSrv(ID3D12Device* device, ID3D12Resource* resource, DXGI_FORMAT format, D3D12_CPU_DESCRIPTOR_HANDLE dest)
@@ -315,10 +318,10 @@ namespace Dark
         // A submitted pool may still be referenced by the frame in flight.
         // Unsubmitted resources were never recorded, so they drop immediately.
         const bool hold = defer && pool.submitted && m_renderer != nullptr;
-        auto drop = [&](ComPtr<ID3D12Resource>& resource) {
+        auto drop = [&](GpuResource& resource) {
             if (hold)
-                m_renderer->deferRelease(resource.Get());
-            resource.Reset();
+                m_renderer->deferRelease(std::move(resource));
+            resource.reset();
         };
         drop(pool.cb);
         for (uint32_t slot = 0; slot < kFrameCount; ++slot)
@@ -380,16 +383,16 @@ namespace Dark
             return false;
         }
 
-        createTextureSrv(device, m_dummyDepth.Get(), DXGI_FORMAT_R32_FLOAT, viewCpu(0));
-        createTextureSrv(device, m_dummyAttrib.Get(), DXGI_FORMAT_R8G8B8A8_UNORM, viewCpu(1));
+        createTextureSrv(device, m_dummyDepth.get(), DXGI_FORMAT_R32_FLOAT, viewCpu(0));
+        createTextureSrv(device, m_dummyAttrib.get(), DXGI_FORMAT_R8G8B8A8_UNORM, viewCpu(1));
         return true;
     }
 
     void GpuParticleSystem::destroyGpuViews()
     {
-        m_dummyDepth.Reset();
-        m_dummyAttrib.Reset();
-        m_dummyUav.Reset();
+        m_dummyDepth.reset();
+        m_dummyAttrib.reset();
+        m_dummyUav.reset();
         m_viewCpuHeap.Reset();
         m_viewInc = 0;
         for (uint32_t i = 0; i < kMaxSecondaryPools; ++i)
@@ -484,11 +487,11 @@ namespace Dark
         }
 
         const UINT64 particleBytes = static_cast<UINT64>(capacity) * sizeof(GpuParticle);
-        ComPtr<ID3D12Resource> particles[kFrameCount];
-        ComPtr<ID3D12Resource> events[kFrameCount];
-        ComPtr<ID3D12Resource> counters[kFrameCount];
-        ComPtr<ID3D12Resource> child[kFrameCount];
-        ComPtr<ID3D12Resource> childHead;
+        GpuResource particles[kFrameCount];
+        GpuResource events[kFrameCount];
+        GpuResource counters[kFrameCount];
+        GpuResource child[kFrameCount];
+        GpuResource childHead;
         for (uint32_t slot = 0; slot < kFrameCount; ++slot)
         {
             particles[slot] = createDefaultBuffer(device, particleBytes, D3D12_RESOURCE_STATE_COMMON, "CreateCommittedResource gpu particles", L"DE.Particle.Pool");
@@ -524,13 +527,13 @@ namespace Dark
             for (uint32_t slot = 0; slot < kFrameCount; ++slot)
             {
                 const uint32_t index = counterDescIndex(newSlot, slot);
-                createCounterUav(device, counters[slot].Get(), viewCpu(index));
+                createCounterUav(device, counters[slot].get(), viewCpu(index));
             }
             const uint32_t headIndex = headDescIndex(newSlot);
-            createCounterUav(device, childHead.Get(), viewCpu(headIndex));
+            createCounterUav(device, childHead.get(), viewCpu(headIndex));
         }
 
-        ComPtr<ID3D12Resource> cb = createUploadBuffer(device, static_cast<UINT64>(kCbStride) * kFrameCount, "CreateCommittedResource gpu particle cb", L"DE.Particle.Constants");
+        GpuResource cb = createUploadBuffer(device, static_cast<UINT64>(kCbStride) * kFrameCount, "CreateCommittedResource gpu particle cb", L"DE.Particle.Constants");
         if (!cb)
         {
             freeDescSlot(newSlot);
@@ -936,16 +939,16 @@ namespace Dark
             const uint64_t      particleBytes = static_cast<uint64_t>(pool->capacity) * sizeof(GpuParticle);
             const uint64_t      childBytes    = static_cast<uint64_t>(pool->childCapacity) * sizeof(GpuParticle);
             ParticlePoolBuffers in;
-            in.write = { pool->particles[writeSlot].Get(), particleBytes };
-            in.read  = { pool->particles[otherSlot].Get(), particleBytes };
+            in.write = { pool->particles[writeSlot].get(), particleBytes };
+            in.read  = { pool->particles[otherSlot].get(), particleBytes };
             if (pool->childCapacity > 0)
             {
-                in.childWrite = { pool->child[writeSlot].Get(), childBytes };
-                in.childRead  = { pool->child[otherSlot].Get(), childBytes };
+                in.childWrite = { pool->child[writeSlot].get(), childBytes };
+                in.childRead  = { pool->child[otherSlot].get(), childBytes };
             }
-            in.events    = { pool->events[writeSlot].Get(), static_cast<uint64_t>(kMaxSecondaryPerFrameHard) * sizeof(GpuSpawnEvent) };
-            in.counter   = { pool->counters[writeSlot].Get(), kCounterBytes };
-            in.childHead = { pool->childHead.Get(), kCounterBytes };
+            in.events    = { pool->events[writeSlot].get(), static_cast<uint64_t>(kMaxSecondaryPerFrameHard) * sizeof(GpuSpawnEvent) };
+            in.counter   = { pool->counters[writeSlot].get(), kCounterBytes };
+            in.childHead = { pool->childHead.get(), kCounterBytes };
             buffers.push_back(in);
         }
         if (!importParticlePools(b.graph(), buffers.data(), static_cast<uint32_t>(buffers.size()), m_simFrame.pools))
@@ -1338,9 +1341,9 @@ namespace Dark
         };
 
         auto bindUavs = [&](Pool& pool) {
-            ID3D12Resource* events  = (pool.events[writeSlot]) ? pool.events[writeSlot].Get() : m_dummyUav.Get();
-            ID3D12Resource* counter = (pool.counters[writeSlot]) ? pool.counters[writeSlot].Get() : m_dummyUav.Get();
-            ID3D12Resource* head    = pool.childHead ? pool.childHead.Get() : m_dummyUav.Get();
+            ID3D12Resource* events  = (pool.events[writeSlot]) ? pool.events[writeSlot].get() : m_dummyUav.get();
+            ID3D12Resource* counter = (pool.counters[writeSlot]) ? pool.counters[writeSlot].get() : m_dummyUav.get();
+            ID3D12Resource* head    = pool.childHead ? pool.childHead.get() : m_dummyUav.get();
             cmd->SetComputeRootUnorderedAccessView(ParticleGpuPipeline::kSimEvents, events->GetGPUVirtualAddress());
             cmd->SetComputeRootUnorderedAccessView(ParticleGpuPipeline::kSimCounter, counter->GetGPUVirtualAddress());
             cmd->SetComputeRootUnorderedAccessView(ParticleGpuPipeline::kSimChildHead, head->GetGPUVirtualAddress());
@@ -1378,8 +1381,8 @@ namespace Dark
             uavBarrier(cmd, particles);
             if (!secondary)
                 return;
-            uavBarrier(cmd, pool.events[writeSlot].Get());
-            uavBarrier(cmd, pool.counters[writeSlot].Get());
+            uavBarrier(cmd, pool.events[writeSlot].get());
+            uavBarrier(cmd, pool.counters[writeSlot].get());
         };
 
         if (prepared)
@@ -1412,32 +1415,32 @@ namespace Dark
                 const uint32_t attrib   = job.useAttrib ? 1u : 0u;
                 if (cmd && job.secondary)
                 {
-                    move(pool.events[writeSlot].Get(), pool.eventState[writeSlot], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-                    move(pool.counters[writeSlot].Get(), pool.counterState[writeSlot], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                    move(pool.events[writeSlot].get(), pool.eventState[writeSlot], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                    move(pool.counters[writeSlot].get(), pool.counterState[writeSlot], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
                     // This slot only. The other counter, childHead, and the event buffer stay.
                     const UINT zeros[4] = { 0, 0, 0, 0 };
                     const uint32_t index = counterDescIndex(pool.descSlot, writeSlot);
-                    cmd->ClearUnorderedAccessViewUint(clearTable(views, index), viewCpu(index), pool.counters[writeSlot].Get(), zeros, 0, nullptr);
-                    uavBarrier(cmd, pool.counters[writeSlot].Get());
+                    cmd->ClearUnorderedAccessViewUint(clearTable(views, index), viewCpu(index), pool.counters[writeSlot].get(), zeros, 0, nullptr);
+                    uavBarrier(cmd, pool.counters[writeSlot].get());
                 }
 
-                dispatchIntegrate(pool, pool.particles[inPlace ? writeSlot : otherSlot].Get(), pool.state[inPlace ? writeSlot : otherSlot], pool.particles[writeSlot].Get(), pool.state[writeSlot], pool.capacity, inPlace, pool.spawnCount, reset ? 1u : 0u, reaction, attrib, collide, 0u);
+                dispatchIntegrate(pool, pool.particles[inPlace ? writeSlot : otherSlot].get(), pool.state[inPlace ? writeSlot : otherSlot], pool.particles[writeSlot].get(), pool.state[writeSlot], pool.capacity, inPlace, pool.spawnCount, reset ? 1u : 0u, reaction, attrib, collide, 0u);
                 if (steps == 2)
                 {
                     if (cmd)
-                        barrierWrites(pool, job.secondary, pool.particles[writeSlot].Get());
+                        barrierWrites(pool, job.secondary, pool.particles[writeSlot].get());
                     // Same spawn count rewrites the birth pose and skips Euler on the second substep.
-                    dispatchIntegrate(pool, pool.particles[writeSlot].Get(), pool.state[writeSlot], pool.particles[writeSlot].Get(), pool.state[writeSlot], pool.capacity, true, pool.spawnCount, 0u, reaction, attrib, collide, 0u);
+                    dispatchIntegrate(pool, pool.particles[writeSlot].get(), pool.state[writeSlot], pool.particles[writeSlot].get(), pool.state[writeSlot], pool.capacity, true, pool.spawnCount, 0u, reaction, attrib, collide, 0u);
                 }
                 if (cmd)
-                    barrierWrites(pool, job.secondary, pool.particles[writeSlot].Get());
+                    barrierWrites(pool, job.secondary, pool.particles[writeSlot].get());
 
                 if (cmd && job.secondary)
                 {
                     // Same reset as the parent so that dispatch does not read an uninitialized child slot.
                     // Stop, no birth, child rest. Runs before consume so a newborn is not aged this frame.
-                    ID3D12Resource* childWrite = pool.child[writeSlot].Get();
-                    ID3D12Resource* childRead  = pool.child[inPlace ? writeSlot : otherSlot].Get();
+                    ID3D12Resource* childWrite = pool.child[writeSlot].get();
+                    ID3D12Resource* childRead  = pool.child[inPlace ? writeSlot : otherSlot].get();
                     dispatchIntegrate(pool, childRead, pool.childState[inPlace ? writeSlot : otherSlot], childWrite, pool.childState[writeSlot], pool.childCapacity, inPlace, 0u, reset ? 1u : 0u, static_cast<uint32_t>(ParticleCollisionReaction::Stop), 0u, collide, 1u);
                     if (steps == 2)
                     {
@@ -1446,16 +1449,16 @@ namespace Dark
                     }
                     barrierWrites(pool, true, childWrite);
 
-                    move(pool.childHead.Get(), pool.childHeadState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                    move(pool.childHead.get(), pool.childHeadState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
                     if (!pool.childHeadCleared)
                     {
                         // Create leaves the head undefined. A per-frame clear would rewind the ring.
                         const UINT zeros[4] = { 0, 0, 0, 0 };
                         const uint32_t index = headDescIndex(pool.descSlot);
-                        cmd->ClearUnorderedAccessViewUint(clearTable(views, index), viewCpu(index), pool.childHead.Get(), zeros, 0, nullptr);
+                        cmd->ClearUnorderedAccessViewUint(clearTable(views, index), viewCpu(index), pool.childHead.get(), zeros, 0, nullptr);
                         pool.childHeadCleared = true;
                     }
-                    uavBarrier(cmd, pool.childHead.Get());
+                    uavBarrier(cmd, pool.childHead.get());
 
                     m_pipeline.bindConsume(cmd);
                     move(childWrite, pool.childState[writeSlot], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -1473,7 +1476,7 @@ namespace Dark
                 }
 
                 if (cmd)
-                    move(pool.particles[writeSlot].Get(), pool.state[writeSlot], D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                    move(pool.particles[writeSlot].get(), pool.state[writeSlot], D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
                 if (pool.resetFramesRemaining > 0)
                     --pool.resetFramesRemaining;
                 pool.lastSlot  = static_cast<int>(writeSlot);
@@ -1528,9 +1531,9 @@ namespace Dark
                     writeCb(pool, *job.emitter, job, 0.0f);
                 else if (asyncDraw)
                     writeDrawCamera(pool);
-                drawBuffer(job, pool.particles[particleSlot].Get(), pool.state[particleSlot], pool.capacity, job.additive);
+                drawBuffer(job, pool.particles[particleSlot].get(), pool.state[particleSlot], pool.capacity, job.additive);
                 if (job.secondary && pool.child[particleSlot] && pool.childCapacity > 0)
-                    drawBuffer(job, pool.child[particleSlot].Get(), pool.childState[particleSlot], pool.childCapacity, job.childAdditive);
+                    drawBuffer(job, pool.child[particleSlot].get(), pool.childState[particleSlot], pool.childCapacity, job.childAdditive);
             }
         }
 

@@ -15,9 +15,14 @@ namespace Dark
         if (!device)
             return false;
 
-        m_upload = GpuAllocator::createCommittedBuffer(device, static_cast<UINT64>(kSlotBytes) * kFrames, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
-                                                       "CreateCommittedResource ColorRemap CBV", L"DE.ColorRemap.Constants");
-        if (!m_upload)
+        GpuAllocator* allocator = GpuAllocator::fromDevice(device);
+        if (!allocator)
+        {
+            DE_LOG_ERROR(LogCategory::Render, "ColorRemapCb::create: no GpuAllocator");
+            return false;
+        }
+        if (!allocator->createBuffer(static_cast<UINT64>(kSlotBytes) * kFrames, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE,
+                                     L"DE.ColorRemap.Constants", m_upload))
             return false;
         if (FailedHr(m_upload->Map(0, nullptr, reinterpret_cast<void**>(&m_mapped)), "Map ColorRemap CBV"))
         {
@@ -60,7 +65,7 @@ namespace Dark
         m_cpu[0] = {};
         m_cpu[1] = {};
         m_cpuHeap.Reset();
-        m_upload.Reset();
+        m_upload.reset();
     }
 
     void ColorRemapCb::write(uint32_t frameIndex, const ColorRemap& first, const ColorRemap& fog)

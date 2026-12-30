@@ -1,4 +1,5 @@
 #include "Media/MoviePresentPipeline.h"
+#include "Render/DescriptorRingHeap.h"
 #include "Render/Profile.h"
 #include "Render/ShaderCompile.h"
 #include "Core/HrCheck.h"
@@ -107,9 +108,9 @@ namespace Dark
         return true;
     }
 
-    void MoviePresentPipeline::draw(ID3D12GraphicsCommandList* cmd, ID3D12DescriptorHeap* shaderHeap, D3D12_GPU_DESCRIPTOR_HANDLE frameSrv, const float rect[4], float opacity) const
+    void MoviePresentPipeline::draw(ID3D12GraphicsCommandList* cmd, DescriptorRingHeap* ring, D3D12_GPU_DESCRIPTOR_HANDLE frameSrv, const float rect[4], float opacity) const
     {
-        if (!cmd || !m_pso || !shaderHeap || !rect || frameSrv.ptr == 0)
+        if (!cmd || !m_pso || !ring || !rect || frameSrv.ptr == 0)
             return;
 
         MoviePresentConstants constants{};
@@ -122,8 +123,7 @@ namespace Dark
         const GpuScope scope(cmd, "Movie", ProfileColor::Movie);
         cmd->SetGraphicsRootSignature(m_rootSignature.Get());
         cmd->SetPipelineState(m_pso.Get());
-        ID3D12DescriptorHeap* heaps[] = { shaderHeap };
-        cmd->SetDescriptorHeaps(1, heaps);
+        ring->bind(cmd);
         cmd->SetGraphicsRoot32BitConstants(kRootConstants, kConstantCount, &constants, 0);
         cmd->SetGraphicsRootDescriptorTable(kRootFrameSrv, frameSrv);
         cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);

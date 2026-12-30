@@ -7,14 +7,27 @@
 #include "Math/Matrix4f.h"
 
 #include <cstring>
+#include <utility>
 
 namespace Dark
 {
 	namespace
 	{
-		ComPtr<ID3D12Resource> CreateUpload(ID3D12Device* device, UINT64 size, const char* what, const wchar_t* name)
+		GpuResource CreateUpload(GpuAllocator& allocator, UINT64 size, const wchar_t* name)
 		{
-			return GpuAllocator::createCommittedBuffer(device, size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, what, name);
+			GpuResource out;
+			allocator.createBuffer(size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, name, out);
+			return out;
+		}
+
+		GpuAllocator* allocatorFrom(ID3D12Device* device, Renderer* retireTo)
+		{
+			if (retireTo)
+			{
+				if (GpuAllocator* allocator = retireTo->gpuAllocator())
+					return allocator;
+			}
+			return GpuAllocator::fromDevice(device);
 		}
 
 		void fillIdentity(float m[16])
@@ -29,17 +42,16 @@ namespace Dark
 		}
 	} // namespace
 
-	bool SkinningUploadRing::allocateBuffer(uint32_t capacity, ComPtr<ID3D12Resource>& buffer, UINT8*& mapped) const
+	bool SkinningUploadRing::allocateBuffer(GpuAllocator& allocator, uint32_t capacity, GpuResource& buffer, UINT8*& mapped) const
 	{
-		buffer.Reset();
+		buffer.reset();
 		mapped = nullptr;
 		const UINT64 bytes = kStride * static_cast<UINT64>(capacity) * kFrameCount;
-		buffer = CreateUpload(m_device, bytes, "CreateCommittedResource bone palettes", L"DE.Skinning.BonePalettes");
-		if (!buffer)
+		if (!allocator.createBuffer(bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, L"DE.Skinning.BonePalettes", buffer))
 			return false;
 		if (FailedHr(buffer->Map(0, nullptr, reinterpret_cast<void**>(&mapped)), "Map bone palettes"))
 		{
-			buffer.Reset();
+			buffer.reset();
 			return false;
 		}
 		std::memset(mapped, 0, static_cast<size_t>(bytes));
@@ -48,8 +60,8 @@ namespace Dark
 
 	bool SkinningUploadRing::create(ID3D12Device* device, Renderer* retireTo)
 	{
-		m_buffer.Reset();
-		m_dummy.Reset();
+		m_buffer.reset();
+		m_dummy.reset();
 		m_mapped = nullptr;
 		m_gpu = 0;
 		m_dummyGpu = 0;
@@ -66,14 +78,21 @@ namespace Dark
 			return false;
 		}
 
+		GpuAllocator* allocator = allocatorFrom(device, retireTo);
+		if (!allocator)
+		{
+			DE_LOG_ERROR(LogCategory::Render, "SkinningUploadRing::create: no GpuAllocator");
+			return false;
+		}
+
 		const SkinningRingConfig& config = skinningRingConfig();
 		m_limit = config.maxPosesPerFrame;
-		if (!allocateBuffer(config.initialPosesPerFrame, m_buffer, m_mapped))
+		if (!allocateBuffer(*allocator, config.initialPosesPerFrame, m_buffer, m_mapped))
 			return false;
 		m_capacity = config.initialPosesPerFrame;
 		m_pose.assign(m_capacity, nullptr);
 
-		m_dummy = CreateUpload(device, kStride, "CreateCommittedResource bone dummy", L"DE.Skinning.BoneDummy");
+		m_dummy = CreateUpload(*allocator, kStride, L"DE.Skinning.BoneDummy");
 		if (!m_dummy)
 			return false;
 		UINT8* dummyMap = nullptr;
@@ -102,9 +121,16 @@ namespace Dark
 		if (next <= m_capacity)
 			return;
 
-		ComPtr<ID3D12Resource> buffer;
-		UINT8*                 mapped = nullptr;
-		if (!allocateBuffer(next, buffer, mapped))
+		GpuAllocator* allocator = allocatorFrom(m_device, m_retireTo);
+		if (!allocator)
+		{
+			DE_LOG_ERROR(LogCategory::Render, "SkinningUploadRing: no GpuAllocator; keeping {} poses per frame", m_capacity);
+			return;
+		}
+
+		GpuResource buffer;
+		UINT8*      mapped = nullptr;
+		if (!allocateBuffer(*allocator, next, buffer, mapped))
 		{
 			DE_LOG_ERROR(LogCategory::Render, "SkinningUploadRing: could not grow from {} to {} poses per frame; keeping the current size", m_capacity, next);
 			return;
@@ -112,8 +138,8 @@ namespace Dark
 		// The old buffer may still be read by in-flight frames. deferRelease holds it until the
 		// graphics fence passes this frame's signal.
 		if (m_retireTo)
-			m_retireTo->deferRelease(m_buffer.Get());
-		m_buffer   = buffer;
+			m_retireTo->deferRelease(std::move(m_buffer));
+		m_buffer   = std::move(buffer);
 		m_mapped   = mapped;
 		m_gpu      = m_buffer->GetGPUVirtualAddress();
 		DE_LOG_INFO(LogCategory::Render, "SkinningUploadRing: grew from {} to {} poses per frame (last frame asked for {})", m_capacity, next, demand);

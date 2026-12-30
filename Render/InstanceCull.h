@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Render/CullResourceSet.h"
+#include "Render/GpuAllocator.h"
 #include "Render/RenderItem.h"
 
 #include <cstdint>
@@ -10,6 +11,7 @@
 namespace Dark
 {
 
+    class DescriptorRingHeap;
     using Microsoft::WRL::ComPtr;
 
     // One built static view. planes[] are the normalized inward frustum.
@@ -26,14 +28,16 @@ namespace Dark
     class InstanceCull
     {
     public:
-        bool create(ID3D12Device* device);
+        bool create(ID3D12Device* device, GpuAllocator& allocator);
         bool isReady() const;
         bool depthSetReady() const;
 
         // Culls every view while the argument buffer, counters, and indices stay unordered,
         // then transitions arguments to INDIRECT_ARGUMENT and indices to NON_PIXEL_SHADER_RESOURCE.
         // set selects which index and counter buffers this list transitions.
-        bool dispatch(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, D3D12_GPU_VIRTUAL_ADDRESS aabbVA, D3D12_GPU_VIRTUAL_ADDRESS gbufferRecordsVA, D3D12_GPU_VIRTUAL_ADDRESS depthRecordsVA, ID3D12Resource* args, D3D12_RESOURCE_STATES& argState, const CullViewDesc* views, uint32_t viewCount, CullResourceSet set = CullResourceSet::Camera);
+        // ring null keeps the private shader-visible heap (unit tests). Production passes the frame ring,
+        // which is already bound on the list, and clears through a one-descriptor frame table.
+        bool dispatch(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, D3D12_GPU_VIRTUAL_ADDRESS aabbVA, D3D12_GPU_VIRTUAL_ADDRESS gbufferRecordsVA, D3D12_GPU_VIRTUAL_ADDRESS depthRecordsVA, ID3D12Resource* args, D3D12_RESOURCE_STATES& argState, const CullViewDesc* views, uint32_t viewCount, CullResourceSet set = CullResourceSet::Camera, DescriptorRingHeap* ring = nullptr);
 
         D3D12_GPU_VIRTUAL_ADDRESS indexAddress(uint32_t frameSlot, uint32_t viewIndex, CullResourceSet set = CullResourceSet::Camera) const;
         ID3D12Resource*           indexResource(uint32_t frameSlot) const;
@@ -55,8 +59,8 @@ namespace Dark
         static constexpr uint32_t kFrameSlots = 2;
 
         bool createShaderVisibleHeap(ID3D12Device* device);
-        bool createBuffers(ID3D12Device* device);
-        void createDepthSet(ID3D12Device* device);
+        bool createBuffers(ID3D12Device* device, GpuAllocator& allocator);
+        void createDepthSet(ID3D12Device* device, GpuAllocator& allocator);
 
         ComPtr<ID3D12Device>         m_device;
         ComPtr<ID3D12RootSignature>  m_root;
@@ -64,8 +68,8 @@ namespace Dark
         ComPtr<ID3D12PipelineState>  m_argsPso;
         ComPtr<ID3D12DescriptorHeap> m_heap;
         ComPtr<ID3D12DescriptorHeap> m_cpuHeap;
-        ComPtr<ID3D12Resource>       m_indices[kFrameSlots];
-        ComPtr<ID3D12Resource>       m_counters[kFrameSlots];
+        GpuResource       m_indices[kFrameSlots];
+        GpuResource       m_counters[kFrameSlots];
         // m_cpuStart is non-shader-visible. ClearUnorderedAccessViewUint reads that descriptor.
         // m_gpuCpuStart writes the same view into the shader-visible heap bound on the list.
         D3D12_CPU_DESCRIPTOR_HANDLE  m_cpuStart{};
@@ -78,8 +82,8 @@ namespace Dark
         };
         ComPtr<ID3D12DescriptorHeap> m_depthHeap;
         ComPtr<ID3D12DescriptorHeap> m_depthCpuHeap;
-        ComPtr<ID3D12Resource>       m_depthIndices[kFrameSlots];
-        ComPtr<ID3D12Resource>       m_depthCounters[kFrameSlots];
+        GpuResource       m_depthIndices[kFrameSlots];
+        GpuResource       m_depthCounters[kFrameSlots];
         D3D12_CPU_DESCRIPTOR_HANDLE  m_depthGpuCpuStart{};
         D3D12_CPU_DESCRIPTOR_HANDLE  m_depthCpuStart{};
         D3D12_GPU_DESCRIPTOR_HANDLE  m_depthGpuStart{};
@@ -106,7 +110,7 @@ namespace Dark
         SkinnedInstanceCull(const SkinnedInstanceCull&)            = delete;
         SkinnedInstanceCull& operator=(const SkinnedInstanceCull&) = delete;
 
-        bool create(ID3D12Device* device, uint32_t stride);
+        bool create(ID3D12Device* device, GpuAllocator& allocator, uint32_t stride);
         bool isReady() const;
         bool depthSetReady() const;
         uint32_t stride() const { return m_stride; }
@@ -115,7 +119,7 @@ namespace Dark
         bool grow(uint32_t stride, Renderer* retireTo);
 
         bool upload(uint32_t frameSlot, const MeshCullAabb* aabbs, uint32_t aabbCount, const GpuBatchRecord* gbuffer, uint32_t gbufferCount, const GpuBatchRecord* depth, uint32_t depthCount);
-        bool dispatch(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, const CullViewDesc* views, uint32_t viewCount, CullResourceSet set = CullResourceSet::Camera);
+        bool dispatch(ID3D12GraphicsCommandList* cmd, uint32_t frameSlot, const CullViewDesc* views, uint32_t viewCount, CullResourceSet set = CullResourceSet::Camera, DescriptorRingHeap* ring = nullptr);
 
         D3D12_GPU_VIRTUAL_ADDRESS indexAddress(uint32_t frameSlot, uint32_t viewIndex, CullResourceSet set = CullResourceSet::Camera) const;
         ID3D12Resource*           indexResource(uint32_t frameSlot) const;
@@ -134,8 +138,8 @@ namespace Dark
 
     private:
         bool createShaderVisibleHeap(ID3D12Device* device);
-        bool createBuffers(ID3D12Device* device);
-        void createDepthSet(ID3D12Device* device);
+        bool createBuffers(ID3D12Device* device, GpuAllocator& allocator);
+        void createDepthSet(ID3D12Device* device, GpuAllocator& allocator);
         D3D12_GPU_VIRTUAL_ADDRESS slotBase(uint32_t frameSlot) const;
 
         ComPtr<ID3D12Device>              m_device;
@@ -146,10 +150,10 @@ namespace Dark
         ComPtr<ID3D12DescriptorHeap>      m_heap;
         ComPtr<ID3D12DescriptorHeap>      m_cpuHeap;
         ComPtr<ID3D12CommandSignature>    m_signature;
-        ComPtr<ID3D12Resource>            m_indices[kFrameSlots];
-        ComPtr<ID3D12Resource>            m_counters[kFrameSlots];
-        ComPtr<ID3D12Resource>            m_args[kFrameSlots];
-        ComPtr<ID3D12Resource>            m_upload;
+        GpuResource            m_indices[kFrameSlots];
+        GpuResource            m_counters[kFrameSlots];
+        GpuResource            m_args[kFrameSlots];
+        GpuResource            m_upload;
         uint8_t*                          m_uploadBytes = nullptr;
         // m_cpuStart is non-shader-visible. ClearUnorderedAccessViewUint reads that descriptor.
         // m_gpuCpuStart writes the same view into the shader-visible heap bound on the list.
@@ -167,9 +171,9 @@ namespace Dark
         };
         ComPtr<ID3D12DescriptorHeap>      m_depthHeap;
         ComPtr<ID3D12DescriptorHeap>      m_depthCpuHeap;
-        ComPtr<ID3D12Resource>            m_depthIndices[kFrameSlots];
-        ComPtr<ID3D12Resource>            m_depthCounters[kFrameSlots];
-        ComPtr<ID3D12Resource>            m_depthArgs[kFrameSlots];
+        GpuResource            m_depthIndices[kFrameSlots];
+        GpuResource            m_depthCounters[kFrameSlots];
+        GpuResource            m_depthArgs[kFrameSlots];
         D3D12_CPU_DESCRIPTOR_HANDLE       m_depthGpuCpuStart{};
         D3D12_CPU_DESCRIPTOR_HANDLE       m_depthCpuStart{};
         D3D12_GPU_DESCRIPTOR_HANDLE       m_depthGpuStart{};

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <d3d12.h>
+#include <vector>
 #include <wrl/client.h>
 
 // The descriptor ring (render-graph plan §3.9, Phase 6): one shader-visible CBV/SRV/UAV heap for
@@ -48,10 +49,18 @@ namespace Dark
         {
             return m_ring.allocatePersistent(count);
         }
+        // allocatePersistent, and an error log when the persistent region is full.
+        uint32_t allocatePersistentLogged(uint32_t count);
         void freePersistent(uint32_t offset, uint32_t count)
         {
             m_ring.freePersistent(offset, count);
         }
+        // Copies CPU-only sources into persistent slots. A source with ptr 0 is left untouched.
+        // The GPU must not be reading those slots.
+        void copySlots(uint32_t offset, const D3D12_CPU_DESCRIPTOR_HANDLE* sources, uint32_t count) const;
+        // freePersistent once `fence` has completed. kInvalid and a zero count are not queued.
+        void deferFree(uint32_t offset, uint32_t count, uint64_t fence);
+        void collectPersistent(uint64_t completedFence);
 
         // Frame bookkeeping: endFrame after the frame's list is signalled with `fence`; retire at
         // the start of a frame with the fence's completed value.
@@ -75,7 +84,15 @@ namespace Dark
         D3D12_CPU_DESCRIPTOR_HANDLE                  m_cpuStart{};
         D3D12_GPU_DESCRIPTOR_HANDLE                  m_gpuStart{};
         uint32_t                                     m_increment = 0;
+        struct DeferredFree
+        {
+            uint32_t offset = 0;
+            uint32_t count  = 0;
+            uint64_t fence  = 0;
+        };
+
         DescriptorRing                               m_ring;
+        std::vector<DeferredFree>                    m_deferred;
         bool                                         m_loggedFull = false;
     };
 

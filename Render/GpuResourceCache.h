@@ -5,6 +5,7 @@
 #include "Render/GpuIbl.h"
 #include "Render/GpuMaterial.h"
 #include "Render/GpuModel.h"
+#include "Render/DescriptorRing.h"
 #include "Render/PackedSrvHeap.h"
 #include "Render/Texture2D.h"
 
@@ -18,6 +19,7 @@ namespace Dark
 {
 
     class AssetManager;
+    class DescriptorRingHeap;
     class Renderer;
     class Material;
     class Image;
@@ -78,16 +80,17 @@ namespace Dark
         void bindMaterial(ID3D12GraphicsCommandList* cmd, const Material& material, UINT albedoSrvRootIndex) const;
         void bindMaterial(ID3D12GraphicsCommandList* cmd, AssetID materialId, UINT albedoSrvRootIndex) const;
 
-        // Patches every registered packed heap's shadowSlot. Remembers handle for later ensure*.
-        // Does not patch SceneBuffers, sky, or water.
-        // Registered heaps are shader-visible and may be bound by submitted work, so the patch runs
-        // after Renderer::waitForGpu. Boot and load only: it stalls the frame.
+        // Patches every live material table, registered packed heap, and ring shadow slot.
+        // Remembers the handle for later packs. Does not patch SceneBuffers, sky, or water.
+        // Those descriptors may be bound by submitted work, so the patch runs after
+        // Renderer::waitForGpu. Boot and load only: it stalls the frame.
         void setShadowSrv(D3D12_CPU_DESCRIPTOR_HANDLE shadowCpu);
+        D3D12_CPU_DESCRIPTOR_HANDLE shadowSrv() const { return m_shadowCpu; }
 
         // Pack GpuMaterial albedo from cpuHandleRaw (true) vs cpuHandle (false, _SRGB).
-        // Iterates interned materials only — not terrain splat / other packed heaps.
-        // Those heaps are shader-visible and may be bound by submitted work, so the patch runs
-        // after Renderer::waitForGpu. Boot, load, and the debug toggle: it stalls the frame.
+        // Iterates interned materials only — not terrain splat tables.
+        // Those slots may be bound by submitted work, so the patch runs after Renderer::waitForGpu.
+        // Boot, load, and the debug toggle: it stalls the frame.
         void setAlbedoSamplingRaw(bool raw);
 
         // Drop entries whose CPU asset is gone. A live renderer keeps the GPU objects until
@@ -97,9 +100,14 @@ namespace Dark
         void tickRetired();
         void clear();
 
-        // Non-asset heaps (terrain). Pointer identity; caller unregisters before the heap moves/dies.
+        // Non-asset heaps that still own a PackedSrvHeap. Pointer identity; caller unregisters before it moves.
         void registerPackedHeap(PackedSrvHeap* heap);
         void unregisterPackedHeap(PackedSrvHeap* heap);
+
+        // Terrain material and tile shadow slots on the ring. `index` is the absolute descriptor.
+        // A new slot copies the current shadow immediately (the table has not been submitted).
+        void registerRingShadow(DescriptorRingHeap* ring, uint32_t index);
+        void unregisterRingShadow(DescriptorRingHeap* ring, uint32_t index);
 
         struct Stats
         {
@@ -160,8 +168,15 @@ namespace Dark
         std::unordered_map<AssetID, MatEntry> m_materials;
         std::unordered_map<AssetID, ModEntry> m_models;
         std::unordered_map<AssetID, IblEntry> m_ibl;
+        struct RingShadowSlot
+        {
+            DescriptorRingHeap* ring  = nullptr;
+            uint32_t            index = DescriptorRing::kInvalid;
+        };
+
         AssetRef<Image>                       m_boundIbl;
         std::vector<PackedSrvHeap*>           m_packedHeaps;
+        std::vector<RingShadowSlot>           m_ringShadows;
         std::vector<Retired>                  m_retired;
         uint32_t                              m_shadowPatches = 0;
     };

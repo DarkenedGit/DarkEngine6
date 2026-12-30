@@ -39,7 +39,56 @@ namespace Dark
         m_cpuStart   = {};
         m_gpuStart   = {};
         m_increment  = 0;
+        m_deferred.clear();
         m_loggedFull = false;
+    }
+
+    uint32_t DescriptorRingHeap::allocatePersistentLogged(uint32_t count)
+    {
+        if (!m_heap || count == 0)
+        {
+            DE_LOG_ERROR(LogCategory::Render, "DescriptorRing: persistent allocate of {} failed (no heap, {} free of {})", count, m_ring.persistentFree(), m_ring.persistentCount());
+            return DescriptorRing::kInvalid;
+        }
+        const uint32_t offset = m_ring.allocatePersistent(count);
+        if (offset == DescriptorRing::kInvalid)
+            DE_LOG_ERROR(LogCategory::Render, "DescriptorRing: persistent allocate of {} failed ({} free of {})", count, m_ring.persistentFree(), m_ring.persistentCount());
+        return offset;
+    }
+
+    void DescriptorRingHeap::copySlots(uint32_t offset, const D3D12_CPU_DESCRIPTOR_HANDLE* sources, uint32_t count) const
+    {
+        if (!m_device || !m_heap || !sources || offset == DescriptorRing::kInvalid || count == 0)
+            return;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            if (sources[i].ptr == 0)
+                continue;
+            m_device->CopyDescriptorsSimple(1, cpu(offset + i), sources[i], D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        }
+    }
+
+    void DescriptorRingHeap::deferFree(uint32_t offset, uint32_t count, uint64_t fence)
+    {
+        if (!m_heap || offset == DescriptorRing::kInvalid || count == 0)
+            return;
+        m_deferred.push_back(DeferredFree{ offset, count, fence });
+    }
+
+    void DescriptorRingHeap::collectPersistent(uint64_t completedFence)
+    {
+        size_t i = 0;
+        while (i < m_deferred.size())
+        {
+            if (m_deferred[i].fence <= completedFence)
+            {
+                m_ring.freePersistent(m_deferred[i].offset, m_deferred[i].count);
+                m_deferred[i] = m_deferred.back();
+                m_deferred.pop_back();
+            }
+            else
+                ++i;
+        }
     }
 
     D3D12_CPU_DESCRIPTOR_HANDLE DescriptorRingHeap::cpu(uint32_t offset) const

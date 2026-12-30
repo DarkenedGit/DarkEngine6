@@ -558,8 +558,7 @@ void EditorApp::onPlayQuestNote(void* user, const QuestNoteEvent& note)
     auto* app = static_cast<EditorApp*>(user);
     if (!app)
         return;
-    if (note.kind != QuestNote::NewObjective || app->m_questBanners.size() < 4)
-        app->m_questBanners.push_back(makeQuestBanner(note));
+    pushQuestBanner(app->m_questBanners, note);
 }
 
 void EditorApp::onPlayDefenseText(void* user, bool parried)

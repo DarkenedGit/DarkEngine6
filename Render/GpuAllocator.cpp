@@ -35,6 +35,26 @@ namespace Dark
         {
             return static_cast<double>(bytes) / (1024.0 * 1024.0);
         }
+
+        // Private data on the device, not a process-global allocator.
+        const GUID kDarkGpuAllocatorGuid = { 0xe3a1c4b2, 0x7d55, 0x4f18, { 0x9c, 0x0e, 0x6b, 0x2a, 0x8d, 0x4f, 0x11, 0xc3 } };
+
+        void publishAllocator(ID3D12Device* device, GpuAllocator* self)
+        {
+            if (!device)
+                return;
+            device->SetPrivateData(kDarkGpuAllocatorGuid, sizeof(self), &self);
+        }
+
+        void retractAllocator(ID3D12Device* device, GpuAllocator* self)
+        {
+            if (!device)
+                return;
+            GpuAllocator* current = nullptr;
+            UINT          size    = sizeof(current);
+            if (SUCCEEDED(device->GetPrivateData(kDarkGpuAllocatorGuid, &size, &current)) && size == sizeof(current) && current == self)
+                device->SetPrivateData(kDarkGpuAllocatorGuid, 0, nullptr);
+        }
     } // namespace
 
     // ---------------------------------------------------------------- GpuResource
@@ -129,6 +149,7 @@ namespace Dark
         }
         m_allocator.Attach(static_cast<D3D12MA::IUnknownImpl*>(allocator));
         m_device = device;
+        publishAllocator(m_device.Get(), this);
         D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
         m_resourceHeapTier = SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof(options))) ? options.ResourceHeapTier : D3D12_RESOURCE_HEAP_TIER_1;
         DE_LOG_INFO(LogCategory::Render, "GpuAllocator: D3D12MA ready (UMA {}, tight alignment {})", allocator->IsUMA() ? "yes" : "no", allocator->IsTightAlignmentSupported() ? "yes" : "no");
@@ -137,8 +158,20 @@ namespace Dark
 
     void GpuAllocator::shutdown()
     {
+        retractAllocator(m_device.Get(), this);
         m_allocator.Reset(); // live GpuResources keep their own reference
         m_device.Reset();
+    }
+
+    GpuAllocator* GpuAllocator::fromDevice(ID3D12Device* device)
+    {
+        if (!device)
+            return nullptr;
+        GpuAllocator* current = nullptr;
+        UINT          size    = sizeof(current);
+        if (FAILED(device->GetPrivateData(kDarkGpuAllocatorGuid, &size, &current)) || size != sizeof(current) || !current || !current->valid())
+            return nullptr;
+        return current;
     }
 
     bool GpuAllocator::createTexture(const D3D12_RESOURCE_DESC& desc, D3D12_RESOURCE_STATES initial, const D3D12_CLEAR_VALUE* clear, const wchar_t* name, GpuResource& out)

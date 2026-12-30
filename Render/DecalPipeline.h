@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <d3d12.h>
 #include <wrl/client.h>
+#include "Render/GpuAllocator.h"
 
 namespace Dark
 {
@@ -73,7 +74,7 @@ namespace Dark
         ComPtr<ID3D12PipelineState>  m_psoOutside;
         ComPtr<ID3D12PipelineState>  m_psoInside;
         ComPtr<ID3D12DescriptorHeap> m_uavHeap;
-        ComPtr<ID3D12Resource>       m_cbUpload;
+        GpuResource       m_cbUpload;
         uint8_t*                     m_cbMapped = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS    m_cbGpu    = 0;
         UINT                         m_srvIncr  = 0;

@@ -884,11 +884,21 @@ void SandboxFrame::render()
         const Model*              model = (mc && xf) ? app().assets().find<Model>(mc->modelAssetID) : nullptr;
         if (xf && model)
         {
-            // A skinned pose may leave the inflated bind AABB, so that copy is the whole target.
-            // Otherwise the copy pass projects these bounds when it records, after the G-buffer
-            // has written this frame's camera into viewProj.
+            // The copy pass projects these bounds when it records, after the G-buffer
+            // has written this frame's camera into viewProj. Posed joint boxes cover a
+            // skinned body; if the pose or a part cannot be bounded, the copy is the whole target.
             if (model->skinned())
-                features.camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Full });
+            {
+                const AnimPose* pose  = skinnedPose(*model, app().world().get<AnimGraphComponent>(body));
+                AABox3f         posed = AABox3f::Empty();
+                if (!pose || !camouflagePosedBodyBounds(*model, pose, posed))
+                    features.camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Full });
+                else
+                {
+                    camoBody = CamouflageBodyBounds{ posed, makeWorldMatrix(*xf) };
+                    features.camouflage.setFrameCopyBodies(&camoBody, 1, &viewProj, app().renderer().width(), app().renderer().height());
+                }
+            }
             else
             {
                 camoBody = CamouflageBodyBounds{ model->bounds(), makeWorldMatrix(*xf) };

@@ -1,4 +1,5 @@
 #include "Media/MovieFrameTexture.h"
+#include "Render/DescriptorRingHeap.h"
 #include "Render/GpuAllocator.h"
 #include "Render/EnhancedBarrierEmitter.h"
 #include "Render/Profile.h"
@@ -8,6 +9,7 @@
 #include "Core/Log.h"
 
 #include <cstring>
+#include <utility>
 
 namespace Dark
 {
@@ -65,27 +67,31 @@ namespace Dark
         {
             for (uint32_t i = 0; i < kSlotCount; ++i)
             {
-                m_renderer->deferRelease(m_frame[i].Get());
-                m_renderer->deferRelease(m_upload[i].Get());
+                m_renderer->deferRelease(std::move(m_frame[i]));
+                m_renderer->deferRelease(std::move(m_upload[i]));
             }
             m_renderer->deferRelease(m_heap.Get());
             m_renderer->deferRelease(m_nv12Heap.Get());
             m_renderer->deferRelease(m_root.Get());
             m_renderer->deferRelease(m_pso.Get());
+            for (uint32_t i = 0; i < kSlotCount; ++i)
+                m_renderer->deferFreeDescriptors(m_presentOffset[i], 1);
         }
 
         for (uint32_t i = 0; i < kSlotCount; ++i)
         {
-            m_upload[i].Reset();
-            m_frame[i].Reset();
+            m_upload[i].reset();
+            m_frame[i].reset();
             m_state[i] = D3D12_RESOURCE_STATE_COMMON;
         }
         m_heap.Reset();
         m_nv12Heap.Reset();
         m_root.Reset();
         m_pso.Reset();
+        m_ring         = nullptr;
+        m_presentOffset[0] = DescriptorRing::kInvalid;
+        m_presentOffset[1] = DescriptorRing::kInvalid;
         m_cpuStart     = {};
-        m_gpuStart     = {};
         m_nv12CpuStart = {};
         m_incr         = 0;
         m_footprint    = {};
@@ -102,13 +108,6 @@ namespace Dark
         return h;
     }
 
-    D3D12_GPU_DESCRIPTOR_HANDLE MovieFrameTexture::gpuAt(uint32_t index) const
-    {
-        D3D12_GPU_DESCRIPTOR_HANDLE h = m_gpuStart;
-        h.ptr += static_cast<UINT64>(index) * static_cast<UINT64>(m_incr);
-        return h;
-    }
-
     uint32_t MovieFrameTexture::slotSrv(uint32_t slot) const
     {
         // Hardware keeps an unused UAV beside the SRV. Software is one SRV per slot.
@@ -120,11 +119,6 @@ namespace Dark
         D3D12_CPU_DESCRIPTOR_HANDLE h = m_nv12CpuStart;
         h.ptr += static_cast<SIZE_T>(surface * 2u + plane) * static_cast<SIZE_T>(m_incr);
         return h;
-    }
-
-    uint32_t MovieFrameTexture::dispatchIndex(uint32_t slot) const
-    {
-        return kSlotCount * kPerSlotViews + slot * kDispatchViews;
     }
 
     bool MovieFrameTexture::create(Renderer& renderer, uint32_t width, uint32_t height, bool hardware)
@@ -233,8 +227,7 @@ namespace Dark
 
         for (uint32_t i = 0; i < kSlotCount; ++i)
         {
-            m_frame[i] = GpuAllocator::createCommittedTexture(device, texDesc, D3D12_RESOURCE_STATE_COMMON, nullptr, "CreateCommittedResource movie frame",
-                                                              i == 0 ? L"DE.MovieFrame0" : L"DE.MovieFrame1");
+            m_frame[i] = GpuAllocator::createTextureFromDevice(device, texDesc, D3D12_RESOURCE_STATE_COMMON, nullptr, i == 0 ? L"DE.MovieFrame0" : L"DE.MovieFrame1");
             if (!m_frame[i])
             {
                 clear();
@@ -253,20 +246,20 @@ namespace Dark
             return false;
         }
 
-        const uint32_t descriptorCount = hardware ? (kSlotCount * kPerSlotViews + kSlotCount * kDispatchViews) : kSlotCount;
+        // CPU-only: the present SRVs are copied into the ring, and the convert frame-table reads these.
+        const uint32_t descriptorCount = hardware ? (kSlotCount * kPerSlotViews) : kSlotCount;
         D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
         heapDesc.NumDescriptors = descriptorCount;
         heapDesc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        heapDesc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        heapDesc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
         if (FailedHr(device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_heap)), "CreateDescriptorHeap (movie frame)"))
         {
             clear();
             return false;
         }
-        m_heap->SetName(L"DE.MovieFrameHeap");
+        m_heap->SetName(L"DE.MovieFrameCpuHeap");
         m_incr     = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         m_cpuStart = m_heap->GetCPUDescriptorHandleForHeapStart();
-        m_gpuStart = m_heap->GetGPUDescriptorHandleForHeapStart();
 
         if (hardware)
         {
@@ -286,11 +279,28 @@ namespace Dark
 
         for (uint32_t i = 0; i < kSlotCount; ++i)
         {
-            CreateBgraSrv(device, m_frame[i].Get(), cpuAt(slotSrv(i)));
-            if (!hardware)
-                continue;
-            CreateBgraUav(device, m_frame[i].Get(), cpuAt(slotSrv(i) + 1));
-            CreateBgraUav(device, m_frame[i].Get(), cpuAt(dispatchIndex(i) + 2));
+            CreateBgraSrv(device, m_frame[i].get(), cpuAt(slotSrv(i)));
+            if (hardware)
+                CreateBgraUav(device, m_frame[i].get(), cpuAt(slotSrv(i) + 1));
+        }
+
+        m_ring = renderer.descriptorRing();
+        if (!m_ring)
+        {
+            DE_LOG_ERROR(LogCategory::Render, "MovieFrameTexture::create: no descriptor ring");
+            clear();
+            return false;
+        }
+        for (uint32_t i = 0; i < kSlotCount; ++i)
+        {
+            const D3D12_CPU_DESCRIPTOR_HANDLE src = cpuAt(slotSrv(i));
+            m_presentOffset[i] = m_ring->allocatePersistentLogged(1);
+            if (m_presentOffset[i] == DescriptorRing::kInvalid)
+            {
+                clear();
+                return false;
+            }
+            m_ring->copySlots(m_presentOffset[i], &src, 1);
         }
 
         if (!hardware)
@@ -298,8 +308,7 @@ namespace Dark
             const D3D12_RANGE noRead{ 0, 0 };
             for (uint32_t i = 0; i < kSlotCount; ++i)
             {
-                m_upload[i] = GpuAllocator::createCommittedBuffer(device, uploadBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "CreateCommittedResource movie upload",
-                                                                  i == 0 ? L"DE.MovieUpload0" : L"DE.MovieUpload1");
+                m_upload[i] = GpuAllocator::createBufferFromDevice(device, uploadBytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, i == 0 ? L"DE.MovieUpload0" : L"DE.MovieUpload1", D3D12_RESOURCE_FLAG_NONE);
                 if (!m_upload[i])
                 {
                     clear();
@@ -350,7 +359,7 @@ namespace Dark
                 std::memcpy(dst + static_cast<size_t>(y) * pitch, src + static_cast<size_t>(y) * rowBytes, rowBytes);
         }
 
-        if (!m_renderer->submitTextureUpdate(m_frame[slot].Get(), m_state[slot], m_upload[slot].Get(), m_footprint))
+        if (!m_renderer->submitTextureUpdate(m_frame[slot].get(), m_state[slot], m_upload[slot].get(), m_footprint))
             return false;
         m_state[slot] = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         return true;
@@ -430,33 +439,38 @@ namespace Dark
             return false;
         }
 
-        ID3D12Device* device = m_renderer->device();
-        // Start-of-call Reset. One record after this; do not Reset again.
-        ID3D12GraphicsCommandList* cmd = m_renderer->beginTexUpdateDirect();
-        if (!cmd || !device)
+        DescriptorRingHeap* ring = m_renderer->descriptorRing();
+        if (!ring)
+        {
+            DE_LOG_ERROR(LogCategory::Render, "MovieFrameTexture::convertNv12: no descriptor ring");
+            return false;
+        }
+        const D3D12_CPU_DESCRIPTOR_HANDLE tableSrc[3] = { ySrv, uvSrv, cpuAt(slotSrv(slot) + 1) };
+        const D3D12_GPU_DESCRIPTOR_HANDLE table       = ring->frameTable(tableSrc, 3);
+        if (table.ptr == 0)
             return false;
 
-        const uint32_t table = dispatchIndex(slot);
-        device->CopyDescriptorsSimple(1, cpuAt(table), ySrv, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        device->CopyDescriptorsSimple(1, cpuAt(table + 1), uvSrv, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        // Start-of-call Reset. One record after this; do not Reset again.
+        ID3D12GraphicsCommandList* cmd = m_renderer->beginTexUpdateDirect();
+        if (!cmd)
+            return false;
 
         {
             GpuScope scope(cmd, "MovieNv12", ProfileColor::Hud);
-            Transition(cmd, m_frame[slot].Get(), before, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            Transition(cmd, m_frame[slot].get(), before, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 
             cmd->SetComputeRootSignature(m_root.Get());
             cmd->SetPipelineState(m_pso.Get());
-            ID3D12DescriptorHeap* heaps[] = { m_heap.Get() };
-            cmd->SetDescriptorHeaps(1, heaps);
+            ring->bind(cmd);
             const uint32_t constants[2] = { colorMode, flip180 };
             cmd->SetComputeRoot32BitConstants(0, 2, constants, 0);
-            cmd->SetComputeRootDescriptorTable(1, gpuAt(table));
+            cmd->SetComputeRootDescriptorTable(1, table);
 
             const UINT groupsX = (m_width + 7u) / 8u;
             const UINT groupsY = (m_height + 7u) / 8u;
             cmd->Dispatch(groupsX, groupsY, 1);
 
-            Transition(cmd, m_frame[slot].Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            Transition(cmd, m_frame[slot].get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }
 
         if (!m_renderer->executeTexUpdateDirect())
@@ -469,12 +483,12 @@ namespace Dark
     {
         if (slot >= kSlotCount)
             return nullptr;
-        return m_frame[slot].Get();
+        return m_frame[slot].get();
     }
 
     ID3D12DescriptorHeap* MovieFrameTexture::shaderHeap() const
     {
-        return m_heap.Get();
+        return m_ring ? m_ring->heap() : nullptr;
     }
 
     D3D12_CPU_DESCRIPTOR_HANDLE MovieFrameTexture::srvCpu(uint32_t slot) const
@@ -486,9 +500,9 @@ namespace Dark
 
     D3D12_GPU_DESCRIPTOR_HANDLE MovieFrameTexture::srvGpu(uint32_t slot) const
     {
-        if (!m_heap || slot >= kSlotCount)
+        if (!m_ring || slot >= kSlotCount || m_presentOffset[slot] == DescriptorRing::kInvalid)
             return {};
-        return gpuAt(slotSrv(slot));
+        return m_ring->gpu(m_presentOffset[slot]);
     }
 
     D3D12_RESOURCE_STATES MovieFrameTexture::state(uint32_t slot) const

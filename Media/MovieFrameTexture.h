@@ -3,10 +3,13 @@
 #include <cstdint>
 #include <d3d12.h>
 #include <wrl/client.h>
+#include "Render/DescriptorRing.h"
+#include "Render/GpuAllocator.h"
 
 namespace Dark
 {
 
+    class DescriptorRingHeap;
     class Renderer;
 
     using Microsoft::WRL::ComPtr;
@@ -84,7 +87,7 @@ namespace Dark
         D3D12_CPU_DESCRIPTOR_HANDLE nv12PlaneCpu(uint32_t surface, uint32_t plane) const;
 
         // ySrv and uvSrv must not be shader-visible; nv12PlaneCpu() is a legal source.
-        // Copied into this slot's shader-visible table. Incomplete decode records nothing.
+        // The upload list binds the ring and samples a frame table. Incomplete decode records nothing.
         bool convertNv12(D3D12_CPU_DESCRIPTOR_HANDLE ySrv, D3D12_CPU_DESCRIPTOR_HANDLE uvSrv, uint32_t colorMode, uint32_t flip180, bool decodeFenceComplete);
 
         ID3D12Resource*             resource(uint32_t slot) const;
@@ -94,19 +97,18 @@ namespace Dark
         D3D12_RESOURCE_STATES       state(uint32_t slot) const;
 
     private:
-        static constexpr uint32_t kPerSlotViews  = 2;
-        static constexpr uint32_t kDispatchViews = 3;
+        static constexpr uint32_t kPerSlotViews = 2;
 
         D3D12_CPU_DESCRIPTOR_HANDLE cpuAt(uint32_t index) const;
-        D3D12_GPU_DESCRIPTOR_HANDLE gpuAt(uint32_t index) const;
         D3D12_CPU_DESCRIPTOR_HANDLE nv12Cpu(uint32_t surface, uint32_t plane) const;
         uint32_t slotSrv(uint32_t slot) const;
-        uint32_t dispatchIndex(uint32_t slot) const;
         void     clear();
 
         Renderer*                          m_renderer = nullptr;
-        ComPtr<ID3D12Resource>             m_frame[kSlotCount];
-        ComPtr<ID3D12Resource>             m_upload[kSlotCount];
+        DescriptorRingHeap*                m_ring     = nullptr;
+        uint32_t                           m_presentOffset[kSlotCount]{ DescriptorRing::kInvalid, DescriptorRing::kInvalid };
+        GpuResource             m_frame[kSlotCount];
+        GpuResource             m_upload[kSlotCount];
         uint8_t*                           m_mapped[kSlotCount]{};
         D3D12_RESOURCE_STATES              m_state[kSlotCount]{};
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT m_footprint{};
@@ -115,7 +117,6 @@ namespace Dark
         ComPtr<ID3D12RootSignature>        m_root;
         ComPtr<ID3D12PipelineState>        m_pso;
         D3D12_CPU_DESCRIPTOR_HANDLE        m_cpuStart{};
-        D3D12_GPU_DESCRIPTOR_HANDLE        m_gpuStart{};
         D3D12_CPU_DESCRIPTOR_HANDLE        m_nv12CpuStart{};
         UINT                               m_incr     = 0;
         uint32_t                           m_width    = 0;

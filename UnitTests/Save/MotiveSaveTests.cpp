@@ -55,10 +55,10 @@ namespace
         return parseSave(json, root);
     }
 
-    void applyRoot(MotiveHost& host, nlohmann::ordered_json& root)
+    void applyRoot(MotiveHost& host, nlohmann::ordered_json& root, Save::SaveResult expect = Save::SaveResult::Ok)
     {
         rehashPayload(root);
-        EXPECT_EQ(host.save.applyPayloadText(host.world, root.dump()), Save::SaveResult::Ok);
+        EXPECT_EQ(host.save.applyPayloadText(host.world, root.dump()), expect);
     }
 
     bool eraseComponent(nlohmann::ordered_json& root, const char* key)
@@ -210,7 +210,7 @@ TEST(MotiveSave, OutOfRangeLeavesTheComponentUntouched)
     (*blob)["hunger"]  = 1.5;
     (*blob)["fatigue"] = 0.75;
     (*blob)["horror"]  = 0.5;
-    applyRoot(host, root);
+    applyRoot(host, root, Save::SaveResult::ComponentInvalid);
 
     motive = host.world.get<AI::MotiveComponent>(host.agent);
     ASSERT_NE(motive, nullptr);
@@ -262,7 +262,7 @@ TEST(MotiveSave, GetOrEmplaceCreatesAndIllegalInsertIsRemoved)
     ASSERT_TRUE(componentJson(bad, "Motive", blob));
     (*blob)["hunger"] = 1.5;
     host.world.remove<AI::MotiveComponent>(host.agent);
-    applyRoot(host, bad);
+    applyRoot(host, bad, Save::SaveResult::ComponentInvalid);
     EXPECT_FALSE(host.world.has<AI::MotiveComponent>(host.agent));
 }
 

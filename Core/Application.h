@@ -98,6 +98,9 @@ namespace Dark
         virtual void onUpdate(float dt) {}
         virtual void onRender() {}
         virtual void onShutdown() {}
+        // Once, after Present fails and before the loop exits. deviceRemoved distinguishes a lost
+        // device from any other Present failure. The default does not touch the GPU.
+        virtual void onDeviceLost(bool deviceRemoved) { (void)deviceRemoved; }
         virtual void onSplashFinished() {}
 
         // Frame capture (-capture-frame). Frames are counted from the first frame this returns true.
@@ -138,6 +141,7 @@ namespace Dark
         bool shouldShowSplash() const;
         bool pumpSplashFrame();
         void presentClearOnly();
+        void failPresent(PresentStatus status);
         void runFadeLoop();
         bool skipPressed() const;
         LoadingDrawState makeDrawState() const;

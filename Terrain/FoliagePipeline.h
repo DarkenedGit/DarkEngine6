@@ -13,6 +13,7 @@
 #include <memory>
 #include <vector>
 #include <wrl/client.h>
+#include "Render/GpuAllocator.h"
 
 namespace Dark
 {
@@ -239,11 +240,11 @@ namespace Dark
         ComPtr<ID3D12RootSignature> m_depthRoot;
         ComPtr<ID3D12PipelineState> m_depthPso;
         ComPtr<ID3D12PipelineState> m_depthPsoTwoSided;
-        ComPtr<ID3D12Resource>      m_worlds;
-        ComPtr<ID3D12Resource>      m_indices;
-        ComPtr<ID3D12Resource>      m_viewCb;
-        ComPtr<ID3D12Resource>      m_kinds;
-        ComPtr<ID3D12Resource>      m_cpuPrefix;
+        GpuResource      m_worlds;
+        GpuResource      m_indices;
+        GpuResource      m_viewCb;
+        GpuResource      m_kinds;
+        GpuResource      m_cpuPrefix;
         uint8_t*                    m_worldMap = nullptr;
         uint8_t*                    m_indexMap = nullptr;
         uint8_t*                    m_viewMap  = nullptr;

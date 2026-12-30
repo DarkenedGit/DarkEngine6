@@ -17,6 +17,7 @@ struct ID3D12Resource;
 namespace Dark
 {
 
+class DescriptorRingHeap;
 class GpuResourceCache;
 class Mesh;
 class Renderer;
@@ -112,6 +113,8 @@ public:
     // Records every skinned view while the skinned argument buffer stays unordered, then one transition.
     // Zeros m_culledMask and uploads the frame slot. Do not call twice in one frame.
     bool dispatchCull(ID3D12GraphicsCommandList* cmd, const CullViewDesc* views, uint32_t viewCount);
+    // Production sets the renderer ring each frame. Null keeps SkinnedInstanceCull's private heap.
+    void setFrameRing(DescriptorRingHeap* ring) { m_frameRing = ring; }
     // One upload of the frame slot. Does not dispatch and does not change m_culledMask.
     bool uploadCullFrame();
     // Dispatches these views and ORs the mask for set. Does not upload and does not zero the mask.
@@ -204,6 +207,7 @@ private:
     mutable std::vector<MeshCullAabb>       m_cullAabbs;
     std::unique_ptr<Gpu>             m_gpu;
     std::unique_ptr<SkinnedInstanceCull> m_cull;
+    DescriptorRingHeap*                  m_frameRing = nullptr;
 };
 
 } // namespace Dark

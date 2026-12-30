@@ -176,8 +176,7 @@ namespace Dark
         }
 
         const uint64_t bytes = static_cast<uint64_t>(kCapacity) * kVertsPerSplat * sizeof(ParticleVertex);
-        m_uploadVB = GpuAllocator::createCommittedBuffer(renderer.device(), bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, "BloodSplatPool upload VB",
-                                                         L"DE.BloodSplat.UploadVB");
+        m_uploadVB = GpuAllocator::createBufferFromDevice(renderer.device(), bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, L"DE.BloodSplat.UploadVB", D3D12_RESOURCE_FLAG_NONE);
         if (!m_uploadVB)
         {
             DE_LOG_ERROR(LogCategory::Render, "BloodSplatPool: upload VB failed");
@@ -190,7 +189,7 @@ namespace Dark
     void BloodSplatPool::destroy(Renderer& renderer)
     {
         renderer.waitForGpu();
-        m_uploadVB.Reset();
+        m_uploadVB.reset();
         m_renderer = nullptr;
         m_active   = 0;
         m_next     = 0;

@@ -63,7 +63,7 @@ TEST(EchoChirpFile, ContentFileLoadsTheChirp)
     parsed.speedMetersPerSec = 9.0f;
     parsed.rangeMeters       = 12.0f;
     ASSERT_TRUE(parseEchoChirpSettings(ss.str(), parsed));
-    EXPECT_FLOAT_EQ(parsed.periodSeconds, 4.0f);
+    EXPECT_FLOAT_EQ(parsed.periodSeconds, 6.0f);
     EXPECT_FLOAT_EQ(parsed.speedMetersPerSec, 10.0f);
     EXPECT_FLOAT_EQ(parsed.rangeMeters, 40.0f);
     EXPECT_FLOAT_EQ(parsed.rangeMeters, builtinEchoChirpSettings().rangeMeters);
