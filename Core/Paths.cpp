@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <string>
+#include <string_view>
 
 namespace Dark
 {
@@ -32,6 +33,57 @@ namespace Dark
         }
     }
 
+    namespace
+    {
+
+        std::wstring& userDataAppNameStorage()
+        {
+            static std::wstring name = L"DarkEngine6";
+            return name;
+        }
+
+        bool safeAppFolderName(std::wstring_view name)
+        {
+            if (name.empty() || name == L"." || name == L"..")
+                return false;
+            for (const wchar_t ch : name)
+            {
+                if (ch < 32)
+                    return false;
+                switch (ch)
+                {
+                case L'/':
+                case L'\\':
+                case L':':
+                case L'*':
+                case L'?':
+                case L'"':
+                case L'<':
+                case L'>':
+                case L'|':
+                    return false;
+                default:
+                    break;
+                }
+            }
+            return true;
+        }
+
+    } // namespace
+
+    bool setUserDataAppName(std::wstring_view appName)
+    {
+        if (!safeAppFolderName(appName))
+            return false;
+        userDataAppNameStorage().assign(appName.begin(), appName.end());
+        return true;
+    }
+
+    std::wstring_view userDataAppName()
+    {
+        return userDataAppNameStorage();
+    }
+
     std::filesystem::path userDataDirectory()
     {
         // GetEnvironmentVariableW returns the required size (with NUL) when the buffer is too small.
@@ -45,7 +97,7 @@ namespace Dark
             if (n < buf.size())
             {
                 buf.resize(n);
-                return std::filesystem::path(buf) / L"DarkEngine6";
+                return std::filesystem::path(buf) / userDataAppName();
             }
             buf.assign(n, L'\0');
         }

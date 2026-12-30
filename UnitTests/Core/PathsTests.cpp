@@ -39,6 +39,32 @@ TEST(UserDataDirectory, KeepsValueLongerThanMaxPath)
     EXPECT_EQ(userDataDirectory(), std::filesystem::path(longDir) / "DarkEngine6");
 }
 
+TEST(UserDataDirectory, AppNameSelectsTheFolder)
+{
+    EnvRestore env("LOCALAPPDATA");
+    setEnv("LOCALAPPDATA", "C:/Users/Someone/AppData/Local");
+    struct RestoreName
+    {
+        ~RestoreName()
+        {
+            Dark::setUserDataAppName(L"DarkEngine6");
+        }
+    } restore;
+    const std::filesystem::path local("C:/Users/Someone/AppData/Local");
+    EXPECT_EQ(Dark::userDataAppName(), L"DarkEngine6");
+    EXPECT_EQ(userDataDirectory(), local / "DarkEngine6");
+    EXPECT_TRUE(Dark::setUserDataAppName(L"Crisper"));
+    EXPECT_EQ(userDataDirectory(), local / "Crisper");
+    EXPECT_TRUE(Dark::setUserDataAppName(L"F2142"));
+    EXPECT_EQ(userDataDirectory(), local / "F2142");
+    EXPECT_FALSE(Dark::setUserDataAppName(L"Crisper/Saves"));
+    EXPECT_FALSE(Dark::setUserDataAppName(L"Crisper\\Saves"));
+    EXPECT_FALSE(Dark::setUserDataAppName(L""));
+    EXPECT_FALSE(Dark::setUserDataAppName(L".."));
+    EXPECT_EQ(Dark::userDataAppName(), L"F2142");
+    EXPECT_EQ(userDataDirectory(), local / "F2142");
+}
+
 #if defined(_WIN32)
 TEST(UserDataDirectory, RestoreKeepsWideLocalAppData)
 {

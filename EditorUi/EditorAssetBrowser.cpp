@@ -2,7 +2,7 @@
 #include "Core/PathText.h"
 
 #include "Core/ContentRoots.h"
-#include "Editor/EditorTypeIcon.h"
+#include "EditorUi/EditorTypeIcon.h"
 #include "Ui/Icons.h"
 
 #include <imgui.h>

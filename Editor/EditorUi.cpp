@@ -15,7 +15,7 @@
 #include "Core/Log.h"
 #include "Core/PathText.h"
 #include "Core/UiPalette.h"
-#include "Editor/EditorTypeIcon.h"
+#include "EditorUi/EditorTypeIcon.h"
 #include "Ui/Icons.h"
 #include "Ui/ImGuiTheme.h"
 #include "Ui/ImGuiWidgets.h"

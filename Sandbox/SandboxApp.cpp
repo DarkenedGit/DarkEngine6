@@ -29,6 +29,7 @@
 #include "Core/Log.h"
 #include "Input/InputCodes.h"
 #include "Scene/EntityInput.h"
+#include "Ui/ImGuiGameChrome.h"
 #include "Math/MathHelper.h"
 #include "Math/Matrix4f.h"
 #include "Math/Quaternion.h"
@@ -534,6 +535,8 @@ WeaponWorldQuery SandboxApp::makeWeaponQuery()
 
 void SandboxApp::registerDefaultActions()
 {
+    setControlGuideFiles(entityInputVirtualPath("player"), "sandbox.input.json", "sandbox");
+
     ActionMap& a = input().actions();
     a.clear();
 

@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.22)
 project(DarkEngine6 VERSION 0.1.0 LANGUAGES C CXX)
 
+# Parent game lists call de_* functions after add_subdirectory. A directory-scope set()
+# is invisible there. FORCE picks up a new engine path when DE6_SOURCE_DIR changes.
+set(DE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE INTERNAL "DarkEngine6 source tree" FORCE)
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -31,8 +35,14 @@ endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(DE_ENABLE_ASSERTS "Enable DE_ASSERT" ON)
-option(DE_BUILD_TESTS "Build UnitTests executable and CTest targets" ON)
+option(DE_BUILD_SANDBOX_APPS "Build in-tree Sandbox/Sandbox2D executables and game libs" ${PROJECT_IS_TOP_LEVEL})
+option(DE_BUILD_TESTS "Build UnitTests executable and CTest targets" ${PROJECT_IS_TOP_LEVEL})
+option(DE_ENABLE_BOX2D "Build Box2D 3.x static library for 2D games" ON)
 option(DE_ENABLE_GPU_MARKERS "PIX + NVTX markers for PIX, Nsight Graphics, and Nsight Systems" ON)
+
+if(DE_BUILD_SANDBOX_APPS AND NOT DE_ENABLE_BOX2D)
+    message(FATAL_ERROR "DE_BUILD_SANDBOX_APPS requires DE_ENABLE_BOX2D because Sandbox2DGame includes box2d.")
+endif()
 
 # --- Generated Core/Version.h ------------------------------------------------------
 # Git hash is filled by cmake/GenerateVersion.cmake (configure + whenever HEAD moves).
@@ -52,14 +62,14 @@ set(_de_version_deps
     "${DE_GENERATE_VERSION_CMAKE}"
 )
 set(_de_git_dir "")
-if(EXISTS "${CMAKE_SOURCE_DIR}/.git/HEAD")
-    set(_de_git_dir "${CMAKE_SOURCE_DIR}/.git")
-elseif(EXISTS "${CMAKE_SOURCE_DIR}/.git")
-    file(READ "${CMAKE_SOURCE_DIR}/.git" _de_gitfile)
+if(EXISTS "${DE_SOURCE_DIR}/.git/HEAD")
+    set(_de_git_dir "${DE_SOURCE_DIR}/.git")
+elseif(EXISTS "${DE_SOURCE_DIR}/.git")
+    file(READ "${DE_SOURCE_DIR}/.git" _de_gitfile)
     if(_de_gitfile MATCHES "gitdir:[ \t]*([^\n\r]+)")
         set(_de_git_dir "${CMAKE_MATCH_1}")
         if(NOT IS_ABSOLUTE "${_de_git_dir}")
-            get_filename_component(_de_git_dir "${CMAKE_SOURCE_DIR}/${_de_git_dir}" ABSOLUTE)
+            get_filename_component(_de_git_dir "${DE_SOURCE_DIR}/${_de_git_dir}" ABSOLUTE)
         endif()
     endif()
     unset(_de_gitfile)
@@ -78,12 +88,12 @@ unset(_de_git_dir)
 
 set(_de_generate_version_cmd
     "${CMAKE_COMMAND}"
-    "-DCMAKE_PROJECT_VERSION_MAJOR=${CMAKE_PROJECT_VERSION_MAJOR}"
-    "-DCMAKE_PROJECT_VERSION_MINOR=${CMAKE_PROJECT_VERSION_MINOR}"
-    "-DCMAKE_PROJECT_VERSION_PATCH=${CMAKE_PROJECT_VERSION_PATCH}"
-    "-DCMAKE_PROJECT_VERSION=${CMAKE_PROJECT_VERSION}"
+    "-DCMAKE_PROJECT_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}"
+    "-DCMAKE_PROJECT_VERSION_MINOR=${PROJECT_VERSION_MINOR}"
+    "-DCMAKE_PROJECT_VERSION_PATCH=${PROJECT_VERSION_PATCH}"
+    "-DCMAKE_PROJECT_VERSION=${PROJECT_VERSION}"
     "-DGIT_EXECUTABLE=${_de_git_exe}"
-    "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
+    "-DSOURCE_DIR=${DE_SOURCE_DIR}"
     "-DVERSION_IN=${DE_VERSION_IN}"
     "-DVERSION_OUT=${DE_GENERATED_VERSION_H}"
     -P "${DE_GENERATE_VERSION_CMAKE}"
@@ -104,7 +114,9 @@ unset(_de_version_deps)
 
 include(cmake/DarkEngineTargets.cmake)
 
-# --- Box2D (third_party, used by Sandbox2DGame) ------------------------------------
+# --- Box2D (third_party, used by Sandbox2DGame and future 2D games) ---------------
+# box2d's own CMake already creates the box2d::box2d alias. Do not add another.
+if(DE_ENABLE_BOX2D)
 # Box2D 3.x is a C library. When it is not the top-level project its samples,
 # tests, and docs are already skipped (PROJECT_IS_TOP_LEVEL). Force the options
 # off anyway so a cache from a standalone Box2D configure cannot leak in.
@@ -130,10 +142,14 @@ unset(_de_save_library_outdir)
 unset(_de_save_verbose)
 
 if (TARGET box2d)
+    set_property(TARGET box2d PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
     set_target_properties(box2d PROPERTIES FOLDER "ThirdParty")
 endif()
 
-target_link_libraries(Sandbox2DGame PRIVATE box2d)
+if(DE_BUILD_SANDBOX_APPS)
+    target_link_libraries(Sandbox2DGame PRIVATE box2d::box2d)
+endif()
+endif()
 
 # --- Box3D (third_party, used by DarkEngine Physics/) --------------------------------
 # Box3D 0.1.0 is a C library (C17). Samples/tests/docs are skipped unless it is the
@@ -204,8 +220,17 @@ if (NOT _de_box3d_crt STREQUAL _de_engine_crt)
 endif()
 message(STATUS "Box3D/DarkEngine MSVC_RUNTIME_LIBRARY: ${_de_engine_crt}")
 unset(_de_box3d_crt)
+if (TARGET box2d)
+    de_resolved_msvc_crt(box2d _de_box2d_crt)
+    if (NOT _de_box2d_crt STREQUAL _de_engine_crt)
+        message(FATAL_ERROR "Box2D MSVC_RUNTIME_LIBRARY '${_de_box2d_crt}' does not match DarkEngine '${_de_engine_crt}'")
+    endif()
+    message(STATUS "Box2D/DarkEngine MSVC_RUNTIME_LIBRARY: ${_de_engine_crt}")
+    unset(_de_box2d_crt)
+endif()
 unset(_de_engine_crt)
 
+if(DE_BUILD_SANDBOX_APPS)
 # --- Sandbox executable ------------------------------------------------------------
 add_executable(Sandbox WIN32 ${DE_SANDBOX_SOURCES})
 
@@ -242,6 +267,7 @@ set_target_properties(Sandbox2D PROPERTIES
 
 de_copy_content(Sandbox2D)
 de_host_exe(Sandbox2D SHADERS BAKED_RELEASE)
+endif()
 
 # --- Dear ImGui (Editor UI) --------------------------------------------------------
 option(DE_ENABLE_FREETYPE "Build ImGui with FreeType (sharper UI fonts)" ON)
@@ -383,13 +409,22 @@ foreach(_de_rml_target rmlui_core rmlui_debugger rmlui)
 endforeach()
 unset(_de_rml_target)
 
-# Sandbox Dev Tools uses the same ImGui + Ui bootstrap as Editor.
-target_sources(Sandbox PRIVATE ${DE_UI_SOURCES})
-target_link_libraries(Sandbox PRIVATE imgui_editor RmlUi::Core RmlUi::Debugger)
-target_include_directories(Sandbox PRIVATE
-    ${imgui_SOURCE_DIR}
-    ${imgui_SOURCE_DIR}/backends
+# ImGui and RmlUi host sources, compiled once. MainMenu, RmlPaths, and RmlUploadPool stay in DarkEngine.
+add_library(DarkUi STATIC ${DE_UI_SOURCES})
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_UI_SOURCES})
+de_engine_target_common(DarkUi)
+target_link_libraries(DarkUi
+    PUBLIC
+        DarkEngine
+        imgui_editor
+        RmlUi::Core
+        RmlUi::Debugger
 )
+set_target_properties(DarkUi PROPERTIES FOLDER "Engine")
+
+if(DE_BUILD_SANDBOX_APPS)
+target_link_libraries(Sandbox PRIVATE DarkUi)
+endif()
 
 # --- DarkEditor --------------------------------------------------------------------
 # Lives here so the imgui_editor link is after add_library(imgui_editor).
@@ -400,17 +435,16 @@ target_link_libraries(DarkEditor PUBLIC DarkEditorCore imgui_editor)
 target_link_libraries(DarkEditor PRIVATE comdlg32)
 set_target_properties(DarkEditor PROPERTIES FOLDER "Engine")
 
+if(DE_BUILD_SANDBOX_APPS)
 # --- SandboxEditor executable ------------------------------------------------------
 add_executable(SandboxEditor WIN32 ${DE_EDITOR_SOURCES})
 
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_EDITOR_SOURCES})
 
-target_link_libraries(SandboxEditor PRIVATE DarkEditor DarkEngine SandboxGame imgui_editor RmlUi::Core RmlUi::Debugger comdlg32)
+target_link_libraries(SandboxEditor PRIVATE DarkEditor DarkEngine SandboxGame DarkUi comdlg32)
 
 target_include_directories(SandboxEditor PRIVATE
-    "${CMAKE_SOURCE_DIR}/third_party"
-    ${imgui_SOURCE_DIR}
-    ${imgui_SOURCE_DIR}/backends
+    "${DE_SOURCE_DIR}/third_party"
 )
 
 if (COMMAND de_set_compiler_options)
@@ -432,15 +466,8 @@ add_executable(Sandbox2DEditor WIN32 ${DE_SANDBOX2DEDITOR_SOURCES})
 
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_SANDBOX2DEDITOR_SOURCES})
 
-# ImGuiHost is not in DarkEditor. These are the Ui cpps that bootstrap it. Not imgui sources.
-target_sources(Sandbox2DEditor PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/Ui/ImGuiHost.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Ui/ImGuiTheme.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Ui/ImGuiWidgets.cpp"
-)
-
 # EditorFileDialog.obj references GetOpenFileNameW. DarkEditor keeps comdlg32 PRIVATE.
-target_link_libraries(Sandbox2DEditor PRIVATE DarkEngine Sandbox2DGame DarkEditor comdlg32)
+target_link_libraries(Sandbox2DEditor PRIVATE DarkEngine Sandbox2DGame DarkEditor DarkUi comdlg32)
 
 if (COMMAND de_set_compiler_options)
     de_set_compiler_options(Sandbox2DEditor)
@@ -453,18 +480,17 @@ set_target_properties(Sandbox2DEditor PROPERTIES
 
 de_copy_content(Sandbox2DEditor)
 de_host_exe(Sandbox2DEditor SHADERS RUNTIME)
+endif()
 
 # --- Visual Debugger executable ----------------------------------------------------
 add_executable(VisualDebugger WIN32 ${DE_VISUALDEBUGGER_SOURCES})
 
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_VISUALDEBUGGER_SOURCES})
 
-target_link_libraries(VisualDebugger PRIVATE DarkEngine imgui_editor RmlUi::Core RmlUi::Debugger)
+target_link_libraries(VisualDebugger PRIVATE DarkEngine DarkUi)
 
 target_include_directories(VisualDebugger PRIVATE
-    "${CMAKE_SOURCE_DIR}/third_party"
-    ${imgui_SOURCE_DIR}
-    ${imgui_SOURCE_DIR}/backends
+    "${DE_SOURCE_DIR}/third_party"
 )
 
 if (COMMAND de_set_compiler_options)
@@ -477,7 +503,32 @@ set_target_properties(VisualDebugger PROPERTIES
 de_host_exe(VisualDebugger SHADERS BAKED_RELEASE)
 
 # --- Unit tests --------------------------------------------------------------------
+include(cmake/GoogleTest.cmake)
 if (DE_BUILD_TESTS)
     enable_testing()
     add_subdirectory(UnitTests)
 endif()
+
+# Parent game lists call de_* after add_subdirectory. Directory-scope paths are
+# invisible there. DE_DXC_EXE stays the user-overridable cache entry from Dxc.cmake.
+foreach(_de_publish IN ITEMS
+    DE_SHADER_SOURCE_DIR
+    DE_BAKED_SHADER_DIR
+    DE_BAKED_SHADER_PDB_DIR
+    DE_BAKED_SHADER_DEP_DIR
+    DE_SHADER_MODEL
+    DE_AGILITY_BIN
+    DE_AGILITY_INCLUDE
+    DE_AGILITY_VERSION
+    DE_AGILITY_SDK_VERSION
+    DE_DXC_BIN
+    DE_DXC_INCLUDE
+    DE_WINPIX_DLL
+    DE_WINPIX_LIB
+    DE_WINPIX_INCLUDE
+)
+    if(DEFINED ${_de_publish})
+        set(${_de_publish} "${${_de_publish}}" CACHE INTERNAL "" FORCE)
+    endif()
+endforeach()
+unset(_de_publish)

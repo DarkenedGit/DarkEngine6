@@ -20,8 +20,9 @@
     one rule|includer|included per line.
 
     CMake: DarkEngine and UnitTests must not link imgui_editor. Only the
-    imgui_editor target may compile imgui sources. DarkEditorCore and
-    DarkEditor must not compile Ui/*.cpp, DE_UI_SOURCES, or imgui*.cpp.
+    imgui_editor target may compile imgui sources. DarkUi is the only
+    target that compiles Ui/*.cpp or DE_UI_SOURCES. DarkEngine,
+    DarkEditorCore, and UnitTests must not link DarkUi.
 
 .EXAMPLE
     .\scripts\check-layering.ps1
@@ -202,7 +203,7 @@ $imguiAllowFiles = @{
     'Play/MotiveHud.h'  = $true
     'Play/CombatHud.h'  = $true
 }
-$imguiAllowRoots = @('Editor', 'EditorCore', 'EditorUi', 'Ui', 'Sandbox', 'VisualDebugger')
+$imguiAllowRoots = @('Editor', 'EditorCore', 'EditorUi', 'Ui', 'Sandbox', 'Sandbox2DEditor', 'VisualDebugger')
 $editorTrees = @('Editor', 'EditorCore', 'EditorUi')
 $r1Allow = @('Editor', 'EditorCore', 'EditorUi', 'UnitTests', 'Sandbox2DEditor')
 $badEditorRoots = @('Sandbox', 'Sandbox2D', 'Games')
@@ -554,7 +555,14 @@ foreach ($cmake in $cmakeFiles) {
 }
 
 $r5LinkTargets = @{ 'DarkEngine' = $true; 'UnitTests' = $true }
-$r7Targets = @{ 'DarkEditorCore' = $true; 'DarkEditor' = $true }
+$r7LinkBan = @{ 'DarkEngine' = $true; 'DarkEditorCore' = $true; 'UnitTests' = $true }
+$r7SourceExempt = @{ 'DarkUi' = $true; 'imgui_editor' = $true }
+# These stay in DarkEngine so UnitTests can call them without ImGui or RmlUi.
+$engineUiCpp = @{
+    'Ui/MainMenu.cpp' = $true
+    'Ui/RmlPaths.cpp' = $true
+    'Ui/RmlUploadPool.cpp' = $true
+}
 $sourceCommands = @{ 'add_library' = $true; 'add_executable' = $true; 'target_sources' = $true }
 foreach ($call in $cmakeCalls) {
     $expanded = Get-ExpandedBodies $call.Body $varBodies
@@ -572,13 +580,21 @@ foreach ($call in $cmakeCalls) {
         }
         if ($links) { Add-LayerViolation 'R5' $call.Name 'imgui_editor' }
     }
-    # Host exes keep compiling DE_UI_SOURCES. Only the two editor libraries are R7.
-    if ($r7Targets.ContainsKey($call.Name) -and ($call.Command -eq 'add_library' -or $call.Command -eq 'target_sources')) {
+    # DarkUi is the only target that compiles the shared Ui host sources.
+    if ($sourceCommands.ContainsKey($call.Command) -and -not $r7SourceExempt.ContainsKey($call.Name)) {
         $uiHits = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
         foreach ($body in $expanded) { Add-EditorUiTokens $uiHits $body }
         foreach ($token in $uiHits) {
+            if ($engineUiCpp.ContainsKey($token)) { continue }
             Add-LayerViolation 'R7' $call.Name $token
         }
+    }
+    if ($call.Command -eq 'target_link_libraries' -and $r7LinkBan.ContainsKey($call.Name)) {
+        $linksUi = $false
+        foreach ($body in $expanded) {
+            if ($body -match '(^|[^A-Za-z0-9_])DarkUi([^A-Za-z0-9_]|$)') { $linksUi = $true; break }
+        }
+        if ($linksUi) { Add-LayerViolation 'R7' $call.Name 'DarkUi' }
     }
 }
 

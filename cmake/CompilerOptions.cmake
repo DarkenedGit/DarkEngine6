@@ -22,7 +22,7 @@ function(de_set_compiler_options target)
 
     # nlohmann JSON_*_USER macros must be visible before any include of json.hpp, in every TU.
     target_compile_options(${target} PRIVATE
-        $<$<CXX_COMPILER_ID:MSVC>:/FI${CMAKE_SOURCE_DIR}/Core/JsonThrowConfig.h>
-        $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-include${CMAKE_SOURCE_DIR}/Core/JsonThrowConfig.h>
+        $<$<CXX_COMPILER_ID:MSVC>:/FI${DE_SOURCE_DIR}/Core/JsonThrowConfig.h>
+        $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-include${DE_SOURCE_DIR}/Core/JsonThrowConfig.h>
     )
 endfunction()

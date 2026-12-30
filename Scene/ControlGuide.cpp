@@ -346,15 +346,15 @@ namespace Dark
         appendFixed(out);
     }
 
-    bool loadSandboxControlGuide(ControlGuide& out)
+    bool loadControlGuide(ControlGuide& out, std::string_view playerPath, std::string_view appPath, std::string_view appTag)
     {
         std::vector<EntityInputBinding> player;
-        std::vector<EntityInputBinding> sandbox;
-        if (!readInputFile(entityInputVirtualPath("player"), "player", player))
+        std::vector<EntityInputBinding> app;
+        if (!readInputFile(playerPath, "player", player))
             return false;
-        if (!readInputFile("sandbox.input.json", "sandbox", sandbox))
+        if (!readInputFile(appPath, appTag, app))
             return false;
-        buildSandboxControlGuide(player, sandbox, out);
+        buildSandboxControlGuide(player, app, out);
         return true;
     }
 

@@ -9,6 +9,7 @@
 #include <imgui.h>
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Dark
@@ -29,6 +30,9 @@ namespace Dark
     // On Settings or Credits they return to the front page. The frame the window appears ignores them.
     void drawMainMenuImGui(MainMenu& menu, const UiFonts& fonts, bool cancelHides = false, const MainMenuChrome& chrome = {});
     void setGameNavEnabled(bool enabled);
+
+    // Settings control lists. Call once before the menu draws. The player file type is "player".
+    void setControlGuideFiles(std::string_view playerVirtualPath, std::string_view appVirtualPath, std::string_view appTag);
 
     // Centered or caller-positioned card. Always pair with EndGameCard, even when Begin returns false.
     // title draws a heading row. When title is null and open is set, a window name that is not an id is the title.

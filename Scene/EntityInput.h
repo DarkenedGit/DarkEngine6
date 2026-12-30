@@ -45,13 +45,26 @@ namespace Dark
     // Loads entities/player2d.entity.input.json onto `actions`. On failure the map is unchanged.
     bool applyPlayer2dInputFile(ActionMap& actions);
 
+    // Loads `virtualPath`, checks the file type equals `tag`, and applies rows for that app.
+    // On failure the map is unchanged.
+    bool applyInputFile(ActionMap& actions, std::string_view virtualPath, std::string_view tag);
+
     // Loads content/sandbox.input.json onto `actions`. On failure the map is unchanged.
-    bool applySandboxInputFile(ActionMap& actions);
+    inline bool applySandboxInputFile(ActionMap& actions)
+    {
+        return applyInputFile(actions, "sandbox.input.json", "sandbox");
+    }
 
     // Loads content/sandbox2d.input.json onto `actions`. On failure the map is unchanged.
-    bool applySandbox2dInputFile(ActionMap& actions);
+    inline bool applySandbox2dInputFile(ActionMap& actions)
+    {
+        return applyInputFile(actions, "sandbox2d.input.json", "sandbox2d");
+    }
 
     // Loads content/editor.input.json onto `actions`. On failure the map is unchanged.
-    bool applyEditorInputFile(ActionMap& actions);
+    inline bool applyEditorInputFile(ActionMap& actions)
+    {
+        return applyInputFile(actions, "editor.input.json", "editor");
+    }
 
 } // namespace Dark

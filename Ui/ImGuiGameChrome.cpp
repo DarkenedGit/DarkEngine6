@@ -315,26 +315,42 @@ struct SettingsPage
     float*               masterVolume = nullptr;
 };
 
+struct ControlGuideFiles
+{
+    std::string        player;
+    std::string        app;
+    std::string        tag;
+    Dark::ControlGuide guide;
+    bool               ready  = false;
+    bool               logged = false;
+};
+
+ControlGuideFiles& controlGuideFiles()
+{
+    static ControlGuideFiles files;
+    return files;
+}
+
 const Dark::ControlGuide* settingsControls()
 {
-    static Dark::ControlGuide guide;
-    static bool               ready  = false;
-    static bool               logged = false;
-    if (!ready)
+    ControlGuideFiles& files = controlGuideFiles();
+    if (files.player.empty() || files.app.empty() || files.tag.empty())
+        return nullptr;
+    if (!files.ready)
     {
         Dark::ControlGuide next;
-        if (Dark::loadSandboxControlGuide(next))
+        if (Dark::loadControlGuide(next, files.player, files.app, files.tag))
         {
-            guide = std::move(next);
-            ready = true;
+            files.guide = std::move(next);
+            files.ready = true;
         }
-        else if (!logged)
+        else if (!files.logged)
         {
-            logged = true;
+            files.logged = true;
             DE_LOG_ERROR(Dark::LogCategory::Input, "Settings: could not load the control lists");
         }
     }
-    return ready ? &guide : nullptr;
+    return files.ready ? &files.guide : nullptr;
 }
 
 void drawListHeading(ImDrawList* dl, ImFont* font, float headPx, ImVec2 pos, float width, const char* text)
@@ -518,6 +534,22 @@ float drawSettingsBody(const SettingsPage& page, float y)
 }
 
 } // namespace
+
+void Dark::setControlGuideFiles(std::string_view playerVirtualPath, std::string_view appVirtualPath, std::string_view appTag)
+{
+    ControlGuideFiles& files = controlGuideFiles();
+    const std::string  player(playerVirtualPath);
+    const std::string  app(appVirtualPath);
+    const std::string  tag(appTag);
+    if (files.player == player && files.app == app && files.tag == tag)
+        return;
+    files.player = player;
+    files.app    = app;
+    files.tag    = tag;
+    files.ready  = false;
+    files.logged = false;
+    files.guide  = {};
+}
 
 void Dark::drawMainMenuImGui(MainMenu& menu, const UiFonts& fonts, bool cancelHides, const MainMenuChrome& chrome)
 {

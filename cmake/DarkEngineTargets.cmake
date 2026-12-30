@@ -52,9 +52,9 @@ function(de_engine_target_common target)
     target_include_directories(${target} BEFORE PUBLIC "${DE_AGILITY_INCLUDE}")
     target_include_directories(${target}
         PUBLIC
-            ${CMAKE_CURRENT_SOURCE_DIR}
+            ${DE_SOURCE_DIR}
             ${DE_GENERATED_DIR}
-            ${CMAKE_CURRENT_SOURCE_DIR}/third_party
+            ${DE_SOURCE_DIR}/third_party
     )
     target_compile_definitions(${target}
         PUBLIC
@@ -213,8 +213,8 @@ de_glob_folder(DE_VISUALDEBUGGER_SOURCES VisualDebugger)
 # them. Keep them out of DarkRender and compile
 # it once into DarkEngine so Sandbox / Sandbox2D / UnitTests / Editor all link it without
 # pulling ImGuiHost into targets that do not use Dear ImGui.
-# Other Ui/*.cpp (ImGuiHost, ImGuiGameChrome, ImGuiWidgets) stay in DE_UI_SOURCES and link
-# only into Editor, Sandbox, and VisualDebugger.
+# Other Ui/*.cpp (ImGuiHost, ImGuiGameChrome, RmlUi host) stay in DE_UI_SOURCES.
+# Root CMakeLists compiles that list once into DarkUi. Host exes link DarkUi.
 set(DE_MAINMENU_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Ui/MainMenu.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Ui/MainMenu.h"
@@ -225,9 +225,6 @@ set(DE_MAINMENU_SOURCES
 )
 list(REMOVE_ITEM DE_UI_SOURCES ${DE_MAINMENU_SOURCES})
 list(APPEND DE_ENGINE_REST_SOURCES ${DE_MAINMENU_SOURCES})
-
-list(APPEND DE_EDITOR_SOURCES ${DE_UI_SOURCES})
-list(APPEND DE_VISUALDEBUGGER_SOURCES ${DE_UI_SOURCES})
 
 de_mark_ide_only(
     ${DE_FOUNDATION_SOURCES}
@@ -243,6 +240,7 @@ de_mark_ide_only(
     ${DE_EDITOR_SOURCES}
     ${DE_EDITORCORE_SOURCES}
     ${DE_EDITORUI_SOURCES}
+    ${DE_UI_SOURCES}
     ${DE_VISUALDEBUGGER_SOURCES}
 )
 
@@ -256,7 +254,9 @@ include(cmake/AgilitySdk.cmake)
 include(cmake/Dxc.cmake)
 include(cmake/D3D12MA.cmake)
 include(cmake/ShaderBake.cmake)
-de_add_shader_root("${DE_GAME_SHADER_ROOT}")
+if(DE_BUILD_SANDBOX_APPS)
+    de_add_shader_root("${DE_GAME_SHADER_ROOT}")
+endif()
 include(cmake/HostExe.cmake)
 
 # --- Layered engine libraries ------------------------------------------------------
@@ -329,7 +329,7 @@ if(DE_ENABLE_GPU_MARKERS)
     target_compile_definitions(DarkRender PRIVATE DE_GPU_MARKERS=1)
     target_include_directories(DarkRender PRIVATE
         "${DE_WINPIX_INCLUDE}"
-        "${CMAKE_SOURCE_DIR}/third_party/nvtx/include"
+        "${DE_SOURCE_DIR}/third_party/nvtx/include"
     )
     # PUBLIC so the import library reaches Sandbox / Editor / UnitTests.
     # A STATIC library does not absorb a DLL import lib on its own.
@@ -396,6 +396,7 @@ target_link_libraries(DarkEngine
 # target_link_libraries(DarkEngine PRIVATE box3d::box3d).
 set_target_properties(DarkEngine PROPERTIES FOLDER "Engine")
 
+if(DE_BUILD_SANDBOX_APPS)
 add_library(SandboxGame STATIC ${DE_SANDBOXGAME_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_SANDBOXGAME_SOURCES})
 de_engine_target_common(SandboxGame)
@@ -405,12 +406,13 @@ set_target_properties(SandboxGame PROPERTIES FOLDER "Engine")
 add_library(Sandbox2DGame STATIC ${DE_SANDBOX2DGAME_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_SANDBOX2DGAME_SOURCES})
 de_engine_target_common(Sandbox2DGame)
-# box2d/box2d.h is included by Sandbox2DSim.h. PRIVATE box2d (root CMakeLists) does not
-# publish that include directory to Sandbox2D.
+# box2d/box2d.h is included by Sandbox2DSim.h. PRIVATE box2d::box2d (root CMakeLists)
+# does not publish that include directory to Sandbox2D.
 target_include_directories(Sandbox2DGame PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/box2d/include")
+    "${DE_SOURCE_DIR}/third_party/box2d/include")
 target_link_libraries(Sandbox2DGame PRIVATE DarkEngine)
 set_target_properties(Sandbox2DGame PROPERTIES FOLDER "Engine")
+endif()
 
 add_library(DarkEditorCore STATIC ${DE_EDITORCORE_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_EDITORCORE_SOURCES})

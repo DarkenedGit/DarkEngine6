@@ -34,12 +34,10 @@ message(STATUS "Agility SDK ${DE_AGILITY_VERSION} (D3D12_SDK_VERSION ${DE_AGILIT
 unset(_de_agility_sdk_line)
 unset(_de_agility_sdk_match)
 
-set(DE_AGILITY_EXPORTS_CPP "${CMAKE_SOURCE_DIR}/Core/AgilityExports.cpp")
-
 # Exports + runtime DLLs for one exe.
 function(de_add_agility target)
-    target_sources(${target} PRIVATE "${DE_AGILITY_EXPORTS_CPP}")
-    set_source_files_properties("${DE_AGILITY_EXPORTS_CPP}" PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+    target_sources(${target} PRIVATE "${DE_SOURCE_DIR}/Core/AgilityExports.cpp")
+    set_source_files_properties("${DE_SOURCE_DIR}/Core/AgilityExports.cpp" PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/D3D12"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${DE_AGILITY_BIN}/D3D12Core.dll" "$<TARGET_FILE_DIR:${target}>/D3D12/"

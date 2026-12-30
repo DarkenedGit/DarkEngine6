@@ -7,7 +7,7 @@
 #include "Scene/SceneSpawn.h"
 
 #include "Editor/EditorInternals.h"
-#include "Editor/LocalLightAuthoring.h"
+#include "EditorCore/LocalLightAuthoring.h"
 #include "Gameplay/PowerComponents.h"
 #include "Play/Carry.h"
 #include "Play/SpawnHost.h"

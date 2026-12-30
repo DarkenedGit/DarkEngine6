@@ -3,6 +3,7 @@
 #include "Scene/EntityInput.h"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Dark
@@ -32,7 +33,14 @@ namespace Dark
     // they are read in code and are not in the input json.
     void buildSandboxControlGuide(const std::vector<EntityInputBinding>& player, const std::vector<EntityInputBinding>& sandbox, ControlGuide& out);
 
+    // Player file type is "player". `appTag` is the app file's type and the row filter.
+    // On failure `out` is unchanged.
+    bool loadControlGuide(ControlGuide& out, std::string_view playerPath, std::string_view appPath, std::string_view appTag);
+
     // Reads entities/player.entity.input.json and sandbox.input.json. On failure `out` is unchanged.
-    bool loadSandboxControlGuide(ControlGuide& out);
+    inline bool loadSandboxControlGuide(ControlGuide& out)
+    {
+        return loadControlGuide(out, entityInputVirtualPath("player"), "sandbox.input.json", "sandbox");
+    }
 
 } // namespace Dark

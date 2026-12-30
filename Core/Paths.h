@@ -1,6 +1,8 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
+#include <string_view>
 
 namespace Dark
 {
@@ -9,7 +11,13 @@ namespace Dark
     // Empty path if the OS query fails.
     std::filesystem::path executableDirectory();
 
-    // Per-user data root: %LOCALAPPDATA%/DarkEngine6. Empty if LOCALAPPDATA is unset or empty.
+    // Folder name under %LOCALAPPDATA%. Default is DarkEngine6.
+    // Call from the main thread before any user-data read and before worker threads start.
+    // A single path segment: no separators, and not "." or "..". A rejected name leaves the current one.
+    bool setUserDataAppName(std::wstring_view appName);
+    std::wstring_view userDataAppName();
+
+    // Per-user data root: %LOCALAPPDATA%/<app name>. Empty if LOCALAPPDATA is unset or empty.
     // Callers append their own subfolder (settings.json, cache, mods, Saves, ShaderCache).
     std::filesystem::path userDataDirectory();
 

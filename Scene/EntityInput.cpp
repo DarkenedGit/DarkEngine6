@@ -460,12 +460,12 @@ namespace Dark
         return true;
     }
 
-    bool applySandboxInputFile(ActionMap& actions)
+    bool applyInputFile(ActionMap& actions, std::string_view virtualPath, std::string_view tag)
     {
-        const std::filesystem::path path = resolveContentFile("sandbox.input.json");
+        const std::filesystem::path path = resolveContentFile(virtualPath);
         if (path.empty())
         {
-            DE_LOG_ERROR(LogCategory::Input, "EntityInput: missing sandbox.input.json");
+            DE_LOG_ERROR(LogCategory::Input, "EntityInput: missing {}", virtualPath);
             return false;
         }
         std::error_code ec;
@@ -481,78 +481,14 @@ namespace Dark
         std::ostringstream ss;
         ss << in.rdbuf();
         std::vector<EntityInputBinding> bindings;
-        if (!parseEntityInput(ss.str(), bindings, "sandbox"))
+        if (!parseEntityInput(ss.str(), bindings, tag))
             return false;
-        if (!applyEntityInput(actions, bindings, "sandbox"))
+        if (!applyEntityInput(actions, bindings, tag))
         {
-            DE_LOG_ERROR(LogCategory::Input, "EntityInput: no sandbox bindings");
+            DE_LOG_ERROR(LogCategory::Input, "EntityInput: no {} bindings", tag);
             return false;
         }
-        DE_LOG_INFO(LogCategory::Input, "EntityInput: loaded {} sandbox bindings", static_cast<int>(bindings.size()));
-        return true;
-    }
-
-    bool applySandbox2dInputFile(ActionMap& actions)
-    {
-        const std::filesystem::path path = resolveContentFile("sandbox2d.input.json");
-        if (path.empty())
-        {
-            DE_LOG_ERROR(LogCategory::Input, "EntityInput: missing sandbox2d.input.json");
-            return false;
-        }
-        std::error_code ec;
-        const auto      sz = std::filesystem::file_size(path, ec);
-        if (ec || sz > kMaxJsonBytes)
-        {
-            DE_LOG_ERROR(LogCategory::Input, "EntityInput: unreadable or too large '{}'", pathUtf8(path));
-            return false;
-        }
-        std::ifstream in(path, std::ios::binary);
-        if (!in)
-            return false;
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        std::vector<EntityInputBinding> bindings;
-        if (!parseEntityInput(ss.str(), bindings, "sandbox2d"))
-            return false;
-        if (!applyEntityInput(actions, bindings, "sandbox2d"))
-        {
-            DE_LOG_ERROR(LogCategory::Input, "EntityInput: no sandbox2d bindings");
-            return false;
-        }
-        DE_LOG_INFO(LogCategory::Input, "EntityInput: loaded {} sandbox2d bindings", static_cast<int>(bindings.size()));
-        return true;
-    }
-
-    bool applyEditorInputFile(ActionMap& actions)
-    {
-        const std::filesystem::path path = resolveContentFile("editor.input.json");
-        if (path.empty())
-        {
-            DE_LOG_ERROR(LogCategory::Input, "EntityInput: missing editor.input.json");
-            return false;
-        }
-        std::error_code ec;
-        const auto      sz = std::filesystem::file_size(path, ec);
-        if (ec || sz > kMaxJsonBytes)
-        {
-            DE_LOG_ERROR(LogCategory::Input, "EntityInput: unreadable or too large '{}'", pathUtf8(path));
-            return false;
-        }
-        std::ifstream in(path, std::ios::binary);
-        if (!in)
-            return false;
-        std::ostringstream ss;
-        ss << in.rdbuf();
-        std::vector<EntityInputBinding> bindings;
-        if (!parseEntityInput(ss.str(), bindings, "editor"))
-            return false;
-        if (!applyEntityInput(actions, bindings, "editor"))
-        {
-            DE_LOG_ERROR(LogCategory::Input, "EntityInput: no editor bindings");
-            return false;
-        }
-        DE_LOG_INFO(LogCategory::Input, "EntityInput: loaded {} editor bindings", static_cast<int>(bindings.size()));
+        DE_LOG_INFO(LogCategory::Input, "EntityInput: loaded {} {} bindings", static_cast<int>(bindings.size()), tag);
         return true;
     }
 

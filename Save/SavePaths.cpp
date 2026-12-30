@@ -45,7 +45,7 @@ namespace Dark::Save
             PWSTR known = nullptr;
             std::filesystem::path dir;
             if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &known)) && known)
-                dir = std::filesystem::path(known) / "DarkEngine6" / "Saves";
+                dir = std::filesystem::path(known) / userDataAppName() / "Saves";
             CoTaskMemFree(known);
             return dir;
         }

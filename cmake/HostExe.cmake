@@ -13,8 +13,6 @@
 # The content and baked-shader copies run on every build (cmake/CopyContent.cmake mirrors the folder),
 # not only when the exe relinks, so a content-only change or a removed file reaches the exe folder.
 
-set(DE_HOST_SHADER_POLICY_CPP "${CMAKE_SOURCE_DIR}/Core/HostShaderPolicy.cpp")
-
 # Mirrors <src> into <exe dir>/<subdir> before <target> builds. The copy is a custom target with no
 # outputs, so it is always out of date and runs on every build. Exes with the same output folder share
 # one copy target per <subdir>, so a parallel build never copies into one folder twice at once.
@@ -44,7 +42,7 @@ function(_de_exe_folder_copy target subdir src depends)
         endif()
         string(MAKE_C_IDENTIFIER "de_copy_${_rel}_${subdir}" _copy)
         add_custom_target(${_copy}
-            COMMAND "${CMAKE_COMMAND}" "-DSRC=${src}" "-DDST=${_exe_dir}/${subdir}" -P "${CMAKE_SOURCE_DIR}/cmake/CopyContent.cmake"
+            COMMAND "${CMAKE_COMMAND}" "-DSRC=${src}" "-DDST=${_exe_dir}/${subdir}" -P "${DE_SOURCE_DIR}/cmake/CopyContent.cmake"
             COMMENT "Copying ${src} to ${_dir}/${subdir}"
             VERBATIM
         )
@@ -61,7 +59,7 @@ endfunction()
 # Keeps the repo content/ next to the exe (the working directory is not reliable under VS). Best
 # effort: a file locked by a running exe is reported, not a build failure.
 function(de_copy_content target)
-    _de_exe_folder_copy(${target} content "${CMAKE_SOURCE_DIR}/content" "")
+    _de_exe_folder_copy(${target} content "${DE_SOURCE_DIR}/content" "")
 endfunction()
 
 function(de_host_exe target)
@@ -73,7 +71,7 @@ function(de_host_exe target)
     de_add_agility(${target})
     de_copy_pix_dll(${target})
 
-    target_sources(${target} PRIVATE "${DE_HOST_SHADER_POLICY_CPP}")
+    target_sources(${target} PRIVATE "${DE_SOURCE_DIR}/Core/HostShaderPolicy.cpp")
     if(_host_SHADERS STREQUAL "RUNTIME")
         target_compile_definitions(${target} PRIVATE DE_HOST_RUNTIME_SHADERS=1)
         de_copy_dxc_runtime(${target} ALWAYS)
