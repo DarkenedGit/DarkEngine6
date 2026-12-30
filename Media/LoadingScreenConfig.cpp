@@ -10,6 +10,7 @@
 
 #include <fstream>
 #include <unordered_set>
+#include "Core/Json.h"
 
 namespace Dark
 {
@@ -56,32 +57,6 @@ namespace Dark
             if (it == obj.end())
                 return false;
             return jsonToFloat(*it, out);
-        }
-
-        bool readBool(const json& obj, const char* key, bool& out)
-        {
-            const auto it = obj.find(key);
-            if (it == obj.end() || !it->is_boolean())
-                return false;
-            if (const auto* b = it->get_ptr<const json::boolean_t*>())
-            {
-                out = *b;
-                return true;
-            }
-            return false;
-        }
-
-        bool readString(const json& obj, const char* key, std::string& out)
-        {
-            const auto it = obj.find(key);
-            if (it == obj.end() || !it->is_string())
-                return false;
-            if (const auto* s = it->get_ptr<const json::string_t*>())
-            {
-                out = *s;
-                return true;
-            }
-            return false;
         }
 
         bool readColor(const json& obj, const char* key, float out[4])

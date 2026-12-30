@@ -25,10 +25,10 @@
 - type | Dark::AssetBrowserListing | public | EditorUi/EditorAssetBrowser.h | 
 - type | Dark::AssetPlaceRow | public | EditorUi/EditorAssetBrowser.h | 
 - type | Dark::AudioPreviewEntry | public | EditorUi/AudioPreviewListing.h | 
+- free-function | Dark::EditorImGuiHelpers::clipNameAt(const AnimationSet*, uint32_t) -> const char * | public | EditorUi/EditorImGui.h | Shared ImGui combo widgets used by AnimEditorPanel and HsmEditorPanel.
 - free-function | Dark::EditorImGuiHelpers::comboClip(const char*, const AnimationSet&, uint32_t&) -> bool | public | EditorUi/EditorImGui.h | 
 - free-function | Dark::EditorImGuiHelpers::comboState(const char*, const AnimGraphDef&, uint32_t&, bool) -> bool | public | EditorUi/EditorImGui.h | 
-- free-function | Dark::EditorImGuiHelpers::comboString(const char*, std::string&, const std::vector<std::string>&, bool) -> bool | public | EditorUi/EditorImGui.h | Shared ImGui combo widgets used by AnimEditorPanel and HsmEditorPanel.
-- free-function | Dark::EditorImGuiHelpers::{anon}::clipNameAt(const AnimationSet*, uint32_t) -> const char * | file-local | EditorUi/EditorImGui.cpp | 
+- free-function | Dark::EditorImGuiHelpers::comboString(const char*, std::string&, const std::vector<std::string>&, bool) -> bool | public | EditorUi/EditorImGui.h | 
 - free-function | Dark::drawAssetBrowser(AssetBrowserListing&, bool*, bool, const char*, uint64_t, uint64_t, uint64_t, void (*onPlace)(void*user,const char*archetypeId,const char*modelPath,bool useMouse), void*, void (*collectPlaceable)(void*user,const char*modeName,std::vector<AssetPlaceRow>&out)) -> void | public | EditorUi/EditorAssetBrowser.h | 
 - free-function | Dark::drawAssetDropTarget(void (*onPlace)(void*user,const char*archetypeId,const char*modelPath,bool useMouse), void*) -> void | public | EditorUi/EditorAssetBrowser.h | 
 - free-function | Dark::drawDialogueChart(DialogueGraphDef&, int&, ImVec2&, float&) -> bool | public | EditorUi/DialogueChart.h | Node boxes at DialogueNode::x/y.
@@ -67,12 +67,10 @@
 - type | ParticleEditorPanel | public | EditorUi/ParticleEditorPanel.h | ImGui panel for authoring a ParticleEmitterDesc and controlling playback.
 - method | ParticleEditorPanel::consumeBurstRequest(uint32_t&) -> bool | public | EditorUi/ParticleEditorPanel.h | True when user requested a burst this frame.
 - method | ParticleEditorPanel::draw(Dark::ParticleEmitter&, bool*) -> void | public | EditorUi/ParticleEditorPanel.h | 
+- free-function | containsInsensitive(std::string_view, std::string_view) -> bool | public | EditorUi/EditorText.h | 
 - type | {anon}::AssetDragPayload | file-local | EditorUi/EditorAssetBrowser.cpp | 
 - free-function | {anon}::beginAssetDrag(std::string_view, const char*, const char*, uint64_t) -> void | file-local | EditorUi/EditorAssetBrowser.cpp | 
-- free-function | {anon}::clipNameAt(const AnimationSet*, uint32_t) -> const char * | file-local | EditorUi/AnimEditorPanel.cpp | 
 - free-function | {anon}::comboOp(const char*, Op&, int, const char*(*name)(Op)) -> bool | file-local | EditorUi/DialogueEditorPanel.cpp | 
-- free-function | {anon}::containsInsensitive(std::string_view, std::string_view) -> bool | file-local | EditorUi/AudioPreviewPanel.cpp | 
-- free-function | {anon}::containsInsensitive(std::string_view, std::string_view) -> bool | file-local | EditorUi/EditorAssetBrowser.cpp | 
 - free-function | {anon}::indexFromOp(AnimCondition::Op) -> int | file-local | EditorUi/AnimEditorPanel.cpp | 
 - free-function | {anon}::opFromIndex(int) -> AnimCondition::Op | file-local | EditorUi/AnimEditorPanel.cpp | 
 - free-function | {anon}::remapConditionsAfterParamRemoved(AnimGraphDef&, uint32_t) -> void | file-local | EditorUi/AnimEditorPanel.cpp | 

@@ -5,31 +5,12 @@
 #include <box3d/box3d.h>
 
 #include <cmath>
+#include "Physics/PhysicsConvert.h"
 
 namespace Dark::Physics
 {
     namespace
     {
-        b3Vec3 toB3(const Math::Vector3f& v)
-        {
-            return b3Vec3{v.x, v.y, v.z};
-        }
-
-        Math::Vector3f fromB3(const b3Vec3& v)
-        {
-            return Math::Vector3f(v.x, v.y, v.z);
-        }
-
-        b3Quat toB3(const Math::Quaternion& q)
-        {
-            return b3Quat{{q.x, q.y, q.z}, q.w};
-        }
-
-        Math::Quaternion fromB3(const b3Quat& q)
-        {
-            return Math::Quaternion(q.s, q.v.x, q.v.y, q.v.z);
-        }
-
         void warnNegativeScale(const char* geom, const Math::Vector3f& scale)
         {
             if (scale.x < 0.0f || scale.y < 0.0f || scale.z < 0.0f)

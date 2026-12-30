@@ -14,10 +14,6 @@ namespace Dark
 {
 	namespace
 	{
-		void copyMatrix(float dst[16], const Matrix4f& m)
-		{
-			m.store(dst);
-		}
 
 		GpuModel* requireGpu(GpuResourceCache& gpu, const Model& model)
 		{
@@ -134,9 +130,9 @@ namespace Dark
 			const Matrix4f w = part.localToRoot * world;
 			gpu.bindMaterial(cmd, part.materialId, MeshPipeline::kRootAlbedoSrv);
 			MeshGBufferConstants cb{};
-			copyMatrix(cb.worldViewProj, w * viewProj);
-			copyMatrix(cb.world, w);
-			copyMatrix(cb.prevWorldViewProj, w * prevViewProj);
+			(w * viewProj).store(cb.worldViewProj);
+			(w).store(cb.world);
+			(w * prevViewProj).store(cb.prevWorldViewProj);
 			applyGBufferSurface(gpu, part.materialId, cb);
 			pipeline.setGBufferConstants(cmd, cb);
 			part.mesh.draw(cmd, points);
@@ -171,8 +167,8 @@ namespace Dark
 			const Matrix4f w = part.localToRoot * world;
 			gpu.bindMaterial(cmd, part.materialId, MeshPipeline::kRootAlbedoSrv);
 			MeshFrameConstants cb = lighting;
-			copyMatrix(cb.worldViewProj, w * viewProj);
-			copyMatrix(cb.world, w);
+			(w * viewProj).store(cb.worldViewProj);
+			(w).store(cb.world);
 			if (AssetRef<Material> mat = gpu.cpuMaterial(part.materialId))
 				applyMaterialSurface(*mat, cb);
 			pipeline.setConstants(cmd, cb);
@@ -255,9 +251,9 @@ namespace Dark
 				const Matrix4f pw = part.localToRoot * prevWorld;
 				gpu.bindMaterial(cmd, part.materialId, SkinnedMeshPipeline::kRootAlbedoSrv);
 				MeshGBufferConstants cb{};
-				copyMatrix(cb.worldViewProj, w * viewProj);
-				copyMatrix(cb.world, w);
-				copyMatrix(cb.prevWorldViewProj, pw * prevViewProj);
+				(w * viewProj).store(cb.worldViewProj);
+				(w).store(cb.world);
+				(pw * prevViewProj).store(cb.prevWorldViewProj);
 				applyGBufferSurface(gpu, part.materialId, cb);
 				skinned.setGBufferConstants(cmd, cb);
 				part.mesh.draw(cmd, points);
@@ -272,9 +268,9 @@ namespace Dark
 				const Matrix4f w = part.localToRoot * world;
 				gpu.bindMaterial(cmd, part.materialId, MeshPipeline::kRootAlbedoSrv);
 				MeshGBufferConstants cb{};
-				copyMatrix(cb.worldViewProj, w * viewProj);
-				copyMatrix(cb.world, w);
-				copyMatrix(cb.prevWorldViewProj, w * prevViewProj);
+				(w * viewProj).store(cb.worldViewProj);
+				(w).store(cb.world);
+				(w * prevViewProj).store(cb.prevWorldViewProj);
 				applyGBufferSurface(gpu, part.materialId, cb);
 				staticPipeline.setGBufferConstants(cmd, cb);
 				part.mesh.draw(cmd, points);
@@ -326,8 +322,8 @@ namespace Dark
 				const Matrix4f w = part.localToRoot * world;
 				gpu.bindMaterial(cmd, part.materialId, SkinnedMeshPipeline::kRootAlbedoSrv);
 				MeshFrameConstants cb = lighting;
-				copyMatrix(cb.worldViewProj, w * viewProj);
-				copyMatrix(cb.world, w);
+				(w * viewProj).store(cb.worldViewProj);
+				(w).store(cb.world);
 				if (AssetRef<Material> mat = gpu.cpuMaterial(part.materialId))
 					applyMaterialSurface(*mat, cb);
 				skinned.setConstants(cmd, cb);
@@ -344,8 +340,8 @@ namespace Dark
 				const Matrix4f w = part.localToRoot * world;
 				gpu.bindMaterial(cmd, part.materialId, MeshPipeline::kRootAlbedoSrv);
 				MeshFrameConstants cb = lighting;
-				copyMatrix(cb.worldViewProj, w * viewProj);
-				copyMatrix(cb.world, w);
+				(w * viewProj).store(cb.worldViewProj);
+				(w).store(cb.world);
 				if (AssetRef<Material> mat = gpu.cpuMaterial(part.materialId))
 					applyMaterialSurface(*mat, cb);
 				staticPipeline.setConstants(cmd, cb);
@@ -456,9 +452,9 @@ namespace Dark
 			const Matrix4f pw = part.localToRoot * prevWorld;
 			gpu.bindMaterial(cmd, part.materialId, SkinnedMeshPipeline::kRootAlbedoSrv);
 			MeshGBufferConstants cb{};
-			copyMatrix(cb.worldViewProj, w * viewProj);
-			copyMatrix(cb.world, w);
-			copyMatrix(cb.prevWorldViewProj, pw * prevViewProj);
+			(w * viewProj).store(cb.worldViewProj);
+			(w).store(cb.world);
+			(pw * prevViewProj).store(cb.prevWorldViewProj);
 			applyGBufferSurface(gpu, part.materialId, cb);
 			skinned.setGBufferConstants(cmd, cb);
 			part.mesh.draw(cmd, points);
@@ -537,8 +533,8 @@ namespace Dark
 			const Matrix4f w = part.localToRoot * world;
 			gpu.bindMaterial(cmd, part.materialId, SkinnedMeshPipeline::kRootAlbedoSrv);
 			MeshFrameConstants cb = lighting;
-			copyMatrix(cb.worldViewProj, w * viewProj);
-			copyMatrix(cb.world, w);
+			(w * viewProj).store(cb.worldViewProj);
+			(w).store(cb.world);
 			if (AssetRef<Material> mat = gpu.cpuMaterial(part.materialId))
 				applyMaterialSurface(*mat, cb);
 			skinned.setConstants(cmd, cb);

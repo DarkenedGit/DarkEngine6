@@ -30,16 +30,6 @@ namespace Dark
     namespace
     {
 
-        AABox2f playerBounds(const Vector2f& pos, const Vector2f& half)
-        {
-            return AABox2f::FromCenterExtents(pos, half);
-        }
-
-        Quaternion rotationFromFacing(float facing)
-        {
-            return Quaternion::FromAxisAngle(Vector3f::Y_AXIS, facing < 0.0f ? Pi : 0.0f);
-        }
-
         uint32_t coinCount(World& world)
         {
             uint32_t n = 0;

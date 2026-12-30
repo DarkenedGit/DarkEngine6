@@ -8,13 +8,6 @@ namespace Dark
 {
 	using namespace Math;
 
-	static void pushIdx(MeshData& m, uint32_t a, uint32_t b, uint32_t c)
-	{
-		m.indices.push_back(a);
-		m.indices.push_back(b);
-		m.indices.push_back(c);
-	}
-
 	static void pushV(MeshData& m, const Vector2f& p, const Vector2f& uv)
 	{
 		m.positions.push_back({ p.x, p.y, 0.0f });
@@ -60,7 +53,7 @@ namespace Dark
 		{
 			const uint32_t a = center + 1u + static_cast<uint32_t>(i);
 			const uint32_t b = center + 1u + static_cast<uint32_t>((i + 1) % slices);
-			pushIdx(mesh, center, a, b);
+			detail::pushIdx(mesh, center, a, b);
 		}
 		return true;
 	}
@@ -106,10 +99,10 @@ namespace Dark
 			const Vector2f p = capsule.PointA + (perp * cosf(t) - axis * sinf(t)) * capsule.Radius;
 			const uint32_t cur = static_cast<uint32_t>(mesh.positions.size());
 			pushV(mesh, p, uvFromAabb(p, uvBox));
-			pushIdx(mesh, centerA, prev, cur);
+			detail::pushIdx(mesh, centerA, prev, cur);
 			prev = cur;
 		}
-		pushIdx(mesh, centerA, prev, base + 1);
+		detail::pushIdx(mesh, centerA, prev, base + 1);
 
 		const uint32_t centerB = static_cast<uint32_t>(mesh.positions.size());
 		pushV(mesh, capsule.PointB, uvFromAabb(capsule.PointB, uvBox));
@@ -120,10 +113,10 @@ namespace Dark
 			const Vector2f p = capsule.PointB + (-perp * cosf(t) + axis * sinf(t)) * capsule.Radius;
 			const uint32_t cur = static_cast<uint32_t>(mesh.positions.size());
 			pushV(mesh, p, uvFromAabb(p, uvBox));
-			pushIdx(mesh, centerB, prev, cur);
+			detail::pushIdx(mesh, centerB, prev, cur);
 			prev = cur;
 		}
-		pushIdx(mesh, centerB, prev, base + 3);
+		detail::pushIdx(mesh, centerB, prev, base + 3);
 		return true;
 	}
 

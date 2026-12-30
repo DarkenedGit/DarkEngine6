@@ -15,6 +15,8 @@
 #include <cstdint>
 #include <utility>
 #include <vector>
+#include "Math/Finite.h"
+#include "Physics/PhysicsConvert.h"
 
 namespace Dark::Physics
 {
@@ -31,16 +33,6 @@ namespace Dark::Physics
         static_assert(sizeof(b3BodyId) == sizeof(uint64_t));
         static_assert(sizeof(b3ShapeId) == sizeof(uint64_t));
 
-        bool finite3(const Math::Vector3f& v)
-        {
-            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-        }
-
-        bool finiteQuat(const Math::Quaternion& q)
-        {
-            return std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z) && std::isfinite(q.w);
-        }
-
         bool finiteScalars(float a, float b, float c)
         {
             return std::isfinite(a) && std::isfinite(b) && std::isfinite(c);
@@ -56,27 +48,27 @@ namespace Dark::Physics
         // The size tests below use `<= 0`, which is false for NaN, so a part is checked as a whole first.
         bool finitePart(const CollisionPart& part)
         {
-            if (!finite3(part.localPos) || !finiteQuat(part.localRot))
+            if (!Math::finite3(part.localPos) || !Math::finiteQuat(part.localRot))
                 return false;
             switch (part.geom)
             {
             case CollisionGeom::Box:
-                return finite3(part.halfExtents);
+                return Math::finite3(part.halfExtents);
             case CollisionGeom::Sphere:
                 return std::isfinite(part.radius);
             case CollisionGeom::Capsule:
-                return std::isfinite(part.radius) && finite3(part.capsuleA) && finite3(part.capsuleB);
+                return std::isfinite(part.radius) && Math::finite3(part.capsuleA) && Math::finite3(part.capsuleB);
             case CollisionGeom::Hull:
                 for (const Math::Vector3f& p : part.hullPoints)
                 {
-                    if (!finite3(p))
+                    if (!Math::finite3(p))
                         return false;
                 }
                 return true;
             case CollisionGeom::Mesh:
                 for (const Math::Vector3f& p : part.meshPositions)
                 {
-                    if (!finite3(p))
+                    if (!Math::finite3(p))
                         return false;
                 }
                 return true;
@@ -95,31 +87,6 @@ namespace Dark::Physics
                 DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: non-finite {} rejected (logs once)", what);
             }
             return false;
-        }
-
-        Math::Vector3f fromB3(const b3Vec3& v)
-        {
-            return Math::Vector3f(v.x, v.y, v.z);
-        }
-
-        b3Vec3 toB3(const Math::Vector3f& v)
-        {
-            return b3Vec3{v.x, v.y, v.z};
-        }
-
-        b3Quat toB3(const Math::Quaternion& q)
-        {
-            return b3Quat{{q.x, q.y, q.z}, q.w};
-        }
-
-        Math::Quaternion fromB3(const b3Quat& q)
-        {
-            return Math::Quaternion(q.s, q.v.x, q.v.y, q.v.z);
-        }
-
-        Math::Vector3f fromB3Pos(const b3Pos& p)
-        {
-            return Math::Vector3f(static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z));
         }
 
         b3Pos toB3Pos(const Math::Vector3f& v)
@@ -515,7 +482,7 @@ namespace Dark::Physics
             return kNullPhysicsBody;
         }
 
-        if (!finite3(desc.position) || !finiteQuat(desc.rotation))
+        if (!Math::finite3(desc.position) || !Math::finiteQuat(desc.rotation))
         {
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBox pose must be finite");
             return kNullPhysicsBody;
@@ -526,7 +493,7 @@ namespace Dark::Physics
             return kNullPhysicsBody;
         }
         const Math::Vector3f hx = bakeBoxHalfExtents(desc.halfExtents, desc.scale);
-        if (!(hx.x > 0.0f) || !(hx.y > 0.0f) || !(hx.z > 0.0f) || !finite3(hx))
+        if (!(hx.x > 0.0f) || !(hx.y > 0.0f) || !(hx.z > 0.0f) || !Math::finite3(hx))
         {
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBox half-extents must be positive ({}, {}, {})", hx.x, hx.y, hx.z);
             return kNullPhysicsBody;
@@ -579,7 +546,7 @@ namespace Dark::Physics
                 DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField cellSize/heightScale must be positive and finite");
                 return nullptr;
             }
-            if (!finite3(desc.origin) || !std::isfinite(desc.friction))
+            if (!Math::finite3(desc.origin) || !std::isfinite(desc.friction))
             {
                 DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createHeightField origin and friction must be finite");
                 return nullptr;
@@ -761,7 +728,7 @@ namespace Dark::Physics
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBody requires TransformComponent");
             return false;
         }
-        if (!finite3(xf->position) || !finiteQuat(xf->rotation) || !finite3(xf->scale))
+        if (!Math::finite3(xf->position) || !Math::finiteQuat(xf->rotation) || !Math::finite3(xf->scale))
         {
             DE_LOG_ERROR(LogCategory::Collision, "PhysicsWorld: createBody transform must be finite");
             return false;
@@ -934,7 +901,7 @@ namespace Dark::Physics
         if (!bodyValid(id))
             return false;
         static bool s_warned = false;
-        if (!finite3(position) || !finiteQuat(rotation))
+        if (!Math::finite3(position) || !Math::finiteQuat(rotation))
             return rejectNonFinite(s_warned, "setBodyPose pose");
         Math::Quaternion rot = rotation;
         const float      mag = rot.x * rot.x + rot.y * rot.y + rot.z * rot.z + rot.w * rot.w;
@@ -976,7 +943,7 @@ namespace Dark::Physics
         if (!bodyValid(id))
             return false;
         static bool s_warned = false;
-        if (!finite3(linear) || !finite3(angular))
+        if (!Math::finite3(linear) || !Math::finite3(angular))
             return rejectNonFinite(s_warned, "setBodyVelocity velocity");
         const b3BodyId body = loadBody(id);
         if (b3Body_GetType(body) != b3_dynamicBody)
@@ -991,7 +958,7 @@ namespace Dark::Physics
         if (!bodyValid(id) || !(dt > 1.0e-6f) || !std::isfinite(dt))
             return false;
         static bool s_warned = false;
-        if (!finite3(position) || !finiteQuat(rotation))
+        if (!Math::finite3(position) || !Math::finiteQuat(rotation))
             return rejectNonFinite(s_warned, "moveKinematicTo target");
         const b3BodyId body = loadBody(id);
         if (b3Body_GetType(body) != b3_kinematicBody)
@@ -1273,7 +1240,7 @@ namespace Dark::Physics
     bool PhysicsWorld::castRay(const RayQuery& query, RayHit& out) const
     {
         out = {};
-        if (!valid() || !(query.maxDistance > 1.0e-4f) || !std::isfinite(query.maxDistance) || !finite3(query.origin) || !finite3(query.direction))
+        if (!valid() || !(query.maxDistance > 1.0e-4f) || !std::isfinite(query.maxDistance) || !Math::finite3(query.origin) || !Math::finite3(query.direction))
             return false;
         const float lenSq = query.direction.x * query.direction.x + query.direction.y * query.direction.y + query.direction.z * query.direction.z;
         if (lenSq < 1.0e-10f)

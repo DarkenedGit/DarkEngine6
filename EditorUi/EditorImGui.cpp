@@ -4,8 +4,6 @@
 
 namespace Dark::EditorImGuiHelpers
 {
-namespace
-{
 const char* clipNameAt(const AnimationSet* set, uint32_t index)
 {
     if (!set)
@@ -13,7 +11,7 @@ const char* clipNameAt(const AnimationSet* set, uint32_t index)
     const AnimationClip* clip = set->clipAt(index);
     return clip ? clip->name.c_str() : "(invalid)";
 }
-} // namespace
+
 
 bool comboString(const char* label, std::string& value, const std::vector<std::string>& items, bool allowEmpty)
 {

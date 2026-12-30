@@ -2,6 +2,7 @@
 #include "Math/MathDefines.h"
 #include <cmath>
 #include <algorithm>
+#include "Collision/CollisionDetail.h"
 
 namespace Dark::Collision
 {
@@ -10,19 +11,6 @@ namespace Dark::Collision
 	// ─────────────────────────────────────────────────────────────────────
 	// Helpers
 	// ─────────────────────────────────────────────────────────────────────
-
-	static Vector3f ClosestPointOnObb(const Vector3f& p, const Box3f& box)
-	{
-		Vector3f d = p - box.Center;
-		Vector3f result = box.Center;
-		for (int i = 0; i < 3; ++i)
-		{
-			float dist = d.Dot(box.Axis[i]);
-			dist = std::max(-box.Extent[i], std::min(dist, box.Extent[i]));
-			result += box.Axis[i] * dist;
-		}
-		return result;
-	}
 
 	static bool ClipRaySlab(float denom, float numer, float& t0, float& t1)
 	{
@@ -389,19 +377,6 @@ namespace Dark::Collision
 	// ─────────────────────────────────────────────────────────────────────
 	// 2D
 	// ─────────────────────────────────────────────────────────────────────
-
-	static Vector2f ClosestPointOnObb2(const Vector2f& p, const Box2f& box)
-	{
-		Vector2f d = p - box.Center;
-		Vector2f result = box.Center;
-		for (int i = 0; i < 2; ++i)
-		{
-			float dist = d.Dot(box.Axis[i]);
-			dist = std::max(-box.Extent[i], std::min(dist, box.Extent[i]));
-			result += box.Axis[i] * dist;
-		}
-		return result;
-	}
 
 	bool Intersects(const Vector2f& point, const Sphere2f& circle)
 	{

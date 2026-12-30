@@ -23,6 +23,7 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 #include <vector>
+#include "Render/RenderHelpers.h"
 
 namespace Dark
 {
@@ -43,13 +44,6 @@ constexpr UINT64 kCullAabbBytes   = static_cast<UINT64>(kMaxStaticItems) * sizeo
 constexpr UINT64 kCullRecordBytes = static_cast<UINT64>(kMaxBatches) * sizeof(GpuBatchRecord);
 constexpr UINT64 kCullSlotBytes   = kCullAabbBytes + kCullRecordBytes * 2;
 
-GpuResource createUpload(GpuAllocator& allocator, UINT64 bytes, const wchar_t* name)
-{
-    GpuResource out;
-    allocator.createBuffer(bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, name, out);
-    return out;
-}
-
 GpuResource createDefault(GpuAllocator& allocator, UINT64 bytes, const wchar_t* name)
 {
     // A default-heap buffer is created in COMMON. COPY_DEST is ignored and warns (#1328).
@@ -58,41 +52,12 @@ GpuResource createDefault(GpuAllocator& allocator, UINT64 bytes, const wchar_t* 
     return out;
 }
 
-void transitionBuffer(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
-{
-    if (!cmd || !resource || before == after)
-        return;
-    recordTransition(cmd, resource, before, after);
-}
-
 void drawStaticBatch(const Mesh& mesh, ID3D12GraphicsCommandList* cmd, bool indirect, ID3D12CommandSignature* signature, ID3D12Resource* args, UINT64 argOffset, uint32_t visible)
 {
     if (indirect)
         mesh.drawIndirect(cmd, signature, args, argOffset);
     else
         mesh.drawInstanced(cmd, visible);
-}
-
-void fillBatchScalars(GpuResourceCache& gpu, AssetID material, MeshBatchConstants& cb)
-{
-    MeshGBufferConstants surface{};
-    if (const AssetRef<Material> mat = gpu.cpuMaterial(material))
-        applyMaterialSurface(*mat, surface);
-    else
-    {
-        surface.roughness     = 1.0f;
-        surface.metallic      = 0.0f;
-        surface.ao            = 1.0f;
-        surface.normalScale   = 1.0f;
-        surface.alphaCutoff   = 0.5f;
-        surface.alphaModeMask = 0.0f;
-    }
-    cb.roughness     = surface.roughness;
-    cb.metallic      = surface.metallic;
-    cb.ao            = surface.ao;
-    cb.normalScale   = surface.normalScale;
-    cb.alphaCutoff   = surface.alphaCutoff;
-    cb.alphaModeMask = surface.alphaModeMask;
 }
 
 void store16(float dst[16], const float* src)

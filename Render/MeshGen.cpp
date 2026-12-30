@@ -11,13 +11,6 @@ namespace Dark
 {
     using namespace Math;
 
-    static void pushIdx(MeshData& m, uint32_t a, uint32_t b, uint32_t c)
-    {
-        m.indices.push_back(a);
-        m.indices.push_back(b);
-        m.indices.push_back(c);
-    }
-
     // ============================================================
     //  1. SPHERE
     // ============================================================
@@ -57,9 +50,9 @@ namespace Dark
                 uint32_t a = (uint32_t)(i * stride + j), b = (uint32_t)(i * stride + j + 1);
                 uint32_t c = (uint32_t)((i + 1) * stride + j + 1), d = (uint32_t)((i + 1) * stride + j);
                 if (i != 0)
-                    pushIdx(m, a, c, b);
+                    detail::pushIdx(m, a, c, b);
                 if (i != stacks - 1)
-                    pushIdx(m, a, d, c);
+                    detail::pushIdx(m, a, d, c);
             }
         }
         return true;
@@ -96,7 +89,7 @@ namespace Dark
         for (int i = 0; i < slices; ++i)
         {
             uint32_t b0 = (uint32_t)(i * 2), a0 = (uint32_t)(i * 2 + 1), b1 = (uint32_t)((i + 1) * 2);
-            pushIdx(m, b0, b1, a0);
+            detail::pushIdx(m, b0, b1, a0);
         }
 
         if (capBase)
@@ -114,7 +107,7 @@ namespace Dark
                 m.uvs.push_back({ .5f + .5f * cosT, .5f + .5f * sinT });
             }
             for (int i = 0; i < slices; ++i)
-                pushIdx(m, base, base + 2 + i, base + 1 + i);
+                detail::pushIdx(m, base, base + 2 + i, base + 1 + i);
         }
         return true;
     }
@@ -149,8 +142,8 @@ namespace Dark
         for (int i = 0; i < slices; ++i)
         {
             uint32_t b0 = (uint32_t)(i * 2), t0 = (uint32_t)(i * 2 + 1), b1 = (uint32_t)((i + 1) * 2), t1 = (uint32_t)((i + 1) * 2 + 1);
-            pushIdx(m, b0, b1, t1);
-            pushIdx(m, b0, t1, t0);
+            detail::pushIdx(m, b0, b1, t1);
+            detail::pushIdx(m, b0, t1, t0);
         }
 
         auto addCap = [&](float r, float y, float ny)
@@ -170,9 +163,9 @@ namespace Dark
             for (int i = 0; i < slices; ++i)
             {
                 if (ny > 0)
-                    pushIdx(m, base, base + 1 + i, base + 2 + i);
+                    detail::pushIdx(m, base, base + 1 + i, base + 2 + i);
                 else
-                    pushIdx(m, base, base + 2 + i, base + 1 + i);
+                    detail::pushIdx(m, base, base + 2 + i, base + 1 + i);
             }
         };
         if (capTop)
@@ -199,8 +192,8 @@ namespace Dark
             m.normals.push_back(n);
             m.uvs.push_back(uvs_[i]);
         }
-        pushIdx(m, b + 0, b + 2, b + 1);
-        pushIdx(m, b + 0, b + 3, b + 2);
+        detail::pushIdx(m, b + 0, b + 2, b + 1);
+        detail::pushIdx(m, b + 0, b + 3, b + 2);
     }
 
     // ============================================================
@@ -226,18 +219,18 @@ namespace Dark
             m.normals.push_back(n);
         }
 
-        pushIdx(m, 0, 1, 5);
-        pushIdx(m, 0, 5, 4);
-        pushIdx(m, 3, 7, 6);
-        pushIdx(m, 3, 6, 2);
-        pushIdx(m, 1, 2, 6);
-        pushIdx(m, 1, 6, 5);
-        pushIdx(m, 4, 7, 3);
-        pushIdx(m, 4, 3, 0);
-        pushIdx(m, 4, 5, 6);
-        pushIdx(m, 4, 6, 7);
-        pushIdx(m, 1, 0, 3);
-        pushIdx(m, 1, 3, 2);
+        detail::pushIdx(m, 0, 1, 5);
+        detail::pushIdx(m, 0, 5, 4);
+        detail::pushIdx(m, 3, 7, 6);
+        detail::pushIdx(m, 3, 6, 2);
+        detail::pushIdx(m, 1, 2, 6);
+        detail::pushIdx(m, 1, 6, 5);
+        detail::pushIdx(m, 4, 7, 3);
+        detail::pushIdx(m, 4, 3, 0);
+        detail::pushIdx(m, 4, 5, 6);
+        detail::pushIdx(m, 4, 6, 7);
+        detail::pushIdx(m, 1, 0, 3);
+        detail::pushIdx(m, 1, 3, 2);
         return true;
     }
 
@@ -347,7 +340,7 @@ namespace Dark
             m.positions.push_back(c);
             m.normals.push_back(n);
             m.uvs.push_back({ 1, 0 });
-            pushIdx(m, base, base + 1, base + 2);
+            detail::pushIdx(m, base, base + 1, base + 2);
         };
         addTri(AP, FL, FR);
         addTri(AP, FR, BR);
@@ -368,8 +361,8 @@ namespace Dark
         m.positions.push_back(FL);
         m.normals.push_back(bn);
         m.uvs.push_back({ 0, 0 });
-        pushIdx(m, base + 0, base + 2, base + 1);
-        pushIdx(m, base + 0, base + 3, base + 2);
+        detail::pushIdx(m, base + 0, base + 2, base + 1);
+        detail::pushIdx(m, base + 0, base + 3, base + 2);
         return true;
     }
 
@@ -396,7 +389,7 @@ namespace Dark
             m.positions.push_back(c);
             m.normals.push_back(n);
             m.uvs.push_back({ 1, 0 });
-            pushIdx(m, base, base + 1, base + 2);
+            detail::pushIdx(m, base, base + 1, base + 2);
         }
         return true;
     }
@@ -430,8 +423,8 @@ namespace Dark
                 m.normals.push_back(n);
                 m.uvs.push_back(uv[k]);
             }
-            pushIdx(m, base + 0, base + 1, base + 2);
-            pushIdx(m, base + 0, base + 2, base + 3);
+            detail::pushIdx(m, base + 0, base + 1, base + 2);
+            detail::pushIdx(m, base + 0, base + 2, base + 3);
         }
         auto triCap = [&](Vector3f a, Vector3f b, Vector3f c, Vector3f n)
         {
@@ -445,7 +438,7 @@ namespace Dark
             m.positions.push_back(c);
             m.normals.push_back(n);
             m.uvs.push_back({ 1, 0 });
-            pushIdx(m, base, base + 1, base + 2);
+            detail::pushIdx(m, base, base + 1, base + 2);
         };
         triCap(top_[0], top_[1], top_[2], { 0, 1, 0 });
         triCap(bot[0], bot[2], bot[1], { 0, -1, 0 });
@@ -498,7 +491,7 @@ namespace Dark
                 m.positions.push_back(vk1);
                 m.normals.push_back(fn);
                 m.uvs.push_back({ 1, 0 });
-                pushIdx(m, base, base + 1, base + 2);
+                detail::pushIdx(m, base, base + 1, base + 2);
             }
         }
         return true;
@@ -526,8 +519,8 @@ namespace Dark
                 m.normals.push_back(n);
                 m.uvs.push_back(uv[k]);
             }
-            pushIdx(m, base + 0, base + 1, base + 2);
-            pushIdx(m, base + 0, base + 2, base + 3);
+            detail::pushIdx(m, base + 0, base + 1, base + 2);
+            detail::pushIdx(m, base + 0, base + 2, base + 3);
         }
         auto addCap = [&](float y, float ny)
         {
@@ -545,9 +538,9 @@ namespace Dark
             for (int i = 0; i < N; ++i)
             {
                 if (ny > 0)
-                    pushIdx(m, base, base + 1 + i, base + 2 + i);
+                    detail::pushIdx(m, base, base + 1 + i, base + 2 + i);
                 else
-                    pushIdx(m, base, base + 2 + i, base + 1 + i);
+                    detail::pushIdx(m, base, base + 2 + i, base + 1 + i);
             }
         };
         if (capTop)
@@ -596,9 +589,9 @@ namespace Dark
                 uint32_t a = (uint32_t)(i * stride + j), b = (uint32_t)(i * stride + j + 1);
                 uint32_t c = (uint32_t)((i + 1) * stride + j + 1), d = (uint32_t)((i + 1) * stride + j);
                 if (i != 0)
-                    pushIdx(m, a, c, b);
+                    detail::pushIdx(m, a, c, b);
                 if (i != stacks - 1)
-                    pushIdx(m, a, d, c);
+                    detail::pushIdx(m, a, d, c);
             }
         }
         return true;
@@ -643,8 +636,8 @@ namespace Dark
             {
                 uint32_t a = (uint32_t)(i * stride + j), b = (uint32_t)(i * stride + j + 1);
                 uint32_t c = (uint32_t)((i + 1) * stride + j + 1), d = (uint32_t)((i + 1) * stride + j);
-                pushIdx(m, a, b, c);
-                pushIdx(m, a, c, d);
+                detail::pushIdx(m, a, b, c);
+                detail::pushIdx(m, a, c, d);
             }
         }
         return true;
@@ -741,8 +734,8 @@ namespace Dark
             {
                 uint32_t a = rA + j, b = rA + j + 1;
                 uint32_t c = rB + j, d = rB + j + 1;
-                pushIdx(m, a, b, d);
-                pushIdx(m, a, d, c);
+                detail::pushIdx(m, a, b, d);
+                detail::pushIdx(m, a, d, c);
             }
         }
         return true;
@@ -822,7 +815,7 @@ namespace Dark
                 m.positions.push_back(c);
                 m.normals.push_back(n);
                 m.uvs.push_back({ 1.0f, 0.0f });
-                pushIdx(m, base, base + 1, base + 2);
+                detail::pushIdx(m, base, base + 1, base + 2);
             }
         }
         else
@@ -842,7 +835,7 @@ namespace Dark
                     m.normals.push_back(n);
                     m.uvs.push_back({ u, v });
                 }
-                pushIdx(m, base, base + 1, base + 2);
+                detail::pushIdx(m, base, base + 1, base + 2);
             }
         }
         return true;
@@ -946,8 +939,8 @@ namespace Dark
                 uint32_t b = (uint32_t)(i * stride + j + 1);
                 uint32_t c = (uint32_t)((i + 1) * stride + j + 1);
                 uint32_t d = (uint32_t)((i + 1) * stride + j);
-                pushIdx(m, a, b, c);
-                pushIdx(m, a, c, d);
+                detail::pushIdx(m, a, b, c);
+                detail::pushIdx(m, a, c, d);
             }
         }
         return true;
@@ -1019,8 +1012,8 @@ namespace Dark
             {
                 uint32_t f0 = (uint32_t)(i * stride), b0 = (uint32_t)(i * stride + 1);
                 uint32_t f1 = (uint32_t)((i + 1) * stride), b1 = (uint32_t)((i + 1) * stride + 1);
-                pushIdx(m, f0, f1, b1);
-                pushIdx(m, f0, b1, b0);
+                detail::pushIdx(m, f0, f1, b1);
+                detail::pushIdx(m, f0, b1, b0);
             }
         }
 
@@ -1049,8 +1042,8 @@ namespace Dark
                 uint32_t f0 = base + (uint32_t)(i * stride), b0 = base + (uint32_t)(i * stride + 1);
                 uint32_t f1 = base + (uint32_t)((i + 1) * stride), b1 = base + (uint32_t)((i + 1) * stride + 1);
                 // reversed winding — faces inward
-                pushIdx(m, f0, b1, f1);
-                pushIdx(m, f0, b0, b1);
+                detail::pushIdx(m, f0, b1, f1);
+                detail::pushIdx(m, f0, b0, b1);
             }
         }
 
@@ -1078,13 +1071,13 @@ namespace Dark
                 uint32_t o1 = base + (uint32_t)((i + 1) * stride), in1 = base + (uint32_t)((i + 1) * stride + 1);
                 if (n.z > 0)
                 { // front face — CCW from +Z
-                    pushIdx(m, o0, in0, in1);
-                    pushIdx(m, o0, in1, o1);
+                    detail::pushIdx(m, o0, in0, in1);
+                    detail::pushIdx(m, o0, in1, o1);
                 }
                 else
                 { // back face — CCW from -Z
-                    pushIdx(m, o0, in1, in0);
-                    pushIdx(m, o0, o1, in1);
+                    detail::pushIdx(m, o0, in1, in0);
+                    detail::pushIdx(m, o0, o1, in1);
                 }
             }
         };
@@ -1110,8 +1103,8 @@ namespace Dark
                 m.normals.push_back(n);
                 m.uvs.push_back(uvs_[k]);
             }
-            pushIdx(m, base + 0, base + 1, base + 2);
-            pushIdx(m, base + 0, base + 2, base + 3);
+            detail::pushIdx(m, base + 0, base + 1, base + 2);
+            detail::pushIdx(m, base + 0, base + 2, base + 3);
         };
 
         // Left cap normal: tangent to arc at t=0, pointing outward from arch
@@ -1163,8 +1156,8 @@ namespace Dark
         pushV(tr, { 1.0f, 0.0f });
         pushV(tl, { 0.0f, 0.0f });
         // Camera2D looks +Z; cull is off on the sprite PSO.
-        pushIdx(m, 0, 1, 2);
-        pushIdx(m, 0, 2, 3);
+        detail::pushIdx(m, 0, 1, 2);
+        detail::pushIdx(m, 0, 2, 3);
         return true;
     }
 
@@ -1194,8 +1187,8 @@ namespace Dark
         pushV(tr, { u, 0 });
         pushV(tl, { 0, 0 });
         // CW in Y-up XZ so the plane is front-facing in D3D Y-down screen space.
-        pushIdx(m, 0, 1, 2);
-        pushIdx(m, 0, 2, 3);
+        detail::pushIdx(m, 0, 1, 2);
+        detail::pushIdx(m, 0, 2, 3);
         return true;
     }
 
@@ -1454,7 +1447,7 @@ namespace Dark
         {
             const uint32_t b0 = ring + (uint32_t)i;
             const uint32_t b1 = ring + (uint32_t)((i + 1) % slices);
-            pushIdx(m, apex, b1, b0);
+            detail::pushIdx(m, apex, b1, b0);
         }
 
         if (capBase)
@@ -1467,7 +1460,7 @@ namespace Dark
             {
                 const uint32_t b0 = ring + (uint32_t)i;
                 const uint32_t b1 = ring + (uint32_t)((i + 1) % slices);
-                pushIdx(m, cap, b0, b1);
+                detail::pushIdx(m, cap, b0, b1);
             }
         }
         return true;

@@ -1,18 +1,12 @@
 #include "Network/Reliability.h"
 #include "Core/Log.h"
+#include "Network/NetworkSystemInternal.h"
 
 namespace Dark
 {
 
     namespace
     {
-        uint16_t nextId(uint16_t id)
-        {
-            ++id;
-            if (id == 0)
-                id = 1;
-            return id;
-        }
 
         uint16_t prevId(uint16_t id)
         {
@@ -164,7 +158,7 @@ namespace Dark
         if (len)
             p.payload.assign(static_cast<const uint8_t*>(payload), static_cast<const uint8_t*>(payload) + len);
 
-        m_reliableSendNext = nextId(m_reliableSendNext);
+        m_reliableSendNext = NetSysDetail::nextId(m_reliableSendNext);
         m_pending.push_back(std::move(p));
         m_pendingBytes += bytes;
         return true;
@@ -269,7 +263,7 @@ namespace Dark
             h.headerFlags   = 0;
             h.headerSize    = kNetHeaderSize;
             h.reserved      = 0;
-            h.seq           = nextId(m_outgoingSeq);
+            h.seq           = NetSysDetail::nextId(m_outgoingSeq);
             h.ack           = m_incomingSeq;
             h.ackBits       = m_ackBits;
             h.connToken     = m_token;
@@ -392,7 +386,7 @@ namespace Dark
             if (d == 0)
             {
                 m_gotReliable      = true;
-                m_reliableExpected = nextId(m_reliableExpected);
+                m_reliableExpected = NetSysDetail::nextId(m_reliableExpected);
                 m_delivered.push_back(DeliveredReliable{ m.opcode, std::move(m.payload) });
             }
             else if (d > 0)

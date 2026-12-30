@@ -5,6 +5,7 @@
 #include "Math/MathHelper.h"
 
 #include <cmath>
+#include "Render/RenderHelpers.h"
 
 namespace Dark
 {
@@ -29,15 +30,6 @@ const FaceAxis kPointFaces[kLocalShadowPointFaces] = {
     { Vector3f(0.0f, 0.0f, 1.0f), Vector3f(0.0f, 1.0f, 0.0f) },
     { Vector3f(0.0f, 0.0f, -1.0f), Vector3f(0.0f, 1.0f, 0.0f) },
 };
-
-Vector3f finiteDir(const Vector3f& dir)
-{
-    if (!std::isfinite(dir.x) || !std::isfinite(dir.y) || !std::isfinite(dir.z) || dir.MagnitudeSqrd() <= 1.0e-8f)
-        return Vector3f(Vector3f::Z_AXIS);
-    Vector3f n = dir;
-    n.Normalize();
-    return n;
-}
 
 } // namespace
 

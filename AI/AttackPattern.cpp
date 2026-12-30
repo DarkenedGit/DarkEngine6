@@ -55,19 +55,6 @@ namespace Dark::AI
             return v >= 0.0f && v <= kMaxPatternValue; // false for NaN
         }
 
-        bool readString(const json& obj, const char* key, std::string& out)
-        {
-            const auto it = obj.find(key);
-            if (it == obj.end())
-                return false;
-            if (const auto* s = it->get_ptr<const json::string_t*>())
-            {
-                out = *s;
-                return true;
-            }
-            return false;
-        }
-
         // A number that does not fit a finite float reads as NaN, so the range checks reject it.
         bool readFloat(const json& obj, const char* key, float& out)
         {

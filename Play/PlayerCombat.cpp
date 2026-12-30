@@ -46,6 +46,8 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include "Play/PlayListen.h"
+#include "Play/SoundCueFallback.h"
 
 namespace Dark
 {
@@ -59,11 +61,6 @@ namespace Dark
             requestGuardBark(*ai, guardBarkForPart(part));
         }
 
-        Entity listenerOf(const PlayHost& host)
-        {
-            return host.cameraEntity.valid() ? host.cameraEntity : host.player;
-        }
-
         ImpactFxHost impactOf(PlayHost& host, PlayRuntime& runtime)
         {
             ImpactFxHost fx;
@@ -75,13 +72,6 @@ namespace Dark
             fx.contactGrid = (host.terrain && host.terrain->valid()) ? host.terrain : nullptr;
             fx.targets     = &runtime.targets;
             return fx;
-        }
-
-        bool playSoundCueFallback(World& world, Audio::AudioSystem& audio, AssetManager& assets, Entity e, const char* primary, const char* fallback)
-        {
-            if (playSoundCue(world, audio, assets, e, primary))
-                return true;
-            return fallback && playSoundCue(world, audio, assets, e, fallback);
         }
 
         void faceTarget(PlayHost& host, PlayRuntime& runtime, Entity target)

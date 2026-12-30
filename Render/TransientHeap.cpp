@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include <wrl/client.h>
+#include "Render/RenderHelpers.h"
 
 namespace Dark
 {
@@ -33,10 +34,6 @@ namespace Dark
             return nullptr;
         }
 
-        double toMiB(uint64_t bytes)
-        {
-            return static_cast<double>(bytes) / (1024.0 * 1024.0);
-        }
     } // namespace
 
     D3D12_RESOURCE_DESC transientResourceDesc(uint32_t width, uint32_t height, const Rg::TextureDesc& desc, uint8_t usage)

@@ -12,6 +12,7 @@
 #include "Math/Vector3f.h"
 
 #include <cstdint>
+#include "Core/UnpackRgba8.h"
 
 namespace Dark::EditorDetail 
 {
@@ -19,18 +20,8 @@ namespace Dark::EditorDetail
     extern const float kPalette[][4];
     extern const int kPaletteCount;
 
-    inline void copyMatrix(float dst[16], const Math::Matrix4f& m)
-    {
-        m.store(dst);
-    }
-
-    inline Math::Matrix4f makeWorldMatrix(const TransformComponent& xf)
-    {
-        return worldMatrix(xf);
-    }
     void copyColor(float dst[4], const float src[4]);
     uint32_t packRgba8(const float c[4]);
-    void unpackRgba8(uint32_t rgba, float out[4]);
     void defaultLightColor(float out[4]);
     Math::Quaternion defaultDirectionalRotation();
     Math::Vector3f directionalLightDir(const TransformComponent& xf);

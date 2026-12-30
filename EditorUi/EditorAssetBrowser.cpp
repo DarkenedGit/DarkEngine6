@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "EditorUi/EditorText.h"
 
 namespace
 {
@@ -26,30 +27,6 @@ struct AssetDragPayload
     char archetype[96]{};
     char path[192]{};
 };
-
-bool containsInsensitive(std::string_view hay, std::string_view needle)
-{
-    if (needle.empty())
-        return true;
-    if (needle.size() > hay.size())
-        return false;
-    auto lower = [](unsigned char c) { return static_cast<char>(std::tolower(c)); };
-    for (size_t i = 0; i + needle.size() <= hay.size(); ++i)
-    {
-        bool ok = true;
-        for (size_t j = 0; j < needle.size(); ++j)
-        {
-            if (lower(static_cast<unsigned char>(hay[i + j])) != lower(static_cast<unsigned char>(needle[j])))
-            {
-                ok = false;
-                break;
-            }
-        }
-        if (ok)
-            return true;
-    }
-    return false;
-}
 
 void beginAssetDrag(std::string_view archetypeId, const char* path, const char* preview, uint64_t iconId)
 {

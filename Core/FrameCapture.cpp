@@ -8,15 +8,12 @@
 #include <charconv>
 #include <cmath>
 #include <cstring>
+#include "Core/TextSpace.h"
 
 namespace Dark
 {
     namespace
     {
-        bool isSpace(char c)
-        {
-            return c == ' ' || c == '\t' || c == '\r' || c == '\n';
-        }
 
         // Splits on spaces. A double-quoted run keeps its spaces and loses the quotes.
         std::vector<std::string> splitCommandLine(const char* cmdLine)

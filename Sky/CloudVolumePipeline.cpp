@@ -17,10 +17,6 @@ namespace Dark
 
     namespace
     {
-        void copyMatrix(float dst[16], const Math::Matrix4f& m)
-        {
-            m.store(dst);
-        }
     } // namespace
 
     bool CloudVolumePipeline::create(ID3D12Device* device, DXGI_FORMAT colorFormat)
@@ -138,7 +134,7 @@ namespace Dark
         gpuList.upload(renderer.frameIndex(), lists);
 
         CloudVolumePassConstants cb{};
-        copyMatrix(cb.invViewProj, viewProj.Inverse());
+        (viewProj.Inverse()).store(cb.invViewProj);
         const Math::Vector3f cam = camera.GetPosition();
         cb.cameraPos[0]          = cam.x;
         cb.cameraPos[1]          = cam.y;

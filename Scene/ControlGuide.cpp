@@ -9,6 +9,7 @@
 #include <sstream>
 #include <string_view>
 #include <utility>
+#include "Scene/AsciiText.h"
 
 namespace Dark
 {
@@ -41,11 +42,6 @@ namespace Dark
                     c = static_cast<char>(c - 'A' + 'a');
             }
             return out;
-        }
-
-        bool sameText(std::string_view a, std::string_view b)
-        {
-            return lowerCopy(a) == lowerCopy(b);
         }
 
         bool forSandbox(const EntityInputBinding& row)

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "Media/LoadingScreenFont.inl"
+#include "Media/SplashFont.h"
 
 namespace Dark
 {
@@ -21,21 +22,6 @@ namespace Dark
 
     namespace
     {
-        void copyMatrix(float dst[16], const Matrix4f& m)
-        {
-            m.store(dst);
-        }
-
-        int glyphIndex(uint32_t cp)
-        {
-            if (cp >= 0x20 && cp <= 0x7E)
-                return static_cast<int>(cp - 0x20);
-            if (cp == 0xA9)
-                return 95;
-            if (cp == 0xB7)
-                return 96;
-            return static_cast<int>('?' - 0x20);
-        }
 
         bool rasterizeText(const std::string& text, std::vector<uint8_t>& rgba, uint32_t& outW, uint32_t& outH)
         {
@@ -575,7 +561,7 @@ namespace Dark
         const float cy = static_cast<float>(viewH) - (r.y + r.h * 0.5f);
         const Matrix4f world = Matrix4f::ScaleMatrixXYZ(r.w, r.h, 1.0f) * Matrix4f::TranslationMatrix(cx, cy, 0.05f);
         SpriteConstants cb{};
-        copyMatrix(cb.worldViewProj, world * viewProj);
+        (world * viewProj).store(cb.worldViewProj);
         cb.color[0]    = red;
         cb.color[1]    = green;
         cb.color[2]    = blue;
@@ -613,7 +599,7 @@ namespace Dark
 
         const Matrix4f world = Matrix4f::ScaleMatrixXYZ(tw, th, 1.0f) * Matrix4f::TranslationMatrix(cx, cy, 0.08f);
         SpriteConstants cb{};
-        copyMatrix(cb.worldViewProj, world * viewProj);
+        (world * viewProj).store(cb.worldViewProj);
         cb.color[0]    = color.r;
         cb.color[1]    = color.g;
         cb.color[2]    = color.b;

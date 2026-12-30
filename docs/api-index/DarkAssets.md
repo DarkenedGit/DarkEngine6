@@ -177,6 +177,7 @@
 - free-function | Dark::detail::computeSmoothedNormals(MeshData&) -> void | public | Assets/MeshData.h | 
 - free-function | Dark::detail::computeTangents(MeshData&) -> bool | public | Assets/MeshData.h | 
 - free-function | Dark::detail::computeTangents(const MeshData&, std::vector<Math::Vector4f>&) -> bool | public | Assets/MeshData.h | Lengyel accumulation; orthonormalize against N.
+- free-function | Dark::detail::pushIdx(MeshData&, uint32_t, uint32_t, uint32_t) -> void | public | Assets/MeshData.h | 
 - free-function | Dark::detail::pushQuad(MeshData&, uint32_t, uint32_t, uint32_t, uint32_t) -> void | public | Assets/MeshData.h | 
 - free-function | Dark::imageDecodeSizeAllowed(uint32_t, uint32_t, uint32_t, uint32_t&, uint64_t&) -> bool | public | Assets/Image.h | True when width x height x bytesPerPixel is non-empty and within both caps.
 - free-function | Dark::internProceduralModel(AssetManager&, MeshData, AssetRef<Material>, const std::string&) -> AssetRef<Model> | public | Assets/Model.h | Interns material if needed, then registers a one-part opaque model.
