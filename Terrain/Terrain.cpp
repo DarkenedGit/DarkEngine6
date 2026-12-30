@@ -19,11 +19,6 @@ namespace Terrain
 
 using namespace Math;
 
-void CopyMatrix(float dst[16], const Matrix4f& m)
-{
-    m.store(dst);
-}
-
 void BindTerrainSrvTable(ID3D12GraphicsCommandList* cmd, const TerrainMaterial& material, const PersistentSrvTable* srvTable)
 {
     if (srvTable && srvTable->valid())
@@ -391,9 +386,9 @@ void TerrainWorld::drawGBuffer(
     const Matrix4f viewProj = camera.GetViewProj();
     const Matrix4f prevVP   = prevViewProj ? *prevViewProj : viewProj;
     TerrainGBufferConstants cb{};
-    CopyMatrix(cb.worldViewProj, world * viewProj);
-    CopyMatrix(cb.world, world);
-    CopyMatrix(cb.prevWorldViewProj, world * prevVP);
+    (world * viewProj).store(cb.worldViewProj);
+    (world).store(cb.world);
+    (world * prevVP).store(cb.prevWorldViewProj);
     const float worldSizeX = (m_heightMap.width() > 1u) ? static_cast<float>(m_heightMap.width() - 1u) * m_heightMap.cellSize() : 0.0f;
     const float worldSizeZ = (m_heightMap.height() > 1u) ? static_cast<float>(m_heightMap.height() - 1u) * m_heightMap.cellSize() : 0.0f;
     material.applySurface(cb, worldSizeX, worldSizeZ);

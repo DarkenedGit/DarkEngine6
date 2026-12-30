@@ -8,7 +8,6 @@
 
 #include "third_party/nlohmann/json.hpp"
 
-
 namespace Dark::Terrain
 {
     namespace
@@ -45,19 +44,6 @@ namespace Dark::Terrain
             if (const auto* u = v.get_ptr<const json::number_unsigned_t*>())
             {
                 out = static_cast<float>(*u);
-                return true;
-            }
-            return false;
-        }
-
-        bool readString(const json& obj, const char* key, std::string& out)
-        {
-            const auto it = obj.find(key);
-            if (it == obj.end())
-                return false;
-            if (const auto* s = it->get_ptr<const json::string_t*>())
-            {
-                out = *s;
                 return true;
             }
             return false;

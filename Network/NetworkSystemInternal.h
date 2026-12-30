@@ -38,6 +38,11 @@ namespace NetSysDetail
         return std::isfinite(x) && std::isfinite(y) && std::isfinite(z);
     }
 
+    inline bool inRange(float v, float lo, float hi)
+    {
+        return std::isfinite(v) && v >= lo && v <= hi;
+    }
+
     inline bool finite4(float w, float x, float y, float z)
     {
         return std::isfinite(w) && std::isfinite(x) && std::isfinite(y) && std::isfinite(z);

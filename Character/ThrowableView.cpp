@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include "Character/CharacterView.h"
 
 namespace Dark
 {
@@ -80,34 +81,10 @@ namespace Dark
             return targetMeters / longest;
         }
 
-        void destroyPart(World& world, AssetPinTable& pins, Entity e)
-        {
-            if (!e.valid() || !world.alive(e))
-                return;
-            if (const ModelComponent* mc = world.get<ModelComponent>(e))
-                unpinModelComponent(pins, *mc);
-            world.destroyEntity(e);
-        }
-
-        void setPartVisible(World& world, Entity part, bool visible)
-        {
-            if (ModelComponent* mc = world.get<ModelComponent>(part))
-                mc->visible = visible;
-        }
-
         bool meshAttached(World& world, Entity part)
         {
             const ModelComponent* mc = world.get<ModelComponent>(part);
             return mc && mc->modelAssetID != NULL_ASSET;
-        }
-
-        Vector3f axis(const Matrix4f& m, int row)
-        {
-            const Math::Vector4f r = m.GetRow(row);
-            Vector3f             v{ r.x, r.y, r.z };
-            if (v.MagnitudeSqrd() > 1.0e-8f)
-                v.Normalize();
-            return v;
         }
 
         void syncOneHand(World& world, AssetPinTable& pins, AssetManager& assets, Renderer& renderer, Entity actor, const WeaponLoadoutComponent& wlc)

@@ -19,17 +19,13 @@
 #include <memory>
 #include <mutex>
 #include <vector>
+#include "Render/RenderHelpers.h"
 
 namespace Dark
 {
 
     namespace
     {
-        wchar_t envFlag(const wchar_t* name)
-        {
-            wchar_t value[8]{};
-            return GetEnvironmentVariableW(name, value, 8) > 0 ? value[0] : L'\0';
-        }
 
         // Minimal ID3DBlob over owned bytes, for cache hits and baked DXIL (no compiler DLL in Release).
         class ByteBlob final : public ID3DBlob

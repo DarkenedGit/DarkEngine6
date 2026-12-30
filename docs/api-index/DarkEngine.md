@@ -305,7 +305,6 @@
 - free-function | Dark::AI::{anon}::readBoolField(const json&, const char*, bool&, std::string*) -> bool | file-local | AI/Motive.cpp | 
 - free-function | Dark::AI::{anon}::readColors(const json&, MotiveTuning&, std::string*) -> bool | file-local | AI/Motive.cpp | 
 - free-function | Dark::AI::{anon}::readFloat(const json&, const char*, float&) -> bool | file-local | AI/AttackPattern.cpp | A number that does not fit a finite float reads as NaN, so the range checks reject it.
-- free-function | Dark::AI::{anon}::readString(const json&, const char*, std::string&) -> bool | file-local | AI/AttackPattern.cpp | 
 - free-function | Dark::AI::{anon}::readTextFile(const std::filesystem::path&, std::string&) -> bool | file-local | AI/Motive.cpp | 
 - free-function | Dark::AI::{anon}::readTraits(const json&, TraitVector&, std::string*) -> bool | file-local | AI/Motive.cpp | 
 - free-function | Dark::AI::{anon}::sanitizeDrift(MotiveTuning&) -> void | file-local | AI/Motive.cpp | 
@@ -908,7 +907,6 @@
 - type | Dark::ContentPackage | public | ContentDb/ContentDb.h | 
 - type | Dark::ControlGuide | public | Scene/ControlGuide.h | Sandbox settings lists.
 - type | Dark::ControlRow | public | Scene/ControlGuide.h | One settings-page row.
-- free-function | Dark::CopyMatrix(float[16], const Matrix4f&) -> void | public | Water/Water.cpp | 
 - free-function | Dark::CreateAABox2(MeshData&, const Math::AABox2f&) -> bool | public | Sprite/MeshGen2D.h | Axis-aligned rectangle from AABox2f min/max.
 - free-function | Dark::CreateBox2(MeshData&, const Math::Box2f&) -> bool | public | Sprite/MeshGen2D.h | Oriented rectangle from Box2f center / axes / extents.
 - free-function | Dark::CreateCapsule2(MeshData&, const Math::Capsule2f&, int) -> bool | public | Sprite/MeshGen2D.h | Stadium from Capsule2f: body quad + semicircular caps.
@@ -1886,6 +1884,9 @@
 - free-function | Dark::Physics::foliageAddDecision(bool, bool, bool) -> FoliageAddDecision | public | Physics/FoliageCollision.h | 
 - free-function | Dark::Physics::foliageBudgetPending(bool, bool) -> bool | public | Physics/FoliageCollision.h | rebuildPending is only for work not yet attempted because the op budget ran out.
 - free-function | Dark::Physics::foliageRecordKey(const Terrain::FoliageRecord&) -> uint64_t | public | Physics/FoliageCollision.h | Identifying hash of a record's pose, kind and scale.
+- free-function | Dark::Physics::fromB3(const b3Quat&) -> Math::Quaternion | public | Physics/PhysicsConvert.h | 
+- free-function | Dark::Physics::fromB3(const b3Vec3&) -> Math::Vector3f | public | Physics/PhysicsConvert.h | 
+- free-function | Dark::Physics::fromB3Pos(const b3Pos&) -> Math::Vector3f | public | Physics/PhysicsConvert.h | 
 - free-function | Dark::Physics::installAssertHook() -> void | public | Physics/PhysicsAssert.cpp | 
 - free-function | Dark::Physics::internCollisionShape(AssetManager&, AssetRef<CollisionShape>, const std::string&) -> AssetRef<CollisionShape> | public | Physics/CollisionCook.h | 
 - free-function | Dark::Physics::loadPhysicsSettingsFile(const std::filesystem::path&, PhysicsComponent&) -> bool | public | Physics/PhysicsFile.h | 
@@ -1904,6 +1905,8 @@
 - free-function | Dark::Physics::selectFoliageBodies(const Terrain::FoliageRecord*, uint32_t, float, float, uint32_t*, uint32_t, uint32_t*) -> uint32_t | public | Physics/FoliageCollision.h | Tree and rock records inside kFoliageBodyRadiusM, nearest first, at most kMaxLiveFoliageBodies.
 - free-function | Dark::Physics::syncFoliageCollision(PhysicsWorld&, FoliageCollisionSet&, const Terrain::TerrainGrid&, const std::vector<Terrain::FoliageRecord>*, float, float) -> void | public | Physics/FoliageCollision.h | editorFoliage non-null: that list, and only records whose tile isResident.
 - free-function | Dark::Physics::terrainHolesUnderTiles(const Terrain::HeightMap&, const std::vector<TerrainCollisionTile>&) -> std::vector<uint8_t> | public | Physics/TerrainCollision.h | Coarse cells (row-major in Z) whose four corners lie inside some tile's extent.
+- free-function | Dark::Physics::toB3(const Math::Quaternion&) -> b3Quat | public | Physics/PhysicsConvert.h | 
+- free-function | Dark::Physics::toB3(const Math::Vector3f&) -> b3Vec3 | public | Physics/PhysicsConvert.h | 
 - free-function | Dark::Physics::writePhysicsSettings(const PhysicsComponent&) -> std::string | public | Physics/PhysicsFile.h | 
 - type | Dark::Physics::{anon}::DebugWireframe | file-local | Physics/PhysicsDebugDraw.cpp | 
 - type | Dark::Physics::{anon}::MoverIgnore | file-local | Physics/PhysicsWorld.cpp | 
@@ -1963,20 +1966,11 @@
 - free-function | Dark::Physics::{anon}::fillFoliageBox(const Terrain::FoliageRecord&, PhysicsBoxDesc&) -> bool | file-local | Physics/FoliageCollision.cpp | 
 - free-function | Dark::Physics::{anon}::fillShapeDef(b3ShapeDef&, const CollisionPart&, const PhysicsBodyDesc&, bool, const PhysicsSurfaceCatalog*) -> void | file-local | Physics/PhysicsWorld.cpp | 
 - free-function | Dark::Physics::{anon}::findNode(const Model&, std::string_view) -> const Model::Part * | file-local | Physics/CollisionCook.cpp | 
-- free-function | Dark::Physics::{anon}::finite3(const Math::Vector3f&) -> bool | file-local | Physics/PhysicsWorld.cpp | 
 - free-function | Dark::Physics::{anon}::finiteAny(float) -> bool | file-local | Physics/PhysicsFile.cpp | 
 - free-function | Dark::Physics::{anon}::finiteBodyScalars(const PhysicsBodyDesc&) -> bool | file-local | Physics/PhysicsWorld.cpp | Density, friction and the damping terms reach the mass data, the contact solver and the integrator, and a NaN there ends up in the body transform and the broadp
 - free-function | Dark::Physics::{anon}::finiteNonNegative(float) -> bool | file-local | Physics/PhysicsFile.cpp | 
 - free-function | Dark::Physics::{anon}::finitePart(const CollisionPart&) -> bool | file-local | Physics/PhysicsWorld.cpp | The size tests below use `<= 0`, which is false for NaN, so a part is checked as a whole first.
-- free-function | Dark::Physics::{anon}::finiteQuat(const Math::Quaternion&) -> bool | file-local | Physics/PhysicsWorld.cpp | 
 - free-function | Dark::Physics::{anon}::finiteScalars(float, float, float) -> bool | file-local | Physics/PhysicsWorld.cpp | 
-- free-function | Dark::Physics::{anon}::fromB3(const b3Quat&) -> Math::Quaternion | file-local | Physics/PhysicsMath.cpp | 
-- free-function | Dark::Physics::{anon}::fromB3(const b3Quat&) -> Math::Quaternion | file-local | Physics/PhysicsWorld.cpp | 
-- free-function | Dark::Physics::{anon}::fromB3(const b3Vec3&) -> Math::Vector3f | file-local | Physics/PhysicsDebugDraw.cpp | 
-- free-function | Dark::Physics::{anon}::fromB3(const b3Vec3&) -> Math::Vector3f | file-local | Physics/PhysicsMath.cpp | 
-- free-function | Dark::Physics::{anon}::fromB3(const b3Vec3&) -> Math::Vector3f | file-local | Physics/PhysicsWorld.cpp | 
-- free-function | Dark::Physics::{anon}::fromB3Pos(const b3Pos&) -> Math::Vector3f | file-local | Physics/PhysicsDebugDraw.cpp | 
-- free-function | Dark::Physics::{anon}::fromB3Pos(const b3Pos&) -> Math::Vector3f | file-local | Physics/PhysicsWorld.cpp | 
 - free-function | Dark::Physics::{anon}::gatherEditor(const Terrain::TerrainGrid&, const std::vector<Terrain::FoliageRecord>&, float, float, std::vector<Terrain::FoliageRecord>&) -> void | file-local | Physics/FoliageCollision.cpp | 
 - free-function | Dark::Physics::{anon}::gatherSandbox(const Terrain::TerrainGrid&, float, float, std::vector<Terrain::FoliageRecord>&) -> void | file-local | Physics/FoliageCollision.cpp | 
 - free-function | Dark::Physics::{anon}::geomFromString(std::string_view) -> CollisionGeom | file-local | Physics/CollisionCook.cpp | 
@@ -2011,16 +2005,10 @@
 - free-function | Dark::Physics::{anon}::parseSurfaces(std::string_view, std::vector<PhysicsSurface>&) -> bool | file-local | Physics/PhysicsSurface.cpp | 
 - free-function | Dark::Physics::{anon}::partPointsRoot(const Model::Part&, const Math::Vector3f&) -> std::vector<Math::Vector3f> | file-local | Physics/CollisionCook.cpp | 
 - free-function | Dark::Physics::{anon}::physicsFileName(const std::filesystem::path&) -> std::filesystem::path | file-local | Physics/PhysicsFile.cpp | <stem>.physics.json, built as a path so the stem is never converted to narrow text.
-- free-function | Dark::Physics::{anon}::readBool(const json&, const char*, bool&) -> bool | file-local | Physics/CollisionCook.cpp | 
-- free-function | Dark::Physics::{anon}::readBool(const json&, const char*, bool&) -> bool | file-local | Physics/PhysicsFile.cpp | 
-- free-function | Dark::Physics::{anon}::readBool(const json&, const char*, bool&) -> bool | file-local | Physics/PhysicsSurface.cpp | 
 - free-function | Dark::Physics::{anon}::readCustomColor(const json&, uint32_t&) -> bool | file-local | Physics/PhysicsSurface.cpp | 
 - free-function | Dark::Physics::{anon}::readFloat(const json&, const char*, float&) -> bool | file-local | Physics/PhysicsFile.cpp | 
 - free-function | Dark::Physics::{anon}::readFloat(const json&, const char*, float&) -> bool | file-local | Physics/PhysicsSurface.cpp | 
 - free-function | Dark::Physics::{anon}::readInt(const json&, const char*, int&) -> bool | file-local | Physics/CollisionCook.cpp | 
-- free-function | Dark::Physics::{anon}::readString(const json&, const char*, std::string&) -> bool | file-local | Physics/CollisionCook.cpp | 
-- free-function | Dark::Physics::{anon}::readString(const json&, const char*, std::string&) -> bool | file-local | Physics/PhysicsFile.cpp | 
-- free-function | Dark::Physics::{anon}::readString(const json&, const char*, std::string&) -> bool | file-local | Physics/PhysicsSurface.cpp | 
 - free-function | Dark::Physics::{anon}::readTags(const json&, std::vector<std::string>&) -> bool | file-local | Physics/PhysicsSurface.cpp | 
 - free-function | Dark::Physics::{anon}::readTangentVelocity(const json&, Math::Vector3f&) -> bool | file-local | Physics/PhysicsSurface.cpp | 
 - free-function | Dark::Physics::{anon}::rejectNonFinite(bool&, const char*) -> bool | file-local | Physics/PhysicsWorld.cpp | One NaN in Box3D poisons the broadphase for every body, so non-finite input is rejected at this boundary.
@@ -2032,10 +2020,6 @@
 - free-function | Dark::Physics::{anon}::scaledBoundsSize(const Model*, const Math::Vector3f&) -> Math::Vector3f | file-local | Physics/PhysicsBind.cpp | 
 - free-function | Dark::Physics::{anon}::shapeName(PhysicsShapeKind) -> const char * | file-local | Physics/PhysicsFile.cpp | 
 - free-function | Dark::Physics::{anon}::tileHitsDisk(const Terrain::TerrainGrid&, int, int, float, float) -> bool | file-local | Physics/FoliageCollision.cpp | 
-- free-function | Dark::Physics::{anon}::toB3(const Math::Quaternion&) -> b3Quat | file-local | Physics/PhysicsMath.cpp | 
-- free-function | Dark::Physics::{anon}::toB3(const Math::Quaternion&) -> b3Quat | file-local | Physics/PhysicsWorld.cpp | 
-- free-function | Dark::Physics::{anon}::toB3(const Math::Vector3f&) -> b3Vec3 | file-local | Physics/PhysicsMath.cpp | 
-- free-function | Dark::Physics::{anon}::toB3(const Math::Vector3f&) -> b3Vec3 | file-local | Physics/PhysicsWorld.cpp | 
 - free-function | Dark::Physics::{anon}::toB3Pos(const Math::Vector3f&) -> b3Pos | file-local | Physics/PhysicsWorld.cpp | 
 - free-function | Dark::Physics::{anon}::transformPoint(const Math::Matrix4f&, const Math::Vector3f&) -> Math::Vector3f | file-local | Physics/CollisionCook.cpp | 
 - free-function | Dark::Physics::{anon}::uniquePoints(const std::vector<Math::Vector3f>&) -> std::vector<Math::Vector3f> | file-local | Physics/CollisionCook.cpp | Sorted on a kPointEps grid, so dedupe is O(n log n).
@@ -2395,6 +2379,7 @@
 - type | Dark::SightComponent | public | AI/AiComponents.h | 
 - type | Dark::SimTickPlan | public | Play/SimTicks.h | How one frame's scaled sim time is cut into equal ticks.
 - type | Dark::Skeleton | public | Animation/Skeleton.h | 
+- method | Dark::Skeleton::findJoint(std::string_view) const -> int32_t | public | Animation/Skeleton.h | 
 - type | Dark::SkeletonDebugLines | public | Animation/SkeletonDebug.h | Interleaved line-list pairs (a, b, a, b, ...).
 - type | Dark::SkillCatalog | public | Character/SkillCatalog.h | 
 - method | Dark::SkillCatalog::enabled() const -> bool | public | Character/SkillCatalog.h | 
@@ -2586,7 +2571,6 @@
 - type | Dark::SwordComponent | public | Character/SwordView.h | 
 - free-function | Dark::Terrain::BindTerrainSrvTable(ID3D12GraphicsCommandList*, const TerrainMaterial&, const PersistentSrvTable*) -> void | public | Terrain/Terrain.cpp | 
 - free-function | Dark::Terrain::ChannelWeight(float, float, float, float) -> float | public | Terrain/SplatMap.cpp | 
-- free-function | Dark::Terrain::CopyMatrix(float[16], const Matrix4f&) -> void | public | Terrain/Terrain.cpp | 
 - type | Dark::Terrain::CoverSample | public | Terrain/FoliageCover.h | 
 - type | Dark::Terrain::CoverSaveResult | public | Terrain/FoliageCover.h | Refused leaves any previous file in place.
 - type | Dark::Terrain::EdgeMask | public | Terrain/TerrainLod.h | Bit 0 = North (+Z), 1 = East (+X), 2 = South (-Z), 3 = West (-X).
@@ -2996,7 +2980,7 @@
 - free-function | Dark::Terrain::gridSurfaceMaps(const TerrainGrid*) -> GridSurfaceMaps | public | Terrain/TerrainGrid.h | 
 - free-function | Dark::Terrain::groundContactAt(const TerrainGround&, const TerrainGrid*, float, float) -> GroundContact | public | Terrain/TerrainGround.h | Null grid samples grass.
 - free-function | Dark::Terrain::gustAt(double, const WindSettings&) -> float | public | Terrain/WindField.h | 
-- free-function | Dark::Terrain::hash21(int, int, uint32_t) -> float | public | Terrain/TerrainGen.h | Duplicate of TU-private Hash21 in HeightMap.cpp.
+- free-function | Dark::Terrain::hash21(int, int, uint32_t) -> float | public | Terrain/TerrainGen.h | NOT rand().
 - free-function | Dark::Terrain::heightBlendWeights(const float[kMaxTerrainLayers], const float[kMaxTerrainLayers], float, float, float[kMaxTerrainLayers]) -> bool | public | Terrain/HeightBlend.h | 
 - free-function | Dark::Terrain::isPowerOfTwo(int) -> bool | public | Terrain/TerrainLod.h | 
 - free-function | Dark::Terrain::isSkippedEdgeVertex(int, int, int, EdgeMask) -> bool | public | Terrain/TerrainLod.h | True if patch-local vertex (x,z) is a T-junction that must not appear in the IB (odd vertex on an edge whose neighbor is coarser).
@@ -3095,7 +3079,6 @@
 - free-function | Dark::Terrain::{anon}::Gradient(const float*, int, int, float, float, float&, float&) -> void | file-local | Terrain/TerrainGen.cpp | 
 - free-function | Dark::Terrain::{anon}::GradientNoise(float, float, uint32_t, float&, float&, float&) -> void | file-local | Terrain/TerrainGen.cpp | IQ gradient noise (MIT, Shadertoy XdXBRH): value in x, analytic d/dx d/dz.
 - free-function | Dark::Terrain::{anon}::Hash2(int, int, uint32_t, float&, float&) -> void | file-local | Terrain/TerrainGen.cpp | IQ hash used by Phacelle / Advanced Terrain Erosion (MPL 2.0, Runevision).
-- free-function | Dark::Terrain::{anon}::Hash21(int, int, uint32_t) -> float | file-local | Terrain/HeightMap.cpp | 
 - free-function | Dark::Terrain::{anon}::Invalidate(HeightMap&) -> void | file-local | Terrain/TerrainGen.cpp | 
 - type | Dark::Terrain::{anon}::Job | file-local | Terrain/GrassField.cpp | 
 - type | Dark::Terrain::{anon}::LargeMaskPin | file-local | Terrain/FoliageSpawn.cpp | 
@@ -3122,7 +3105,6 @@
 - method | Dark::Terrain::{anon}::SpaceHash::key(int, int) -> uint64_t | public | Terrain/FoliageSpawn.cpp | 
 - type | Dark::Terrain::{anon}::SpacePoint | file-local | Terrain/FoliageSpawn.cpp | 
 - type | Dark::Terrain::{anon}::TrailGrid | file-local | Terrain/TrailPath.cpp | 
-- free-function | Dark::Terrain::{anon}::Transition(ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES) -> void | file-local | Terrain/TerrainGen.cpp | 
 - type | Dark::Terrain::{anon}::TreeDisk | file-local | Terrain/FoliageSpawn.cpp | 
 - type | Dark::Terrain::{anon}::TrunkGrid | file-local | Terrain/FoliageSpawn.cpp | Flowers and tufts used to skip a coverage-0 trunk disk.
 - method | Dark::Terrain::{anon}::TrunkGrid::build(const std::vector<FoliageRecord>&, float, float) -> void | public | Terrain/FoliageSpawn.cpp | 
@@ -3200,10 +3182,8 @@
 - free-function | Dark::Terrain::{anon}::rasterTrails(FoliageCover&, const FoliageSpawnIn&) -> void | file-local | Terrain/FoliageSpawn.cpp | 
 - free-function | Dark::Terrain::{anon}::readChannelMap(const std::filesystem::path&, int[4]) -> bool | file-local | Terrain/WorldEngineMap.cpp | 
 - free-function | Dark::Terrain::{anon}::readFloat(const json&, const char*, float&) -> bool | file-local | Terrain/TerrainGround.cpp | 
-- free-function | Dark::Terrain::{anon}::readFloat(const json&, float&) -> bool | file-local | Terrain/TerrainLodFile.cpp | 
 - free-function | Dark::Terrain::{anon}::readGrass(const json&, GrassLodDistances&) -> bool | file-local | Terrain/TerrainLodFile.cpp | 
 - free-function | Dark::Terrain::{anon}::readPositiveIncreasing(const json&, float*, int) -> bool | file-local | Terrain/TerrainLodFile.cpp | 
-- free-function | Dark::Terrain::{anon}::readString(const json&, const char*, std::string&) -> bool | file-local | Terrain/TerrainGround.cpp | 
 - free-function | Dark::Terrain::{anon}::regionSlots(int) -> uint32_t | file-local | Terrain/GrassField.cpp | 
 - free-function | Dark::Terrain::{anon}::relativeEscapes(const std::filesystem::path&) -> bool | file-local | Terrain/WorldEngineMap.cpp | 
 - free-function | Dark::Terrain::{anon}::renormalizeSplat(const float*, float[kMaxTerrainLayers]) -> void | file-local | Terrain/HeightBlend.cpp | 
@@ -3561,6 +3541,7 @@
 - free-function | Dark::attachThrowableMesh(World&, AssetPinTable&, AssetManager&, Renderer&, Entity, std::string_view, bool) -> bool | public | Character/ThrowableView.h | False leaves the entity without a mesh and logs.
 - free-function | Dark::attackVerdictName(AttackVerdict) -> const char * | public | Play/HostAttack.h | 
 - free-function | Dark::authoringContentFile(std::string_view) -> std::filesystem::path | public | Scene/EntityMaster.h | authoring content root + relative, whether or not the file exists yet.
+- free-function | Dark::axis(const Math::Matrix4f&, int) -> Math::Vector3f | public | Character/CharacterView.h | 
 - free-function | Dark::bakeHunterWalk(AiSystem&, const Terrain::HeightMap*, float, float, const std::vector<Math::AABox3f>&, const std::vector<Math::Sphere3f>&) -> bool | public | Play/HunterTick.h | Height map, water, and the obstacle lists the caller already gathered.
 - free-function | Dark::beginCrowLure(CrowBrain&, const Math::Vector3f&) -> void | public | Play/Crow.h | Fly to a copied world point, then resume the flock, perch, or forage they left.
 - free-function | Dark::bindAiClock(void*, void*) -> void | public | Save/PersistCore.cpp | 
@@ -3690,6 +3671,7 @@
 - free-function | Dark::depenetrateBallFromBox(const Math::Sphere3f&, const Math::AABox3f&) -> Math::Vector3f | public | Play/PlayMotor.h | Horizontal push that moves a ball out of a solid it overlaps from the side.
 - free-function | Dark::depenetrateBallFromSphere(const Math::Sphere3f&, const Math::Sphere3f&) -> Math::Vector3f | public | Play/PlayMotor.h | 
 - free-function | Dark::destroyGuardTorches(World&) -> void | public | Play/AttachedLights.h | 
+- free-function | Dark::destroyPart(World&, AssetPinTable&, Entity) -> void | public | Character/CharacterView.h | 
 - free-function | Dark::destroyPickup(World&, AssetPinTable&, Physics::PhysicsWorld&, Entity) -> void | public | Character/ItemView.h | 
 - free-function | Dark::destroyPlayMuzzle(World&, Entity&, float&) -> void | public | Play/PlayFeedback.h | 
 - free-function | Dark::destroyPlayerFlashlight(World&, Entity&) -> void | public | Character/ShieldView.h | 
@@ -3765,6 +3747,7 @@
 - free-function | Dark::gatherCrowThreats(World&, std::vector<Math::Vector3f>&) -> void | public | Play/Crow.h | Living hunters and the player.
 - free-function | Dark::gatherLeafCrowns(const Terrain::TerrainGrid&, const std::vector<Terrain::FoliageRecord>*, const Math::Vector3f&, const Frustum3f*, float, Terrain::LeafField::Crown*, int) -> int | public | Particles/LeafRenderer.h | Trees the foliage draw can see.
 - free-function | Dark::generateDebugToken(char[kDebugTokenBytes]) -> bool | public | Debug/DebugAuth.h | Fills `out` with a random token for one debug session: 16 characters from an alphabet without 0/O/1/I/L, then the terminator, using secureRandomBytes (no PRNG f
+- free-function | Dark::glyphIndex(uint32_t) -> int | public | Media/SplashFont.h | 
 - free-function | Dark::gpuParticleBufferStep(uint32_t, int, uint32_t) -> GpuParticleBufferStep | public | Particles/GpuParticleSystem.h | 
 - free-function | Dark::grantInventoryItem(World&, Audio::AudioSystem&, AssetManager&, Entity, InventoryComponent&, const ItemStack&) -> int | public | Play/PlaySession.h | 
 - free-function | Dark::grantSkillXp(SkillComponent&, SkillId, float) -> bool | public | Character/SkillXp.h | False when masked, disabled, non-positive, non-finite, level < 1, or already max level.
@@ -3798,6 +3781,7 @@
 - free-function | Dark::interactKindName(InteractKind) -> const char * | file-local | Save/PersistPlay.cpp | 
 - free-function | Dark::internParticleSpriteMaterial(class AssetManager&, bool) -> AssetRef<Material> | public | Particles/ParticleMaterials.h | 
 - free-function | Dark::intersectCloudVolume(const Math::Ray3f&, const TransformComponent&, CloudShape, float&, float&) -> bool | public | Sky/CloudVolume.h | Ray vs volume.
+- free-function | Dark::isAsciiSpace(unsigned char) -> bool | public | Core/AsciiSpace.h | 
 - free-function | Dark::isInteractGuard(World&, Entity) -> bool | public | Play/Interaction.h | 
 - free-function | Dark::isLegacyHarmonicPreset(const WaterParams&) -> bool | public | Water/WaterWaves.h | True only for the old octave quartet (frequency and speed within 1e-3, amplitude and angle within 1e-4).
 - free-function | Dark::isReplicaActor(World&, Entity) -> bool | public | Play/ReplicatedActors.h | 
@@ -3808,8 +3792,10 @@
 - free-function | Dark::leanFractionForLateral(float, float, float, float) -> float | public | Play/PlayLean.h | 
 - free-function | Dark::leanShoulderEye(const ShoulderView&, const Math::Vector3f&, const Math::Vector3f&, float, Collision::RayHit3D (*raycast)(void*user,const Math::Ray3f&ray,float maxDistance), void*, float&) -> ShoulderView | public | Play/ShoulderCamera.h | Truck the solved eye and aim on play-right.
 - free-function | Dark::leanedLateral(float, float, float) -> float | public | Play/PlayLean.h | 
+- free-function | Dark::lerpColor(const float[4], const float[4], float, float[4]) -> void | public | Particles/ParticleMath.h | 
 - free-function | Dark::listSceneFiles(SceneMode) -> std::vector<SceneFileInfo> | public | Scene/SceneCatalog.h | listSceneFiles(mode, findScenesDirectory()).
 - free-function | Dark::listSceneFiles(SceneMode, const std::filesystem::path&) -> std::vector<SceneFileInfo> | public | Scene/SceneCatalog.h | JSON files in scenesDir whose mode matches.
+- free-function | Dark::listenerOf(const PlayHost&) -> Entity | public | Play/PlayListen.h | 
 - free-function | Dark::loadAimTuning(AimTuning&) -> bool | public | Play/AimTuning.h | Reads weapons/aim.json.
 - free-function | Dark::loadBuilding(const std::filesystem::path&, BuildingDef&, std::string*) -> bool | public | Scene/Building.h | 
 - free-function | Dark::loadBuildingKit(const std::filesystem::path&, BuildingKit&, std::string*) -> bool | public | Scene/Building.h | 
@@ -3876,6 +3862,7 @@
 - free-function | Dark::netApplyReplicatedActor(World&, Entity, NetId, const NetActorState&, void*) -> void | public | Play/ReplicatedActors.h | 
 - free-function | Dark::netReadReplicatedActor(World&, Entity, NetActorSample&, void*) -> bool | public | Play/ReplicatedActors.h | NetworkSystem callbacks (NetActorReadFn / NetActorApplyFn).
 - free-function | Dark::nextFreeDialogueId(const std::string&, const std::vector<std::string>&) -> std::string | public | Play/DialogueGraphJson.h | `prefix` + the smallest N >= 1 for which prefix+N is not in `used`.
+- free-function | Dark::normalizeSafe(const Math::Vector3f&, const Math::Vector3f&) -> Math::Vector3f | public | Particles/ParticleMath.h | 
 - free-function | Dark::noteMotorXp(SkillComponent&, const MotorXpSample&) -> void | public | Character/SkillXp.h | 
 - free-function | Dark::noteNpcRunXp(SkillComponent&, bool, float) -> void | public | Character/SkillXp.h | 
 - free-function | Dark::noteNpcSenseXp(SkillComponent&, bool, bool, float) -> void | public | Character/SkillXp.h | 
@@ -3970,6 +3957,7 @@
 - free-function | Dark::playRemoteHitFeedback(PlayHost&, PlayRuntime&, Entity, Entity, const NetHitEvent&, uint8_t) -> void | public | Play/PlayerCombat.h | Client: feedback for a hit the host applied to `target`, less the HitCue parts a prediction already played.
 - free-function | Dark::playSoundCue(World&, Audio::AudioSystem&, AssetManager&, Entity, const char*, bool, float) -> bool | public | Audio/SoundComponents.h | ui keeps an interface click audible while the world is held.
 - free-function | Dark::playSoundCueAt(World&, Audio::AudioSystem&, AssetManager&, Entity, const char*, const Math::Vector3f&, float) -> bool | public | Audio/SoundComponents.h | 
+- free-function | Dark::playSoundCueFallback(World&, Audio::AudioSystem&, AssetManager&, Entity, const char*, const char*) -> bool | public | Play/SoundCueFallback.h | 
 - free-function | Dark::playerOwnsWeapon(const PlayHost&, WeaponKind) -> bool | public | Play/PlayerCombat.h | 
 - free-function | Dark::pollContentChanges() -> bool | public | ContentDb/ContentDb.h | True when a watched file changed and the database was rebuilt.
 - free-function | Dark::pollSceneLoad(JobSystem&, uint64_t, SceneLoadResult&) -> bool | public | Scene/SceneFile.h | true: out.status is terminal (Ok, Failed, or Cancelled) and out is written.
@@ -3979,7 +3967,6 @@
 - free-function | Dark::publishDoorBlocks(FacilityState&, const FacilityHost&) -> void | public | Play/Facility.h | Host cubes plus a DoorComponent box at closedPos while door.open < 0.8.
 - free-function | Dark::publishLocalWeaponSlot(const PlayHost&) -> void | public | Play/PlayPawnWeapon.h | Client: copies the local pawn's weapon slot onto its NetworkedComponent, which PawnState sends.
 - free-function | Dark::punishParriedAttacker(PlayHost&, Entity, Entity, float) -> void | public | Play/PlayerCombat.h | A parry by `parrier` interrupts the AI `attacker`'s swing and staggers it for `recover` seconds.
-- free-function | Dark::pushIdx(MeshData&, uint32_t, uint32_t, uint32_t) -> void | file-local | Sprite/MeshGen2D.cpp | 
 - free-function | Dark::pushQuestBanner(std::vector<QuestBanner>&, const QuestNoteEvent&) -> void | public | Play/QuestBanner.h | NewObjective stops at four queued banners.
 - free-function | Dark::pushV(MeshData&, const Vector2f&, const Vector2f&) -> void | file-local | Sprite/MeshGen2D.cpp | 
 - free-function | Dark::queryHwndDpiScale(HWND) -> float | public | Core/Window.cpp | 
@@ -4040,6 +4027,7 @@
 - free-function | Dark::respawnSavedArchetype(const ArchetypeSpawnHost&, std::string_view, const ArchetypeSpawnPose&) -> Entity | public | ContentDb/ArchetypeSpawn.h | Spawns a saved archetype at pose.
 - free-function | Dark::sameMarker(const AnimMarker&, const AnimMarker&) -> bool | file-local | Animation/AnimPlayer.cpp | 
 - free-function | Dark::sameSceneId(const std::filesystem::path&, const std::filesystem::path&) -> bool | public | Scene/SceneId.h | Same scene when both normalize to the same id.
+- free-function | Dark::sameText(std::string_view, std::string_view) -> bool | public | Scene/AsciiText.h | ASCII case fold only (A-Z).
 - free-function | Dark::sampleArmArc(float, int) -> ArmArc | public | Play/AimSway.h | 
 - free-function | Dark::sampleArmSwing(const SwingTuning&, float, int, float, bool, float, float) -> AimAngles | public | Play/AimPosture.h | Upper-half arm arc.
 - free-function | Dark::sampleBedSlope(const Terrain::HeightMap&, float, float) -> BedSlope | public | Water/WaterWaves.h | 
@@ -4146,6 +4134,7 @@
 - free-function | Dark::setMeshMaterial(World&, AssetPinTable&, AssetManager&, Entity, AssetID) -> void | public | Core/EntityPins.h | 
 - free-function | Dark::setModelComponent(World&, AssetPinTable&, AssetManager&, Entity, ModelComponent) -> void | public | Core/EntityPins.h | 
 - free-function | Dark::setMovieCueOpenForTest(MovieStatus (*fn)(MoviePlayer&player,const char*path)) -> void | public | Media/MovieCue.h | Tests pass a stand-in so a hard status or Busy does not need a device.
+- free-function | Dark::setPartVisible(World&, Entity, bool) -> void | public | Character/CharacterView.h | 
 - free-function | Dark::setParticleMaterial(World&, AssetPinTable&, AssetManager&, Entity, AssetID) -> void | public | Core/EntityPins.h | 
 - free-function | Dark::setSoundBank(World&, AssetPinTable&, AssetManager&, Entity, SoundBankComponent) -> void | public | Core/EntityPins.h | 
 - free-function | Dark::setSoundEmitterClip(World&, AssetPinTable&, AssetManager&, Entity, AssetID) -> void | public | Core/EntityPins.h | 
@@ -4268,6 +4257,7 @@
 - free-function | Dark::uiRgb8(uint8_t, uint8_t, uint8_t, uint8_t) -> UiColor | public | Core/UiPalette.h | 
 - free-function | Dark::underwaterAmount(bool, float, float) -> float | public | Water/Underwater.h | 0 at the still level, 1 at kUnderwaterEaseMeters below it.
 - free-function | Dark::underwaterTravel(float, float, float, float) -> float | public | Water/Underwater.h | Distance the ray spends below a flat water plane.
+- free-function | Dark::unpackRgba8(uint32_t, float[4]) -> void | public | Core/UnpackRgba8.h | 
 - free-function | Dark::unpinMeshComponent(AssetPinTable&, const MeshComponent&) -> void | public | Core/EntityPins.h | 
 - free-function | Dark::unpinModelComponent(AssetPinTable&, const ModelComponent&) -> void | public | Core/EntityPins.h | 
 - free-function | Dark::unpinParticleEmitter(AssetPinTable&, const ParticleEmitterComponent&) -> void | public | Core/EntityPins.h | 
@@ -4346,7 +4336,6 @@
 - type | Dark::{anon}::StimulusOwner | file-local | Play/CharacterAudio.cpp | 
 - type | Dark::{anon}::StimulusReportGuard | file-local | Play/PlaySession.cpp | Sets the report for this tick and clears it on every return, including the early ones below.
 - type | Dark::{anon}::StimulusRow | file-local | Play/CharacterAudio.cpp | 
-- free-function | Dark::{anon}::Transition(ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES) -> void | file-local | Media/MovieFrameTexture.cpp | 
 - free-function | Dark::{anon}::UavBarrier(ID3D12GraphicsCommandList*, ID3D12Resource*) -> void | file-local | Terrain/TerrainErosionPipeline.cpp | 
 - type | Dark::{anon}::WalkConstants | file-local | AI/WalkabilityDebug.cpp | 
 - type | Dark::{anon}::WorkerCasters | file-local | Play/ShadowCasters.cpp | What a kicked job draws on the worker.
@@ -4407,8 +4396,6 @@
 - free-function | Dark::{anon}::attachWater(const ArchetypeSpawnHost&, Entity, std::string_view, ContentError&) -> bool | file-local | ContentDb/ContentBuiltin.cpp | 
 - free-function | Dark::{anon}::audioReadable(const State&) -> bool | file-local | Media/MovieDecodeWorker.cpp | 
 - free-function | Dark::{anon}::authoredSight(const SightComponent*) -> SenseQuery | file-local | AI/AiSystem.cpp | 
-- free-function | Dark::{anon}::axis(const Matrix4f&, int) -> Vector3f | file-local | Character/SwordView.cpp | 
-- free-function | Dark::{anon}::axis(const Matrix4f&, int) -> Vector3f | file-local | Character/ThrowableView.cpp | 
 - free-function | Dark::{anon}::axisFromName(std::string_view, GamepadAxis&) -> bool | file-local | Scene/EntityInput.cpp | 
 - free-function | Dark::{anon}::axisLabel(std::string_view) -> std::string | file-local | Scene/ControlGuide.cpp | 
 - free-function | Dark::{anon}::bagIsRaw(const json&) -> bool | file-local | ContentDb/SceneObjectSpawn.cpp | 
@@ -4472,12 +4459,6 @@
 - free-function | Dark::{anon}::containsId(const std::vector<std::string>&, const std::string&) -> bool | file-local | Play/DialogueMemory.cpp | 
 - free-function | Dark::{anon}::cooldownFor(const HostAttackRules&, NetAttackKind) -> uint32_t | file-local | Play/HostAttack.cpp | 
 - free-function | Dark::{anon}::cooldownSlotKind(NetAttackKind) -> NetAttackKind | file-local | Play/HostAttack.cpp | Melee and ranged requests share one cooldown slot, keyed as the melee kind.
-- free-function | Dark::{anon}::copyMatrix(float[16], const Math::Matrix4f&) -> void | file-local | Sky/CloudVolumePipeline.cpp | 
-- free-function | Dark::{anon}::copyMatrix(float[16], const Math::Matrix4f&) -> void | file-local | Terrain/FoliagePipeline.cpp | 
-- free-function | Dark::{anon}::copyMatrix(float[16], const Math::Matrix4f&) -> void | file-local | Water/WaterPipeline.cpp | 
-- free-function | Dark::{anon}::copyMatrix(float[16], const Matrix4f&) -> void | file-local | Ui/MainMenu.cpp | 
-- free-function | Dark::{anon}::copyMatrix(float[16], const Matrix4f&) -> void | file-local | Water/WaterBody.cpp | 
-- free-function | Dark::{anon}::copyMatrix(float[16], const Matrix4f&) -> void | file-local | Water/WaterStream.cpp | 
 - free-function | Dark::{anon}::copyWindFieldToGrass(const Terrain::WindSettings&, GrassSceneDesc&) -> void | file-local | Scene/SceneFile.cpp | 
 - free-function | Dark::{anon}::countStatusFx(World&) -> int | file-local | Particles/StatusFxDriver.cpp | 
 - free-function | Dark::{anon}::counterDescIndex(int, uint32_t) -> uint32_t | file-local | Particles/GpuParticleSystem.cpp | 
@@ -4491,15 +4472,11 @@
 - free-function | Dark::{anon}::createSplatTexture(Renderer&, Texture2D&) -> bool | file-local | Particles/BloodSplatPool.cpp | 
 - free-function | Dark::{anon}::createTextureSrv(ID3D12Device*, ID3D12Resource*, DXGI_FORMAT, D3D12_CPU_DESCRIPTOR_HANDLE) -> void | file-local | Particles/GpuParticleSystem.cpp | 
 - free-function | Dark::{anon}::createUav(ID3D12Device*, UINT64, const char*, const wchar_t*) -> GpuResource | file-local | Terrain/FoliagePipeline.cpp | 
-- free-function | Dark::{anon}::createUpload(ID3D12Device*, UINT64, const char*, const wchar_t*) -> GpuResource | file-local | Terrain/FoliagePipeline.cpp | 
-- free-function | Dark::{anon}::createUpload(ID3D12Device*, UINT64, const char*, const wchar_t*) -> GpuResource | file-local | Terrain/GrassPipeline.cpp | 
 - free-function | Dark::{anon}::createUploadBuffer(ID3D12Device*, UINT64, const char*, const wchar_t*) -> GpuResource | file-local | Particles/GpuParticleSystem.cpp | 
 - free-function | Dark::{anon}::crownIdAt(float, float) -> uint32_t | file-local | Particles/LeafRenderer.cpp | 
 - free-function | Dark::{anon}::cueClip(AssetManager&, const SoundCueDesc&) -> AssetRef<Audio::SoundClip> | file-local | Audio/SoundEmitters.cpp | 
 - free-function | Dark::{anon}::damaged(std::string_view) -> bool | file-local | Scene/SceneText.cpp | 
 - free-function | Dark::{anon}::destroyCollected(World&, Audio::AudioSystem*, Entity*, int) -> void | file-local | Particles/StatusFxDriver.cpp | 
-- free-function | Dark::{anon}::destroyPart(World&, AssetPinTable&, Entity) -> void | file-local | Character/SwordView.cpp | 
-- free-function | Dark::{anon}::destroyPart(World&, AssetPinTable&, Entity) -> void | file-local | Character/ThrowableView.cpp | 
 - free-function | Dark::{anon}::destroySpawn(World&, Entity) -> void | file-local | ContentDb/ContentBuiltin.cpp | 
 - free-function | Dark::{anon}::deviceCount(const EntityInputBinding&) -> int | file-local | Scene/EntityInput.cpp | 
 - free-function | Dark::{anon}::deviceKnown(const EntityInputBinding&) -> bool | file-local | Scene/EntityInput.cpp | 
@@ -4540,7 +4517,6 @@
 - free-function | Dark::{anon}::fillWave(SpawnerRuntime&, const SpawnerDesc&, float, float, int, SpawnerRequest*, int, int) -> int | file-local | Play/Spawner.cpp | Fills every untracked slot in 0..count-1.
 - free-function | Dark::{anon}::findCopy(std::string_view) -> const ControlCopy * | file-local | Scene/ControlGuide.cpp | 
 - free-function | Dark::{anon}::findCueStimulusFile() -> std::filesystem::path | file-local | Play/CharacterAudio.cpp | 
-- free-function | Dark::{anon}::findJoint(const Skeleton&, std::string_view) -> int32_t | file-local | Animation/Locomotion.cpp | 
 - free-function | Dark::{anon}::findParamIndex(const std::vector<AnimParamDef>&, std::string_view) -> int32_t | file-local | Animation/AnimGraphJson.cpp | 
 - free-function | Dark::{anon}::findPerchBin(const std::vector<PerchBin>&, int, int) -> const PerchBin * | file-local | Play/Crow.cpp | 
 - free-function | Dark::{anon}::findStateIndex(const std::vector<AnimStateDef>&, std::string_view) -> int32_t | file-local | Animation/AnimGraphJson.cpp | 
@@ -4562,8 +4538,6 @@
 - free-function | Dark::{anon}::gateIds(const std::string&, const std::string&, const std::string&) -> bool | file-local | Scene/SceneId.cpp | An unresolved identity matches only the same unresolved path (same file, same install).
 - free-function | Dark::{anon}::gatherAiTargets(World&, Entity, bool, const Entity*, int, float) -> std::vector<AiPlayerTarget> | file-local | Play/PlaySession.cpp | The local player senses through the AiSystem's own exposure and motor state.
 - free-function | Dark::{anon}::genericUtf8(const std::filesystem::path&) -> std::string | file-local | Scene/SceneId.cpp | Ids are UTF-8 on every platform.
-- free-function | Dark::{anon}::glyphIndex(uint32_t) -> int | file-local | Media/LoadingScreen.cpp | 
-- free-function | Dark::{anon}::glyphIndex(uint32_t) -> int | file-local | Ui/MainMenu.cpp | 
 - free-function | Dark::{anon}::goFlock(CrowBrain&) -> void | file-local | Play/Crow.cpp | 
 - free-function | Dark::{anon}::goForage(CrowBrain&, float) -> void | file-local | Play/Crow.cpp | 
 - free-function | Dark::{anon}::goTree(CrowBrain&, const CrowPerch&) -> void | file-local | Play/Crow.cpp | 
@@ -4596,9 +4570,6 @@
 - free-function | Dark::{anon}::intAt(const json&, int) -> int | file-local | ContentDb/SceneObjectSpawn.cpp | 
 - free-function | Dark::{anon}::integrate(CrowBrain&, const Math::Vector3f&, float) -> void | file-local | Play/Crow.cpp | 
 - free-function | Dark::{anon}::interruptName(DialogueInterrupt) -> const char * | file-local | Play/DialogueRuntime.cpp | 
-- free-function | Dark::{anon}::isAsciiSpace(unsigned char) -> bool | file-local | Core/Application.cpp | 
-- free-function | Dark::{anon}::isAsciiSpace(unsigned char) -> bool | file-local | Debug/DebugJoinArgs.cpp | 
-- free-function | Dark::{anon}::isExactInt(double, int&) -> bool | file-local | Character/SkillCatalog.cpp | 
 - free-function | Dark::{anon}::isGuard(World&, Entity) -> bool | file-local | Play/GuardVoice.cpp | 
 - free-function | Dark::{anon}::isPlacementKey(const std::string&) -> bool | file-local | ContentDb/SceneObjectSpawn.cpp | 
 - free-function | Dark::{anon}::isStick(std::string_view) -> bool | file-local | Scene/ControlGuide.cpp | 
@@ -4616,7 +4587,6 @@
 - free-function | Dark::{anon}::jsonS(const json&, const char*, const std::string&) -> std::string | file-local | Scene/SceneFile.cpp | 
 - free-function | Dark::{anon}::jsonSame(const json&, const json&) -> bool | file-local | ContentDb/SceneObjectSpawn.cpp | 
 - free-function | Dark::{anon}::jsonString(const json&, const char*) -> std::string | file-local | ContentDb/ContentDb.cpp | 
-- free-function | Dark::{anon}::jsonToDouble(const json&, double&) -> bool | file-local | Character/SkillCatalog.cpp | 
 - free-function | Dark::{anon}::jsonToFloat(const json&, float&) -> bool | file-local | Media/LoadingScreenConfig.cpp | 
 - free-function | Dark::{anon}::jsonToFloat(const json&, float&) -> bool | file-local | Scene/EntityCombat.cpp | 
 - free-function | Dark::{anon}::jsonToFloat(const json&, float&) -> bool | file-local | Scene/EntityInput.cpp | 
@@ -4634,15 +4604,11 @@
 - free-function | Dark::{anon}::landPerch(CrowBrain&) -> void | file-local | Play/Crow.cpp | 
 - free-function | Dark::{anon}::lapsIn(float, float) -> uint32_t | file-local | Animation/AnimPlayer.cpp | 
 - free-function | Dark::{anon}::leaveHide(FacilityState&, const FacilityHost&) -> void | file-local | Play/Facility.cpp | 
-- free-function | Dark::{anon}::lerpColor(const float[4], const float[4], float, float[4]) -> void | file-local | Particles/ParticleRenderer.cpp | 
-- free-function | Dark::{anon}::lerpColor(const float[4], const float[4], float, float[4]) -> void | file-local | Particles/ParticleRibbon.cpp | 
 - free-function | Dark::{anon}::lightComponent(const std::string&) -> const char * | file-local | ContentDb/SceneObjectSpawn.cpp | 
 - free-function | Dark::{anon}::lineJson(const DialogueLine&) -> json | file-local | Play/DialogueGraphJson.cpp | 
 - free-function | Dark::{anon}::linePhase(DialoguePhase) -> bool | file-local | Play/DialogueRuntime.cpp | 
 - free-function | Dark::{anon}::listOf(void*) -> WeaponTargetList * | file-local | Play/WeaponTargets.cpp | 
 - free-function | Dark::{anon}::listedGroundY(const ListedSpawnHost&, float, float) -> float | file-local | Play/SpawnListed.cpp | 
-- free-function | Dark::{anon}::listenerOf(const PlayHost&) -> Entity | file-local | Play/PlaySession.cpp | 
-- free-function | Dark::{anon}::listenerOf(const PlayHost&) -> Entity | file-local | Play/PlayerCombat.cpp | 
 - free-function | Dark::{anon}::loadAliases(const std::filesystem::path&, const std::string&) -> void | file-local | ContentDb/ContentDb.cpp | 
 - free-function | Dark::{anon}::loadArchetypeDir(const ContentPackage&, std::unordered_map<uint64_t,std::string>&) -> void | file-local | ContentDb/ContentDb.cpp | 
 - free-function | Dark::{anon}::loadBag(const SceneObjectData&) -> json | file-local | ContentDb/SceneObjectSpawn.cpp | 
@@ -4693,8 +4659,6 @@
 - free-function | Dark::{anon}::nextCodepoint(const std::string&, size_t&, uint32_t&) -> bool | file-local | Media/LoadingScreen.cpp | 
 - free-function | Dark::{anon}::nextToken(const char*&, char*, uint32_t) -> bool | file-local | Core/Application.cpp | 
 - free-function | Dark::{anon}::nextToken(const char*&, char*, uint32_t) -> bool | file-local | Debug/DebugJoinArgs.cpp | 
-- free-function | Dark::{anon}::normalizeSafe(const Vector3f&, const Vector3f&) -> Vector3f | file-local | Particles/ParticleEmitter.cpp | 
-- free-function | Dark::{anon}::normalizeSafe(const Vector3f&, const Vector3f&) -> Vector3f | file-local | Particles/ParticleRibbon.cpp | 
 - free-function | Dark::{anon}::noteGuardHitBark(World&, Entity, Combat::HitPart) -> void | file-local | Play/PlayerCombat.cpp | 
 - free-function | Dark::{anon}::noteMissingHealth(std::string_view) -> void | file-local | Play/CharacterAttach.cpp | 
 - free-function | Dark::{anon}::noteMotive(AI::MotiveComponent&, AI::AppraisalKind, float, EntityID, bool) -> void | file-local | AI/AiSystem.cpp | 
@@ -4703,8 +4667,6 @@
 - free-function | Dark::{anon}::nowMs() -> uint64_t | file-local | Debug/DebugServer.cpp | 
 - free-function | Dark::{anon}::npcGrantMask() -> uint8_t | file-local | Character/SkillCatalog.cpp | 
 - free-function | Dark::{anon}::npcSenseScales(const SkillComponent*) -> NpcSenseScales | file-local | AI/AiSystem.cpp | 
-- free-function | Dark::{anon}::numberAt(const json&, float) -> float | file-local | ContentDb/SceneObjectSpawn.cpp | 
-- free-function | Dark::{anon}::numberAt(const json&, float) -> float | file-local | Particles/ParticleEmitterJson.cpp | 
 - free-function | Dark::{anon}::offsetToInt(const MFOffset&) -> int | file-local | Media/MovieSource.cpp | 
 - free-function | Dark::{anon}::offsetof(FoliageCullConstants, boundsMax) -> static_assert (==176,"foliage cull bounds max") | file-local | Terrain/FoliagePipeline.cpp | 
 - free-function | Dark::{anon}::offsetof(FoliageCullConstants, boundsMin) -> static_assert (==112,"foliage cull bounds") | file-local | Terrain/FoliagePipeline.cpp | 
@@ -4746,7 +4708,6 @@
 - free-function | Dark::{anon}::parseOwner(const std::string&, StimulusOwner&) -> bool | file-local | Play/CharacterAudio.cpp | 
 - free-function | Dark::{anon}::parsePackageFile(const std::filesystem::path&, ContentPackage&) -> bool | file-local | ContentDb/ContentDb.cpp | 
 - free-function | Dark::{anon}::parsePortDigits(const char*, uint16_t&) -> bool | file-local | Core/Application.cpp | 
-- free-function | Dark::{anon}::parseRoot(std::string_view, json&) -> const json * | file-local | Character/SkillCatalog.cpp | 
 - free-function | Dark::{anon}::parseRow(const nlohmann::json&, std::vector<StimulusRow>&, std::string*) -> bool | file-local | Play/CharacterAudio.cpp | 
 - free-function | Dark::{anon}::parseU32(std::string_view, uint32_t&) -> bool | file-local | Save/PersistDialogue.cpp | 
 - free-function | Dark::{anon}::parseWindowSize(const char*, uint32_t&, uint32_t&) -> bool | file-local | Core/Application.cpp | "2560x1440" -> 2560, 1440.
@@ -4760,7 +4721,6 @@
 - free-function | Dark::{anon}::place(const Measured&, float, float, int, HsmChartLayout&) -> void | file-local | AI/HsmStatechartLayout.cpp | 
 - free-function | Dark::{anon}::playApplyCue(World&, Audio::AudioSystem*, AssetManager*, Entity, const StatusDef&) -> void | file-local | Particles/StatusFxDriver.cpp | 
 - free-function | Dark::{anon}::playClick(const FacilityHost&) -> void | file-local | Play/Facility.cpp | 
-- free-function | Dark::{anon}::playSoundCueFallback(World&, Audio::AudioSystem&, AssetManager&, Entity, const char*, const char*) -> bool | file-local | Play/PlayerCombat.cpp | 
 - free-function | Dark::{anon}::playerOwnerAim(void*, Math::Vector3f&, Math::Vector3f&) -> bool | file-local | Play/PlayerCombat.cpp | Same position and aim as makeCameraFireRequest, read when a delayed strike lands.
 - free-function | Dark::{anon}::playerReadyForTakedown(const PlayHost&, const FacilityState&) -> bool | file-local | Play/PlaySession.cpp | 
 - free-function | Dark::{anon}::pointListJson(const std::vector<Math::Vector2f>&) -> json | file-local | ContentDb/SceneObjectSpawn.cpp | 
@@ -4794,7 +4754,6 @@
 - free-function | Dark::{anon}::readArea(IMFAttributes*, const GUID&, MFVideoArea&) -> bool | file-local | Media/MovieSource.cpp | 
 - free-function | Dark::{anon}::readBank(const json&, std::vector<DialogueLine>&, std::unordered_set<std::string>&, std::string*) -> bool | file-local | Play/DialogueGraphJson.cpp | 
 - free-function | Dark::{anon}::readBinding(const json&, EntityInputBinding&) -> bool | file-local | Scene/EntityInput.cpp | 
-- free-function | Dark::{anon}::readBool(const json&, const char*, bool&) -> bool | file-local | Media/LoadingScreenConfig.cpp | 
 - free-function | Dark::{anon}::readCloud(World&, Entity, std::string_view, ContentError&) -> bool | file-local | ContentDb/ContentBuiltin.cpp | 
 - free-function | Dark::{anon}::readColor(const json&, const char*, float[4]) -> bool | file-local | Media/LoadingScreenConfig.cpp | 
 - free-function | Dark::{anon}::readColor(const json&, float[4], std::string*, const char*) -> bool | file-local | Scene/SceneFile.cpp | 
@@ -4807,7 +4766,6 @@
 - free-function | Dark::{anon}::readEffect(const json&, DialogueEffect&, std::string*) -> bool | file-local | Play/DialogueGraphJson.cpp | 
 - free-function | Dark::{anon}::readFact(SaveReader&, int, void*) -> void | file-local | Save/PersistDialogue.cpp | 
 - free-function | Dark::{anon}::readFile(const std::filesystem::path&, std::string&) -> bool | file-local | ContentDb/ContentDb.cpp | 
-- free-function | Dark::{anon}::readFileVersion(const json&) -> bool | file-local | Character/SkillCatalog.cpp | 
 - free-function | Dark::{anon}::readFirst(const char*) -> LoadedText | file-local | Character/SkillCatalog.cpp | 
 - free-function | Dark::{anon}::readFloat(const json&, const char*, float&) -> bool | file-local | Media/LoadingScreenConfig.cpp | 
 - free-function | Dark::{anon}::readFloats(const json&, float*, int) -> bool | file-local | Scene/Building.cpp | 
@@ -4838,12 +4796,6 @@
 - free-function | Dark::{anon}::readStealthHear(const json&, const char*, bool&, float&) -> void | file-local | Scene/SceneFile.cpp | 
 - free-function | Dark::{anon}::readStored(std::string ArchetypeParamsComponent::*, const char*, World&, Entity, std::string_view, ContentError&) -> bool | file-local | ContentDb/ContentBuiltin.cpp | 
 - free-function | Dark::{anon}::readStream(World&, Entity, std::string_view, ContentError&) -> bool | file-local | ContentDb/ContentBuiltin.cpp | 
-- free-function | Dark::{anon}::readString(const json&, const char*, std::string&) -> bool | file-local | Character/SkillCatalog.cpp | 
-- free-function | Dark::{anon}::readString(const json&, const char*, std::string&) -> bool | file-local | Media/LoadingScreenConfig.cpp | 
-- free-function | Dark::{anon}::readString(const json&, const char*, std::string&) -> bool | file-local | Scene/EntityCombat.cpp | 
-- free-function | Dark::{anon}::readString(const json&, const char*, std::string&) -> bool | file-local | Scene/EntityInput.cpp | 
-- free-function | Dark::{anon}::readString(const json&, const char*, std::string&) -> bool | file-local | Scene/EntityMaster.cpp | 
-- free-function | Dark::{anon}::readString(const json&, const char*, std::string&) -> bool | file-local | Scene/EntityMovement.cpp | 
 - free-function | Dark::{anon}::readStringList(const json&, const char*, std::vector<std::string>&) -> void | file-local | ContentDb/ContentDb.cpp | 
 - free-function | Dark::{anon}::readTagList(const json&, uint32_t&, std::string*) -> bool | file-local | Play/DialogueGraphJson.cpp | 
 - free-function | Dark::{anon}::readText(const std::filesystem::path&, std::string&, std::string*) -> bool | file-local | Scene/Building.cpp | 
@@ -4879,8 +4831,6 @@
 - free-function | Dark::{anon}::sameContentPath(std::string_view, std::string_view) -> bool | file-local | Play/CharacterAttach.cpp | 
 - free-function | Dark::{anon}::sameGuid(const GUID&, const GUID&) -> bool | file-local | Media/MovieSource.cpp | 
 - free-function | Dark::{anon}::sameSpeaker(std::string_view, std::string_view) -> bool | file-local | Play/DialogueRuntime.cpp | 
-- free-function | Dark::{anon}::sameText(std::string_view, std::string_view) -> bool | file-local | Scene/ControlGuide.cpp | 
-- free-function | Dark::{anon}::sameText(std::string_view, std::string_view) -> bool | file-local | Scene/EntityInput.cpp | 
 - free-function | Dark::{anon}::sampleBytes(uint32_t, bool) -> uint32_t | file-local | Media/MovieAudioPack.cpp | 
 - free-function | Dark::{anon}::sampleDisc(SpawnerRuntime&, float, float, float, float&, float&) -> void | file-local | Play/Spawner.cpp | Uniform disc: angle plus sqrt(u) * radius.
 - free-function | Dark::{anon}::scalarFromName(std::string_view, SkillScalar&) -> bool | file-local | Character/SkillCatalog.cpp | 
@@ -4891,8 +4841,6 @@
 - free-function | Dark::{anon}::seesPlayer(World&, Entity) -> bool | file-local | Play/GuardVoice.cpp | 
 - free-function | Dark::{anon}::setAnimBool(World&, Entity, const char*, bool) -> void | file-local | Particles/StatusFxDriver.cpp | 
 - free-function | Dark::{anon}::setCueNear(SoundBankComponent&, const char*, float) -> void | file-local | Play/CharacterAudio.cpp | 
-- free-function | Dark::{anon}::setPartVisible(World&, Entity, bool) -> void | file-local | Character/SwordView.cpp | 
-- free-function | Dark::{anon}::setPartVisible(World&, Entity, bool) -> void | file-local | Character/ThrowableView.cpp | 
 - free-function | Dark::{anon}::setRgba(float*, float, float, float, float) -> void | file-local | Particles/StatusParticlePresets.cpp | 
 - free-function | Dark::{anon}::setScalar(SkillDef&, SkillScalar, float, float, float) -> void | file-local | Character/SkillCatalog.cpp | 
 - free-function | Dark::{anon}::setStatus(std::string*, const char*) -> void | file-local | Water/WaterStream.cpp | 
@@ -4959,7 +4907,6 @@
 - free-function | Dark::{anon}::tokenEq(const char*, const char*) -> bool | file-local | Core/Application.cpp | 
 - free-function | Dark::{anon}::tokenStartsWith(const char*, const char*) -> bool | file-local | Core/Application.cpp | 
 - free-function | Dark::{anon}::trackDelta(const Math::Vector3f&, const Math::Vector3f&, const Math::Vector3f&, const Math::Vector3f&, uint32_t) -> Math::Vector3f | file-local | Animation/AnimPlayer.cpp | 
-- free-function | Dark::{anon}::transitionBuffer(ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES) -> void | file-local | Terrain/FoliagePipeline.cpp | 
 - free-function | Dark::{anon}::transitionResource(ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_RESOURCE_STATES&, D3D12_RESOURCE_STATES) -> void | file-local | Particles/GpuParticleSystem.cpp | 
 - free-function | Dark::{anon}::turn(Math::Vector2f, int) -> Math::Vector2f | file-local | Scene/Building.cpp | 
 - free-function | Dark::{anon}::uavBarrier(ID3D12GraphicsCommandList*, ID3D12Resource*) -> void | file-local | Particles/GpuParticleSystem.cpp | 

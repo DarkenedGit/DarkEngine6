@@ -89,6 +89,7 @@
 - type | Dark::NetSysDetail::ParsedDatagram | public | Network/NetworkSystemInternal.h | 
 - free-function | Dark::NetSysDetail::finite3(float, float, float) -> bool | public | Network/NetworkSystemInternal.h | 
 - free-function | Dark::NetSysDetail::finite4(float, float, float, float) -> bool | public | Network/NetworkSystemInternal.h | 
+- free-function | Dark::NetSysDetail::inRange(float, float, float) -> bool | public | Network/NetworkSystemInternal.h | 
 - free-function | Dark::NetSysDetail::isPawnPrefab(NetPrefab) -> bool | public | Network/NetworkSystemInternal.h | 
 - free-function | Dark::NetSysDetail::nextId(uint16_t) -> uint16_t | public | Network/NetworkSystemInternal.h | 
 - free-function | Dark::NetSysDetail::nextNetIdValue(NetId) -> NetId | public | Network/NetworkSystemInternal.h | 
@@ -321,6 +322,7 @@
 - method | Dark::UdpSocket::open(uint16_t, bool, bool) -> bool | public | Network/UdpSocket.h | reuseAddr: SO_REUSEADDR before bind (browse :26161, best-effort).
 - method | Dark::UdpSocket::recvFrom(Address&, void*, uint32_t, uint32_t&) -> bool | public | Network/UdpSocket.h | 
 - method | Dark::UdpSocket::sendTo(const Address&, const void*, uint32_t) -> bool | public | Network/UdpSocket.h | 
+- free-function | Dark::asSocket(uintptr_t) -> SOCKET | public | Network/SocketHandle.h | 
 - free-function | Dark::copyNetName(char[32], const char*) -> void | public | Network/Protocol.h | 
 - free-function | Dark::netRoleName(NetRole) -> const char * | public | Network/NetTypes.h | 
 - free-function | Dark::parseIPv4(const char*, Address&) -> bool | public | Network/NetTypes.h | Dotted-quad, optional ":port".
@@ -366,8 +368,6 @@
 - free-function | Dark::writeSnapshotPose(PacketWriter&, uint32_t, float, float, float, float, float, float, float) -> bool | public | Network/Protocol.h | 
 - free-function | Dark::writeSpawn(PacketWriter&, const SpawnPayload&) -> bool | public | Network/Protocol.h | 
 - free-function | Dark::writeU64LE(PacketWriter&, uint64_t) -> bool | public | Network/Protocol.h | 
-- free-function | Dark::{anon}::asSocket(uintptr_t) -> SOCKET | file-local | Network/TcpSocket.cpp | 
-- free-function | Dark::{anon}::asSocket(uintptr_t) -> SOCKET | file-local | Network/UdpSocket.cpp | 
 - free-function | Dark::{anon}::attackRequestValid(const AttackRequestPayload&) -> bool | file-local | Network/NetAttackReplication.cpp | 
 - free-function | Dark::{anon}::coordOk(float, float, float) -> bool | file-local | Network/NetAttackReplication.cpp | 
 - free-function | Dark::{anon}::frameBytes(uint32_t) -> uint32_t | file-local | Network/Reliability.cpp | Prefix u16 id; the 24-byte header has no first-reliable-id field.
@@ -376,11 +376,8 @@
 - free-function | Dark::{anon}::fromWire(const PawnDamagePayload&) -> NetPawnDamage | file-local | Network/NetActorReplication.cpp | 
 - free-function | Dark::{anon}::hitEventValid(const HitEventPayload&) -> bool | file-local | Network/NetAttackReplication.cpp | 
 - free-function | Dark::{anon}::idDelta(uint16_t, uint16_t) -> int16_t | file-local | Network/Reliability.cpp | 
-- free-function | Dark::{anon}::inRange(float, float, float) -> bool | file-local | Network/NetActorReplication.cpp | 
-- free-function | Dark::{anon}::inRange(float, float, float) -> bool | file-local | Network/NetAttackReplication.cpp | 
 - free-function | Dark::{anon}::isIcmpReset(int) -> bool | file-local | Network/UdpSocket.cpp | 
 - free-function | Dark::{anon}::kindOk(uint8_t) -> bool | file-local | Network/NetAttackReplication.cpp | 
-- free-function | Dark::{anon}::nextId(uint16_t) -> uint16_t | file-local | Network/Reliability.cpp | 
 - free-function | Dark::{anon}::pawnDamageValid(const PawnDamagePayload&) -> bool | file-local | Network/NetActorReplication.cpp | 
 - free-function | Dark::{anon}::prevId(uint16_t) -> uint16_t | file-local | Network/Reliability.cpp | 
 - free-function | Dark::{anon}::setNonBlocking(SOCKET) -> bool | file-local | Network/TcpSocket.cpp | 

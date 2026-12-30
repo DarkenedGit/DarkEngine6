@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include "Particles/ParticleMath.h"
 
 namespace Dark
 {
@@ -18,15 +19,6 @@ namespace Dark
         Vector3f rotateVec(const Quaternion& q, const Vector3f& v)
         {
             return q.Rotate(v);
-        }
-
-        Vector3f normalizeSafe(const Vector3f& v, const Vector3f& fallback)
-        {
-            const float lenSq = v.x * v.x + v.y * v.y + v.z * v.z;
-            if (lenSq < 1e-10f)
-                return fallback;
-            const float inv = 1.0f / std::sqrt(lenSq);
-            return Vector3f(v.x * inv, v.y * inv, v.z * inv);
         }
 
     } // namespace

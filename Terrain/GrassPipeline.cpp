@@ -13,6 +13,7 @@
 
 #include <cstring>
 #include <utility>
+#include "Render/RenderHelpers.h"
 
 namespace Dark
 {
@@ -21,12 +22,6 @@ namespace Dark
         static_assert(Renderer::kFrameCount == Terrain::kGrassFrameSlots, "grass upload slots");
 
         constexpr uint64_t kCbStride = Terrain::kGrassFrameCbStride;
-
-        GpuResource createUpload(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
-        {
-            (void)what;
-            return GpuAllocator::createBufferFromDevice(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, name, D3D12_RESOURCE_FLAG_NONE);
-        }
 
         GpuResource createDefault(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
         {
@@ -319,7 +314,6 @@ namespace Dark
         m_renderer = nullptr;
         m_valid    = false;
     }
-
 
     bool GrassPipeline::draw(ID3D12GraphicsCommandList* cmd, Renderer& renderer, const GrassLodSpan lods[4], const Terrain::GrassTileWind* tileWind, uint32_t tileCount,
                              const Terrain::GrassFrameConstants& frame, const Terrain::GrassTileDraw* tiles, uint32_t tileDraws)

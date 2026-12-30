@@ -30,14 +30,6 @@ std::filesystem::path sidecarPathForModel(const Model& model)
     return p;
 }
 
-const char* clipNameAt(const AnimationSet* set, uint32_t index)
-{
-    if (!set)
-        return "(none)";
-    const AnimationClip* clip = set->clipAt(index);
-    return clip ? clip->name.c_str() : "(invalid)";
-}
-
 AnimCondition::Op opFromIndex(int i)
 {
     switch (i)
@@ -245,7 +237,7 @@ void AnimEditorPanel::drawPlayback(AnimGraphComponent& ag)
     }
     ImGui::ProgressBar(player.blendAlpha(), ImVec2(-1.0f, 0.0f), "Blend");
     if (player.outgoingClip() != AnimPlayer::kInvalidClip)
-        ImGui::TextDisabled("Crossfade from %s", clipNameAt(ag.animSet.get(), player.outgoingClip()));
+        ImGui::TextDisabled("Crossfade from %s", EditorImGuiHelpers::clipNameAt(ag.animSet.get(), player.outgoingClip()));
 }
 
 void AnimEditorPanel::drawStatePicker(AnimGraphComponent& ag)

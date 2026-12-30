@@ -6,24 +6,13 @@
 #include "Core/Log.h"
 
 #include <cstddef>
+#include "Render/RenderHelpers.h"
 
 namespace Dark
 {
 
     namespace
     {
-
-        bool serializeRoot(const D3D12_ROOT_SIGNATURE_DESC& desc, const char* label, ComPtr<ID3DBlob>& blob)
-        {
-            ComPtr<ID3DBlob> err;
-            if (FailedHr(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err), label))
-            {
-                if (err)
-                    DE_LOG_ERROR(LogCategory::Render, "{}: {}", label, static_cast<const char*>(err->GetBufferPointer()));
-                return false;
-            }
-            return true;
-        }
 
     } // namespace
 

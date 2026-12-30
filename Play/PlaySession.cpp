@@ -87,15 +87,12 @@
 
 #include <cmath>
 #include <cstring>
+#include "Play/PlayListen.h"
 
 namespace Dark
 {
     namespace
     {
-        Entity listenerOf(const PlayHost& host)
-        {
-            return host.cameraEntity.valid() ? host.cameraEntity : host.player;
-        }
 
         FacilityHost facilityHostOf(const PlayHost& host, const PlayRuntime& rt)
         {

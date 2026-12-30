@@ -46,14 +46,6 @@ namespace Dark::EditorDetail
         return (u8(c[0]) << 24) | (u8(c[1]) << 16) | (u8(c[2]) << 8) | u8(c[3]);
     }
 
-    void unpackRgba8(uint32_t rgba, float out[4])
-    {
-        out[0] = static_cast<float>((rgba >> 24) & 0xFFu) / 255.0f;
-        out[1] = static_cast<float>((rgba >> 16) & 0xFFu) / 255.0f;
-        out[2] = static_cast<float>((rgba >> 8) & 0xFFu) / 255.0f;
-        out[3] = static_cast<float>(rgba & 0xFFu) / 255.0f;
-    }
-
     void defaultLightColor(float out[4])
     {
         out[0] = 1.00f;

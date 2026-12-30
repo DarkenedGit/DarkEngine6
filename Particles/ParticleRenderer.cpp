@@ -12,6 +12,7 @@
 
 #include <cstring>
 #include <vector>
+#include "Particles/ParticleMath.h"
 
 namespace Dark
 {
@@ -19,14 +20,6 @@ namespace Dark
 
     namespace
     {
-
-        void lerpColor(const float a[4], const float b[4], float t, float out[4])
-        {
-            out[0] = a[0] + (b[0] - a[0]) * t;
-            out[1] = a[1] + (b[1] - a[1]) * t;
-            out[2] = a[2] + (b[2] - a[2]) * t;
-            out[3] = a[3] + (b[3] - a[3]) * t;
-        }
 
     } // namespace
 

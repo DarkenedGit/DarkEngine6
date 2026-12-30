@@ -4,6 +4,8 @@
 - type | Dark::Sandbox2DPlayer | public | Sandbox2DGame/Sandbox2DSim.h | 
 - type | Dark::Sandbox2DSim | public | Sandbox2DGame/Sandbox2DSim.h | Owns the Box2D world.
 - type | Dark::Sandbox2DTickIn | public | Sandbox2DGame/Sandbox2DSim.h | One channel for what the host sampled this frame.
+- free-function | Dark::playerBounds(const Math::Vector2f&, const Math::Vector2f&) -> Math::AABox2f | public | Sandbox2DGame/Sandbox2DSim.h | 
+- free-function | Dark::rotationFromFacing(float) -> Math::Quaternion | public | Sandbox2DGame/Sandbox2DSim.h | 
 - free-function | Dark::sandbox2dAddPlatformBody(Sandbox2DSim&, Sandbox2DPlatform&) -> void | public | Sandbox2DGame/Sandbox2DSim.h | 
 - free-function | Dark::sandbox2dApplyLevel(Sandbox2DSim&, World&, NetworkSystem&, AssetPinTable&, const SceneFileData&) -> bool | public | Sandbox2DGame/Sandbox2DSim.h | False when the mode is not Scene2D or the scene has no platforms.
 - free-function | Dark::sandbox2dBeginForwardCamera(Math::Vector2f&, float&, const Math::Vector2f&, const Scene2DScrollDesc&, float, float, Math::Vector2f, Math::Vector2f) -> void | public | Sandbox2DGame/Sandbox2DCamera.h | 
@@ -28,9 +30,7 @@
 - free-function | Dark::{anon}::collectCoins(Sandbox2DSim&, World&, const Sandbox2DTickIn&) -> void | file-local | Sandbox2DGame/Sandbox2DSim.cpp | 
 - free-function | Dark::{anon}::createPlatformBodies(Sandbox2DSim&) -> void | file-local | Sandbox2DGame/Sandbox2DSim.cpp | 
 - free-function | Dark::{anon}::createPlayerBody(Sandbox2DSim&) -> bool | file-local | Sandbox2DGame/Sandbox2DSim.cpp | 
-- free-function | Dark::{anon}::playerBounds(const Vector2f&, const Vector2f&) -> AABox2f | file-local | Sandbox2DGame/Sandbox2DSim.cpp | 
 - free-function | Dark::{anon}::playerGrounded(const Sandbox2DSim&) -> bool | file-local | Sandbox2DGame/Sandbox2DSim.cpp | 
-- free-function | Dark::{anon}::rotationFromFacing(float) -> Quaternion | file-local | Sandbox2DGame/Sandbox2DSim.cpp | 
 - free-function | Dark::{anon}::spawnCoin(World&, const Vector2f&) -> Entity | file-local | Sandbox2DGame/Sandbox2DSim.cpp | 
 - free-function | Dark::{anon}::syncLocalPawn(Sandbox2DSim&, World&, NetworkSystem&, Entity, float) -> void | file-local | Sandbox2DGame/Sandbox2DSim.cpp | 
 - free-function | Dark::{anon}::syncPlayerFromBody(Sandbox2DSim&) -> void | file-local | Sandbox2DGame/Sandbox2DSim.cpp | 

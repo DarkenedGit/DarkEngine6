@@ -41,11 +41,6 @@ using namespace Math;
 namespace
 {
 
-    void copyMatrix(float dst[16], const Matrix4f& m)
-    {
-        m.store(dst);
-    }
-
     bool createChecker(
         Renderer& renderer,
         Texture2D& out,
@@ -726,7 +721,7 @@ void Sandbox2DEditorApp::drawSprite(
     const Matrix4f wvp   = world * m_camera.GetViewProj();
 
     SpriteConstants cb{};
-    copyMatrix(cb.worldViewProj, wvp);
+    (wvp).store(cb.worldViewProj);
     cb.color[0]    = tintR;
     cb.color[1]    = tintG;
     cb.color[2]    = tintB;
@@ -825,7 +820,7 @@ void Sandbox2DEditorApp::drawWorld(ID3D12GraphicsCommandList* cmd)
         m_linePipe.bind(cmd);
         const Matrix4f wvp = m_camera.GetViewProj();
         LineFrameConstants lc{};
-        copyMatrix(lc.worldViewProj, wvp);
+        (wvp).store(lc.worldViewProj);
         if (m_gridMinor.valid())
         {
             lc.color[0] = 0.28f;
@@ -923,7 +918,7 @@ void Sandbox2DEditorApp::drawWorld(ID3D12GraphicsCommandList* cmd)
         const Matrix4f world = Matrix4f::ScaleMatrixXYZ(size.x, size.y, 1.0f) * Matrix4f::TranslationMatrix(center.x, center.y, 0.4f);
         const Matrix4f wvp   = world * m_camera.GetViewProj();
         LineFrameConstants lc{};
-        copyMatrix(lc.worldViewProj, wvp);
+        (wvp).store(lc.worldViewProj);
         lc.color[0] = r;
         lc.color[1] = g;
         lc.color[2] = b;

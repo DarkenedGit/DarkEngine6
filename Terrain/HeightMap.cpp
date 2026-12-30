@@ -12,6 +12,7 @@
 #include <cstring>
 #include <fstream>
 #include <utility>
+#include "Terrain/TerrainGen.h"
 
 namespace Dark
 {
@@ -23,15 +24,6 @@ using namespace Math;
 namespace
 {
 
-float Hash21(int x, int z, uint32_t seed)
-{
-    uint32_t h = static_cast<uint32_t>(x) * 374761393u
-        + static_cast<uint32_t>(z) * 668265263u
-        + seed * 2246822519u;
-    h = (h ^ (h >> 13)) * 1274126177u;
-    return static_cast<float>(h & 0x00FFFFFFu) * (1.0f / 16777216.0f);
-}
-
 float ValueNoise(float x, float z, uint32_t seed)
 {
     const int   x0 = static_cast<int>(floorf(x));
@@ -41,10 +33,10 @@ float ValueNoise(float x, float z, uint32_t seed)
     const float sx = tx * tx * (3.0f - 2.0f * tx);
     const float sz = tz * tz * (3.0f - 2.0f * tz);
 
-    const float n00 = Hash21(x0, z0, seed);
-    const float n10 = Hash21(x0 + 1, z0, seed);
-    const float n01 = Hash21(x0, z0 + 1, seed);
-    const float n11 = Hash21(x0 + 1, z0 + 1, seed);
+    const float n00 = hash21(x0, z0, seed);
+    const float n10 = hash21(x0 + 1, z0, seed);
+    const float n01 = hash21(x0, z0 + 1, seed);
+    const float n11 = hash21(x0 + 1, z0 + 1, seed);
     const float nx0 = Lerp(n00, n10, sx);
     const float nx1 = Lerp(n01, n11, sx);
     return Lerp(nx0, nx1, sz);

@@ -26,18 +26,15 @@
 - free-function | Dark::Collision::ClipRaySlab(float, float, float&, float&) -> bool | file-local | Collision/StaticCollision.cpp | 
 - free-function | Dark::Collision::ClosestPointOnAabb(const Vector3f&, const AABox3f&) -> Vector3f | file-local | Collision/CapsuleCollision.cpp | 
 - free-function | Dark::Collision::ClosestPointOnAabb2(const Vector2f&, const AABox2f&) -> Vector2f | file-local | Collision/CapsuleCollision.cpp | 
-- free-function | Dark::Collision::ClosestPointOnObb(const Vector3f&, const Box3f&) -> Vector3f | file-local | Collision/CapsuleCollision.cpp | 
-- free-function | Dark::Collision::ClosestPointOnObb(const Vector3f&, const Box3f&) -> Vector3f | file-local | Collision/StaticCollision.cpp | 
-- free-function | Dark::Collision::ClosestPointOnObb2(const Vector2f&, const Box2f&) -> Vector2f | file-local | Collision/CapsuleCollision.cpp | 
-- free-function | Dark::Collision::ClosestPointOnObb2(const Vector2f&, const Box2f&) -> Vector2f | file-local | Collision/StaticCollision.cpp | 
+- free-function | Dark::Collision::ClosestPointOnObb(const Vector3f&, const Box3f&) -> Vector3f | public | Collision/CollisionDetail.h | 
+- free-function | Dark::Collision::ClosestPointOnObb2(const Vector2f&, const Box2f&) -> Vector2f | public | Collision/CollisionDetail.h | 
 - free-function | Dark::Collision::ClosestPointsSegmentAabb(const Vector3f&, const Vector3f&, const AABox3f&, Vector3f&, Vector3f&) -> void | file-local | Collision/CapsuleCollision.cpp | Distance from a point on a segment to a convex set is a convex function of t, so ternary search finds the global minimum.
 - free-function | Dark::Collision::ClosestPointsSegmentAabb2(const Vector2f&, const Vector2f&, const AABox2f&, Vector2f&, Vector2f&) -> void | file-local | Collision/CapsuleCollision.cpp | 
 - free-function | Dark::Collision::ClosestPointsSegmentObb(const Vector3f&, const Vector3f&, const Box3f&, Vector3f&, Vector3f&) -> void | file-local | Collision/CapsuleCollision.cpp | 
 - free-function | Dark::Collision::ClosestPointsSegmentObb2(const Vector2f&, const Vector2f&, const Box2f&, Vector2f&, Vector2f&) -> void | file-local | Collision/CapsuleCollision.cpp | 
 - free-function | Dark::Collision::ClosingRate(const Vector2f&, const Vector2f&, const Vector2f&) -> float | file-local | Collision/CapsuleCollision.cpp | 
 - free-function | Dark::Collision::ClosingRate(const Vector3f&, const Vector3f&, const Vector3f&) -> float | file-local | Collision/CapsuleCollision.cpp | Closing speed of the gap along the unit normal from feature B toward A, for translation-only relative motion relDelta over t in [0,1].
-- free-function | Dark::Collision::ConservativeAdvanceToi(GapFn&&, float, float&) -> bool | file-local | Collision/CapsuleCollision.cpp | Conservative advancement: gapAt(t, closeOut) is the surface separation at time t (0 if overlapping) and writes an upper bound on current closing speed along the
-- free-function | Dark::Collision::ConservativeAdvanceToi(GapFn&&, float, float&) -> bool | file-local | Collision/SweptCollision.cpp | Conservative advancement: gapAt(t, closeOut) is the surface separation at time t (0 if overlapping) and writes an upper bound on current closing speed along the
+- free-function | Dark::Collision::ConservativeAdvanceToi(GapFn&&, float, float&) -> bool | public | Collision/CollisionDetail.h | Conservative advancement: gapAt(t, closeOut) is the surface separation at time t (0 if overlapping) and writes an upper bound on current closing speed along the
 - free-function | Dark::Collision::ContactNormalFromPoints(const Vector3f&, const Vector3f&, Vector3f&) -> void | file-local | Collision/CapsuleCollision.cpp | 
 - free-function | Dark::Collision::ContactNormalFromPoints2(const Vector2f&, const Vector2f&, Vector2f&) -> void | file-local | Collision/CapsuleCollision.cpp | 
 - free-function | Dark::Collision::DistanceSqPointAabb(const Vector3f&, const AABox3f&) -> float | file-local | Collision/CapsuleCollision.cpp | Squared distance from point to AABB (0 if inside).
@@ -561,6 +558,8 @@
 - method | Dark::Math::Vector4f::xy() const -> Vector2f | public | Math/Vector4f.h | 
 - method | Dark::Math::Vector4f::xyz() const -> Vector3f | public | Math/Vector4f.h | 
 - free-function | Dark::Math::WrapPi(float) -> float | public | Math/MathHelper.h | Wrap radians into [-Pi, Pi].
+- free-function | Dark::Math::finite3(const Vector3f&) -> bool | public | Math/Finite.h | 
+- free-function | Dark::Math::finiteQuat(const Quaternion&) -> bool | public | Math/Finite.h | 
 - type | Dark::MeshComponent | public | ECS/Components.h | 
 - type | Dark::ModelComponent | public | ECS/Components.h | Cached glTF / GLB from AssetManager::loadModel.
 - type | Dark::PathCase | public | Core/ConfinedPath.h | AsciiFold compares A-Z as a-z and nothing else.
@@ -633,6 +632,7 @@
 - free-function | Dark::componentTypeName() -> const char * | public | ECS/Component.h | 
 - free-function | Dark::contentRootCandidates() -> std::vector<std::filesystem::path> | public | Core/ContentRoots.h | Candidate content/ directories: <exe/cwd>/content plus two- and three-level parent walks (Visual Studio: build/bin/Debug).
 - free-function | Dark::contentRootCandidates(const std::filesystem::path&, const std::filesystem::path&) -> std::vector<std::filesystem::path> | public | Core/ContentRoots.h | 
+- free-function | Dark::elapsedMs(std::chrono::steady_clock::time_point) -> float | public | Core/ClockMs.h | 
 - free-function | Dark::entityGeneration(EntityID) -> uint32_t | public | ECS/Entity.h | 
 - free-function | Dark::entityIndex(EntityID) -> EntityID | public | ECS/Entity.h | 
 - free-function | Dark::executableDirectory() -> std::filesystem::path | public | Core/Paths.h | Directory containing the running executable (not the process CWD).
@@ -643,9 +643,11 @@
 - free-function | Dark::genericUtf8Text(const std::filesystem::path&) -> std::string | public | Core/ConfinedPath.h | UTF-8 text of a path with '/' separators, for keys, ids and log text.
 - free-function | Dark::gridAt(T*, int, int, int) -> T & | public | Core/GridAt.h | Row-major sample.
 - free-function | Dark::hmacSha256(const void*, size_t, const void*, size_t, uint8_t (&out)[kHmacSha256Bytes]) -> bool | public | Core/Hmac.h | HMAC-SHA256 through the OS provider (BCryptHash, Windows 10+).
+- free-function | Dark::isExactInt(double, int&) -> bool | public | Core/Json.h | 
 - free-function | Dark::isMainThread() -> bool | public | Core/MainThread.h | 
 - free-function | Dark::isPlainRelativePath(const std::filesystem::path&) -> bool | public | Core/ConfinedPath.h | Path form.
 - free-function | Dark::isRootedOrDrivePath(std::string_view) -> bool | public | Core/ConfinedPath.h | Text form.
+- free-function | Dark::isSpace(char) -> bool | public | Core/TextSpace.h | Space, tab, CR, and LF.
 - free-function | Dark::isTextCharacter(char32_t) -> bool | public | Core/Utf16.h | True for a character a text field should insert: not a C0/C1 control or DEL.
 - free-function | Dark::isValidUtf8(std::string_view) -> bool | public | Core/ConfinedPath.h | Strict UTF-8: no overlongs, surrogates or values past U+10FFFF.
 - free-function | Dark::jsonBoolOr(const nlohmann::json&, const char*, bool&, bool, const char*, std::string*) -> bool | public | Core/Json.h | 
@@ -654,12 +656,15 @@
 - free-function | Dark::jsonIntOr(const nlohmann::json&, const char*, int&, int, const char*, std::string*) -> bool | public | Core/Json.h | 
 - free-function | Dark::jsonStringOr(const nlohmann::json&, const char*, std::string&, const std::string&, const char*, std::string*) -> bool | public | Core/Json.h | nlohmann value()/get<T>() hits JSON_THROW_USER (log and abort) on a type mismatch.
 - free-function | Dark::jsonThrow(const std::exception&, const char*, int) -> void | public | Core/JsonThrowConfig.h | Logs ex.what() and the json.hpp location, then ends the process.
+- free-function | Dark::jsonToDouble(const nlohmann::json&, double&) -> bool | public | Core/Json.h | Strict readers.
 - free-function | Dark::mainThreadBound() -> bool | public | Core/MainThread.h | False until bindMainThread.
 - free-function | Dark::makeEntityID(EntityID, uint32_t) -> EntityID | public | ECS/Entity.h | 
 - free-function | Dark::normalizeContentPath(std::string_view) -> std::string | public | Core/ConfinedPath.h | '/' separators; drops empty and "." segments; ".." pops a segment and stops at the top.
 - free-function | Dark::notePoolIterateViolation() -> void | public | ECS/PoolIterate.h | 
+- free-function | Dark::numberAt(const nlohmann::json&, float) -> float | public | Core/Json.h | 
 - free-function | Dark::parseCapturePresets(std::string_view, std::vector<CapturePreset>&, std::string*) -> bool | public | Core/FrameCapture.h | { "presets": [ { "name": ..., "host": ..., "eye": [x,y,z], "target": [x,y,z], ...
 - free-function | Dark::parseFrameCaptureArgs(const char*, FrameCaptureArgs&, std::string*) -> bool | public | Core/FrameCapture.h | Reads only the capture tokens; every other token is ignored.
+- free-function | Dark::parseRoot(std::string_view, nlohmann::json&, const char*) -> const nlohmann::json * | public | Core/Json.h | 
 - free-function | Dark::pathBelowRoot(const std::filesystem::path&, const std::filesystem::path&, PathCase) -> bool | public | Core/ConfinedPath.h | Part by part, file strictly below root (root itself is not below root).
 - free-function | Dark::pathFromText(std::string_view) -> std::filesystem::path | public | Core/PathText.h | Text from data and the path it names.
 - free-function | Dark::pathFromUtf8(std::string_view, std::filesystem::path&) -> bool | public | Core/ConfinedPath.h | path(std::u8string) on MSVC throws std::system_error on bad UTF-8, which with exceptions off ends the process, so bad input is refused here.
@@ -668,6 +673,10 @@
 - free-function | Dark::pathUtf8(const std::filesystem::path&) -> std::string | public | Core/PathText.h | UTF-8 text of a path, for logs and messages.
 - free-function | Dark::poolIterateTrap() -> bool & | public | ECS/PoolIterate.h | 
 - free-function | Dark::poolIterateViolations() -> uint32_t & | public | ECS/PoolIterate.h | Test hook.
+- free-function | Dark::readBool(const nlohmann::json&, const char*, bool&) -> bool | public | Core/Json.h | 
+- free-function | Dark::readFileVersion(const nlohmann::json&, int, const char*) -> bool | public | Core/Json.h | 
+- free-function | Dark::readFloat(const nlohmann::json&, float&) -> bool | public | Core/Json.h | 
+- free-function | Dark::readString(const nlohmann::json&, const char*, std::string&) -> bool | public | Core/Json.h | 
 - free-function | Dark::readTextFileCapped(const std::filesystem::path&, uint64_t, std::string&) -> TextFileStatus | public | Core/Json.h | Reads a whole regular file as bytes.
 - free-function | Dark::resolveConfinedFile(std::string_view, const std::vector<std::filesystem::path>&, uint64_t) -> std::filesystem::path | public | Core/ConfinedPath.h | UTF-8 text form for paths handed over as bytes (RmlUi).
 - free-function | Dark::scheduleMember(TimerQueue&, T&, double, TimerMode, const char*) -> TimerHandle | public | Core/TimerQueue.h | Fills a TimerDesc with timerThunk.
@@ -692,7 +701,6 @@
 - free-function | Dark::{anon}::copyJobName(char*, size_t, const char*) -> void | file-local | Core/JobSystem.cpp | 
 - free-function | Dark::{anon}::decodeUtf8(std::string_view, std::u32string*) -> bool | file-local | Core/ConfinedPath.cpp | Strict UTF-8 to code points: no overlongs, surrogates or values past U+10FFFF.
 - free-function | Dark::{anon}::defaultLogPath() -> std::filesystem::path | file-local | Core/Log.cpp | 
-- free-function | Dark::{anon}::elapsedMs(std::chrono::steady_clock::time_point) -> float | file-local | Core/JobSystem.cpp | 
 - free-function | Dark::{anon}::equalsNoCase(std::string_view, std::string_view) -> bool | file-local | Core/FrameCapture.cpp | 
 - free-function | Dark::{anon}::fail(std::string*, std::string) -> bool | file-local | Core/FrameCapture.cpp | 
 - free-function | Dark::{anon}::foldAscii(Char) -> Char | file-local | Core/ConfinedPath.cpp | 
@@ -701,7 +709,6 @@
 - free-function | Dark::{anon}::isLinkOrJunction(const std::wstring&) -> bool | file-local | Core/AtomicFile.cpp | 
 - free-function | Dark::{anon}::isLowSurrogate(uint32_t) -> bool | file-local | Core/Utf16.cpp | 
 - free-function | Dark::{anon}::isReparsePoint(const std::wstring&) -> bool | file-local | Core/AtomicFile.cpp | 
-- free-function | Dark::{anon}::isSpace(char) -> bool | file-local | Core/FrameCapture.cpp | 
 - free-function | Dark::{anon}::logFailedStatus(JobStatus, const char*) -> void | file-local | Core/JobSystem.cpp | 
 - free-function | Dark::{anon}::makeGenerator() -> std::mt19937_64 | file-local | Core/UUID.cpp | Full-width seed: one 32-bit random_device draw gives only 2^32 streams.
 - free-function | Dark::{anon}::nextGeneration(uint32_t) -> uint32_t | file-local | Core/TimerQueue.cpp | 

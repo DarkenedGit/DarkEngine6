@@ -1,15 +1,12 @@
 #include "Debug/DebugJoinArgs.h"
 
 #include <cstring>
+#include "Core/AsciiSpace.h"
 
 namespace Dark
 {
     namespace
     {
-        bool isAsciiSpace(unsigned char c)
-        {
-            return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
-        }
 
         bool nextToken(const char*& p, char* buf, uint32_t cap)
         {

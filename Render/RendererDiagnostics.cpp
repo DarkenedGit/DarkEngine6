@@ -10,6 +10,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include "Render/RenderHelpers.h"
 
 // Debug layer, GPU-based validation and DRED. Render graph plan Phase 0 (§3.12).
 //
@@ -39,13 +40,6 @@ namespace Dark
         }
 
         // First character of the variable, or 0 when it is unset or empty.
-        wchar_t envFlag(const wchar_t* name)
-        {
-            wchar_t value[8]{};
-            if (GetEnvironmentVariableW(name, value, 8) == 0)
-                return 0;
-            return value[0];
-        }
 
         std::string narrow(const wchar_t* w, const char* a)
         {

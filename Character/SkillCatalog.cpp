@@ -159,50 +159,6 @@ namespace Dark
             }
         }
 
-        bool jsonToDouble(const json& v, double& out)
-        {
-            if (const auto* f = v.get_ptr<const json::number_float_t*>())
-            {
-                out = *f;
-                return std::isfinite(out);
-            }
-            if (const auto* i = v.get_ptr<const json::number_integer_t*>())
-            {
-                out = static_cast<double>(*i);
-                return true;
-            }
-            if (const auto* u = v.get_ptr<const json::number_unsigned_t*>())
-            {
-                out = static_cast<double>(*u);
-                return true;
-            }
-            return false;
-        }
-
-        bool readString(const json& obj, const char* key, std::string& out)
-        {
-            const auto it = obj.find(key);
-            if (it == obj.end() || !it->is_string())
-                return false;
-            if (const auto* s = it->get_ptr<const json::string_t*>())
-            {
-                out = *s;
-                return true;
-            }
-            return false;
-        }
-
-        bool isExactInt(double d, int& out)
-        {
-            if (!std::isfinite(d) || d < -2147483648.0 || d > 2147483647.0)
-                return false;
-            const int i = static_cast<int>(d);
-            if (static_cast<double>(i) != d)
-                return false;
-            out = i;
-            return true;
-        }
-
         bool readNonNegative(const json& obj, const char* key, float& out)
         {
             const auto it = obj.find(key);
@@ -441,35 +397,6 @@ namespace Dark
             return out;
         }
 
-        const json* parseRoot(std::string_view jsonText, json& root)
-        {
-            if (jsonText.empty() || jsonText.size() > kMaxJsonBytes)
-            {
-                DE_LOG_ERROR(LogCategory::Core, "SkillCatalog: empty or oversized json");
-                return nullptr;
-            }
-            root = json::parse(jsonText.begin(), jsonText.end(), nullptr, false);
-            if (root.is_discarded() || !root.is_object())
-            {
-                DE_LOG_ERROR(LogCategory::Core, "SkillCatalog: discarded or non-object json");
-                return nullptr;
-            }
-            return &root;
-        }
-
-        bool readFileVersion(const json& doc)
-        {
-            const auto verIt  = doc.find("version");
-            double     ver    = 0.0;
-            int        verInt = 0;
-            if (verIt == doc.end() || !jsonToDouble(*verIt, ver) || !isExactInt(ver, verInt) || verInt != kSkillFileVersion)
-            {
-                DE_LOG_ERROR(LogCategory::Core, "SkillCatalog: unsupported version");
-                return false;
-            }
-            return true;
-        }
-
         // True the first time. False, after logging, when idText repeats.
         bool noteUnknownId(std::vector<std::string>& seen, const char* kind, const std::string& idText)
         {
@@ -528,11 +455,11 @@ namespace Dark
     bool SkillCatalog::parseSkills(std::string_view jsonText)
     {
         json        root;
-        const json* doc = parseRoot(jsonText, root);
+        const json* doc = parseRoot(jsonText, root, "SkillCatalog");
         if (!doc)
             return false;
 
-        if (!readFileVersion(*doc))
+        if (!readFileVersion(*doc, kSkillFileVersion, "SkillCatalog"))
             return false;
 
         bool       enabled   = true;
@@ -646,11 +573,11 @@ namespace Dark
     bool SkillCatalog::parseProfiles(std::string_view jsonText)
     {
         json        root;
-        const json* doc = parseRoot(jsonText, root);
+        const json* doc = parseRoot(jsonText, root, "SkillCatalog");
         if (!doc)
             return false;
 
-        if (!readFileVersion(*doc))
+        if (!readFileVersion(*doc, kSkillFileVersion, "SkillCatalog"))
             return false;
 
         const auto profilesIt = doc->find("profiles");

@@ -1837,6 +1837,7 @@
 - free-function | Dark::aeHistogramBinEv(uint32_t) -> float | public | Render/AutoExposure.h | The EV at the centre of `bin`.
 - free-function | Dark::aeHistogramPercentileEv(const uint32_t*, float, float&) -> bool | public | Render/AutoExposure.h | The bin-centre EV below which `fraction` (0..1) of the weight lies.
 - free-function | Dark::aeHistogramReadout(AeMeterSource, const uint32_t*) -> AeHistogramReadout | public | Render/AutoExposure.h | `bins` is read only for Compute; it may be null otherwise.
+- free-function | Dark::allocatorFrom(ID3D12Device*, Renderer*) -> GpuAllocator * | public | Render/RenderHelpers.h | 
 - free-function | Dark::allocatorResetAllowed(uint64_t, uint64_t, uint64_t) -> bool | public | Render/Renderer.h | completed: fence value that satisfied the wait.
 - free-function | Dark::appendMesh(MeshData&, const MeshData&, const Vector3f&) -> void | file-local | Render/MeshGen.cpp | 
 - free-function | Dark::applyColorRemap(float[3], const float[3], const ColorRemap&) -> void | public | Render/FrameSetup.h | Mirrors ColorRemap.hlsli ApplyColorRemap.
@@ -1888,6 +1889,8 @@
 - free-function | Dark::createNeedsLayout(const D3D12_RESOURCE_DESC&, D3D12_RESOURCE_STATES) -> bool | public | Render/EnhancedBarrierEmitter.h | A texture is created with CreateCommittedResource3 in the enhanced layout `initial` maps to.
 - free-function | Dark::createRhiDevice(IDXGIFactory6*, RhiDeviceResult&) -> bool | public | Render/RhiDevice.h | Picks the high-performance hardware adapter, creates the device at FL 12_1, fills the caps and runs the startup gate (Windows 11, Agility loaded, FL 12_1, SM 6.
 - free-function | Dark::createSurfaceTagPipelineState(ID3D12Device*, const D3D12_GRAPHICS_PIPELINE_STATE_DESC&, const char*, const char*, ComPtr<ID3D12PipelineState>&, const char*) -> bool | public | Render/ShaderCompile.h | Extra G-buffer PS variant: 5th RT is R8G8_UNORM SurfaceTag.
+- free-function | Dark::createUpload(GpuAllocator&, UINT64, const wchar_t*) -> GpuResource | public | Render/RenderHelpers.h | 
+- free-function | Dark::createUpload(ID3D12Device*, UINT64, const char*, const wchar_t*) -> GpuResource | public | Render/RenderHelpers.h | 
 - free-function | Dark::createWarpTestDevice(RhiCaps*) -> Microsoft::WRL::ComPtr<ID3D12Device> | public | Render/RhiDevice.h | WARP device at FL 12_1 for unit tests, through the same caps query.
 - free-function | Dark::cubeFaceDir(const Math::Vector2f&, uint32_t) -> Math::Vector3f | public | Render/IblSampling.h | 
 - free-function | Dark::cullAabbVisible(const MeshCullAabb&, const Math::Plane4f[6]) -> bool | public | Render/DrawList.h | 
@@ -1951,6 +1954,7 @@
 - free-function | Dark::encodeCullAabb(const Math::AABox3f&, bool, MeshCullAabb&) -> void | public | Render/DrawList.h | 
 - free-function | Dark::encodeOct(Math::Vector3f) -> Math::Vector2f | public | Render/Octahedral.h | 
 - free-function | Dark::enginePassName(EnginePass) -> const char * | public | Render/FrameSetup.h | 
+- free-function | Dark::envFlag(const wchar_t*) -> wchar_t | public | Render/RenderHelpers.h | First character of the variable, or 0 when it is unset or empty.
 - free-function | Dark::evaluateStartupGate(const StartupGateInput&) -> StartupGateResult | public | Render/StartupGate.h | 
 - free-function | Dark::exponentialHeightOpticalDepth(float, float, float, float, float, float) -> float | public | Render/Fog.h | Optical depth of density(y) = d0 * exp(-falloff * (y - baseY)) along a segment of length dist.
 - free-function | Dark::extractFrustumCorners(const Camera3D&, float, float, Math::Vector3f[8]) -> void | public | Render/ShadowCascades.h | 
@@ -1960,11 +1964,14 @@
 - free-function | Dark::fenceIndicatesDeviceRemoved(uint64_t, bool) -> bool | public | Render/Renderer.h | A removed device completes every fence at UINT64_MAX.
 - free-function | Dark::fenceValueReached(uint64_t, uint64_t) -> bool | public | Render/Renderer.h | 
 - free-function | Dark::fenceWaitStep(uint64_t, uint64_t, unsigned, bool) -> FenceWaitStatus | public | Render/Renderer.h | wake: 0 = WAIT_OBJECT_0, 1 = WAIT_TIMEOUT, anything else is a wait failure.
+- free-function | Dark::fillBatchScalars(GpuResourceCache&, AssetID, MeshBatchConstants&) -> void | public | Render/RenderHelpers.h | 
+- free-function | Dark::fillBlendAdditive(D3D12_GRAPHICS_PIPELINE_STATE_DESC&) -> void | public | Render/RenderHelpers.h | 
 - free-function | Dark::fillFogHeightMap(FogGpu&, const IHeightProvider*) -> void | public | Render/Fog.h | Packs one origin/cellSize/worldSize.
 - free-function | Dark::fillForwardMapRanges(D3D12_DESCRIPTOR_RANGE[3]) -> void | public | Render/GpuMaterial.h | Forward table appends the shadow map at t4 space0.
 - free-function | Dark::fillGBufferMapRanges(D3D12_DESCRIPTOR_RANGE[2]) -> void | public | Render/GpuMaterial.h | G-buffer table: t0-t3 space0, then the UV mask at t0 space1.
 - free-function | Dark::fillIblLightingConstants(LightingConstants&, const IblSettings&, bool, int, bool) -> void | public | Render/DeferredLightingPipeline.h | 
 - free-function | Dark::fillSsrLightingConstants(LightingConstants&, const SsrSettings&, bool, bool, float) -> void | public | Render/DeferredLightingPipeline.h | 
+- free-function | Dark::finiteDir(const Math::Vector3f&) -> Math::Vector3f | public | Render/RenderHelpers.h | 
 - free-function | Dark::fogBoxBlocks(const Math::AABox3f&, const Math::Vector3f&, const Math::Vector3f&) -> bool | public | Render/LocalLightGather.h | True when `box` sits between `from` and `to`.
 - free-function | Dark::forgetResource(ID3D12Resource*) -> void | public | Render/EnhancedBarrierEmitter.h | 
 - free-function | Dark::formatDriverVersion(uint32_t, uint64_t) -> std::string | public | Render/StartupGate.h | "572.16" for NVIDIA, the UMD quad otherwise.
@@ -2029,6 +2036,7 @@
 - free-function | Dark::mipFilterForImage(Color::TextureUsage, Color::ColorSpace, ImageFormat) -> MipFilter | public | Render/TextureMips.h | R32F, Height, and Font stay one level.
 - free-function | Dark::mipGenKernel(MipFilter) -> MipGenKernel | public | Render/MipGenPlan.h | 
 - free-function | Dark::mipTexelRange(uint32_t, uint32_t, uint32_t, uint32_t&, uint32_t&) -> void | public | Render/TextureMips.h | Source texels [begin, end) that destination texel dst averages along one axis: two texels, and the last destination texel also takes the leftover one on an odd
+- free-function | Dark::narrow(const wchar_t*) -> std::string | public | Render/RenderHelpers.h | 
 - free-function | Dark::ndfGgx(float, float) -> float | public | Render/PbrLighting.h | 
 - free-function | Dark::nextSkinningRingCapacity(uint32_t, uint32_t, uint32_t) -> uint32_t | public | Render/SkinningRingConfig.h | Capacity for the next frame, given this frame's capacity, the distinct poses this frame asked for (including ones refused because the ring was full) and the con
 - free-function | Dark::nvidiaDriverFromUmd(uint64_t) -> uint32_t | public | Render/StartupGate.h | NVIDIA marketing number x100 from the UMD version (32.0.15.7216 -> 57216).
@@ -2090,7 +2098,6 @@
 - free-function | Dark::profileTimersResolveCompute(ID3D12GraphicsCommandList*) -> void | public | Render/Profile.h | Resolve the compute queries stamped since the last call.
 - free-function | Dark::profileTimersShutdown() -> void | public | Render/Profile.h | 
 - free-function | Dark::publishedSceneColor(FeatureBuilder&) -> Rg::TextureHandle | public | Render/HdrDrawInputs.h | 
-- free-function | Dark::pushIdx(MeshData&, uint32_t, uint32_t, uint32_t) -> void | file-local | Render/MeshGen.cpp | 
 - free-function | Dark::pushShadowCaster(const Mesh*, const Math::Matrix4f&, uint64_t) -> void | public | Render/ShadowFeature.h | 
 - free-function | Dark::queryAgilityStatus() -> AgilityStatus | public | Render/RhiDevice.h | Call after the first device is created (that is when d3d12.dll loads D3D12Core.dll).
 - free-function | Dark::queryOsVersion(uint32_t&, uint32_t&, uint32_t&) -> bool | public | Render/RhiDevice.h | RtlGetVersion (the real build; GetVersionEx lies without a manifest).
@@ -2129,6 +2136,7 @@
 - free-function | Dark::sceneDepthFuncGreaterEqual() -> D3D12_COMPARISON_FUNC | public | Render/DepthState.h | 
 - free-function | Dark::selectFillPso(DebugFill, ID3D12PipelineState*, ID3D12PipelineState*, ID3D12PipelineState*) -> ID3D12PipelineState * | public | Render/PsoUtil.h | 
 - free-function | Dark::selectPointShadowFace(const Math::Vector3f&) -> int | public | Render/LocalShadowMath.h | 0..5, same branches as SelectPointShadowFace.
+- free-function | Dark::serializeRoot(const D3D12_ROOT_SIGNATURE_DESC&, const char*, ComPtr<ID3DBlob>&) -> bool | public | Render/RenderHelpers.h | 
 - free-function | Dark::serializeShaderCacheEntry(const ShaderCacheEntry&) -> std::vector<uint8_t> | public | Render/ShaderCache.h | 
 - free-function | Dark::setFrameStateTracker(ResourceStateTracker*) -> void | public | Render/EnhancedBarrierEmitter.h | The tracker the legacy-state helpers consult (Renderer sets it at init, null at shutdown).
 - free-function | Dark::setShadowWorker(bool) -> void | public | Render/FrameRecord.h | Request the shadow worker.
@@ -2178,6 +2186,7 @@
 - free-function | Dark::textureMipCount(uint32_t, uint32_t) -> uint32_t | public | Render/TextureMips.h | Levels including mip 0.
 - free-function | Dark::textureUploadMipCount(uint32_t, uint32_t, MipFilter) -> uint32_t | public | Render/TextureMips.h | 1 when filter is None or either dimension is 0.
 - free-function | Dark::textureViews(D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_CPU_DESCRIPTOR_HANDLE) -> Rg::TextureViews | public | Render/RgViews.h | 
+- free-function | Dark::toMiB(uint64_t) -> double | public | Render/RenderHelpers.h | 
 - free-function | Dark::toString(DebugFill) -> const char * | public | Render/DebugRenderState.h | 
 - free-function | Dark::trackResource(ID3D12Resource*, D3D12_RESOURCE_STATES) -> void | public | Render/EnhancedBarrierEmitter.h | Starts / stops tracking a resource in the frame tracker (no-op without one).
 - free-function | Dark::trackedInState(ID3D12Resource*, D3D12_RESOURCE_STATES) -> bool | public | Render/EnhancedBarrierEmitter.h | Debug checks: true when the tracker holds `resource` in the layout `state` maps to (and for a null resource, so an absent optional target never fires an assert)
@@ -2188,6 +2197,7 @@
 - free-function | Dark::transientSrvFormat(const Rg::TextureDesc&) -> DXGI_FORMAT | public | Render/TransientHeap.h | View formats of a transient: SRV/RTV use viewFormat (else the format); a DSV uses the depth format behind a typeless one.
 - free-function | Dark::transientUavDesc(const Rg::TextureDesc&) -> D3D12_UNORDERED_ACCESS_VIEW_DESC | public | Render/TransientHeap.h | The UAV of a transient with a Uav use (its resource has UNORDERED_ACCESS): mip 0 of every slice in viewFormat (else the format).
 - free-function | Dark::transientUsesPlacement(uint64_t, bool, bool) -> bool | public | Render/TransientHeap.h | Whether a plan is placed in the heap or gets committed textures: placement needs a capacity within the cap, a device that mixes buffers and textures in one heap
+- free-function | Dark::transitionBuffer(ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES) -> void | public | Render/RenderHelpers.h | 
 - free-function | Dark::translucentUses() -> HdrDrawUses | public | Render/HdrDrawInputs.h | 
 - free-function | Dark::translucentViewZ(const Math::AABox3f&, const Math::Matrix4f&) -> float | public | Render/RenderItem.h | 
 - free-function | Dark::uavViewFormat(DXGI_FORMAT) -> DXGI_FORMAT | public | Render/UavFormat.h | The format a UAV view may use: `f` itself, or DXGI_FORMAT_UNKNOWN (no UAV) for a format no UAV can take: typeless (including the depth-plane SRV formats), sRGB,
@@ -2215,8 +2225,6 @@
 - free-function | Dark::{anon}::CreateCubeSrv(ID3D12Device*, ID3D12Resource*, uint32_t, D3D12_CPU_DESCRIPTOR_HANDLE) -> void | file-local | Render/GpuIbl.cpp | 
 - free-function | Dark::{anon}::CreateTexSrv(ID3D12Device*, ID3D12Resource*, DXGI_FORMAT, UINT, D3D12_CPU_DESCRIPTOR_HANDLE) -> void | file-local | Render/Texture2D.cpp | 
 - free-function | Dark::{anon}::CreateTexUav(ID3D12Device*, ID3D12Resource*, DXGI_FORMAT, D3D12_CPU_DESCRIPTOR_HANDLE) -> void | file-local | Render/Texture2D.cpp | 
-- free-function | Dark::{anon}::CreateUpload(GpuAllocator&, UINT64, const wchar_t*) -> GpuResource | file-local | Render/SkinnedInstanceBuffer.cpp | 
-- free-function | Dark::{anon}::CreateUpload(GpuAllocator&, UINT64, const wchar_t*) -> GpuResource | file-local | Render/SkinningUploadRing.cpp | 
 - type | Dark::{anon}::CullConstants | file-local | Render/InstanceCull.cpp | 
 - type | Dark::{anon}::DecalEventBlob | file-local | Render/SceneRenderer.cpp | 
 - type | Dark::{anon}::DeclaredCull | file-local | Render/InstanceCull.cpp | One declared cull: per view the counter clear, compact and argument dispatches, root views only.
@@ -2260,12 +2268,9 @@
 - type | Dark::{anon}::ShadowJob | file-local | Render/ShadowFeature.cpp | 
 - type | Dark::{anon}::SkinnedCullBuffers | file-local | Render/InstanceCull.cpp | The buffers whose size follows the stride.
 - type | Dark::{anon}::StoredRange | file-local | Render/Profile.cpp | 
-- free-function | Dark::{anon}::Transition(ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES) -> void | file-local | Render/GpuIbl.cpp | 
 - free-function | Dark::{anon}::adapterForDevice(ID3D12Device*) -> Microsoft::WRL::ComPtr<IDXGIAdapter> | file-local | Render/GpuAllocator.cpp | 
 - free-function | Dark::{anon}::addShaderRootLocked(ShaderCompileState&, std::string_view) -> bool | file-local | Render/ShaderCompile.cpp | Caller holds rootsMutex.
 - free-function | Dark::{anon}::addUnique(std::vector<std::string>&, std::string) -> void | file-local | Render/ShaderKey.cpp | 
-- free-function | Dark::{anon}::allocatorFrom(ID3D12Device*, Renderer*) -> GpuAllocator * | file-local | Render/SkinnedInstanceBuffer.cpp | 
-- free-function | Dark::{anon}::allocatorFrom(ID3D12Device*, Renderer*) -> GpuAllocator * | file-local | Render/SkinningUploadRing.cpp | 
 - free-function | Dark::{anon}::alphaModeMask(const Material&) -> float | file-local | Render/MaterialSurface.cpp | 
 - free-function | Dark::{anon}::applyFakeFromEnvironment(StartupGateInput&) -> void | file-local | Render/RhiDevice.cpp | 
 - free-function | Dark::{anon}::applyGBufferSurface(GpuResourceCache&, AssetID, MeshGBufferConstants&) -> void | file-local | Render/ModelDraw.cpp | 
@@ -2292,11 +2297,6 @@
 - free-function | Dark::{anon}::containsKey(const std::vector<RenderItem>&, const BatchKey&) -> bool | file-local | Render/DrawList.cpp | 
 - free-function | Dark::{anon}::copyAlbedoSlot(GpuMaterial&, const Texture2D&, bool) -> void | file-local | Render/GpuResourceCache.cpp | Writes a ring slot.
 - free-function | Dark::{anon}::copyMat(float[16], const Math::Matrix4f&) -> void | file-local | Render/SkinningUploadRing.cpp | 
-- free-function | Dark::{anon}::copyMatrix(float[16], const Math::Matrix4f&) -> void | file-local | Render/GtaoPipeline.cpp | 
-- free-function | Dark::{anon}::copyMatrix(float[16], const Math::Matrix4f&) -> void | file-local | Render/SceneRenderer.cpp | 
-- free-function | Dark::{anon}::copyMatrix(float[16], const Math::Matrix4f&) -> void | file-local | Render/SsrPipeline.cpp | 
-- free-function | Dark::{anon}::copyMatrix(float[16], const Matrix4f&) -> void | file-local | Render/DecalPool.cpp | 
-- free-function | Dark::{anon}::copyMatrix(float[16], const Matrix4f&) -> void | file-local | Render/ModelDraw.cpp | 
 - free-function | Dark::{anon}::copyName(char*, const char*) -> void | file-local | Render/Profile.cpp | 
 - free-function | Dark::{anon}::copyPalette(const AnimPose&) -> BonePaletteCB | file-local | Render/SkinnedInstanceBuffer.cpp | 
 - free-function | Dark::{anon}::countDistinct(const std::vector<RenderItem>&) -> uint32_t | file-local | Render/DrawList.cpp | 
@@ -2312,8 +2312,6 @@
 - free-function | Dark::{anon}::createSlotHeaps(ID3D12Device*, GpuSlot&, const wchar_t*, const wchar_t*) -> bool | file-local | Render/Profile.cpp | 
 - free-function | Dark::{anon}::createSrvRoot(ID3D12Device*, UINT, UINT, const char*, ComPtr<ID3D12RootSignature>&) -> bool | file-local | Render/AutoExposure.cpp | 
 - free-function | Dark::{anon}::createUavBuffer(GpuAllocator&, UINT64, D3D12_RESOURCE_STATES, const wchar_t*) -> GpuResource | file-local | Render/InstanceCull.cpp | 
-- free-function | Dark::{anon}::createUpload(GpuAllocator&, UINT64, const wchar_t*) -> GpuResource | file-local | Render/DrawList.cpp | 
-- free-function | Dark::{anon}::createUpload(GpuAllocator&, UINT64, const wchar_t*) -> GpuResource | file-local | Render/InstanceCull.cpp | 
 - free-function | Dark::{anon}::createWhiteAlbedo(Renderer&, Texture2D&, DecalDefId) -> bool | file-local | Render/DecalLibrary.cpp | 
 - free-function | Dark::{anon}::decalVolumeColor(DecalKind, float[3]) -> void | file-local | Render/SceneRenderer.cpp | 
 - free-function | Dark::{anon}::decodeNormal(uint8_t) -> float | file-local | Render/TextureMips.cpp | 
@@ -2325,29 +2323,16 @@
 - free-function | Dark::{anon}::dispatchFrameCull(const ShadowFrame&, ID3D12GraphicsCommandList*, const ShadowCullPlan&) -> void | file-local | Render/ShadowFeature.cpp | Every view's cull on the main list: the camera view feeds the G-buffer, the depth views the shadow passes after it.
 - free-function | Dark::{anon}::downsample(const MipLevel&, MipLevel&, MipFilter, uint32_t) -> void | file-local | Render/TextureMips.cpp | 
 - free-function | Dark::{anon}::drawStaticBatch(const Mesh&, ID3D12GraphicsCommandList*, bool, ID3D12CommandSignature*, ID3D12Resource*, UINT64, uint32_t) -> void | file-local | Render/DrawList.cpp | 
-- free-function | Dark::{anon}::elapsedMs(std::chrono::steady_clock::time_point) -> float | file-local | Render/FrameRecord.cpp | 
 - free-function | Dark::{anon}::encodeNormal(float) -> uint8_t | file-local | Render/TextureMips.cpp | 
-- free-function | Dark::{anon}::envFlag(const wchar_t*) -> wchar_t | file-local | Render/RendererDiagnostics.cpp | First character of the variable, or 0 when it is unset or empty.
-- free-function | Dark::{anon}::envFlag(const wchar_t*) -> wchar_t | file-local | Render/ShaderCompile.cpp | 
 - free-function | Dark::{anon}::envValue(const wchar_t*, std::string&) -> bool | file-local | Render/RhiDevice.cpp | 
 - free-function | Dark::{anon}::fail(StartupGateCheck, std::string) -> StartupGateResult | file-local | Render/StartupGate.cpp | 
-- free-function | Dark::{anon}::fillBatchScalars(GpuResourceCache&, AssetID, MeshBatchConstants&) -> void | file-local | Render/DrawList.cpp | 
-- free-function | Dark::{anon}::fillBatchScalars(GpuResourceCache&, AssetID, MeshBatchConstants&) -> void | file-local | Render/SkinnedInstanceBuffer.cpp | 
-- free-function | Dark::{anon}::fillBlendAdditive(D3D12_GRAPHICS_PIPELINE_STATE_DESC&) -> void | file-local | Render/BloomPipeline.cpp | 
-- free-function | Dark::{anon}::fillBlendAdditive(D3D12_GRAPHICS_PIPELINE_STATE_DESC&) -> void | file-local | Render/LocalLightVolumePipeline.cpp | 
 - free-function | Dark::{anon}::fillFullscreenPso(D3D12_GRAPHICS_PIPELINE_STATE_DESC&, ID3D12RootSignature*, ID3DBlob*, ID3DBlob*) -> void | file-local | Render/GtaoPipeline.cpp | 
 - free-function | Dark::{anon}::fillFullscreenPso(D3D12_GRAPHICS_PIPELINE_STATE_DESC&, ID3D12RootSignature*, ID3DBlob*, ID3DBlob*, DXGI_FORMAT, UINT) -> void | file-local | Render/SsrPipeline.cpp | 
 - free-function | Dark::{anon}::fillGpu(FrameRecord&) -> void | file-local | Render/Profile.cpp | 
 - free-function | Dark::{anon}::fillGpu(const DecalDef&, const Matrix4f&, float, float, DecalGpuInstance&) -> void | file-local | Render/DecalPool.cpp | 
-- free-function | Dark::{anon}::fillIdentity(float[16]) -> void | file-local | Render/SkinnedInstanceBuffer.cpp | 
-- free-function | Dark::{anon}::fillIdentity(float[16]) -> void | file-local | Render/SkinningUploadRing.cpp | 
 - free-function | Dark::{anon}::fillSkinDepth(const ShadowFrame&, uint32_t, uint32_t) -> void | file-local | Render/ShadowFeature.cpp | 
 - free-function | Dark::{anon}::findPass(const char*) -> int | file-local | Render/FrameRecord.cpp | 
-- free-function | Dark::{anon}::finite3(const Vector3f&) -> bool | file-local | Render/LocalShadowSystem.cpp | 
-- free-function | Dark::{anon}::finiteDir(const Vector3f&) -> Vector3f | file-local | Render/LocalShadowMath.cpp | 
-- free-function | Dark::{anon}::finiteDir(const Vector3f&) -> Vector3f | file-local | Render/LocalShadowSystem.cpp | 
 - free-function | Dark::{anon}::finiteMatrix(const Matrix4f&) -> bool | file-local | Render/LocalShadowSystem.cpp | 
-- free-function | Dark::{anon}::finiteQuat(const Quaternion&) -> bool | file-local | Render/LocalShadowSystem.cpp | 
 - free-function | Dark::{anon}::forgetPose(std::vector<const AnimPose*>&, const AnimPose*) -> void | file-local | Render/SkinnedInstanceBuffer.cpp | 
 - free-function | Dark::{anon}::gpuBlock(const StartupGateInput&) -> std::string | file-local | Render/StartupGate.cpp | 
 - free-function | Dark::{anon}::hasPose(const std::vector<const AnimPose*>&, const AnimPose*) -> bool | file-local | Render/SkinnedInstanceBuffer.cpp | 
@@ -2359,7 +2344,6 @@
 - free-function | Dark::{anon}::isDepthLike(RenderResource) -> bool | file-local | Render/FrameFeatures.cpp | How an opaque pass declares a list resource.
 - free-function | Dark::{anon}::isHistory(RenderResource) -> bool | file-local | Render/FrameFeatures.cpp | 
 - free-function | Dark::{anon}::isIdentifier(std::string_view) -> bool | file-local | Render/ShaderKey.cpp | 
-- free-function | Dark::{anon}::isSpace(char) -> bool | file-local | Render/ShaderKey.cpp | 
 - free-function | Dark::{anon}::listShaderFiles(const std::filesystem::path&) -> std::vector<std::string> | file-local | Render/ShaderCompile.cpp | .hlsl/.hlsli paths under dir, relative to it with '/' separators.
 - free-function | Dark::{anon}::loadBaked(const ShaderKey&, ComPtr<ID3DBlob>&) -> bool | file-local | Render/ShaderCompile.cpp | 
 - free-function | Dark::{anon}::loadRuntime(DxcRuntime&) -> void | file-local | Render/ShaderDxc.cpp | 
@@ -2385,8 +2369,6 @@
 - free-function | Dark::{anon}::missingHudImage(AssetManager&) -> AssetRef<Image> | file-local | Render/GpuUpload.cpp | A Hud copy of the checker with its own asset id.
 - free-function | Dark::{anon}::moduleLoaded(const wchar_t*) -> bool | file-local | Render/RendererDiagnostics.cpp | 
 - free-function | Dark::{anon}::nameObject(ID3D12Object*, const wchar_t*) -> void | file-local | Render/Renderer.cpp | 
-- free-function | Dark::{anon}::narrow(const wchar_t*) -> std::string | file-local | Render/RhiDevice.cpp | 
-- free-function | Dark::{anon}::narrow(const wchar_t*) -> std::string | file-local | Render/ShaderDxc.cpp | 
 - free-function | Dark::{anon}::narrow(const wchar_t*, const char*) -> std::string | file-local | Render/RendererDiagnostics.cpp | 
 - free-function | Dark::{anon}::offThreadWritesOverlap(const PassDesc&, int) -> bool | file-local | Render/FrameRecord.cpp | 
 - free-function | Dark::{anon}::offsetHandle(D3D12_CPU_DESCRIPTOR_HANDLE, UINT, UINT) -> D3D12_CPU_DESCRIPTOR_HANDLE | file-local | Render/SceneBuffers.cpp | 
@@ -2429,9 +2411,6 @@
 - free-function | Dark::{anon}::samePassName(const char*, const char*) -> bool | file-local | Render/FrameRecord.cpp | 
 - free-function | Dark::{anon}::saturate(float) -> float | file-local | Render/DecalBasis.cpp | 
 - free-function | Dark::{anon}::segmentOverlapsBox(const Vector3f&, const Vector3f&, const AABox3f&) -> bool | file-local | Render/LocalLightGather.cpp | 
-- free-function | Dark::{anon}::serializeRoot(const D3D12_ROOT_SIGNATURE_DESC&, const char*, ComPtr<ID3DBlob>&) -> bool | file-local | Render/InstanceCull.cpp | 
-- free-function | Dark::{anon}::serializeRoot(const D3D12_ROOT_SIGNATURE_DESC&, const char*, ComPtr<ID3DBlob>&) -> bool | file-local | Render/InstancedMeshPipeline.cpp | 
-- free-function | Dark::{anon}::serializeRoot(const D3D12_ROOT_SIGNATURE_DESC&, const char*, ComPtr<ID3DBlob>&) -> bool | file-local | Render/SkinnedInstanceBuffer.cpp | 
 - free-function | Dark::{anon}::setupClock() -> double | file-local | Render/FrameComposer.cpp | 
 - free-function | Dark::{anon}::severityName(D3D12_MESSAGE_SEVERITY) -> const char * | file-local | Render/RendererDiagnostics.cpp | 
 - free-function | Dark::{anon}::shaderCacheDirectory() -> std::filesystem::path | file-local | Render/ShaderCompile.cpp | 
@@ -2457,13 +2436,9 @@
 - free-function | Dark::{anon}::tex2dSrv(DXGI_FORMAT) -> D3D12_SHADER_RESOURCE_VIEW_DESC | file-local | Render/SceneBuffers.cpp | 
 - free-function | Dark::{anon}::toAllocator(IUnknown*) -> D3D12MA::Allocator * | file-local | Render/GpuAllocator.cpp | 
 - free-function | Dark::{anon}::toDefines(const D3D_SHADER_MACRO*) -> std::vector<ShaderDefine> | file-local | Render/ShaderCompile.cpp | 
-- free-function | Dark::{anon}::toMiB(uint64_t) -> double | file-local | Render/GpuAllocator.cpp | 
-- free-function | Dark::{anon}::toMiB(uint64_t) -> double | file-local | Render/TransientHeap.cpp | 
 - free-function | Dark::{anon}::toUseState(D3D12_RESOURCE_STATES, Rg::ResourceKind, Rg::UseState&) -> bool | file-local | Render/EnhancedBarrierEmitter.cpp | 
 - free-function | Dark::{anon}::topRange() -> StoredRange * | file-local | Render/Profile.cpp | 
 - free-function | Dark::{anon}::trackerFor(ID3D12Resource*, uint32_t) -> ResourceStateTracker * | file-local | Render/EnhancedBarrierEmitter.cpp | The tracker for a whole-resource barrier recorded on this thread, or null.
-- free-function | Dark::{anon}::transitionBuffer(ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES) -> void | file-local | Render/DrawList.cpp | 
-- free-function | Dark::{anon}::transitionBuffer(ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES) -> void | file-local | Render/InstanceCull.cpp | 
 - free-function | Dark::{anon}::trim(std::string_view) -> std::string_view | file-local | Render/ShaderKey.cpp | 
 - free-function | Dark::{anon}::uavBarrier(ID3D12GraphicsCommandList*, ID3D12Resource*) -> void | file-local | Render/InstanceCull.cpp | 
 - free-function | Dark::{anon}::unitBasis(const Vector3f&, const Vector3f&) -> Vector3f | file-local | Render/DecalPool.cpp | 

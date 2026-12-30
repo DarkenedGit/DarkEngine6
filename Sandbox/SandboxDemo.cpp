@@ -21,6 +21,8 @@
 #include <format>
 #include <memory>
 #include <vector>
+#include "Math/Matrix4f.h"
+#include "ECS/Components.h"
 
 using namespace Dark;
 using namespace Math;
@@ -255,7 +257,7 @@ void SandboxDemo::drawSkeletonOverlay(ID3D12GraphicsCommandList* cmd, const Matr
         if (!pose || pose->boneCount == 0)
             return;
         SkeletonDebugLines one;
-        collectSkeletonDebugLines(*model->skeleton(), *pose, makeWorldMatrix(*xf), 0.25f, one);
+        collectSkeletonDebugLines(*model->skeleton(), *pose, worldMatrix(*xf), 0.25f, one);
         lines.bones.insert(lines.bones.end(), one.bones.begin(), one.bones.end());
         lines.axisX.insert(lines.axisX.end(), one.axisX.begin(), one.axisX.end());
         lines.axisY.insert(lines.axisY.end(), one.axisY.begin(), one.axisY.end());
@@ -315,7 +317,7 @@ void SandboxDemo::drawSkeletonOverlay(ID3D12GraphicsCommandList* cmd, const Matr
     cmd->IASetVertexBuffers(0, 1, &m_skelLineVbv[fi]);
     cmd->IASetIndexBuffer(&m_skelLineIbv[fi]);
     LineFrameConstants lc{};
-    copyMatrix(lc.worldViewProj, viewProj);
+    (viewProj).store(lc.worldViewProj);
     lc.color[3] = 1.0f;
     for (int b = 0; b < 4; ++b)
     {

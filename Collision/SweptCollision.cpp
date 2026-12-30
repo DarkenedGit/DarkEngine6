@@ -6,6 +6,7 @@
 #include "Math/Ray2f.h"
 #include <cmath>
 #include <algorithm>
+#include "Collision/CollisionDetail.h"
 
 namespace Dark::Collision
 {
@@ -17,43 +18,6 @@ namespace Dark::Collision
 	// so the step stays safe. maxTravel (relative path length) still clamps the rate.
 	// Stop when the gap is within 1e-5, or when the next safe step would pass t = 1
 	// (a miss). A fixed iteration count is not used to decide a miss or a hit at t = 1.
-	template <typename GapFn>
-	static bool ConservativeAdvanceToi(GapFn&& gapAt, float maxTravel, float& tOut)
-	{
-		const float hitGap = 1.0e-5f;
-		float close = 0.0f;
-		const float g0 = gapAt(0.0f, close);
-		if (g0 <= hitGap)
-		{
-			tOut = 0.0f;
-			return true;
-		}
-		if (!(maxTravel > hitGap))
-			return false;
-
-		float t = 0.0f;
-		float g = g0;
-		for (;;)
-		{
-			if (g <= hitGap)
-			{
-				tOut = t;
-				return true;
-			}
-			float rate = close;
-			if (rate > maxTravel)
-				rate = maxTravel;
-			if (!(rate > hitGap))
-				rate = maxTravel;
-			if (!(rate > hitGap))
-				return false;
-			const float dt = g / rate;
-			if (!(dt > 0.0f) || t + dt == t || t + dt > 1.0f)
-				return false;
-			t += dt;
-			g = gapAt(t, close);
-		}
-	}
 
 	// Projected gap along a unit axis: >0 if separated, <=0 if the projections overlap.
 	static float axisGap(float minA, float maxA, float minB, float maxB)

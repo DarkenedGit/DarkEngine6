@@ -25,11 +25,6 @@ namespace Dark
         // The camouflage passes' profiler colour.
         constexpr uint32_t kCamouflageProfileColor = 0xFF7CB342;
 
-        void copyMatrix(float dst[16], const Math::Matrix4f& m)
-        {
-            m.store(dst);
-        }
-
         void fillPsoCommon(D3D12_GRAPHICS_PIPELINE_STATE_DESC& pso, ID3D12RootSignature* rs, ID3DBlob* vs, ID3DBlob* ps, DXGI_FORMAT colorFormat)
         {
             pso                                              = {};
@@ -209,8 +204,8 @@ namespace Dark
             if (!part.mesh.valid())
                 continue;
             const Math::Matrix4f w = part.localToRoot * world;
-            copyMatrix(cb.worldViewProj, w * viewProj);
-            copyMatrix(cb.world, w);
+            (w * viewProj).store(cb.worldViewProj);
+            (w).store(cb.world);
 
             if (part.skinned)
             {

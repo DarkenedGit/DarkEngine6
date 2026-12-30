@@ -28,6 +28,7 @@
 #include <cmath>
 #include <filesystem>
 #include <vector>
+#include "Core/UnpackRgba8.h"
 
 using namespace Dark;
 using namespace Math;
@@ -35,11 +36,6 @@ using namespace Collision;
 
 namespace
 {
-
-void copyMatrix(float dst[16], const Matrix4f& m)
-{
-    m.store(dst);
-}
 
 bool createChecker(
     Renderer& renderer,
@@ -65,28 +61,10 @@ bool createChecker(
     return out.createFromRGBA(renderer, px.data(), size, size, size * 4u, Dark::Color::TextureUsage::Hud);
 }
 
-AABox2f playerBounds(const Vector2f& pos, const Vector2f& half)
-{
-    return AABox2f::FromCenterExtents(pos, half);
-}
-
-void unpackRgba8(uint32_t rgba, float out[4])
-{
-    out[0] = static_cast<float>((rgba >> 24) & 0xFFu) / 255.0f;
-    out[1] = static_cast<float>((rgba >> 16) & 0xFFu) / 255.0f;
-    out[2] = static_cast<float>((rgba >> 8) & 0xFFu) / 255.0f;
-    out[3] = static_cast<float>(rgba & 0xFFu) / 255.0f;
-}
-
 float facingFromRotation(const Quaternion& q)
 {
     const Vector3f right = q.Rotate(Vector3f::X_AXIS);
     return right.x >= 0.0f ? 1.0f : -1.0f;
-}
-
-Quaternion rotationFromFacing(float facing)
-{
-    return Quaternion::FromAxisAngle(Vector3f::Y_AXIS, facing < 0.0f ? Pi : 0.0f);
 }
 
 } // namespace
@@ -966,7 +944,7 @@ void Sandbox2DApp::drawSprite(
     const Matrix4f wvp = world * m_camera.GetViewProj();
 
     SpriteConstants cb{};
-    copyMatrix(cb.worldViewProj, wvp);
+    (wvp).store(cb.worldViewProj);
     cb.color[0]    = tintR;
     cb.color[1]    = tintG;
     cb.color[2]    = tintB;
@@ -1083,7 +1061,7 @@ void Sandbox2DApp::onRender()
                 * Matrix4f::TranslationMatrix(c.x, c.y, 0.4f);
             const Matrix4f wvp = world * m_camera.GetViewProj();
             LineFrameConstants lc{};
-            copyMatrix(lc.worldViewProj, wvp);
+            (wvp).store(lc.worldViewProj);
             lc.color[0] = r;
             lc.color[1] = g;
             lc.color[2] = b;

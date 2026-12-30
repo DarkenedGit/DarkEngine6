@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <cstring>
+#include "Core/ClockMs.h"
 
 namespace Dark
 {
@@ -30,11 +31,6 @@ struct FramePassRow
 
 FramePassRow g_passes[kMaxFramePasses]{};
 int          g_passCount = 0;
-
-float elapsedMs(std::chrono::steady_clock::time_point start)
-{
-    return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
-}
 
 bool samePassName(const char* a, const char* b)
 {
