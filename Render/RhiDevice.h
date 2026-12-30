@@ -73,7 +73,8 @@ namespace Dark
     void reportStartupGateFailure(const StartupGateResult& gate);
 
     // WARP device at FL 12_1 for unit tests, through the same caps query. The driver check is skipped
-    // (plan §3.15). Null when WARP cannot create one. outCaps is optional.
+    // (plan §3.15). Null when WARP cannot create one, or when that device lacks enhanced barriers.
+    // outCaps is optional and is filled whenever the device is created.
     Microsoft::WRL::ComPtr<ID3D12Device> createWarpTestDevice(RhiCaps* outCaps = nullptr);
 
 } // namespace Dark
