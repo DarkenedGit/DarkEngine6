@@ -49,6 +49,16 @@ namespace Dark::Math
 		return x < low ? low : (x > high ? high : x);
 	}
 
+	inline float Clamp01(float value)
+    {
+        return Math::Clamp(value, 0.0f, 1.0f);
+    }
+		
+	inline float ClampPositive(float value)
+    {
+        return value > 0.0f ? value : 0.0f;
+    }
+
 	inline float DegreesToRadians(float degrees)
 	{
 		return degrees * DegToRad;

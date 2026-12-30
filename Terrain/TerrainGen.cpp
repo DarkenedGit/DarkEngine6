@@ -82,7 +82,6 @@ namespace Dark::Terrain
             dz = gaz + u * (gbz - gaz) + vv * (gcz - gaz) + u * vv * (gaz - gbz - gcz + gdz) + dv * (u * (va - vb - vc + vd) + (vc - va));
         }
 
-        float Clamp01(float t) { return Clamp(t, 0.0f, 1.0f); }
         float Smoothstep01(float t)
         {
             t = Clamp01(t);

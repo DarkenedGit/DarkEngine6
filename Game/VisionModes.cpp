@@ -1,15 +1,10 @@
 #include "Game/VisionModes.h"
+#include "Math/MathHelper.h"
 
 namespace Dark
 {
+    using namespace Math;
 
-    namespace
-    {
-        float clamp01(float v)
-        {
-            return v > 0.0f ? (v < 1.0f ? v : 1.0f) : 0.0f;
-        }
-    } // namespace
 
     VisionLut makeHeatLut()
     {
@@ -29,15 +24,15 @@ namespace Dark
         r.m[0][0] = 0.0f, r.m[0][1] = 1.0f, r.m[0][2] = 0.0f, r.m[0][3] = 0.0f;
         r.m[1][0] = 0.0f, r.m[1][1] = 0.0f, r.m[1][2] = 1.0f, r.m[1][3] = 0.0f;
         r.m[2][0] = 0.0f, r.m[2][1] = 0.0f, r.m[2][2] = 0.0f, r.m[2][3] = 1.0f;
-        r.aux      = clamp01(aux);
-        r.strength = clamp01(strength);
+        r.aux      = Clamp01(aux);
+        r.strength = Clamp01(strength);
         return r;
     }
 
     VisionDecision decideVision(const VisionModes& modes, bool heatPassReady)
     {
-        const float uv = clamp01(modes.ultraviolet);
-        const float ir = clamp01(modes.infrared);
+        const float uv = Clamp01(modes.ultraviolet);
+        const float ir = Clamp01(modes.infrared);
         if (uv > 0.0f)
             return { VisionPicture::Ultraviolet, uv };
         if (ir > 0.0f && heatPassReady)
@@ -54,7 +49,7 @@ namespace Dark
     {
         if (decision.picture == VisionPicture::Off || !(decision.strength > 0.0f))
             return;
-        const float s = clamp01(decision.strength);
+        const float s = Clamp01(decision.strength);
         // RT0.a is emissive; neither picture shows it as light.
         setup.emissiveGain = 0.0f;
         if (decision.picture == VisionPicture::Ultraviolet)

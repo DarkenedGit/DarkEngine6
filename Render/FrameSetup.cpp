@@ -3,12 +3,15 @@
 #include "Core/Log.h"
 #include "Render/DebugRenderState.h"
 #include "Render/FrameView.h"
+#include "Math/MathHelper.h"
 
 #include <algorithm>
 #include <cstring>
 
 namespace Dark
 {
+
+    using namespace Math;
 
     const char* enginePassName(EnginePass pass)
     {
@@ -49,19 +52,6 @@ namespace Dark
         }
         return "?";
     }
-
-
-    namespace
-    {
-        float clamp01(float v)
-        {
-            if (v < 0.0f)
-                return 0.0f;
-            if (v > 1.0f)
-                return 1.0f;
-            return v;
-        }
-    } // namespace
 
     void applyDebugToggles(FrameSetup& setup, const DebugRenderState& debug)
     {
@@ -126,7 +116,7 @@ namespace Dark
                 DE_LOG_WARN(LogCategory::Render, "FrameSetupHooks: two hooks wrote FrameSetup::{}; the lower value is kept (logs once)", field);
             }
             writtenScalars |= bit;
-            const float v = clamp01(proposed);
+            const float v = Clamp01(proposed);
             if (v < dst)
                 dst = v;
         };
@@ -141,7 +131,7 @@ namespace Dark
             }
             writtenRemaps |= bit;
             dst          = proposed;
-            dst.strength = clamp01(dst.strength);
+            dst.strength = Clamp01(dst.strength);
         };
 
         for (Entry& e : m_hooks)
