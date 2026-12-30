@@ -16,19 +16,6 @@ namespace Dark::Terrain
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
 
-        int layerIndex(std::string_view id)
-        {
-            if (id == "dirt")
-                return 0;
-            if (id == "grass")
-                return 1;
-            if (id == "rock")
-                return 2;
-            if (id == "snow")
-                return 3;
-            return -1;
-        }
-
         bool jsonToFloat(const json& v, float& out)
         {
             if (const auto* f = v.get_ptr<const json::number_float_t*>())
@@ -47,6 +34,19 @@ namespace Dark::Terrain
                 return true;
             }
             return false;
+        }
+
+        int layerIndex(std::string_view id)
+        {
+            if (id == "dirt")
+                return 0;
+            if (id == "grass")
+                return 1;
+            if (id == "rock")
+                return 2;
+            if (id == "snow")
+                return 3;
+            return -1;
         }
 
         bool readFloat(const json& obj, const char* key, float& out)

@@ -270,6 +270,23 @@ def test_clones(fails: Failures) -> None:
         write(repo / "docs" / "note.md", "docs only\n")
         docs = py(repo, "check-clones.py", "--base", "HEAD", "--no-cache")
         fails.check(docs.returncode == 0, f"docs-only change failed: {docs.stdout}")
+
+        # Editing both copies of a baselined clone changes the hash. The same region stays covered.
+        edited = shared.replace("int shared()", "int shared_edited()")
+        write(repo / "Math" / "A.cpp", edited)
+        write(repo / "Math" / "B.cpp", edited)
+        edited_check = py(repo, "check-clones.py", "--base", "HEAD", "--no-cache")
+        fails.check(edited_check.returncode == 0, f"edited baselined clone failed: {edited_check.stdout} {edited_check.stderr}")
+        edited_all = py(repo, "check-clones.py", "--all", "--base", "HEAD", "--no-cache")
+        fails.check(edited_all.returncode == 0, f"--all failed for edited baselined clone: {edited_all.stdout} {edited_all.stderr}")
+        write(repo / "Math" / "A.cpp", shared)
+        write(repo / "Math" / "B.cpp", shared)
+
+        # A new copy still fails, even when an older clone is already baselined.
+        write(repo / "Math" / "E.cpp", shared)
+        fail_again = py(repo, "check-clones.py", "--base", "HEAD", "--no-cache")
+        fails.check(fail_again.returncode == 1, "new clone stopped failing after the edit rule")
+        (repo / "Math" / "E.cpp").unlink()
     finally:
         shutil.rmtree(repo, ignore_errors=True)
         if str(repo / "scripts" / "dupguard") in sys.path:
