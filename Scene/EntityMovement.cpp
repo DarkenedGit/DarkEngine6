@@ -9,6 +9,7 @@
 #include <cmath>
 #include <fstream>
 #include <sstream>
+#include "Core/Json.h"
 
 namespace Dark
 {
@@ -17,19 +18,6 @@ namespace Dark
         using json = nlohmann::json;
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
-
-        bool readString(const json& obj, const char* key, std::string& out)
-        {
-            const auto it = obj.find(key);
-            if (it == obj.end())
-                return false;
-            if (const auto* s = it->get_ptr<const json::string_t*>())
-            {
-                out = *s;
-                return true;
-            }
-            return false;
-        }
 
         bool jsonToFloat(const json& v, float& out)
         {

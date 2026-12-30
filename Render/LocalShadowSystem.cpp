@@ -21,6 +21,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include "Math/Finite.h"
+#include "Render/RenderHelpers.h"
 
 namespace Dark
 {
@@ -34,16 +36,6 @@ constexpr int   kMaxShadowCandidates = 256;
 constexpr float kLocalShadowMaxRange = 80.0f; // gatherLocalLights default maxRange
 constexpr float kMinShadowRange      = 0.05f;
 
-bool finite3(const Vector3f& v)
-{
-    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-}
-
-bool finiteQuat(const Quaternion& q)
-{
-    return std::isfinite(q.w) && std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z);
-}
-
 bool finiteMatrix(const Matrix4f& m)
 {
     for (float v : m.m_afEntry)
@@ -52,15 +44,6 @@ bool finiteMatrix(const Matrix4f& m)
             return false;
     }
     return true;
-}
-
-Vector3f finiteDir(const Vector3f& dir)
-{
-    if (!finite3(dir) || dir.MagnitudeSqrd() <= 1.0e-8f)
-        return Vector3f(Vector3f::Z_AXIS);
-    Vector3f n = dir;
-    n.Normalize();
-    return n;
 }
 
 float clampedOuterRad(float outerDeg)

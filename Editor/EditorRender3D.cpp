@@ -101,7 +101,7 @@ void EditorApp::drawPrimitiveShadowCasters(void* user, ID3D12GraphicsCommandList
         const Mesh* mesh = app.meshForObject(so.source, so.netStandIn);
         if (!xf || !mesh || !mesh->valid() || app.world().get<LocalLightComponent>(e))
             return;
-        const Matrix4f worldMat = makeWorldMatrix(*xf);
+        const Matrix4f worldMat = worldMatrix(*xf);
         // CreateCube(1) and CreateSphere(0.5) both occupy ±0.5.
         const AABox3f local(Vector3f(-0.5f, -0.5f, -0.5f), Vector3f(0.5f, 0.5f, 0.5f));
         if (!frustum.Intersects(local.Transformed(worldMat)))
@@ -290,7 +290,7 @@ void EditorApp::renderScene3D()
             item.mesh       = mesh;
             item.kind       = RenderItemKind::Static;
             item.population = StaticPopulation::OpaqueMeshes;
-            item.world      = makeWorldMatrix(*xf);
+            item.world      = worldMatrix(*xf);
             item.prevWorld  = item.world;
             item.worldAabb  = propLocal.Transformed(item.world);
             item.castShadow = true;
@@ -348,7 +348,7 @@ void EditorApp::renderScene3D()
             GpuModel* gm = gpu.model(model->id);
             if (!gm)
                 return;
-            const Matrix4f worldMat = makeWorldMatrix(*xf);
+            const Matrix4f worldMat = worldMatrix(*xf);
             if (m_drawList.submitStaticModel(gpu, *gm, worldMat, StaticPopulation::OpaqueModels, mc.castShadow, model->bounds(), nullptr))
                 acceptedModel.insert(e.id());
             if (instanceSkinned && model->skinned())
@@ -376,7 +376,7 @@ void EditorApp::renderScene3D()
             if (cullView >= kMaxStaticViews)
                 return;
             float lightVp[16];
-            copyMatrix(lightVp, lightViewProj);
+            (lightViewProj).store(lightVp);
             m_drawList.buildView(lightFrustum, lightVp, lightVp, RenderPassKind::Depth, ViewId{ cullView });
             ++cullView;
         };
@@ -386,8 +386,8 @@ void EditorApp::renderScene3D()
             const Matrix4f camPrev = m_scene.havePrevViewProj() ? m_scene.prevViewProj() : camVp;
             float drawVp[16];
             float drawPrev[16];
-            copyMatrix(drawVp, camVp);
-            copyMatrix(drawPrev, camPrev);
+            (camVp).store(drawVp);
+            (camPrev).store(drawPrev);
             m_drawList.buildView(Frustum3f(m_camera.GetCullViewProj()), drawVp, drawPrev, RenderPassKind::GBuffer, ViewId{ 0 });
         }
     }
@@ -469,9 +469,9 @@ void EditorApp::renderScene3D()
                 gpu.bindMaterial(cmd, *material, MeshPipeline::kRootAlbedoSrv);
             const Matrix4f wvp = world * viewProj;
             MeshGBufferConstants gcb{};
-            copyMatrix(gcb.worldViewProj, wvp);
-            copyMatrix(gcb.world, world);
-            copyMatrix(gcb.prevWorldViewProj, world * prevViewProj);
+            (wvp).store(gcb.worldViewProj);
+            (world).store(gcb.world);
+            (world * prevViewProj).store(gcb.prevWorldViewProj);
             if (material && material->isValid())
                 applyMaterialSurface(*material, gcb);
             gcb.color[0] = cr;
@@ -499,8 +499,8 @@ void EditorApp::renderScene3D()
         {
             float drawVp[16];
             float drawPrev[16];
-            copyMatrix(drawVp, viewProj);
-            copyMatrix(drawPrev, prevViewProj);
+            (viewProj).store(drawVp);
+            (prevViewProj).store(drawPrev);
             const Frustum3f cameraFrustum(m_camera.GetCullViewProj());
             m_drawList.buildView(cameraFrustum, drawVp, drawPrev, RenderPassKind::GBuffer, ViewId{ 0 });
         }
@@ -539,7 +539,7 @@ void EditorApp::renderScene3D()
             }
             if (instanceColor && acceptedProp.contains(e.id()))
                 return;
-            drawMesh(*mesh, makeWorldMatrix(*xf), material, cr, cg, cb, emissive);
+            drawMesh(*mesh, worldMatrix(*xf), material, cr, cg, cb, emissive);
             ++draws;
         });
         }
@@ -552,8 +552,8 @@ void EditorApp::renderScene3D()
             {
                 float drawVp[16];
                 float drawPrev[16];
-                copyMatrix(drawVp, viewProj);
-                copyMatrix(drawPrev, prevViewProj);
+                (viewProj).store(drawVp);
+                (prevViewProj).store(drawPrev);
                 m_skinnedInstances.recordGBuffer(cmd, gpu, StaticPopulation::OpaqueModels, drawVp, drawPrev);
             }
             world().each<ModelComponent>([&](Entity e, ModelComponent& mc) {
@@ -563,7 +563,7 @@ void EditorApp::renderScene3D()
                 const Model* model = assets().find<Model>(mc.modelAssetID);
                 if (!xf || !model || !model->hasOpaque() || !gpu.retainModel(assets(), *model))
                     return;
-                const Matrix4f worldMat = makeWorldMatrix(*xf);
+                const Matrix4f worldMat = worldMatrix(*xf);
                 const bool accepted = instanceColor && acceptedModel.contains(e.id());
                 if (model->skinned())
                 {
@@ -607,7 +607,7 @@ void EditorApp::renderScene3D()
 
         {
             LightingConstants& lc = deferredLighting;
-            copyMatrix(lc.invViewProj, viewProj.Inverse());
+            (viewProj.Inverse()).store(lc.invViewProj);
             const Vector3f cam = m_camera.GetPosition();
             lc.cameraPos[0]    = cam.x;
             lc.cameraPos[1]    = cam.y;
@@ -698,7 +698,7 @@ void EditorApp::renderScene3D()
         const Model*                     model = (mc && xf) ? assets().find<Model>(mc->modelAssetID) : nullptr;
         if (xf && model && gpu.retainModel(assets(), *model))
         {
-            const Matrix4f      worldMat = makeWorldMatrix(*xf);
+            const Matrix4f      worldMat = worldMatrix(*xf);
             AnimGraphComponent* ag       = world().get<AnimGraphComponent>(body);
             const AnimPose*     pose     = model->skinned() ? skinnedPose(*model, ag) : nullptr;
             if (ag)
@@ -731,13 +731,13 @@ void EditorApp::renderScene3D()
                     m_features.camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Full });
                 else
                 {
-                    camoBody = CamouflageBodyBounds{ posed, makeWorldMatrix(*xf) };
+                    camoBody = CamouflageBodyBounds{ posed, worldMatrix(*xf) };
                     m_features.camouflage.setFrameCopyBodies(&camoBody, 1, &viewProj, renderer().width(), renderer().height());
                 }
             }
             else
             {
-                camoBody = CamouflageBodyBounds{ model->bounds(), makeWorldMatrix(*xf) };
+                camoBody = CamouflageBodyBounds{ model->bounds(), worldMatrix(*xf) };
                 m_features.camouflage.setFrameCopyBodies(&camoBody, 1, &viewProj, renderer().width(), renderer().height());
             }
         }
@@ -762,7 +762,7 @@ void EditorApp::renderScene3D()
             LinePipeline& lines = m_linePipeline3D.isValid() ? m_linePipeline3D : m_linePipeline;
             lines.bind(cmd);
             LineFrameConstants lc{};
-            copyMatrix(lc.worldViewProj, viewProj);
+            (viewProj).store(lc.worldViewProj);
             lc.color[0] = 0.25f;
             lc.color[1] = 0.55f;
             lc.color[2] = 0.75f;
@@ -840,7 +840,7 @@ void EditorApp::renderScene3D()
                         if (!m_cloudBoxGizmo.valid())
                             return;
                         gizmo    = &m_cloudBoxGizmo;
-                        worldMat = makeWorldMatrix(*xf);
+                        worldMat = worldMatrix(*xf);
                     }
                     else
                     {
@@ -867,7 +867,7 @@ void EditorApp::renderScene3D()
                     cb = cb * 0.35f + 0.20f * 0.65f;
                 }
                 LineFrameConstants lc{};
-                copyMatrix(lc.worldViewProj, worldMat * viewProj);
+                (worldMat * viewProj).store(lc.worldViewProj);
                 lc.color[0] = cr;
                 lc.color[1] = cg;
                 lc.color[2] = cb;
@@ -915,7 +915,7 @@ void EditorApp::renderScene3D()
             const Model* model = assets().find<Model>(mc.modelAssetID);
             if (!xf || !model || !model->hasTranslucent() || !gpu.retainModel(assets(), *model))
                 return;
-            const Matrix4f worldMat = makeWorldMatrix(*xf);
+            const Matrix4f worldMat = worldMatrix(*xf);
             if (model->skinned() && !skinnedPose(*model, world().get<AnimGraphComponent>(e)))
                 return;
             TranslucentDraw draw;
@@ -933,7 +933,7 @@ void EditorApp::renderScene3D()
             const Model* model = (mc && xf) ? assets().find<Model>(mc->modelAssetID) : nullptr;
             if (!xf || !model || !gpu.retainModel(assets(), *model))
                 continue;
-            const Matrix4f worldMat = makeWorldMatrix(*xf);
+            const Matrix4f worldMat = worldMatrix(*xf);
             if (model->skinned())
             {
                 const AnimPose* pose = skinnedPose(*model, world().get<AnimGraphComponent>(e));
@@ -1020,7 +1020,7 @@ void EditorApp::renderScene3D()
                 [this, rr, frameViewProj, frameCamPos](Rg::PassContext& c, const EchoSnapshotPass& d)
                 {
                     EchoSnapshotFrame snapFrame{};
-                    copyMatrix(snapFrame.invViewProj, frameViewProj->Inverse());
+                    (frameViewProj->Inverse()).store(snapFrame.invViewProj);
                     snapFrame.cameraPos[0] = frameCamPos->x;
                     snapFrame.cameraPos[1] = frameCamPos->y;
                     snapFrame.cameraPos[2] = frameCamPos->z;
@@ -1052,9 +1052,9 @@ void EditorApp::renderScene3D()
                 // The chirp's camera is the one the snapshot pass stored (this frame or an earlier one).
                 // With no chirp yet the composite still runs as a pass-through: it is the target's only writer.
                 EchoCompositeFrame comp{};
-                copyMatrix(comp.currInvViewProj, frameViewProj->Inverse());
+                (frameViewProj->Inverse()).store(comp.currInvViewProj);
                 if (m_vision.echoHaveChirp)
-                    copyMatrix(comp.chirpViewProj, m_vision.echoChirpViewProj);
+                    (m_vision.echoChirpViewProj).store(comp.chirpViewProj);
                 comp.chirpCamera[0] = m_vision.echoChirpPos.x;
                 comp.chirpCamera[1] = m_vision.echoChirpPos.y;
                 comp.chirpCamera[2] = m_vision.echoChirpPos.z;
@@ -1099,8 +1099,8 @@ void EditorApp::drawEditorGrass(ID3D12GraphicsCommandList* cmd, const Matrix4f& 
 
     const GpuScope               grassScope(cmd, "Grass", ProfileColor::Grass);
     Terrain::GrassFrameConstants grassFrame{};
-    copyMatrix(grassFrame.viewProj, viewProj);
-    copyMatrix(grassFrame.prevViewProj, prevViewProj);
+    (viewProj).store(grassFrame.viewProj);
+    (prevViewProj).store(grassFrame.prevViewProj);
     grassFrame.heightMetres = m_sceneWorld.grassField.params().heightMetres;
     grassFrame.flexibility  = m_sceneWorld.grassField.params().flexibility;
     grassFrame.faceEdge     = m_sceneWorld.grassField.params().faceEdge;

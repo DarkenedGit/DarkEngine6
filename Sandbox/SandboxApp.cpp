@@ -93,6 +93,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "Core/UnpackRgba8.h"
 
 using namespace Dark;
 using namespace Math;
@@ -151,21 +152,11 @@ bool tryCreateTerrainFromContent(Renderer& renderer, AssetManager& assets, const
     return material.create(renderer, desc, std::move(splatTex));
 }
 
-void copyMatrix(float dst[16], const Math::Matrix4f& m)
-{
-    m.store(dst);
-}
-
 void fillMeshGBufferXforms(MeshGBufferConstants& cb, const Matrix4f& world, const Matrix4f& viewProj, const Matrix4f& prevViewProj, const Matrix4f& prevWorld)
 {
-    copyMatrix(cb.worldViewProj, world * viewProj);
-    copyMatrix(cb.world, world);
-    copyMatrix(cb.prevWorldViewProj, prevWorld * prevViewProj);
-}
-
-Math::Matrix4f makeWorldMatrix(const TransformComponent& xf)
-{
-    return worldMatrix(xf);
+    (world * viewProj).store(cb.worldViewProj);
+    (world).store(cb.world);
+    (prevWorld * prevViewProj).store(cb.prevWorldViewProj);
 }
 
 MeshData makeGrassPatch(float sizeX, float sizeZ, uint32_t seed)
@@ -233,13 +224,6 @@ void attachCameraSounds(World& world, AssetPinTable& pins, AssetManager& assets,
     setSoundBank(world, pins, assets, camera, std::move(bank));
 }
 
-bool playSoundCueFallback(World& world, Audio::AudioSystem& audio, AssetManager& assets, Entity e, const char* primary, const char* fallback)
-{
-    if (playSoundCue(world, audio, assets, e, primary))
-        return true;
-    return fallback && playSoundCue(world, audio, assets, e, fallback);
-}
-
 void drawShadowCaster(ID3D12GraphicsCommandList* cmd, const ShadowPipeline& pipeline, const Matrix4f& lightViewProj, const Matrix4f& world, const Mesh& mesh)
 {
     const Matrix4f wvp = world * lightViewProj;
@@ -250,14 +234,6 @@ void drawShadowCaster(ID3D12GraphicsCommandList* cmd, const ShadowPipeline& pipe
 void drawShadowCaster(ID3D12GraphicsCommandList* cmd, const ShadowSystem& shadows, int cascade, const Matrix4f& world, const Mesh& mesh)
 {
     drawShadowCaster(cmd, shadows.pipeline(), shadows.cascade(cascade).viewProj, world, mesh);
-}
-
-void unpackRgba8(uint32_t rgba, float out[4])
-{
-    out[0] = static_cast<float>((rgba >> 24) & 0xFFu) / 255.0f;
-    out[1] = static_cast<float>((rgba >> 16) & 0xFFu) / 255.0f;
-    out[2] = static_cast<float>((rgba >> 8) & 0xFFu) / 255.0f;
-    out[3] = static_cast<float>(rgba & 0xFFu) / 255.0f;
 }
 
 const Mesh* sandboxPrimitiveMesh(PrimitiveMesh p, const Mesh& cube, const Mesh& cross)
@@ -652,7 +628,7 @@ void SandboxApp::drawPrimitiveShadowCasters(void* user, ID3D12GraphicsCommandLis
         const TransformComponent* xf = app.world().get<TransformComponent>(e);
         if (!xf)
             return;
-        const Matrix4f worldMat = makeWorldMatrix(*xf);
+        const Matrix4f worldMat = worldMatrix(*xf);
         const AABox3f local = sandboxPrimitiveBounds(mc.primitive);
         if (local.IsValid() && !frustum.Intersects(local.Transformed(worldMat)))
             return;
@@ -710,7 +686,6 @@ bool SandboxApp::attachAnimatedCharacter(Entity e, const char* gltfPath)
     return result.attached && result.skinned;
 }
 
-
 Health* SandboxApp::localHealth()
 {
     const Entity body = possessedBody();
@@ -738,29 +713,6 @@ WeaponLoadout* SandboxApp::localWeapons()
     WeaponLoadoutComponent* wlc = body.valid() ? world().get<WeaponLoadoutComponent>(body) : nullptr;
     return (wlc && wlc->loadout) ? wlc->loadout.get() : nullptr;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 TonemapSettings SandboxApp::playerPostFx()
 {
@@ -871,15 +823,11 @@ void SandboxApp::dropInventoryItem(int bagIndex)
     DE_LOG_INFO("Inventory: dropped {} x{}", item.def->name, item.count);
 }
 
-
-
-
 void SandboxApp::onWeaponHitThunk(void* user, const WeaponHit& hit)
 {
     if (auto* app = static_cast<SandboxApp*>(user))
         app->m_play.onWeaponHit(hit);
 }
-
 
 void SandboxApp::syncPlayerMode()
 {
@@ -898,19 +846,6 @@ void SandboxApp::syncPlayerMode()
     mode->godMode    = m_godMode;
     mode->reaperMode = m_reaperMode;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 ImpactFxHost SandboxApp::impactHost()
 {
@@ -959,13 +894,6 @@ void SandboxApp::spawnDeathBloodDecal(const Vector3f& point, const Vector3f& hit
 {
     Dark::spawnDeathBloodDecal(impactHost(), point, hitNormal);
 }
-
-
-
-
-
-
-
 
 void SandboxApp::ensureLocalCube()
 {
@@ -1205,12 +1133,6 @@ void SandboxApp::onUpdate(float dt)
     setViewAudioListener(audio(), m_sceneWorld.camera, &world(), possessedBody(), skillCatalog().enabled());
     audio().setWorldHeld(m_play.simPaused());
 }
-
-
-
-
-
-
 
 void SandboxApp::onRender()
 {

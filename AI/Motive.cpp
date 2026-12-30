@@ -13,6 +13,8 @@
 
 namespace Dark::AI
 {
+    using namespace Math;
+
     namespace
     {
         using json = nlohmann::json;
@@ -34,21 +36,6 @@ namespace Dark::AI
         constexpr float          kPainCrippling   = 8.0f;
         constexpr float          kShoutFledSquad  = 0.15f;
         constexpr float          kShoutFledDuty   = 0.20f;
-
-        float clampRange(float value, float lo, float hi)
-        {
-            return Math::Clamp(value, lo, hi);
-        }
-
-        float clamp01(float value)
-        {
-            return Math::Clamp(value, 0.0f, 1.0f);
-        }
-
-        float positive(float value)
-        {
-            return value > 0.0f ? value : 0.0f;
-        }
 
         void setError(std::string* error, const std::string& message)
         {
@@ -345,24 +332,24 @@ namespace Dark::AI
             const bool  softSafety =
                 kind == AppraisalKind::SoundImpact || kind == AppraisalKind::SoundVoice || kind == AppraisalKind::AllyDown || kind == AppraisalKind::BodyFound || kind == AppraisalKind::SeePlayer;
             if (weaponOrDamage)
-                needs.safety += intensity * clampRange(0.22f + 0.18f * N - 0.08f * C, 0.05f, 0.60f);
+                needs.safety += intensity * Clamp(0.22f + 0.18f * N - 0.08f * C, 0.05f, 0.60f);
             else if (softSafety)
-                needs.safety += intensity * clampRange(0.10f + 0.10f * N, 0.0f, 0.30f);
+                needs.safety += intensity * Clamp(0.10f + 0.10f * N, 0.0f, 0.30f);
 
             if (kind == AppraisalKind::AllyDown || kind == AppraisalKind::BodyFound)
             {
                 if (sameSquad)
-                    needs.squad += 0.40f * intensity * clampRange(1.0f + 0.25f * A, 0.50f, 1.40f);
+                    needs.squad += 0.40f * intensity * Clamp(1.0f + 0.25f * A, 0.50f, 1.40f);
                 else
                     needs.squad += 0.10f * intensity;
             }
 
             if (kind == AppraisalKind::SoundWeapon || kind == AppraisalKind::AllyDown || kind == AppraisalKind::SeePlayer)
-                needs.duty += intensity * clampRange(0.15f + 0.20f * C, 0.0f, 0.40f);
+                needs.duty += intensity * Clamp(0.15f + 0.20f * C, 0.0f, 0.40f);
 
-            needs.safety = clamp01(needs.safety);
-            needs.squad  = clamp01(needs.squad);
-            needs.duty   = clamp01(needs.duty);
+            needs.safety = Clamp01(needs.safety);
+            needs.squad  = Clamp01(needs.squad);
+            needs.duty   = Clamp01(needs.duty);
         }
 
         float injurySum(const MotiveBodySample& sample, bool includeLimbs)
@@ -385,7 +372,7 @@ namespace Dark::AI
                 if (sample.headDisabled)
                     sum += 0.08f;
             }
-            return clamp01(sum);
+            return Clamp01(sum);
         }
     } // namespace
 
@@ -625,7 +612,7 @@ namespace Dark::AI
             needs.hunger += tuning.hungerRisePerSec * dt;
         else
             needs.hunger -= tuning.hungerRecoverCalmPerSec * dt;
-        needs.hunger = clamp01(needs.hunger);
+        needs.hunger = Clamp01(needs.hunger);
         if (needs.hunger >= kHungerEmptyAt)
             hungerEmptyFor += dt;
         else
@@ -637,17 +624,17 @@ namespace Dark::AI
             needs.fatigue += tuning.fatigueExertPerSec * dt;
         else if (calmWander)
             needs.fatigue -= tuning.fatigueRecoverPerSec * dt;
-        needs.fatigue = clamp01(needs.fatigue);
+        needs.fatigue = Clamp01(needs.fatigue);
 
         if (!alertSeen)
         {
             const float rate = notCalm ? tuning.safetyDecayHot : tuning.safetyDecayCalm;
             needs.safety -= rate * dt;
         }
-        needs.safety = clamp01(needs.safety);
+        needs.safety = Clamp01(needs.safety);
 
         horror -= tuning.horrorDecayPerSec * dt;
-        horror = clamp01(horror);
+        horror = Clamp01(horror);
     }
 
     void noteFed(float& hunger, float& hungerEmptyFor, float meal)
@@ -657,7 +644,7 @@ namespace Dark::AI
             take = 0.0f;
         else if (take > 1.0f)
             take = 1.0f;
-        hunger = clamp01(hunger - take);
+        hunger = Clamp01(hunger - take);
         if (hunger < kHungerEmptyAt)
             hungerEmptyFor = 0.0f;
     }
@@ -667,7 +654,7 @@ namespace Dark::AI
         // Source 0 is an empty slot, not a witness.
         if (source == 0 || !(add > 0.0f) || !std::isfinite(add))
         {
-            horror = clamp01(horror);
+            horror = Clamp01(horror);
             return;
         }
 
@@ -707,7 +694,7 @@ namespace Dark::AI
             latch[slot].source  = source;
             latch[slot].applied = add;
         }
-        horror = clamp01(horror + gain);
+        horror = Clamp01(horror + gain);
     }
 
     void decaySquad(float& squad, bool calmAndNoDeadMate, bool assistJustFinished, float dt, const MotiveTuning& tuning)
@@ -719,7 +706,7 @@ namespace Dark::AI
         }
         if (calmAndNoDeadMate && dt > 0.0f)
             squad -= tuning.squadDecayPerSec * dt;
-        squad = clamp01(squad);
+        squad = Clamp01(squad);
     }
 
     void driftDuty(float& duty, bool offPost, bool calmOnPatrol, bool assistJustFinished, float dt, const MotiveTuning& tuning)
@@ -731,20 +718,20 @@ namespace Dark::AI
         // The calm recovery step is once on assist-done, not per second.
         if (assistJustFinished)
             duty -= tuning.dutyRecoverPerSec;
-        duty = clamp01(duty);
+        duty = Clamp01(duty);
     }
 
     void noteSquadPulse(float& squad, float amount)
     {
-        squad = clamp01(squad + amount);
+        squad = Clamp01(squad + amount);
     }
 
     void noteShoutFled(float& squad, float& duty, float agreeableness, float conscientiousness)
     {
         if (!(agreeableness > 0.0f || conscientiousness > 0.0f))
             return;
-        squad = clamp01(squad + kShoutFledSquad);
-        duty  = clamp01(duty + kShoutFledDuty);
+        squad = Clamp01(squad + kShoutFledSquad);
+        duty  = Clamp01(duty + kShoutFledDuty);
     }
 
     void noteAppraisal(Appraisal ring[kAppraisalSlots], const TraitVector& traits, NeedVector& needs, AppraisalKind kind, float intensity, EntityID source, bool sameSquad, const MotiveTuning& tuning)
@@ -774,14 +761,14 @@ namespace Dark::AI
         const float E                                        = traits.v[static_cast<int>(TraitId::Extraversion)];
         const float A                                        = traits.v[static_cast<int>(TraitId::Agreeableness)];
         const float scale[static_cast<int>(AffectId::Count)] = {
-            clampRange(1.0f + 0.50f * N - 0.25f * C, 0.25f, 1.75f),
-            clampRange(1.0f - 0.40f * A + 0.20f * N, 0.25f, 1.75f),
-            clampRange(1.0f + 0.45f * E + 0.35f * A, 0.25f, 1.75f),
-            clampRange(1.0f + 0.55f * C, 0.25f, 1.75f),
+            Clamp(1.0f + 0.50f * N - 0.25f * C, 0.25f, 1.75f),
+            Clamp(1.0f - 0.40f * A + 0.20f * N, 0.25f, 1.75f),
+            Clamp(1.0f + 0.45f * E + 0.35f * A, 0.25f, 1.75f),
+            Clamp(1.0f + 0.55f * C, 0.25f, 1.75f),
         };
         const int kindIndex = static_cast<int>(kind);
         for (int affect = 0; affect < static_cast<int>(AffectId::Count); ++affect)
-            slot.color[affect] = clamp01(tuning.color[kindIndex][affect] * scale[affect]);
+            slot.color[affect] = Clamp01(tuning.color[kindIndex][affect] * scale[affect]);
 
         pushAppraisalNeeds(kind, weight, traits, needs, sameSquad);
     }
@@ -817,28 +804,28 @@ namespace Dark::AI
         const float dD           = needs.duty;
         const float dR           = horror;
         const float fear         = color != nullptr ? color[static_cast<int>(AffectId::Fear)] : 0.0f;
-        const float horrorWeight = dR * clampRange(1.0f + 0.40f * N - 0.35f * C, 0.35f, 1.60f);
-        const float fearScore    = clamp01(0.50f * dS + 0.30f * positive(N) + 0.20f * dI + 0.15f * fear + horrorWeight - 0.15f * positive(C));
+        const float horrorWeight = dR * Clamp(1.0f + 0.40f * N - 0.35f * C, 0.35f, 1.60f);
+        const float fearScore    = Clamp01(0.50f * dS + 0.30f * ClampPositive(N) + 0.20f * dI + 0.15f * fear + horrorWeight - 0.15f * ClampPositive(C));
         const float pain         = painLevelFromInjury(dI);
 
         MotiveOutput out;
         out.apply              = tuning.applyOutputs;
-        out.soundDelayMul      = clampRange(1.0f + 0.80f * positive(N) * (0.40f + dS) - 0.25f * positive(O) + 0.30f * dI + 0.15f * dF + 0.20f * dH + 0.10f * dR, 0.45f, 2.40f);
-        out.investigateTimeMul = clampRange(1.0f + 0.20f * positive(N) - 0.15f * positive(O) + 0.10f * dF + 0.10f * dH, 0.70f, 1.50f);
-        out.searchTimeMul      = clampRange(1.0f - 0.25f * dS + 0.15f * positive(C), 0.65f, 1.25f);
-        out.searchRadiusMul    = clampRange(1.0f + 0.20f * O - 0.30f * dS, 0.65f, 1.20f);
-        out.patrolPaceMul      = clampRange(1.0f + 0.15f * C - 0.20f * dF - 0.05f * dH, 0.75f, 1.20f);
-        out.investigatePaceMul = clampRange(1.0f + 0.10f * C - 0.15f * dF - 0.10f * dIp - 0.05f * dH, 0.70f, 1.15f);
-        out.memoryMul          = clampRange(1.0f + 0.30f * positive(N) - 0.15f * positive(-N), 0.75f, 1.45f);
-        out.attackPauseMul     = clampRange(1.0f + 0.35f * positive(N) * dS + 0.25f * dI + 0.15f * dF + 0.15f * dH - 0.20f * positive(C), 0.75f, 1.80f);
-        out.attackGapMul       = clampRange(1.0f + 0.15f * positive(-A) - 0.10f * positive(A), 0.80f, 1.30f);
+        out.soundDelayMul      = Clamp(1.0f + 0.80f * ClampPositive(N) * (0.40f + dS) - 0.25f * ClampPositive(O) + 0.30f * dI + 0.15f * dF + 0.20f * dH + 0.10f * dR, 0.45f, 2.40f);
+        out.investigateTimeMul = Clamp(1.0f + 0.20f * ClampPositive(N) - 0.15f * ClampPositive(O) + 0.10f * dF + 0.10f * dH, 0.70f, 1.50f);
+        out.searchTimeMul      = Clamp(1.0f - 0.25f * dS + 0.15f * ClampPositive(C), 0.65f, 1.25f);
+        out.searchRadiusMul    = Clamp(1.0f + 0.20f * O - 0.30f * dS, 0.65f, 1.20f);
+        out.patrolPaceMul      = Clamp(1.0f + 0.15f * C - 0.20f * dF - 0.05f * dH, 0.75f, 1.20f);
+        out.investigatePaceMul = Clamp(1.0f + 0.10f * C - 0.15f * dF - 0.10f * dIp - 0.05f * dH, 0.70f, 1.15f);
+        out.memoryMul          = Clamp(1.0f + 0.30f * ClampPositive(N) - 0.15f * ClampPositive(-N), 0.75f, 1.45f);
+        out.attackPauseMul     = Clamp(1.0f + 0.35f * ClampPositive(N) * dS + 0.25f * dI + 0.15f * dF + 0.15f * dH - 0.20f * ClampPositive(C), 0.75f, 1.80f);
+        out.attackGapMul       = Clamp(1.0f + 0.15f * ClampPositive(-A) - 0.10f * ClampPositive(A), 0.80f, 1.30f);
         out.hardFlee           = tuning.hardFlee && fearScore >= tuning.fleeEnter;
         out.assistNow          = !(fearScore >= tuning.assistFearBlock && A < 0.0f && C <= 0.0f);
         out.quietBark          = fearScore >= tuning.quietBark && E < tuning.quietExtraversion;
         out.preferDuty         = dD >= kDutyTagAt && C > 0.0f;
         out.fearScore          = fearScore;
-        out.barkVolumeMul      = clampRange(1.0f + 0.15f * E - 0.10f * dF, 0.80f, 1.20f);
-        out.cuePitchMul        = clampRange(1.0f + 0.08f * N + 0.05f * dI, 0.90f, 1.15f);
+        out.barkVolumeMul      = Clamp(1.0f + 0.15f * E - 0.10f * dF, 0.80f, 1.20f);
+        out.cuePitchMul        = Clamp(1.0f + 0.08f * N + 0.05f * dI, 0.90f, 1.15f);
 
         const long rounded = std::lround(2.0f * N);
         int        pitch   = static_cast<int>(rounded);

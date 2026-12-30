@@ -8,7 +8,6 @@
 
 #include "third_party/nlohmann/json.hpp"
 
-
 namespace Dark::Physics
 {
     namespace
@@ -43,32 +42,6 @@ namespace Dark::Physics
             if (it == obj.end())
                 return false;
             return jsonToFloat(*it, out);
-        }
-
-        bool readBool(const json& obj, const char* key, bool& out)
-        {
-            const auto it = obj.find(key);
-            if (it == obj.end())
-                return false;
-            if (const auto* b = it->get_ptr<const json::boolean_t*>())
-            {
-                out = *b;
-                return true;
-            }
-            return false;
-        }
-
-        bool readString(const json& obj, const char* key, std::string& out)
-        {
-            const auto it = obj.find(key);
-            if (it == obj.end())
-                return false;
-            if (const auto* s = it->get_ptr<const json::string_t*>())
-            {
-                out = *s;
-                return true;
-            }
-            return false;
         }
 
         bool finiteNonNegative(float v)

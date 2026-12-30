@@ -8,33 +8,12 @@
 
 #include <cstring>
 #include <utility>
+#include "Render/RenderHelpers.h"
 
 namespace Dark
 {
 	namespace
 	{
-		GpuResource CreateUpload(GpuAllocator& allocator, UINT64 size, const wchar_t* name)
-		{
-			GpuResource out;
-			allocator.createBuffer(size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, name, out);
-			return out;
-		}
-
-		GpuAllocator* allocatorFrom(ID3D12Device* device, Renderer* retireTo)
-		{
-			if (retireTo)
-			{
-				if (GpuAllocator* allocator = retireTo->gpuAllocator())
-					return allocator;
-			}
-			return GpuAllocator::fromDevice(device);
-		}
-
-		void fillIdentity(float m[16])
-		{
-			std::memset(m, 0, 16 * sizeof(float));
-			m[0] = m[5] = m[10] = m[15] = 1.0f;
-		}
 
 		void copyMat(float dst[16], const Math::Matrix4f& src)
 		{
@@ -92,7 +71,7 @@ namespace Dark
 		m_capacity = config.initialPosesPerFrame;
 		m_pose.assign(m_capacity, nullptr);
 
-		m_dummy = CreateUpload(*allocator, kStride, L"DE.Skinning.BoneDummy");
+		m_dummy = createUpload(*allocator, kStride, L"DE.Skinning.BoneDummy");
 		if (!m_dummy)
 			return false;
 		UINT8* dummyMap = nullptr;
@@ -102,8 +81,8 @@ namespace Dark
 		auto* dummyCb = reinterpret_cast<BonePaletteCB*>(dummyMap);
 		for (uint32_t i = 0; i < AnimPose::kMaxBones; ++i)
 		{
-			fillIdentity(dummyCb->curr[i]);
-			fillIdentity(dummyCb->prev[i]);
+			Math::Matrix4f(Math::Matrix4f::IDENTITY).store(dummyCb->curr[i]);
+			Math::Matrix4f(Math::Matrix4f::IDENTITY).store(dummyCb->prev[i]);
 		}
 		m_dummy->Unmap(0, nullptr);
 
@@ -212,8 +191,8 @@ namespace Dark
 			}
 			else
 			{
-				fillIdentity(cb->curr[i]);
-				fillIdentity(cb->prev[i]);
+				Math::Matrix4f(Math::Matrix4f::IDENTITY).store(cb->curr[i]);
+				Math::Matrix4f(Math::Matrix4f::IDENTITY).store(cb->prev[i]);
 			}
 		}
 		const D3D12_GPU_VIRTUAL_ADDRESS va = m_gpu + (static_cast<UINT64>(m_frameSlot) * m_capacity + m_used) * kStride;

@@ -18,9 +18,10 @@
 
 namespace Dark
 {
-    [[noreturn]] void jsonThrow(const std::exception& ex, const char* file, int line)
+    [[noreturn]] void jsonThrow(const char* what, const char* file, int line)
     {
-        const char* what  = ex.what() ? ex.what() : "(no message)";
+        if (!what || !what[0])
+            what = "(no message)";
         const char* where = (file && file[0]) ? file : "?";
         DE_LOG_FATAL("nlohmann json throw: {} ({}:{})", what, where, line);
         // stderr too: Log may be quiet in tests, and the process is about to end.
@@ -194,6 +195,126 @@ namespace Dark
             return TextFileStatus::ReadFailed;
         }
         return TextFileStatus::Ok;
+    }
+
+    bool jsonToDouble(const nlohmann::json& v, double& out)
+    {
+        if (const auto* f = v.get_ptr<const nlohmann::json::number_float_t*>())
+        {
+            out = *f;
+            return std::isfinite(out);
+        }
+        if (const auto* i = v.get_ptr<const nlohmann::json::number_integer_t*>())
+        {
+            out = static_cast<double>(*i);
+            return true;
+        }
+        if (const auto* u = v.get_ptr<const nlohmann::json::number_unsigned_t*>())
+        {
+            out = static_cast<double>(*u);
+            return true;
+        }
+        return false;
+    }
+
+    bool isExactInt(double d, int& out)
+    {
+        if (!std::isfinite(d) || d < -2147483648.0 || d > 2147483647.0)
+            return false;
+        const int i = static_cast<int>(d);
+        if (static_cast<double>(i) != d)
+            return false;
+        out = i;
+        return true;
+    }
+
+    bool readBool(const nlohmann::json& obj, const char* key, bool& out)
+    {
+        const auto it = obj.find(key);
+        if (it == obj.end() || !it->is_boolean())
+            return false;
+        if (const auto* b = it->get_ptr<const nlohmann::json::boolean_t*>())
+        {
+            out = *b;
+            return true;
+        }
+        return false;
+    }
+
+    bool readString(const nlohmann::json& obj, const char* key, std::string& out)
+    {
+        const auto it = obj.find(key);
+        if (it == obj.end() || !it->is_string())
+            return false;
+        if (const auto* s = it->get_ptr<const nlohmann::json::string_t*>())
+        {
+            out = *s;
+            return true;
+        }
+        return false;
+    }
+
+    bool readFloat(const nlohmann::json& v, float& out)
+    {
+        if (v.is_number_float())
+        {
+            out = static_cast<float>(v.get<double>());
+            return std::isfinite(out);
+        }
+        if (v.is_number_integer())
+        {
+            out = static_cast<float>(v.get<int64_t>());
+            return std::isfinite(out);
+        }
+        if (v.is_number_unsigned())
+        {
+            out = static_cast<float>(v.get<uint64_t>());
+            return std::isfinite(out);
+        }
+        return false;
+    }
+
+    float numberAt(const nlohmann::json& value, float fallback)
+    {
+        if (const auto* number = value.get_ptr<const nlohmann::json::number_float_t*>())
+            return static_cast<float>(*number);
+        if (const auto* number = value.get_ptr<const nlohmann::json::number_integer_t*>())
+            return static_cast<float>(*number);
+        if (const auto* number = value.get_ptr<const nlohmann::json::number_unsigned_t*>())
+            return static_cast<float>(*number);
+        return fallback;
+    }
+
+    const nlohmann::json* parseRoot(std::string_view jsonText, nlohmann::json& root, const char* where)
+    {
+        constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
+        const char*              label         = (where && where[0]) ? where : "json";
+        if (jsonText.empty() || jsonText.size() > kMaxJsonBytes)
+        {
+            DE_LOG_ERROR(LogCategory::Core, "{}: empty or oversized json", label);
+            return nullptr;
+        }
+        root = nlohmann::json::parse(jsonText.begin(), jsonText.end(), nullptr, false);
+        if (root.is_discarded() || !root.is_object())
+        {
+            DE_LOG_ERROR(LogCategory::Core, "{}: discarded or non-object json", label);
+            return nullptr;
+        }
+        return &root;
+    }
+
+    bool readFileVersion(const nlohmann::json& doc, int expected, const char* where)
+    {
+        const auto verIt  = doc.find("version");
+        double     ver    = 0.0;
+        int        verInt = 0;
+        const char* label = (where && where[0]) ? where : "json";
+        if (verIt == doc.end() || !jsonToDouble(*verIt, ver) || !isExactInt(ver, verInt) || verInt != expected)
+        {
+            DE_LOG_ERROR(LogCategory::Core, "{}: unsupported version", label);
+            return false;
+        }
+        return true;
     }
 
 } // namespace Dark

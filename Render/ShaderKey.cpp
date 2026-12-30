@@ -3,16 +3,13 @@
 #include <algorithm>
 #include <format>
 #include <utility>
+#include "Core/TextSpace.h"
 
 namespace Dark
 {
 
     namespace
     {
-        bool isSpace(char c)
-        {
-            return c == ' ' || c == '\t' || c == '\r' || c == '\n';
-        }
 
         std::string_view trim(std::string_view s)
         {

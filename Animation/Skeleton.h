@@ -6,6 +6,7 @@
 #include "Math/Vector3f.h"
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Dark
@@ -29,5 +30,16 @@ namespace Dark
 		Math::Matrix4f        meshWorld;
 		int32_t               skeletonRoot = -1;
 		int32_t               rootMotionJoint = 0;
+
+		int32_t findJoint(std::string_view name) const
+		{
+			const uint32_t n = static_cast<uint32_t>(joints.size());
+			for (uint32_t i = 0; i < n; ++i)
+			{
+				if (joints[i].name == name)
+					return static_cast<int32_t>(i);
+			}
+			return -1;
+		}
 	};
 }

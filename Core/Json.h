@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 namespace Dark
 {
@@ -22,6 +23,16 @@ namespace Dark
     bool jsonIntOr(const nlohmann::json& object, const char* key, int& out, int fallback, const char* where, std::string* error = nullptr);
     bool jsonFloatOr(const nlohmann::json& object, const char* key, float& out, float fallback, const char* where, std::string* error = nullptr);
     bool jsonDoubleOr(const nlohmann::json& object, const char* key, double& out, double fallback, const char* where, std::string* error = nullptr);
+
+    // Strict readers. A missing key or a wrong type returns false and leaves `out` unchanged.
+    bool jsonToDouble(const nlohmann::json& v, double& out);
+    bool isExactInt(double d, int& out);
+    bool readBool(const nlohmann::json& obj, const char* key, bool& out);
+    bool readString(const nlohmann::json& obj, const char* key, std::string& out);
+    bool readFloat(const nlohmann::json& v, float& out);
+    float numberAt(const nlohmann::json& value, float fallback);
+    const nlohmann::json* parseRoot(std::string_view jsonText, nlohmann::json& root, const char* where);
+    bool readFileVersion(const nlohmann::json& doc, int expected, const char* where);
 
     enum class TextFileStatus
     {

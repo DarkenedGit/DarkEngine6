@@ -11,6 +11,7 @@
 
 #include <cstring>
 #include <utility>
+#include "Render/RenderHelpers.h"
 
 namespace Dark
 {
@@ -39,37 +40,11 @@ namespace Dark
         };
         static_assert(sizeof(CullConstants) == 32 * sizeof(uint32_t), "cull constants");
 
-        bool serializeRoot(const D3D12_ROOT_SIGNATURE_DESC& desc, const char* label, ComPtr<ID3DBlob>& blob)
-        {
-            ComPtr<ID3DBlob> err;
-            if (FailedHr(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err), label))
-            {
-                if (err)
-                    DE_LOG_ERROR(LogCategory::Render, "{}: {}", label, static_cast<const char*>(err->GetBufferPointer()));
-                return false;
-            }
-            return true;
-        }
-
-        GpuResource createUpload(GpuAllocator& allocator, UINT64 bytes, const wchar_t* name)
-        {
-            GpuResource out;
-            allocator.createBuffer(bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, name, out);
-            return out;
-        }
-
         GpuResource createUavBuffer(GpuAllocator& allocator, UINT64 bytes, D3D12_RESOURCE_STATES state, const wchar_t* name)
         {
             GpuResource out;
             allocator.createBuffer(bytes, D3D12_HEAP_TYPE_DEFAULT, state, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, name, out);
             return out;
-        }
-
-        void transitionBuffer(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
-        {
-            if (!cmd || !resource || before == after)
-                return;
-            recordTransition(cmd, resource, before, after);
         }
 
         void uavBarrier(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource)
@@ -746,7 +721,6 @@ namespace Dark
         m_gpuStart    = m_heap->GetGPUDescriptorHandleForHeapStart();
         return true;
     }
-
 
     bool SkinnedInstanceCull::createBuffers(ID3D12Device* device, GpuAllocator& allocator)
     {

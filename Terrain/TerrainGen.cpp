@@ -82,7 +82,6 @@ namespace Dark::Terrain
             dz = gaz + u * (gbz - gaz) + vv * (gcz - gaz) + u * vv * (gaz - gbz - gcz + gdz) + dv * (u * (va - vb - vc + vd) + (vc - va));
         }
 
-        float Clamp01(float t) { return Clamp(t, 0.0f, 1.0f); }
         float Smoothstep01(float t)
         {
             t = Clamp01(t);
@@ -467,11 +466,6 @@ namespace Dark::Terrain
             gridAt(s, w, x1, z1) += amount * tx * tz;
         }
 
-        void Transition(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
-        {
-            recordTransition(cmd, resource, before, after);
-        }
-
         bool CreateBuffer(ID3D12Device* device, UINT64 bytes, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES state, const wchar_t* name, GpuResource& out)
         {
             out = GpuAllocator::createBufferFromDevice(device, bytes, heapType, state, name, D3D12_RESOURCE_FLAG_NONE);
@@ -598,7 +592,7 @@ namespace Dark::Terrain
             }
             ID3D12GraphicsCommandList* cmd = pipeline.commandList();
 
-            Transition(cmd, heightA.resource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST);
+            recordTransition(cmd, heightA.resource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST);
             D3D12_TEXTURE_COPY_LOCATION dstLoc{};
             dstLoc.pResource        = heightA.resource();
             dstLoc.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
@@ -612,9 +606,9 @@ namespace Dark::Terrain
             const int thermalIters = params.thermalIterations < 0 ? 0 : params.thermalIterations;
             const int pipeIters    = params.hydraulicIterations < 0 ? 0 : params.hydraulicIterations;
             if (thermalIters > 0)
-                Transition(cmd, heightA.resource(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                recordTransition(cmd, heightA.resource(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
             else
-                Transition(cmd, heightA.resource(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                recordTransition(cmd, heightA.resource(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 
             // Clear water / flux / sediment via UAV; flush so later table copies cannot change this clear.
             ID3D12DescriptorHeap* heaps[] = { pipeline.heap() };
@@ -653,12 +647,12 @@ namespace Dark::Terrain
             {
                 if (srcState != D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)
                 {
-                    Transition(cmd, srcTex->resource(), srcState, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                    recordTransition(cmd, srcTex->resource(), srcState, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
                     srcState = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
                 }
                 if (dstState != D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
                 {
-                    Transition(cmd, dstTex->resource(), dstState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                    recordTransition(cmd, dstTex->resource(), dstState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
                     dstState = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
                 }
                 if (!pipeline.dispatchThermal(cmd, device, *srcTex, *dstTex, baseConst, batchSlot))
@@ -670,8 +664,8 @@ namespace Dark::Terrain
                 const bool last = (iter + 1 == thermalIters);
                 if (!last)
                 {
-                    Transition(cmd, dstTex->resource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-                    Transition(cmd, srcTex->resource(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                    recordTransition(cmd, dstTex->resource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                    recordTransition(cmd, srcTex->resource(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
                     Texture2D* tmp = srcTex;
                     srcTex         = dstTex;
                     dstTex         = tmp;
@@ -715,7 +709,7 @@ namespace Dark::Terrain
 
             if (srcState != D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
             {
-                Transition(cmd, srcTex->resource(), srcState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                recordTransition(cmd, srcTex->resource(), srcState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
                 srcState = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
             }
 
@@ -746,7 +740,7 @@ namespace Dark::Terrain
                 }
             }
 
-            Transition(cmd, srcTex->resource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            recordTransition(cmd, srcTex->resource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
             D3D12_TEXTURE_COPY_LOCATION rbDst{};
             rbDst.pResource       = readback.get();
             rbDst.Type            = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
@@ -791,13 +785,6 @@ namespace Dark::Terrain
             return true;
         }
     } // namespace
-
-    float hash21(int x, int z, uint32_t seed)
-    {
-        uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(z) * 668265263u + seed * 2246822519u;
-        h          = (h ^ (h >> 13)) * 1274126177u;
-        return static_cast<float>(h & 0x00FFFFFFu) * (1.0f / 16777216.0f);
-    }
 
     bool applyThermalJacobi(HeightMap& map, const ErosionParams& params)
     {

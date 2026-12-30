@@ -109,6 +109,8 @@ namespace
 
 TEST(FoliageShowcase, BirchKeepsOneLod0Tree)
 {
+    if (findContentFile("models/BirchTree/scene.gltf").empty())
+        GTEST_SKIP() << "gitignored models/BirchTree is not in this checkout";
     const std::vector<Model::Part> parts = partsFromFile("models/BirchTree/scene.gltf");
     ASSERT_GT(parts.size(), 2u);
     std::vector<Model::Part> kept;
@@ -126,6 +128,8 @@ TEST(FoliageShowcase, BirchKeepsOneLod0Tree)
 
 TEST(FoliageShowcase, DandelionKeepsOriginPlant)
 {
+    if (findContentFile("models/Dandelion/dandelion_01_2k.gltf").empty())
+        GTEST_SKIP() << "gitignored models/Dandelion is not in this checkout";
     const std::vector<Model::Part> parts = partsFromFile("models/Dandelion/dandelion_01_2k.gltf");
     ASSERT_GT(parts.size(), 1u);
     std::vector<Model::Part> kept;
@@ -143,6 +147,8 @@ TEST(FoliageShowcase, DandelionKeepsOriginPlant)
 
 TEST(FoliageShowcase, RockKeepsOneBoulder)
 {
+    if (findContentFile("models/RockMoss/rock_moss_set_01_2k.gltf").empty())
+        GTEST_SKIP() << "gitignored models/RockMoss is not in this checkout";
     const std::vector<Model::Part> parts = partsFromFile("models/RockMoss/rock_moss_set_01_2k.gltf");
     ASSERT_GT(parts.size(), 1u);
     std::vector<Model::Part> kept;

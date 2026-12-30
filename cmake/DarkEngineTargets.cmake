@@ -110,6 +110,8 @@ set(DE_FOUNDATION_CORE_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/TimerQueue.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/Utf16.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/Utf16.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/ClockMs.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/TextSpace.h"
 )
 
 set(DE_ENGINE_CORE_SOURCES
@@ -124,6 +126,8 @@ set(DE_ENGINE_CORE_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/MemoryTracker.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/MemoryTracker.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/UiPalette.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/AsciiSpace.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Core/UnpackRgba8.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/Core/Version.h.in"
 )
 

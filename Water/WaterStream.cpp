@@ -44,11 +44,6 @@ namespace Dark
             *errorOut = msg ? msg : "";
     }
 
-    void copyMatrix(float dst[16], const Matrix4f& m)
-    {
-        m.store(dst);
-    }
-
     float clampWidth(float width)
     {
         return Clamp(width, kStreamMinWidth, kStreamMaxWidth);
@@ -369,7 +364,7 @@ namespace Dark
 
         WaterFrameConstants cb{};
         const Matrix4f viewProj = camera.GetViewProj();
-        copyMatrix(cb.worldViewProj, viewProj);
+        (viewProj).store(cb.worldViewProj);
         const Vector3f cam = camera.GetPosition();
         const float camPos[3] = { cam.x, cam.y, cam.z };
         const float light[3] = { 0.35f, 0.85f, -0.35f };

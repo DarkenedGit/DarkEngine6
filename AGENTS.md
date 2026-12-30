@@ -115,6 +115,18 @@ A by-value member needs the complete type. A pointer or reference needs the type
 
 A `.cpp` that was compiling because the class header included that file gets its own `#include`. Rebuild the target that includes the header.
 
+## Before adding a function or type
+
+Before adding a class, struct, enum, free function, method, or file-local helper (anonymous namespace or `static`), search first-party source with `rg` for the name and close variants, and search `docs/api-index`. File-local helpers count. `Core/Json.h` already provides `jsonFloatOr`, `jsonStringOr`, `jsonIntOr`, `jsonBoolOr`, and `jsonDoubleOr`.
+
+Reuse an existing symbol when it does what is needed. Do not copy method bodies between classes. Engine and game code cannot include editor code. `DarkEditorCore` cannot use ImGui or `DarkEditor`. Engine libraries cannot link game libraries. Move shared code down instead of copying it.
+
+The PR description includes, for each new type, function, or method: `Searched for <X>: reusing <Y>` or `Searched for <X>: nothing existing fits because <reason>`.
+
+A new exact copy of at least 150 tokens that touches a changed file fails `python scripts/check-clones.py`. Do not add a duplicate-check allowlist entry or enlarge a baseline without Travis's approval.
+
+When a change adds, removes, moves, or renames an indexed symbol, run `python scripts/api-index.py` and `python scripts/api-index.py --check`. Before finishing, also run `python scripts/check-duplicates.py` and `python scripts/check-clones.py`. Universal Ctags 5.9+ is required for the catalog and the symbol check.
+
 ## Other standing conventions
 
 - C++23, MSVC-friendly; project uses `.clang-format` (Allman braces, 4-space indent).

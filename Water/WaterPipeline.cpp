@@ -20,11 +20,6 @@ namespace Dark
 namespace
 {
 
-void copyMatrix(float dst[16], const Math::Matrix4f& m)
-{
-    m.store(dst);
-}
-
 void writeTex2dSrv(ID3D12Device* device, ID3D12Resource* res, DXGI_FORMAT format, D3D12_CPU_DESCRIPTOR_HANDLE dest)
 {
     D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
@@ -572,8 +567,8 @@ void WaterPipeline::fillSsr(
     const IEnvironmentProvider* env)
 {
     const Math::Matrix4f viewProj = camera.GetViewProj();
-    copyMatrix(out.invViewProj, viewProj.Inverse());
-    copyMatrix(out.viewProj, viewProj);
+    (viewProj.Inverse()).store(out.invViewProj);
+    (viewProj).store(out.viewProj);
     out.nearZ        = camera.GetNearZ();
     const bool on    = settings && settings->enabled && debugEnabled && hasSceneColor;
     out.ssrEnabled   = on ? 1.0f : 0.0f;

@@ -72,11 +72,6 @@ namespace Dark::Audio
 
     static_assert(kMaxOutputChannels == XAUDIO2_MAX_AUDIO_CHANNELS, "mix matrix sized to the XAudio2 output limit");
 
-    float clampf(float v, float lo, float hi)
-    {
-        return Max(lo, Min(hi, v));
-    }
-
     void orthonormalize(Vector3f& forward, Vector3f& up)
     {
         if (forward.MagnitudeSqrd() < 1.0e-8f)
@@ -800,8 +795,8 @@ namespace Dark::Audio
         slot.voice->FlushSourceBuffers();
         slot.clip = clip;
         slot.desc = desc;
-        slot.desc.volume = clampf(desc.volume, 0.0f, 1.0f);
-        slot.desc.pitch  = clampf(desc.pitch, 0.5f, 2.0f);
+        slot.desc.volume    = Clamp(desc.volume, 0.0f, 1.0f);
+        slot.desc.pitch     = Clamp(desc.pitch, 0.5f, 2.0f);
         slot.inUse          = true;
         slot.music          = false;
         slot.occlusionFresh = desc.spatial;
@@ -1062,7 +1057,7 @@ namespace Dark::Audio
             return 0;
         }
 
-        const float volume = clampf(desc.volume, 0.0f, 1.0f);
+        const float   volume = Clamp(desc.volume, 0.0f, 1.0f);
         const HRESULT volHr = stream.voice->SetVolume(volume);
         if (FAILED(volHr))
         {
@@ -1198,7 +1193,7 @@ namespace Dark::Audio
         if (!streamLive(id))
             return;
         Device::StreamVoice& stream = m_device->stream;
-        stream.volume = clampf(volume, 0.0f, 1.0f);
+        stream.volume               = Clamp(volume, 0.0f, 1.0f);
         const HRESULT hr = stream.voice->SetVolume(stream.volume);
         if (FAILED(hr))
             DE_LOG_ERROR(LogCategory::Audio, "Audio: stream SetVolume failed (HRESULT 0x{:08X})", static_cast<unsigned>(hr));
@@ -1240,7 +1235,7 @@ namespace Dark::Audio
 
     void AudioSystem::setMasterVolume(float volume)
     {
-        m_masterVolume = clampf(volume, 0.0f, 1.0f);
+        m_masterVolume = Clamp(volume, 0.0f, 1.0f);
         if (m_device && m_device->master)
             m_device->master->SetVolume(m_masterVolume);
     }
@@ -1262,22 +1257,22 @@ namespace Dark::Audio
         if (!matches(id, index))
             return;
         VoiceSlot& slot = *m_voices[static_cast<size_t>(index)];
-        slot.desc.volume = clampf(volume, 0.0f, 1.0f);
+        slot.desc.volume = Clamp(volume, 0.0f, 1.0f);
         if (slot.inUse && slot.voice)
             applyMix(slot);
     }
 
     float occludedGain(float occlusion)
     {
-        return 1.0f - 0.7f * clampf(occlusion, 0.0f, 1.0f);
+        return 1.0f - 0.7f * Clamp(occlusion, 0.0f, 1.0f);
     }
 
     float occludedFilterFrequency(float occlusion, float sampleRate)
     {
-        const float amount = clampf(occlusion, 0.0f, 1.0f);
+        const float amount = Clamp(occlusion, 0.0f, 1.0f);
         if (amount <= 0.0f || sampleRate <= 0.0f)
             return XAUDIO2_MAX_FILTER_FREQUENCY;
-        const float low = clampf(2.0f * std::sin(3.14159265f * 900.0f / sampleRate), 0.01f, XAUDIO2_MAX_FILTER_FREQUENCY);
+        const float low = Clamp(2.0f * std::sin(3.14159265f * 900.0f / sampleRate), 0.01f, XAUDIO2_MAX_FILTER_FREQUENCY);
         return std::pow(low, amount);
     }
 
@@ -1293,7 +1288,7 @@ namespace Dark::Audio
     {
         if (!spatial || !query)
             return 0.0f;
-        return clampf(query(user, listener, source), 0.0f, 1.0f);
+        return Clamp(query(user, listener, source), 0.0f, 1.0f);
     }
 
     void AudioSystem::applyMix(VoiceSlot& slot) const

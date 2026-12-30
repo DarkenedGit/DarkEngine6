@@ -19,11 +19,6 @@ namespace Dark
     namespace
     {
 
-        void copyMatrix(float dst[16], const Matrix4f& m)
-        {
-            m.store(dst);
-        }
-
         Vector3f unitBasis(const Vector3f& row, const Vector3f& fallback)
         {
             const float mag = row.Magnitude();
@@ -35,8 +30,8 @@ namespace Dark
         void fillGpu(const DecalDef& def, const Matrix4f& world, float age, float lifetime, DecalGpuInstance& out)
         {
             out = DecalGpuInstance{};
-            copyMatrix(out.worldFromDecal, world);
-            copyMatrix(out.decalFromWorld, world.Inverse());
+            (world).store(out.worldFromDecal);
+            (world.Inverse()).store(out.decalFromWorld);
 
             const float u       = (lifetime > 0.0f) ? Clamp(age / lifetime, 0.0f, 1.0f) : 1.0f;
             Vector3f    tint    = def.tint;

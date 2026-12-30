@@ -25,16 +25,13 @@
 #include <system_error>
 #include <stdlib.h>
 #include <vector>
+#include "Core/AsciiSpace.h"
 
 namespace Dark
 {
 
     namespace
     {
-        bool isAsciiSpace(unsigned char c)
-        {
-            return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
-        }
 
         bool tokenEq(const char* a, const char* b)
         {

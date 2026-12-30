@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include "Core/ClockMs.h"
 
 namespace Dark
 {
@@ -47,11 +48,6 @@ namespace Dark
         int64_t steadyMs()
         {
             return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        }
-
-        float elapsedMs(std::chrono::steady_clock::time_point start)
-        {
-            return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
         }
 
         void logFailedStatus(JobStatus status, const char* name)

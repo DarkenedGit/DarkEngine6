@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "Particles/ParticleMath.h"
 
 namespace Dark
 {
@@ -10,23 +11,6 @@ namespace Dark
 
     namespace
     {
-
-        Vector3f normalizeSafe(const Vector3f& v, const Vector3f& fallback)
-        {
-            const float lenSq = v.MagnitudeSqrd();
-            if (lenSq < 1.0e-10f)
-                return fallback;
-            const float inv = 1.0f / std::sqrt(lenSq);
-            return Vector3f(v.x * inv, v.y * inv, v.z * inv);
-        }
-
-        void lerpColor(const float a[4], const float b[4], float t, float out[4])
-        {
-            out[0] = a[0] + (b[0] - a[0]) * t;
-            out[1] = a[1] + (b[1] - a[1]) * t;
-            out[2] = a[2] + (b[2] - a[2]) * t;
-            out[3] = a[3] + (b[3] - a[3]) * t;
-        }
 
         void pushVert(std::vector<ParticleVertex>& out, const Vector3f& pos, float u, float v, const float col[4])
         {

@@ -15,11 +15,6 @@ namespace Dark
     {
         constexpr float kMaxCoord = 1.0e6f;
 
-        bool inRange(float v, float lo, float hi)
-        {
-            return std::isfinite(v) && v >= lo && v <= hi;
-        }
-
         bool coordOk(float x, float y, float z)
         {
             return inRange(x, -kMaxCoord, kMaxCoord) && inRange(y, -kMaxCoord, kMaxCoord) && inRange(z, -kMaxCoord, kMaxCoord);

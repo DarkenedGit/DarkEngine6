@@ -8,6 +8,7 @@
 #include <D3D12MemAlloc.h>
 #include <dxgi1_6.h>
 #include <utility>
+#include "Render/RenderHelpers.h"
 
 namespace Dark
 {
@@ -29,11 +30,6 @@ namespace Dark
             if (FAILED(factory->EnumAdapterByLuid(luid, IID_PPV_ARGS(&adapter))))
                 adapter.Reset();
             return adapter;
-        }
-
-        double toMiB(uint64_t bytes)
-        {
-            return static_cast<double>(bytes) / (1024.0 * 1024.0);
         }
 
         // Private data on the device, not a process-global allocator.

@@ -12,6 +12,8 @@
 #include <fstream>
 #include <sstream>
 #include <utility>
+#include "Core/Json.h"
+#include "Scene/AsciiText.h"
 
 namespace Dark
 {
@@ -30,24 +32,6 @@ namespace Dark
                     c = static_cast<char>(c - 'A' + 'a');
             }
             return out;
-        }
-
-        bool sameText(std::string_view a, std::string_view b)
-        {
-            return lowerCopy(a) == lowerCopy(b);
-        }
-
-        bool readString(const json& obj, const char* key, std::string& out)
-        {
-            const auto it = obj.find(key);
-            if (it == obj.end())
-                return false;
-            if (const auto* s = it->get_ptr<const json::string_t*>())
-            {
-                out = *s;
-                return true;
-            }
-            return false;
         }
 
         bool jsonToFloat(const json& v, float& out)

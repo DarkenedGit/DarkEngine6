@@ -8,17 +8,6 @@ namespace Dark
     {
         using json = nlohmann::json;
 
-        float numberAt(const json& value, float fallback)
-        {
-            if (const auto* number = value.get_ptr<const json::number_float_t*>())
-                return static_cast<float>(*number);
-            if (const auto* number = value.get_ptr<const json::number_integer_t*>())
-                return static_cast<float>(*number);
-            if (const auto* number = value.get_ptr<const json::number_unsigned_t*>())
-                return static_cast<float>(*number);
-            return fallback;
-        }
-
         json colorJson(const float color[4])
         {
             return json::array({ color[0], color[1], color[2], color[3] });

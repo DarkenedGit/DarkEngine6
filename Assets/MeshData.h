@@ -46,6 +46,13 @@ namespace Dark
 
     namespace detail
     {
+        inline void pushIdx(MeshData& m, uint32_t a, uint32_t b, uint32_t c)
+        {
+            m.indices.push_back(a);
+            m.indices.push_back(b);
+            m.indices.push_back(c);
+        }
+
         inline void pushQuad(MeshData& m, uint32_t a, uint32_t b, uint32_t c, uint32_t d)
         {
             m.indices.push_back(a);

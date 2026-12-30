@@ -5,26 +5,12 @@
 
 namespace Dark
 {
-	namespace
-	{
-		int32_t findJoint(const Skeleton& skeleton, std::string_view name)
-		{
-			const uint32_t n = static_cast<uint32_t>(skeleton.joints.size());
-			for (uint32_t i = 0; i < n; ++i)
-			{
-				if (skeleton.joints[i].name == name)
-					return static_cast<int32_t>(i);
-			}
-			return -1;
-		}
-	}
-
 	void applyLocomotionYawSplit(const Skeleton& skeleton, Math::Quaternion* localR, uint32_t count, float yawRadians)
 	{
 		if (!localR || count == 0 || fabsf(yawRadians) < 1.0e-4f)
 			return;
-		const int32_t hip = findJoint(skeleton, "Hips");
-		const int32_t spine = findJoint(skeleton, "Spine");
+		const int32_t hip = skeleton.findJoint("Hips");
+		const int32_t spine = skeleton.findJoint("Spine");
 		if (hip < 0 || spine < 0)
 			return;
 		if (static_cast<uint32_t>(hip) >= count || static_cast<uint32_t>(spine) >= count)
@@ -46,9 +32,9 @@ namespace Dark
 		if (attack < 1.0e-4f && block < 1.0e-4f && strike < 1.0e-4f)
 			return;
 
-		const int32_t chest = findJoint(skeleton, "Chest");
-		const int32_t upper = findJoint(skeleton, "R_UpperArm");
-		const int32_t lower = findJoint(skeleton, "R_LowerArm");
+		const int32_t chest = skeleton.findJoint("Chest");
+		const int32_t upper = skeleton.findJoint("R_UpperArm");
+		const int32_t lower = skeleton.findJoint("R_LowerArm");
 		auto add = [&](int32_t joint, const Math::Vector3f& axis, float radians) {
 			if (joint < 0 || static_cast<uint32_t>(joint) >= count || fabsf(radians) < 1.0e-4f)
 				return;
@@ -80,9 +66,9 @@ namespace Dark
 			localR[joint] = Math::Quaternion::FromAxisAngle(axis, radians) * localR[joint];
 		};
 
-		const int32_t spine = findJoint(skeleton, "Spine");
-		const int32_t chest = findJoint(skeleton, "Chest");
-		const int32_t neck  = findJoint(skeleton, "Neck");
+		const int32_t spine = skeleton.findJoint("Spine");
+		const int32_t chest = skeleton.findJoint("Chest");
+		const int32_t neck  = skeleton.findJoint("Neck");
 		add(spine, Math::Vector3f::X_AXIS, 0.30f * forward);
 		add(chest, Math::Vector3f::X_AXIS, 0.25f * forward);
 		add(neck, Math::Vector3f::X_AXIS, 0.20f * forward);
@@ -95,7 +81,7 @@ namespace Dark
 	{
 		if (!localR || count == 0 || fabsf(lean) < 1.0e-4f)
 			return;
-		const int32_t spine = findJoint(skeleton, "Spine");
+		const int32_t spine = skeleton.findJoint("Spine");
 		if (spine < 0)
 			return;
 
@@ -115,9 +101,9 @@ namespace Dark
 		constexpr float kHeadZ  = 0.25f;
 		constexpr float kArmZ   = 0.20f;
 
-		const int32_t chest = findJoint(skeleton, "Chest");
-		const int32_t neck  = findJoint(skeleton, "Neck");
-		const int32_t head  = findJoint(skeleton, "Head");
+		const int32_t chest = skeleton.findJoint("Chest");
+		const int32_t neck  = skeleton.findJoint("Neck");
+		const int32_t head  = skeleton.findJoint("Head");
 		add(spine, Math::Vector3f::Z_AXIS, kSpineZ * lean);
 		add(spine, Math::Vector3f::Y_AXIS, kSpineY * lean);
 		add(chest, Math::Vector3f::Z_AXIS, kChestZ * lean);
@@ -127,7 +113,7 @@ namespace Dark
 		add(head, Math::Vector3f::Z_AXIS, kHeadZ * lean);
 
 		// Right lean abducts L_UpperArm toward +X. Left lean mirrors that angle onto R_UpperArm.
-		const int32_t arm = findJoint(skeleton, lean > 0.0f ? "L_UpperArm" : "R_UpperArm");
+		const int32_t arm = skeleton.findJoint(lean > 0.0f ? "L_UpperArm" : "R_UpperArm");
 		add(arm, Math::Vector3f::Z_AXIS, kArmZ * lean * scale);
 	}
 
@@ -154,7 +140,7 @@ namespace Dark
 			localR[joint] = Math::Quaternion::FromAxisAngle(Math::Vector3f::X_AXIS, radians) * localR[joint];
 		};
 		auto twist = [&](const char* name, float radians) {
-			add(findJoint(skeleton, name), radians);
+			add(skeleton.findJoint(name), radians);
 		};
 
 		// Same local X the spine flinch uses for a hit from the front. Limbs peak higher than the torso.
@@ -186,8 +172,8 @@ namespace Dark
 			localR[joint] = Math::Quaternion::FromAxisAngle(axis, radians) * localR[joint];
 		};
 
-		const int32_t upper = findJoint(skeleton, "L_UpperArm");
-		const int32_t lower = findJoint(skeleton, "L_LowerArm");
+		const int32_t upper = skeleton.findJoint("L_UpperArm");
+		const int32_t lower = skeleton.findJoint("L_LowerArm");
 		add(upper, Math::Vector3f::X_AXIS, -1.0f * a);
 		add(upper, Math::Vector3f::Z_AXIS, -0.35f * a);
 		add(lower, Math::Vector3f::X_AXIS, -1.1f * a);

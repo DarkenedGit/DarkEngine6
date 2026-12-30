@@ -27,19 +27,6 @@ namespace Dark
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
 
-        bool readString(const json& obj, const char* key, std::string& out)
-        {
-            const auto it = obj.find(key);
-            if (it == obj.end())
-                return false;
-            if (const auto* s = it->get_ptr<const json::string_t*>())
-            {
-                out = *s;
-                return true;
-            }
-            return false;
-        }
-
         bool jsonToFloat(const json& v, float& out)
         {
             if (const auto* f = v.get_ptr<const json::number_float_t*>())

@@ -41,21 +41,10 @@ namespace Dark::Combat
         static_assert(kParts[5].part == HitPart::Chest);
         static_assert(kParts[6].part == HitPart::Waist);
 
-        int32_t findJoint(const Skeleton& skeleton, std::string_view name)
-        {
-            const uint32_t n = static_cast<uint32_t>(skeleton.joints.size());
-            for (uint32_t i = 0; i < n; ++i)
-            {
-                if (skeleton.joints[i].name == name)
-                    return static_cast<int32_t>(i);
-            }
-            return -1;
-        }
-
         bool isHumanoid(const Skeleton& skeleton)
         {
-            return findJoint(skeleton, "L_UpperArm") >= 0 && findJoint(skeleton, "R_UpperArm") >= 0 && findJoint(skeleton, "L_UpperLeg") >= 0
-                && findJoint(skeleton, "R_UpperLeg") >= 0;
+            return skeleton.findJoint("L_UpperArm") >= 0 && skeleton.findJoint("R_UpperArm") >= 0 && skeleton.findJoint("L_UpperLeg") >= 0
+                && skeleton.findJoint("R_UpperLeg") >= 0;
         }
 
         void clearSegments(HitVolumesComponent& volumes)
@@ -83,10 +72,10 @@ namespace Dark::Combat
                 if (!humanoid)
                     continue;
 
-                const int32_t proximal = findJoint(skeleton, kParts[i].proximal);
-                int32_t       distal   = findJoint(skeleton, kParts[i].distal);
+                const int32_t proximal = skeleton.findJoint(kParts[i].proximal);
+                int32_t       distal   = skeleton.findJoint(kParts[i].distal);
                 if (distal < 0 && kParts[i].distalFallback)
-                    distal = findJoint(skeleton, kParts[i].distalFallback);
+                    distal = skeleton.findJoint(kParts[i].distalFallback);
                 if (proximal < 0 || distal < 0)
                     continue;
 

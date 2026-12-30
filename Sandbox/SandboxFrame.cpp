@@ -141,6 +141,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "Core/UnpackRgba8.h"
 
 using namespace Dark;
 using namespace Math;
@@ -302,7 +303,7 @@ void SandboxFrame::render()
         const Model* model = app().assets().find<Model>(mc.modelAssetID);
         if (!model || !model->bounds().IsValid())
             return;
-        sceneBounds.ExpandToInclude(model->bounds().Transformed(makeWorldMatrix(*xf)));
+        sceneBounds.ExpandToInclude(model->bounds().Transformed(worldMatrix(*xf)));
     });
     if (app().m_chaseOk)
         app().m_chase.expandBounds(sceneBounds);
@@ -344,7 +345,7 @@ void SandboxFrame::render()
             item.mesh       = gpuMesh;
             item.kind       = RenderItemKind::Static;
             item.population = StaticPopulation::OpaqueMeshes;
-            item.world      = makeWorldMatrix(*xf);
+            item.world      = worldMatrix(*xf);
             const auto prev = m_prevWorldByEntity.find(e.id());
             item.prevWorld  = prev != m_prevWorldByEntity.end() ? prev->second : item.world;
             const AABox3f local = sandboxPrimitiveBounds(mc.primitive);
@@ -384,7 +385,7 @@ void SandboxFrame::render()
             GpuModel* gm = gpu.model(model->id);
             if (!gm)
                 return;
-            const Matrix4f worldMat = makeWorldMatrix(*xf);
+            const Matrix4f worldMat = worldMatrix(*xf);
             if (m_drawList.submitStaticModel(gpu, *gm, worldMat, StaticPopulation::OpaqueModels, mc.castShadow, model->bounds(), nullptr))
                 acceptedModel.insert(e.id());
             if (instanceSkinned && model->skinned())
@@ -434,7 +435,7 @@ void SandboxFrame::render()
             if (cullView >= kMaxStaticViews)
                 return;
             float lightVp[16];
-            copyMatrix(lightVp, lightViewProj);
+            (lightViewProj).store(lightVp);
             m_drawList.buildView(lightFrustum, lightVp, lightVp, RenderPassKind::Depth, ViewId{ cullView });
             ++cullView;
         };
@@ -444,8 +445,8 @@ void SandboxFrame::render()
             const Matrix4f camPrev = m_scene.havePrevViewProj() ? m_scene.prevViewProj() : camVp;
             float drawVp[16];
             float drawPrev[16];
-            copyMatrix(drawVp, camVp);
-            copyMatrix(drawPrev, camPrev);
+            (camVp).store(drawVp);
+            (camPrev).store(drawPrev);
             m_drawList.buildView(Frustum3f(app().m_sceneWorld.camera.GetCullViewProj()), drawVp, drawPrev, RenderPassKind::GBuffer, ViewId{ 0 });
         }
     }
@@ -558,8 +559,8 @@ void SandboxFrame::render()
                 {
                     const GpuScope      grassScope(cmd, "Grass", ProfileColor::Grass);
                     GrassFrameConstants grassFrame{};
-                    copyMatrix(grassFrame.viewProj, viewProj);
-                    copyMatrix(grassFrame.prevViewProj, prevViewProj);
+                    (viewProj).store(grassFrame.viewProj);
+                    (prevViewProj).store(grassFrame.prevViewProj);
                     grassFrame.heightMetres = app().m_sceneWorld.grassField.params().heightMetres;
                     grassFrame.flexibility  = app().m_sceneWorld.grassField.params().flexibility;
                     grassFrame.faceEdge     = app().m_sceneWorld.grassField.params().faceEdge;
@@ -598,8 +599,8 @@ void SandboxFrame::render()
                 {
                     float drawVp[16];
                     float drawPrev[16];
-                    copyMatrix(drawVp, viewProj);
-                    copyMatrix(drawPrev, prevViewProj);
+                    (viewProj).store(drawVp);
+                    (prevViewProj).store(drawPrev);
                     m_drawList.buildView(frustum, drawVp, drawPrev, RenderPassKind::GBuffer, ViewId{ 0 });
                 }
                 {
@@ -636,7 +637,7 @@ void SandboxFrame::render()
                     gpu.bindMaterial(cmd, *mat, MeshPipeline::kRootAlbedoSrv);
                     applyMaterialSurface(*mat, gcb);
                 }
-                const Matrix4f worldMat  = makeWorldMatrix(*xf);
+                const Matrix4f worldMat  = worldMatrix(*xf);
                 if (instanceColor && acceptedMesh.contains(e.id()))
                 {
                     m_prevWorldByEntity[e.id()] = worldMat;
@@ -662,8 +663,8 @@ void SandboxFrame::render()
                     {
                         float drawVp[16];
                         float drawPrev[16];
-                        copyMatrix(drawVp, viewProj);
-                        copyMatrix(drawPrev, prevViewProj);
+                        (viewProj).store(drawVp);
+                        (prevViewProj).store(drawPrev);
                         m_skinnedInstances.recordGBuffer(cmd, gpu, StaticPopulation::OpaqueModels, drawVp, drawPrev);
                     }
                     app().world().each<ModelComponent>([&](Entity e, ModelComponent& mc) {
@@ -673,7 +674,7 @@ void SandboxFrame::render()
                 const Model* model = app().assets().find<Model>(mc.modelAssetID);
                 if (!xf || xf->scale.MagnitudeSqrd() < 1.0e-12f || !model || !model->hasOpaque() || !gpu.retainModel(app().assets(), *model))
                     return;
-                const Matrix4f worldMat = makeWorldMatrix(*xf);
+                const Matrix4f worldMat = worldMatrix(*xf);
                 const bool accepted = instanceColor && acceptedModel.contains(e.id());
                 if (model->skinned())
                 {
@@ -715,7 +716,7 @@ void SandboxFrame::render()
             m_drawList.setWriteSurfaceTag(false);
             m_skinnedInstances.setWriteSurfaceTag(false);
 
-            copyMatrix(lc.invViewProj, viewProj.Inverse());
+            (viewProj.Inverse()).store(lc.invViewProj);
             lc.cameraPos[0]     = camPos.x;
             lc.cameraPos[1]     = camPos.y;
             lc.cameraPos[2]     = camPos.z;
@@ -862,7 +863,7 @@ void SandboxFrame::render()
         const Model*                     model = (mc && xf) ? app().assets().find<Model>(mc->modelAssetID) : nullptr;
         if (xf && model && gpu.retainModel(app().assets(), *model))
         {
-            const Matrix4f      worldMat = makeWorldMatrix(*xf);
+            const Matrix4f      worldMat = worldMatrix(*xf);
             AnimGraphComponent* ag       = app().world().get<AnimGraphComponent>(body);
             const AnimPose*     pose     = model->skinned() ? skinnedPose(*model, ag) : nullptr;
             if (ag)
@@ -895,13 +896,13 @@ void SandboxFrame::render()
                     features.camouflage.setFrameCopyRect(CamouflageCopyRect{ CamouflageCopyKind::Full });
                 else
                 {
-                    camoBody = CamouflageBodyBounds{ posed, makeWorldMatrix(*xf) };
+                    camoBody = CamouflageBodyBounds{ posed, worldMatrix(*xf) };
                     features.camouflage.setFrameCopyBodies(&camoBody, 1, &viewProj, app().renderer().width(), app().renderer().height());
                 }
             }
             else
             {
-                camoBody = CamouflageBodyBounds{ model->bounds(), makeWorldMatrix(*xf) };
+                camoBody = CamouflageBodyBounds{ model->bounds(), worldMatrix(*xf) };
                 features.camouflage.setFrameCopyBodies(&camoBody, 1, &viewProj, app().renderer().width(), app().renderer().height());
             }
         }
@@ -937,7 +938,7 @@ void SandboxFrame::render()
             const Model* model = app().assets().find<Model>(mc.modelAssetID);
             if (!xf || xf->scale.MagnitudeSqrd() < 1.0e-12f || !model || !model->hasTranslucent() || !gpu.retainModel(app().assets(), *model))
                 return;
-            const Matrix4f worldMat = makeWorldMatrix(*xf);
+            const Matrix4f worldMat = worldMatrix(*xf);
             if (model->skinned() && !skinnedPose(*model, app().world().get<AnimGraphComponent>(e)))
                 return;
             TranslucentDraw draw;
@@ -955,7 +956,7 @@ void SandboxFrame::render()
             const Model* model = (mc && xf) ? app().assets().find<Model>(mc->modelAssetID) : nullptr;
             if (!xf || !model || !gpu.retainModel(app().assets(), *model))
                 continue;
-            const Matrix4f worldMat = makeWorldMatrix(*xf);
+            const Matrix4f worldMat = worldMatrix(*xf);
             if (model->skinned())
             {
                 const AnimPose* pose = skinnedPose(*model, app().world().get<AnimGraphComponent>(e));
@@ -1022,7 +1023,7 @@ void SandboxFrame::render()
         const auto underFrame = [&](Rg::PassContext&)
         {
             UnderwaterFrame under{};
-            copyMatrix(under.invViewProj, viewProj.Inverse());
+            (viewProj.Inverse()).store(under.invViewProj);
             under.cameraPos[0] = camPos.x;
             under.cameraPos[1] = camPos.y;
             under.cameraPos[2] = camPos.z;
@@ -1083,7 +1084,7 @@ void SandboxFrame::render()
                 [this, rr, frameViewProj, frameCamPos](Rg::PassContext& c, const EchoSnapshotPass& d)
                 {
                     EchoSnapshotFrame snapFrame{};
-                    copyMatrix(snapFrame.invViewProj, frameViewProj->Inverse());
+                    (frameViewProj->Inverse()).store(snapFrame.invViewProj);
                     snapFrame.cameraPos[0] = frameCamPos->x;
                     snapFrame.cameraPos[1] = frameCamPos->y;
                     snapFrame.cameraPos[2] = frameCamPos->z;
@@ -1115,9 +1116,9 @@ void SandboxFrame::render()
                 // The chirp's camera is the one the snapshot pass stored (this frame or an earlier one).
                 // With no chirp yet the composite still runs as a pass-through: it is the target's only writer.
                 EchoCompositeFrame comp{};
-                copyMatrix(comp.currInvViewProj, frameViewProj->Inverse());
+                (frameViewProj->Inverse()).store(comp.currInvViewProj);
                 if (app().m_vision.echoHaveChirp)
-                    copyMatrix(comp.chirpViewProj, app().m_vision.echoChirpViewProj);
+                    (app().m_vision.echoChirpViewProj).store(comp.chirpViewProj);
                 comp.chirpCamera[0] = app().m_vision.echoChirpPos.x;
                 comp.chirpCamera[1] = app().m_vision.echoChirpPos.y;
                 comp.chirpCamera[2] = app().m_vision.echoChirpPos.z;

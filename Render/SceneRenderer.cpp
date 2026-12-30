@@ -21,10 +21,6 @@ namespace Dark
 {
 namespace
 {
-    void copyMatrix(float dst[16], const Math::Matrix4f& m)
-    {
-        m.store(dst);
-    }
 
     struct DecalEventBlob
     {
@@ -980,7 +976,7 @@ void SceneRenderer::drawDecalVolumes(ID3D12GraphicsCommandList* cmd, Renderer& r
     for (uint32_t i = 0; i < count; ++i)
     {
         LineFrameConstants lc{};
-        copyMatrix(lc.worldViewProj, volumes[i].world * viewProj);
+        (volumes[i].world * viewProj).store(lc.worldViewProj);
         decalVolumeColor(volumes[i].kind, lc.color);
         lc.color[3] = 1.0f;
         lines.setConstants(cmd, lc);
@@ -1016,8 +1012,8 @@ void SceneRenderer::drawDecalsPass(Rg::PassContext& c, Renderer& renderer, const
         return;
 
     DecalPassConstants cb{};
-    copyMatrix(cb.viewProj, viewProj);
-    copyMatrix(cb.invViewProj, viewProj.Inverse());
+    (viewProj).store(cb.viewProj);
+    (viewProj.Inverse()).store(cb.invViewProj);
     const uint32_t frame = renderer.frameIndex();
     m_decalPipeline.uploadPass(frame, cb);
     m_decalGpu.upload(frame, outside, outsideCount, inside, insideCount);

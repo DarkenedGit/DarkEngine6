@@ -9,6 +9,7 @@
 #include <ws2tcpip.h>
 
 #include <cstring>
+#include "Network/SocketHandle.h"
 
 namespace Dark
 {
@@ -16,11 +17,6 @@ namespace Dark
     namespace
     {
         constexpr uintptr_t kInvalidSocket = static_cast<uintptr_t>(-1);
-
-        SOCKET asSocket(uintptr_t h)
-        {
-            return static_cast<SOCKET>(h);
-        }
 
         bool setNonBlocking(SOCKET s)
         {

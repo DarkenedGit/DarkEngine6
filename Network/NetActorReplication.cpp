@@ -21,11 +21,6 @@ namespace Dark
         constexpr float kMaxStatusMagnitude  = 10000.0f;
         constexpr float kMaxHitCoord         = 1.0e6f;
 
-        bool inRange(float v, float lo, float hi)
-        {
-            return std::isfinite(v) && v >= lo && v <= hi;
-        }
-
         bool pawnDamageValid(const PawnDamagePayload& p)
         {
             return inRange(p.amount, 0.0f, kNetMaxPawnDamage) && inRange(p.poiseDamage, 0.0f, kNetMaxPawnDamage) && inRange(p.armorPen, 0.0f, 1.0f) &&
@@ -250,7 +245,6 @@ namespace Dark
         if (m_pawnDamageFn)
             m_pawnDamageFn(world, pawn, fromWire(p), m_pawnDamageUser);
     }
-
 
     bool NetworkSystem::sendPawnVital(World& world, Entity pawn, float hp)
     {
