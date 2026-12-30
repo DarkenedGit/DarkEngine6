@@ -377,6 +377,8 @@ For numbers from another process, run a host with `-debug` and connect `VisualDe
 
 ## Testing
 
+GitHub Actions runs the same checks on `main` and on pull requests (`.github/workflows/ci.yml`): the no-exceptions, layering, path-string, and committed-resource scans, a Debug `UnitTests` build and run on Windows, and `scripts/linux-tests/run.sh` on Linux. See [docs/ci/windows-ci-proposal.md](docs/ci/windows-ci-proposal.md).
+
 ```bat
 cmake --build build --config Debug --target UnitTests
 build\bin\Debug\UnitTests.exe
