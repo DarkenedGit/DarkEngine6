@@ -1,12 +1,15 @@
 #include "Terrain/LeafField.h"
 
 #include "Terrain/LeafWind.h"
+#include "Math/MathHelper.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace Dark::Terrain
 {
+    using namespace Math;
+
     namespace
     {
         // Owned flight. Tests compare calm and windy landings, so the numbers stay relational.
@@ -15,11 +18,6 @@ namespace Dark::Terrain
         constexpr float kHorizResponse  = 8.0f;
         constexpr float kCalmShedPerSec = 0.40f;
         constexpr float kWindShedPerSec = 2.2f;
-
-        float clampf(float v, float lo, float hi)
-        {
-            return std::max(lo, std::min(hi, v));
-        }
     } // namespace
 
     LeafField::LeafField()
@@ -51,7 +49,7 @@ namespace Dark::Terrain
 
     void LeafField::setShedScale(float scale)
     {
-        m_shedScale = clampf(scale, 0.0f, 1.0f);
+        m_shedScale = Clamp(scale, 0.0f, 1.0f);
     }
 
     bool LeafField::copySlot(int index, LeafSlot& out) const
@@ -347,7 +345,7 @@ namespace Dark::Terrain
             float     dirZ     = 1.0f;
             float     strength = 0.0f;
             sampleWind(in, crown.x, crown.z, dirX, dirZ, strength);
-            const float rate = m_shedScale * (kCalmShedPerSec + kWindShedPerSec * clampf(strength, 0.0f, 1.0f));
+            const float rate = m_shedScale * (kCalmShedPerSec + kWindShedPerSec * Clamp(strength, 0.0f, 1.0f));
             crown.carry      = std::min(1.0f, crown.carry + rate * in.dt);
         }
 
