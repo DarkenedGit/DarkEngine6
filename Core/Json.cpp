@@ -18,9 +18,10 @@
 
 namespace Dark
 {
-    [[noreturn]] void jsonThrow(const std::exception& ex, const char* file, int line)
+    [[noreturn]] void jsonThrow(const char* what, const char* file, int line)
     {
-        const char* what  = ex.what() ? ex.what() : "(no message)";
+        if (!what || !what[0])
+            what = "(no message)";
         const char* where = (file && file[0]) ? file : "?";
         DE_LOG_FATAL("nlohmann json throw: {} ({}:{})", what, where, line);
         // stderr too: Log may be quiet in tests, and the process is about to end.

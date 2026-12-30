@@ -56,6 +56,7 @@ Sandbox/SandboxBoot.cpp,E+CR,Fills crow services calls clearFacility and stamps 
 Sandbox/SandboxFrame.*,E+CR,Includes Game camouflage echo and vision headers plus power. Reads FacilityState.
 Sandbox/SandboxHud.cpp,E+CR,Includes EchoChirpFile.h and PowerComponents.h and draws facility state.
 Sandbox/SandboxSave.cpp,E+CR,Includes PowerSystem.h. Captures facility save and passes crow services.
+Sandbox/SandboxCommands.cpp,E+CR,Split from SandboxApp. Includes SandboxPlay for pause, step, and camera cues.
 Play/*,GG,Other play session code. Dialogue player presentation combat feedback throwables and services.
 Gameplay/*,GG,Other gameplay. Coin Platform throwables upgrades health packs and loot marks. Not Crisper.
 AI/*,E,Other AI services. Motive sight path awareness walkability and exposure. No Crisper include.

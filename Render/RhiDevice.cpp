@@ -304,8 +304,18 @@ namespace Dark
         ComPtr<ID3D12Device> device;
         if (FAILED(D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_12_1, IID_PPV_ARGS(&device))))
             return {};
+        RhiCaps caps;
+        if (!queryRhiCaps(device.Get(), warp.Get(), caps))
+            return {};
         if (outCaps)
-            queryRhiCaps(device.Get(), warp.Get(), *outCaps);
+            *outCaps = caps;
+        // Hosts refuse to start without enhanced barriers. WARP on older Windows builds can
+        // create an FL 12_1 device that still lacks them; tests then skip instead of failing Close().
+        if (!caps.enhancedBarriers)
+        {
+            DE_LOG_WARN(LogCategory::Render, "WARP test device lacks enhanced barriers");
+            return {};
+        }
         return device;
     }
 

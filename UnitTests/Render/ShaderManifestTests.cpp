@@ -96,9 +96,10 @@ TEST(RhiDevice, WarpTestDeviceReportsCaps)
     Dark::RhiCaps        caps;
     ComPtr<ID3D12Device> device = Dark::createWarpTestDevice(&caps);
     if (!device)
-        GTEST_SKIP() << "no WARP device at FL 12_1";
+        GTEST_SKIP() << "no WARP device at FL 12_1 with enhanced barriers";
     EXPECT_TRUE(caps.software);
     EXPECT_GE(static_cast<uint32_t>(caps.featureLevel), 0xc100u);
     EXPECT_GE(static_cast<uint32_t>(caps.shaderModel), 0x60u);
+    EXPECT_TRUE(caps.enhancedBarriers);
     EXPECT_FALSE(caps.adapterName.empty());
 }
