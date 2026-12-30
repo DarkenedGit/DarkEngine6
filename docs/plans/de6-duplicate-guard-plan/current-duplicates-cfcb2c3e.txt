@@ -1,0 +1,92 @@
+Prototype duplicate counts for DarkenedGit/DarkEngine6 origin/main
+cfcb2c3eefa0f242d79f164ac738174005e68bd7 (Dec 29, 2026, 5:52 PM PT)
+
+Free-function groups (same normalized name and parameter types): 83
+Method groups (same fully qualified method and parameter types): 0
+
+Free-function list: count, normalized name/parameter types, locations.
+e = external, i = file-local. Parameter text comes from a throwaway prototype.
+
+19 copymatrix/floatdst[16],Matrix4f& | e:Editor/EditorInternals.h ; e:Sandbox/SandboxApp.cpp/Sandbox/SandboxInternal.h ; e:Terrain/Terrain.cpp ; e:Water/Water.cpp ; i:Game/CamouflagePipeline.cpp ; i:Render/DecalPool.cpp ; i:Render/GtaoPipeline.cpp ; i:Render/ModelDraw.cpp ; i:Render/SceneRenderer.cpp ; i:Render/SsrPipeline.cpp ; i:Sandbo
+12 jsontofloat/json&,float& | i:AI/AttackPattern.cpp ; i:AI/Awareness.cpp ; i:AI/Motive.cpp ; i:Media/LoadingScreenConfig.cpp ; i:Physics/CollisionCook.cpp ; i:Physics/PhysicsFile.cpp ; i:Physics/PhysicsSurface.cpp ; i:Scene/EntityCombat.cpp ; i:Scene/EntityInput.cpp ; i:Scene/EntityMaster.cpp ; i:Scene/EntityMovement.cpp ; i:Te
+12 readstring/json&,char*,string& | i:AI/AttackPattern.cpp ; i:Character/SkillCatalog.cpp ; i:Gameplay/ThrowableCatalog.cpp ; i:Media/LoadingScreenConfig.cpp ; i:Physics/CollisionCook.cpp ; i:Physics/PhysicsFile.cpp ; i:Physics/PhysicsSurface.cpp ; i:Scene/EntityCombat.cpp ; i:Scene/EntityInput.cpp ; i:Scene/EntityMaster.cpp ; i:Scene
+5 readfloat/json&,char*,float& | i:AI/AttackPattern.cpp ; i:Media/LoadingScreenConfig.cpp ; i:Physics/PhysicsFile.cpp ; i:Physics/PhysicsSurface.cpp ; i:Terrain/TerrainGround.cpp
+4 clamp01/float | i:AI/Motive.cpp ; i:Game/VisionModes.cpp ; i:Render/FrameSetup.cpp ; i:Terrain/TerrainGen.cpp
+4 createupload/GpuAllocator&,UINT64,wchar_t* | i:Render/DrawList.cpp ; i:Render/InstanceCull.cpp ; i:Render/SkinnedInstanceBuffer.cpp ; i:Render/SkinningUploadRing.cpp
+4 uavbarrier/ID3D12GraphicsCommandList*,ID3D12Resource* | i:Particles/GpuParticleSystem.cpp ; i:Render/InstanceCull.cpp ; i:Terrain/FoliagePipeline.cpp ; i:Terrain/TerrainErosionPipeline.cpp
+4 fail/string*,string | i:Core/FrameCapture.cpp ; i:Gameplay/Quest.cpp ; i:Gameplay/Upgrades.cpp ; i:Scene/Building.cpp
+4 readbool/json&,char*,bool& | i:Media/LoadingScreenConfig.cpp ; i:Physics/CollisionCook.cpp ; i:Physics/PhysicsFile.cpp ; i:Physics/PhysicsSurface.cpp
+4 state/ | e:Core/MainThread.h ; e:Core/MemoryTracker.cpp ; i:Core/Log.cpp ; i:Render/ShaderCompile.cpp
+3 createchecker/Renderer&,Texture2D&,uint8_t,uint8_t,uint8_t,uint8_t,uint8_t,uint8_t,uint32_t,uint32_t | i:Sandbox2D/Sandbox2DApp.cpp ; i:Sandbox2DEditor/Sandbox2DEditorApp.cpp ; i:Terrain/TerrainMaterial.cpp
+3 transition/ID3D12GraphicsCommandList*,ID3D12Resource*,D3D12_RESOURCE_STATES,D3D12_RESOURCE_STATES | i:Media/MovieFrameTexture.cpp ; i:Render/GpuIbl.cpp ; i:Terrain/TerrainGen.cpp
+3 fromb3/b3Vec3& | i:Physics/PhysicsDebugDraw.cpp ; i:Physics/PhysicsMath.cpp ; i:Physics/PhysicsWorld.cpp
+3 lowercopy/string_view | i:Scene/ControlGuide.cpp ; i:Scene/EntityInput.cpp ; i:Terrain/WorldEngineMap.cpp
+3 serializeroot/D3D12_ROOT_SIGNATURE_DESC&,char*,ComPtr<ID3DBlob>& | i:Render/InstanceCull.cpp ; i:Render/InstancedMeshPipeline.cpp ; i:Render/SkinnedInstanceBuffer.cpp
+3 takefloat/json&,char*,float&,bool | i:Scene/EntityCombat.cpp ; i:Scene/EntityMovement.cpp ; i:Weapons/WeaponTuning.cpp
+3 transitionbuffer/ID3D12GraphicsCommandList*,ID3D12Resource*,D3D12_RESOURCE_STATES,D3D12_RESOURCE_STATES | i:Render/DrawList.cpp ; i:Render/InstanceCull.cpp ; i:Terrain/FoliagePipeline.cpp
+3 unpackrgba8/uint32_t,floatout[4] | e:Editor/EditorInternals.cpp/Editor/EditorInternals.h ; e:Sandbox/SandboxApp.cpp/Sandbox/SandboxInternal.h ; i:Sandbox2D/Sandbox2DApp.cpp
+2 closestpointonobb/Vector3f&,Box3f& | i:Collision/CapsuleCollision.cpp ; i:Collision/StaticCollision.cpp
+2 closestpointonobb2/Vector2f&,Box2f& | i:Collision/CapsuleCollision.cpp ; i:Collision/StaticCollision.cpp
+2 conservativeadvancetoi/GapFn&&,float,float& | i:Collision/CapsuleCollision.cpp ; i:Collision/SweptCollision.cpp
+2 hash21/int,int,uint32_t | e:Terrain/TerrainGen.cpp/Terrain/TerrainGen.h ; i:Terrain/HeightMap.cpp
+2 sweptintersects/AABox3f&,Vector3f&,Frustum3f& | e:Collision/SweptCollision.cpp ; i:Collision/SweptCollision.h
+2 sweptintersects/Box3f&,Vector3f&,Box3f&,Vector3f& | e:Collision/SweptCollision.cpp ; i:Collision/SweptCollision.h
+2 sweptintersects/Sphere3f&,Vector3f&,Sphere3f&,Vector3f& | e:Collision/SweptCollision.cpp ; i:Collision/SweptCollision.h
+2 allocatorfrom/ID3D12Device*,Renderer* | i:Render/SkinnedInstanceBuffer.cpp ; i:Render/SkinningUploadRing.cpp
+2 applyloot/void*,void*, | e:Save/PersistPlay.cpp ; i:Save/PersistFacility.cpp
+2 assocket/uintptr_t | i:Network/TcpSocket.cpp ; i:Network/UdpSocket.cpp
+2 axis/Matrix4f&,int | i:Character/SwordView.cpp ; i:Character/ThrowableView.cpp
+2 captureloot/void*,void* | e:Save/PersistPlay.cpp ; i:Save/PersistFacility.cpp
+2 clampf/float,float,float | e:Audio/AudioSystem.cpp ; i:Terrain/LeafField.cpp
+2 clipnameat/AnimationSet*,uint32_t | i:EditorUi/AnimEditorPanel.cpp ; i:EditorUi/EditorImGui.cpp
+2 containsinsensitive/string_view,string_view | i:EditorUi/AudioPreviewPanel.cpp ; i:EditorUi/EditorAssetBrowser.cpp
+2 createupload/ID3D12Device*,UINT64,char*,wchar_t* | i:Terrain/FoliagePipeline.cpp ; i:Terrain/GrassPipeline.cpp
+2 stroypart/World&,AssetPinTable&,Entity | i:Character/SwordView.cpp ; i:Character/ThrowableView.cpp
+2 elapsedms/chrono::steady_clock::time_point | i:Core/JobSystem.cpp ; i:Render/FrameRecord.cpp
+2 endswithignorecase/string_view,string_view | i:Assets/Model.cpp ; i:Ui/RmlUiReload.cpp
+2 envflag/wchar_t* | i:Render/RendererDiagnostics.cpp ; i:Render/ShaderCompile.cpp
+2 fade/float | i:Terrain/FoliageSpawn.cpp ; i:Terrain/GrassWind.cpp
+2 fillbatchscalars/GpuResourceCache&,AssetID,MeshBatchConstants& | i:Render/DrawList.cpp ; i:Render/SkinnedInstanceBuffer.cpp
+2 fillblendadditive/D3D12_GRAPHICS_PIPELINE_STATE_DESC& | i:Render/BloomPipeline.cpp ; i:Render/LocalLightVolumePipeline.cpp
+2 fillidentity/floatm[16] | i:Render/SkinnedInstanceBuffer.cpp ; i:Render/SkinningUploadRing.cpp
+2 findjoint/Skeleton&,string_view | i:Animation/Locomotion.cpp ; i:Combat/HitVolumes.cpp
+2 finite3/Vector3f& | i:Physics/PhysicsWorld.cpp ; i:Render/LocalShadowSystem.cpp
+2 finitedir/Vector3f& | i:Render/LocalShadowMath.cpp ; i:Render/LocalShadowSystem.cpp
+2 finitequat/Quaternion& | i:Physics/PhysicsWorld.cpp ; i:Render/LocalShadowSystem.cpp
+2 flatlook/Vector3f& | i:Play/Carry.cpp ; i:Weapons/MeleeWeapon.cpp
+2 fromb3/b3Quat& | i:Physics/PhysicsMath.cpp ; i:Physics/PhysicsWorld.cpp
+2 fromb3pos/b3Pos& | i:Physics/PhysicsDebugDraw.cpp ; i:Physics/PhysicsWorld.cpp
+2 glyphindex/uint32_t | i:Media/LoadingScreen.cpp ; i:Ui/MainMenu.cpp
+2 inrange/float,float,float | i:Network/NetActorReplication.cpp ; i:Network/NetAttackReplication.cpp
+2 isasciispace/unsignedchar | i:Core/Application.cpp ; i:Debug/DebugJoinArgs.cpp
+2 isexactint/double,int& | i:Character/SkillCatalog.cpp ; i:Gameplay/ThrowableCatalog.cpp
+2 isspace/char | i:Core/FrameCapture.cpp ; i:Render/ShaderKey.cpp
+2 jsontodouble/json&,double& | i:Character/SkillCatalog.cpp ; i:Gameplay/ThrowableCatalog.cpp
+2 jsontoint/json&,int& | i:Physics/CollisionCook.cpp ; i:Scene/EntityInput.cpp
+2 lerpcolor/floata[4],floatb[4],float,floatout[4] | i:Particles/ParticleRenderer.cpp ; i:Particles/ParticleRibbon.cpp
+2 listenerof/PlayHost& | i:Play/PlaySession.cpp ; i:Play/PlayerCombat.cpp
+2 logonce/bool&,char* | i:Render/DrawList.cpp ; i:Render/SkinnedInstanceBuffer.cpp
+2 makeworldmatrix/TransformComponent& | e:Editor/EditorInternals.h ; e:Sandbox/SandboxApp.cpp/Sandbox/SandboxInternal.h
+2 narrow/wchar_t* | i:Render/RhiDevice.cpp ; i:Render/ShaderDxc.cpp
+2 nextid/uint16_t | e:Network/NetworkSystemInternal.h ; i:Network/Reliability.cpp
+2 nexttoken/char*&,char*,uint32_t | i:Core/Application.cpp ; i:Debug/DebugJoinArgs.cpp
+2 normalizesafe/Vector3f&,Vector3f& | i:Particles/ParticleEmitter.cpp ; i:Particles/ParticleRibbon.cpp
+2 numberat/json&,float | i:ContentDb/SceneObjectSpawn.cpp ; i:Particles/ParticleEmitterJson.cpp
+2 packrgba8/floatc[4] | e:Editor/EditorInternals.cpp/Editor/EditorInternals.h ; i:Particles/GpuParticleSystem.cpp
+2 parseroot/string_view,json& | i:Character/SkillCatalog.cpp ; i:Gameplay/ThrowableCatalog.cpp
+2 playsoundcuefallback/World&,AudioSystem&,AssetManager&,Entity,char*,char* | e:Sandbox/SandboxApp.cpp ; i:Play/PlayerCombat.cpp
+2 playerbounds/Vector2f&,Vector2f& | i:Sandbox2D/Sandbox2DApp.cpp ; i:Sandbox2DGame/Sandbox2DSim.cpp
+2 pushidx/MeshData&,uint32_t,uint32_t,uint32_t | i:Render/MeshGen.cpp ; i:Sprite/MeshGen2D.cpp
+2 readfileversion/json& | i:Character/SkillCatalog.cpp ; i:Gameplay/ThrowableCatalog.cpp
+2 readfloat/json&,float& | i:Game/EchoChirpFile.cpp ; i:Terrain/TerrainLodFile.cpp
+2 readtextfile/filesystem::path&,string& | e:Render/ShaderCompile.cpp/Render/ShaderCompile.h ; i:AI/Motive.cpp
+2 resolveconfinedfile/string_view,vector<filesystem::path>&,uint64_t | e:Core/ConfinedPath.cpp/Core/ConfinedPath.h ; e:Ui/RmlPaths.h
+2 rotationfromfacing/float | i:Sandbox2D/Sandbox2DApp.cpp ; i:Sandbox2DGame/Sandbox2DSim.cpp
+2 sametext/string_view,string_view | i:Scene/ControlGuide.cpp ; i:Scene/EntityInput.cpp
+2 setpartvisible/World&,Entity,bool | i:Character/SwordView.cpp ; i:Character/ThrowableView.cpp
+2 tob3/Quaternion& | i:Physics/PhysicsMath.cpp ; i:Physics/PhysicsWorld.cpp
+2 tob3/Vector3f& | i:Physics/PhysicsMath.cpp ; i:Physics/PhysicsWorld.cpp
+2 tomib/uint64_t | i:Render/GpuAllocator.cpp ; i:Render/TransientHeap.cpp
+2 unitfloat/uint32_t& | i:Play/Crow.cpp ; i:Play/Spawner.cpp
+2 widen/string& | i:Audio/SpeechSynth.cpp ; i:Render/RhiDevice.cpp
+2 xorshift32/uint32_t& | i:Play/Crow.cpp ; i:Play/Spawner.cpp
