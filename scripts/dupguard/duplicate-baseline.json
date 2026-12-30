@@ -1,8 +1,6 @@
 [
 {"kind":"free-function","name":"applyloot","params":"void*,void*,uint16_t","members":["external:Dark::applyLoot","file:Save/PersistFacility.cpp::applyLoot"]},
 {"kind":"free-function","name":"captureloot","params":"void*,void*","members":["external:Dark::captureLoot","file:Save/PersistFacility.cpp::captureLoot"]},
-{"kind":"free-function","name":"clamp01","params":"float","members":["file:AI/Motive.cpp::clamp01","file:Game/VisionModes.cpp::clamp01","file:Render/FrameSetup.cpp::clamp01","file:Terrain/TerrainGen.cpp::Clamp01"]},
-{"kind":"free-function","name":"clampf","params":"float,float,float","members":["external:Dark::Audio::clampf","file:Terrain/LeafField.cpp::clampf"]},
 {"kind":"free-function","name":"createchecker","params":"Renderer&,Texture2D&,uint8_t,uint8_t,uint8_t,uint8_t,uint8_t,uint8_t,uint32_t,uint32_t","members":["file:Sandbox2D/Sandbox2DApp.cpp::createChecker","file:Sandbox2DEditor/Sandbox2DEditorApp.cpp::createChecker","file:Terrain/TerrainMaterial.cpp::CreateChecker"]},
 {"kind":"free-function","name":"endswithignorecase","params":"string_view,string_view","members":["file:Assets/Model.cpp::endsWithIgnoreCase","file:Ui/RmlUiReload.cpp::endsWithIgnoreCase"]},
 {"kind":"free-function","name":"fade","params":"float","members":["file:Terrain/FoliageSpawn.cpp::fade","file:Terrain/GrassWind.cpp::fade"]},
