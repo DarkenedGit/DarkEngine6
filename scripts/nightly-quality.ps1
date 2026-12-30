@@ -1,12 +1,13 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Nightly code-quality gate: exception scan, layering scan, Debug build, unit tests, clang-tidy, clang analyzer.
+  Nightly code-quality gate: exception scan, layering scan, API catalog, duplicate symbols, clones, Debug build, unit tests, clang-tidy, clang analyzer.
 
 .DESCRIPTION
   Hard failures (exit 1):
     exception keywords in engine / Sandbox / Editor sources
     a new include-layering violation (scripts/layering/layering-baseline.txt)
+    a stale API catalog, an uncovered duplicate symbol, or an uncovered clone
     Debug build of UnitTests, Sandbox, Sandbox2D, SandboxEditor, Sandbox2DEditor, VisualDebugger
     UnitTests.exe
     a clang-tidy or analyzer finding that is not in a gated baseline
@@ -67,7 +68,8 @@ param(
     [int]$Jobs = [Math]::Max(1, [Environment]::ProcessorCount - 1),
     # 0 picks a small pool. Each analyzer process holds a lot of RAM.
     [int]$AnalyzerJobs = 0,
-    [string]$ReportRoot = "build/reports/nightly"
+    [string]$ReportRoot = "build/reports/nightly",
+    [string]$DuplicateBase = "origin/main"
 )
 
 $ErrorActionPreference = "Stop"
@@ -117,6 +119,29 @@ $summary = New-Object System.Collections.Generic.List[string]
 function Add-Summary([string]$line) {
     Write-Host $line
     [void]$summary.Add($line)
+}
+
+function Get-Python3 {
+    $py = Get-Command py -ErrorAction SilentlyContinue
+    if ($py) { return @{ Exe = $py.Source; Prefix = @("-3") } }
+    $python3 = Get-Command python3 -ErrorAction SilentlyContinue
+    if ($python3) { return @{ Exe = $python3.Source; Prefix = @() } }
+    $python = Get-Command python -ErrorAction SilentlyContinue
+    if ($python) { return @{ Exe = $python.Source; Prefix = @() } }
+    return $null
+}
+
+function Invoke-PythonCheck([string]$name, [string[]]$pyArgs) {
+    $python = Get-Python3
+    if (-not $python) { throw "Python 3 was not found (tried py -3, python3, python)" }
+    $all = @($python.Prefix + $pyArgs)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $out = & $python.Exe @all 2>&1
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $prev
+    $out | Out-Host
+    if ($code -ne 0) { throw "$name exited $code" }
 }
 
 function Invoke-Step([string]$name, [scriptblock]$body) {
@@ -270,6 +295,20 @@ if (-not $SkipExceptions) {
 Invoke-Step "Layering scan" {
     & (Join-Path $PSScriptRoot "check-layering.ps1")
     if ($LASTEXITCODE -ne 0) { throw "check-layering.ps1 exited $LASTEXITCODE" }
+}
+
+Invoke-Step "API catalog freshness" {
+    Invoke-PythonCheck "api-index.py --check" @("scripts/api-index.py", "--check")
+}
+
+Invoke-Step "Duplicate symbols" {
+    $dupReport = Join-Path $reportDir "duplicates.txt"
+    Invoke-PythonCheck "check-duplicates.py" @("scripts/check-duplicates.py", "--base", $DuplicateBase, "--report", $dupReport)
+}
+
+Invoke-Step "Clone check" {
+    $cloneReport = Join-Path $reportDir "clones.txt"
+    Invoke-PythonCheck "check-clones.py --all" @("scripts/check-clones.py", "--all", "--base", $DuplicateBase, "--report", $cloneReport)
 }
 
 $wantTidy = -not ($SkipTidy -and $SkipAnalyzer)
