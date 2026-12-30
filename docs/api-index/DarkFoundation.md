@@ -389,6 +389,8 @@
 - free-function | Dark::Math::CatmullRom(const Vector2f&, const Vector2f&, const Vector2f&, const Vector2f&, float, float) -> Vector2f | public | Math/Curves.h | 
 - free-function | Dark::Math::CatmullRom(const Vector3f&, const Vector3f&, const Vector3f&, const Vector3f&, float, float) -> Vector3f | public | Math/Curves.h | Catmull-Rom through p1->p2, with neighbors p0 and p3 for tangents.
 - free-function | Dark::Math::Clamp(const T&, const T&, const T&) -> T | public | Math/MathHelper.h | 
+- free-function | Dark::Math::Clamp01(float) -> float | public | Math/MathHelper.h | 
+- free-function | Dark::Math::ClampPositive(float) -> float | public | Math/MathHelper.h | 
 - free-function | Dark::Math::ClosestPointsOnSegments(const Vector2f&, const Vector2f&, const Vector2f&, const Vector2f&, Vector2f&, Vector2f&, float*, float*) -> float | public | Math/Capsule2f.h | Closest points between two finite segments.
 - free-function | Dark::Math::ClosestPointsOnSegments(const Vector3f&, const Vector3f&, const Vector3f&, const Vector3f&, Vector3f&, Vector3f&, float*, float*) -> float | public | Math/Capsule3f.h | Closest points between two finite segments.
 - type | Dark::Math::Color | public | Math/MathDefines.h | 
@@ -601,6 +603,7 @@
 - method | Dark::World::createEntity() -> Entity | public | ECS/World.h | 
 - method | Dark::World::destroyEntity(Entity) -> void | public | ECS/World.h | 
 - method | Dark::World::each(Fn&&) -> void | public | ECS/World.h | Single-component view — iterate entities that have T.
+- method | Dark::World::emplace(Entity, Args&&...args) -> T & | public | ECS/World.h | 
 - method | Dark::World::forEachPool(Fn&&) -> void | public | ECS/World.h | 
 - method | Dark::World::forEachPool(Fn&&) const -> void | public | ECS/World.h | 
 - method | Dark::World::generation() const -> uint32_t | public | ECS/World.h | 

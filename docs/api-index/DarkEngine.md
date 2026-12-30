@@ -275,9 +275,7 @@
 - type | Dark::AI::{anon}::TraitKey | file-local | AI/Motive.cpp | 
 - free-function | Dark::AI::{anon}::addTag(uint32_t&, MotiveTag) -> void | file-local | AI/Motive.cpp | 
 - free-function | Dark::AI::{anon}::buildFromWalk(const void*, DebugColorMesh&) -> bool | file-local | AI/WalkabilityMesh.cpp | 
-- free-function | Dark::AI::{anon}::clamp01(float) -> float | file-local | AI/Motive.cpp | 
 - free-function | Dark::AI::{anon}::clampField(float&, bool, float) -> void | file-local | AI/Awareness.cpp | 
-- free-function | Dark::AI::{anon}::clampRange(float, float, float) -> float | file-local | AI/Motive.cpp | 
 - free-function | Dark::AI::{anon}::clusterLocal(int, int, int, int) -> int | file-local | AI/PathClusters.cpp | Flat slot in the cluster's kPathClusterCells square.
 - free-function | Dark::AI::{anon}::clusterLocalCell(int, int, int, int) -> int | file-local | AI/PathClusters.cpp | 
 - free-function | Dark::AI::{anon}::copyArchetypeId(std::string_view, char (&dst)[kMotiveArchetypeName]) -> bool | file-local | AI/Motive.cpp | 
@@ -298,7 +296,6 @@
 - free-function | Dark::AI::{anon}::parseRoot(std::string_view, json&, std::string*) -> bool | file-local | AI/Motive.cpp | 
 - free-function | Dark::AI::{anon}::partDisabled(const Combat::HitVolumesComponent&, Combat::HitPart) -> bool | file-local | AI/MotiveSample.cpp | 
 - free-function | Dark::AI::{anon}::pickAppraisalSlot(Appraisal[kAppraisalSlots]) -> int | file-local | AI/Motive.cpp | 
-- free-function | Dark::AI::{anon}::positive(float) -> float | file-local | AI/Motive.cpp | 
 - free-function | Dark::AI::{anon}::pushAppraisalNeeds(AppraisalKind, float, const TraitVector&, NeedVector&, bool) -> void | file-local | AI/Motive.cpp | 
 - free-function | Dark::AI::{anon}::pushQuad(WalkabilityMeshData&, const Terrain::HeightMap&, int, int, int, int, float, float, float) -> void | file-local | AI/WalkabilityMesh.cpp | 
 - free-function | Dark::AI::{anon}::readArray(const json&, const char*, float*, int, uint64_t&) -> bool | file-local | AI/Awareness.cpp | 
@@ -662,9 +659,9 @@
 - method | Dark::Audio::AudioSystem::claimKeep(void*) -> void * | private | Audio/AudioSystem.h | Removes keep from the live lists.
 - method | Dark::Audio::AudioSystem::clearSlotKeep(void*) -> void | private | Audio/AudioSystem.h | 
 - method | Dark::Audio::AudioSystem::create() -> bool | public | Audio/AudioSystem.h | 
-- method | Dark::Audio::AudioSystem::createBlip(AssetManager&, float, float, float) -> ::Dark::AssetRef<SoundClip> | public | Audio/AudioSystem.cpp | 
+- method | Dark::Audio::AudioSystem::createBlip(AssetManager&, float, float, float) -> ::Dark::AssetRef<SoundClip> | public | Audio/AudioSystem.h | 
 - method | Dark::Audio::AudioSystem::createDevice() -> bool | private | Audio/AudioSystem.h | 
-- method | Dark::Audio::AudioSystem::createTone(AssetManager&, float, float, float) -> ::Dark::AssetRef<SoundClip> | public | Audio/AudioSystem.cpp | 
+- method | Dark::Audio::AudioSystem::createTone(AssetManager&, float, float, float) -> ::Dark::AssetRef<SoundClip> | public | Audio/AudioSystem.h | 
 - method | Dark::Audio::AudioSystem::decodeIndex(VoiceId) const -> int | private | Audio/AudioSystem.h | 
 - method | Dark::Audio::AudioSystem::destroyAllKeeps() -> void | private | Audio/AudioSystem.h | 
 - method | Dark::Audio::AudioSystem::destroySlotVoice(VoiceSlot&) -> void | private | Audio/AudioSystem.h | 
@@ -674,8 +671,8 @@
 - method | Dark::Audio::AudioSystem::isValid() const -> bool | public | Audio/AudioSystem.h | 
 - method | Dark::Audio::AudioSystem::listener() const -> const AudioListener & | public | Audio/AudioSystem.h | 
 - method | Dark::Audio::AudioSystem::liveForeignSpatialVoices(uint32_t) const -> int | public | Audio/AudioSystem.h | In-use spatial voices whose source is neither 0 nor selfId.
-- method | Dark::Audio::AudioSystem::loadOrBlip(AssetManager&, const char*, float, float, float) -> ::Dark::AssetRef<SoundClip> | public | Audio/AudioSystem.cpp | 
-- method | Dark::Audio::AudioSystem::loadWav(AssetManager&, const char*) -> ::Dark::AssetRef<SoundClip> | public | Audio/AudioSystem.cpp | 
+- method | Dark::Audio::AudioSystem::loadOrBlip(AssetManager&, const char*, float, float, float) -> ::Dark::AssetRef<SoundClip> | public | Audio/AudioSystem.h | 
+- method | Dark::Audio::AudioSystem::loadWav(AssetManager&, const char*) -> ::Dark::AssetRef<SoundClip> | public | Audio/AudioSystem.h | 
 - method | Dark::Audio::AudioSystem::makeId(int) const -> VoiceId | private | Audio/AudioSystem.h | 
 - method | Dark::Audio::AudioSystem::masterVolume() const -> float | public | Audio/AudioSystem.h | 
 - method | Dark::Audio::AudioSystem::matches(VoiceId, int) const -> bool | private | Audio/AudioSystem.h | 
@@ -768,7 +765,6 @@
 - type | Dark::Audio::StreamFormat | public | Audio/AudioSystem.h | 
 - free-function | Dark::Audio::advanceStreamWriteIndex(uint32_t, uint32_t, uint32_t&) -> bool | public | Audio/StreamQueue.h | Advances only when a slot is free.
 - free-function | Dark::Audio::centerMonoMatrix(float*, uint32_t, uint32_t) -> bool | public | Audio/AudioMatrix.h | Mono source centred on the front left and right outputs.
-- free-function | Dark::Audio::clampf(float, float, float) -> float | public | Audio/AudioSystem.cpp | 
 - free-function | Dark::Audio::loadPcmWav(const std::filesystem::path&, PcmWav&) -> bool | public | Audio/WavFile.h | 
 - free-function | Dark::Audio::makePcmFormat(const SoundClip&) -> WAVEFORMATEX | public | Audio/AudioSystem.cpp | 
 - free-function | Dark::Audio::noteSourceBufferEnd(void*, void*) -> void | public | Audio/AudioSystem.cpp | Friend of AudioSystem.
@@ -3061,7 +3057,6 @@
 - free-function | Dark::Terrain::{anon}::AddBilinear(float*, int, int, float, float, float) -> void | file-local | Terrain/TerrainGen.cpp | 
 - free-function | Dark::Terrain::{anon}::BuildIndices(MeshData&, int, EdgeMask) -> void | file-local | Terrain/TerrainLod.cpp | 
 - type | Dark::Terrain::{anon}::BuildStatus | file-local | Terrain/TrailPath.cpp | 
-- free-function | Dark::Terrain::{anon}::Clamp01(float) -> float | file-local | Terrain/TerrainGen.cpp | 
 - free-function | Dark::Terrain::{anon}::ClampOctaves(int) -> int | file-local | Terrain/TerrainGen.cpp | 
 - type | Dark::Terrain::{anon}::CoverHeader | file-local | Terrain/FoliageCover.cpp | 
 - free-function | Dark::Terrain::{anon}::CreateBuffer(ID3D12Device*, UINT64, D3D12_HEAP_TYPE, D3D12_RESOURCE_STATES, const wchar_t*, GpuResource&) -> bool | file-local | Terrain/TerrainGen.cpp | 
@@ -3128,7 +3123,6 @@
 - free-function | Dark::Terrain::{anon}::cellOf(float, float, float, int) -> int | file-local | Terrain/TrailPath.cpp | 
 - free-function | Dark::Terrain::{anon}::chaikin(std::vector<TrailPoint>&) -> void | file-local | Terrain/TrailPath.cpp | 
 - free-function | Dark::Terrain::{anon}::clampRing(int) -> int | file-local | Terrain/TerrainGrid.cpp | 
-- free-function | Dark::Terrain::{anon}::clampf(float, float, float) -> float | file-local | Terrain/LeafField.cpp | 
 - free-function | Dark::Terrain::{anon}::closerDemote(const Demote&, const Demote&) -> bool | file-local | Terrain/GrassField.cpp | 
 - free-function | Dark::Terrain::{anon}::closerJob(const Job&, const Job&) -> bool | file-local | Terrain/GrassField.cpp | 
 - free-function | Dark::Terrain::{anon}::collectPois(const TrailGrid&, std::vector<TrailPoiCell>&, std::vector<TrailPoiCell>&, std::vector<TrailPoiCell>&) -> void | file-local | Terrain/TrailPath.cpp | 

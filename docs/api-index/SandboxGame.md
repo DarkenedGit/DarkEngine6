@@ -97,7 +97,6 @@
 - free-function | Dark::{anon}::FullscreenPso(ID3D12RootSignature*, ID3DBlob*, ID3DBlob*, DXGI_FORMAT) -> D3D12_GRAPHICS_PIPELINE_STATE_DESC | file-local | Game/EchoPipeline.cpp | 
 - free-function | Dark::{anon}::addCamouflagePart(const Model::Part&, const AnimPose*, Math::AABox3f&) -> bool | file-local | Game/CamouflageCopyRect.cpp | 
 - free-function | Dark::{anon}::bindSlot(BindCacheSet&, const MeshData&) -> BindCache & | file-local | Game/CamouflageCopyRect.cpp | 
-- free-function | Dark::{anon}::clamp01(float) -> float | file-local | Game/VisionModes.cpp | 
 - free-function | Dark::{anon}::clampWindow(float, float, float) -> float | file-local | Game/EchoChirpFile.cpp | 
 - free-function | Dark::{anon}::exactVec3(const Math::Vector3f&, const Math::Vector3f&) -> bool | file-local | Game/CamouflageCopyRect.cpp | 
 - free-function | Dark::{anon}::exactVec4(const Math::Vector4f&, const Math::Vector4f&) -> bool | file-local | Game/CamouflageCopyRect.cpp | 

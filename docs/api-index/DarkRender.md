@@ -385,6 +385,7 @@
 - type | Dark::EnvironmentLighting | public | Render/EnvironmentProvider.h | The light the scene is lit by this frame (the sun, or the moon at night) and the sky gradient.
 - type | Dark::ExposureMode | public | Render/AutoExposure.h | 
 - type | Dark::FeatureBuilder | public | Render/FrameFeatures.h | What a converted feature (Phase 6) sees while its list entry is added: the current version of every list resource, and passes it adds with declared uses (no Own
+- method | Dark::FeatureBuilder::addPass(const char*, Setup&&, Exec&&) -> Data & | public | Render/FrameFeatures.h | A pass with declared uses.
 - method | Dark::FeatureBuilder::graph() -> Rg::RenderGraph & | public | Render/FrameFeatures.h | 
 - method | Dark::FeatureBuilder::handle(RenderResource) const -> Rg::TextureHandle | public | Render/FrameFeatures.h | This frame's handle (current version) of a list resource; for a history resource, curr.
 - method | Dark::FeatureBuilder::id() const -> PassId | public | Render/FrameFeatures.h | 
@@ -1056,6 +1057,7 @@
 - method | Dark::Rg::Arena::allocate(size_t, size_t) -> void * | public | Render/RenderGraph.h | 
 - method | Dark::Rg::Arena::bytesUsed() const -> size_t | public | Render/RenderGraph.h | 
 - method | Dark::Rg::Arena::copyString(const char*) -> const char * | public | Render/RenderGraph.h | 
+- method | Dark::Rg::Arena::create(Args&&...args) -> T * | public | Render/RenderGraph.h | 
 - method | Dark::Rg::Arena::reset() -> void | public | Render/RenderGraph.h | 
 - type | Dark::Rg::BarrierBatch | public | Render/RenderGraphTypes.h | Barriers merged per pass: every record at one (placement, pass, queue) is one Barrier() call.
 - type | Dark::Rg::BarrierPlacement | public | Render/RenderGraphTypes.h | 
@@ -1172,6 +1174,7 @@
 - method | Dark::Rg::RenderGraph::Impl::waitForLastFrame(uint16_t) -> void | public | Render/RenderGraphCompile.cpp | A history's previous contents were written by last frame's passes, and nothing orders this frame's compute queue after last frame's graphics work (the next fram
 - method | Dark::Rg::RenderGraph::addAccess(uint32_t, const AccessRec&) -> void | private | Render/RenderGraph.h | 
 - method | Dark::Rg::RenderGraph::addError(ErrorCode, uint32_t, uint16_t, std::string) -> void | private | Render/RenderGraph.h | 
+- method | Dark::Rg::RenderGraph::addPass(const char*, Setup&&, Exec&&) -> Data & | public | Render/RenderGraph.h | Setup runs now; exec is stored in the frame arena and runs from execute().
 - method | Dark::Rg::RenderGraph::addReader(VersionNode&, uint32_t) -> void | private | Render/RenderGraph.h | 
 - method | Dark::Rg::RenderGraph::addResource(ResourceNode&&, uint32_t) -> uint16_t | private | Render/RenderGraph.h | 
 - method | Dark::Rg::RenderGraph::aliasSlots() const -> const std::vector<AliasSlot> & | public | Render/RenderGraph.h | 
@@ -2284,7 +2287,6 @@
 - free-function | Dark::{anon}::captureHr(HRESULT, const char*) -> bool | file-local | Render/RendererCapture.cpp | 
 - free-function | Dark::{anon}::captureToolAttached() -> bool | file-local | Render/RendererDiagnostics.cpp | PIX and Nsight Graphics intercept CreateDevice.
 - free-function | Dark::{anon}::chooseBackend(ShaderCompileState&) -> void | file-local | Render/ShaderCompile.cpp | 
-- free-function | Dark::{anon}::clamp01(float) -> float | file-local | Render/FrameSetup.cpp | 
 - free-function | Dark::{anon}::clampedOuterRad(float) -> float | file-local | Render/LocalShadowSystem.cpp | 
 - free-function | Dark::{anon}::clipToUv(const Math::Vector4f&) -> Math::Vector2f | file-local | Render/SsrPipeline.cpp | 
 - free-function | Dark::{anon}::closestDistSq(const Vector3f&, const AABox3f&) -> float | file-local | Render/LocalLightGather.cpp | 
