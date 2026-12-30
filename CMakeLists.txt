@@ -244,6 +244,7 @@ endif()
 
 set_target_properties(Sandbox PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
 )
 
 de_copy_content(Sandbox)
@@ -453,6 +454,7 @@ endif()
 
 set_target_properties(SandboxEditor PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
 )
 
 de_copy_content(SandboxEditor)
@@ -499,6 +501,7 @@ endif()
 
 set_target_properties(VisualDebugger PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
 )
 de_host_exe(VisualDebugger SHADERS BAKED_RELEASE)
 
