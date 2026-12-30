@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "Physics/PhysicsConvert.h"
 
 namespace Dark::Physics
 {
@@ -16,16 +17,6 @@ namespace Dark::Physics
             std::vector<b3Vec3> a;
             std::vector<b3Vec3> b;
         };
-
-        Math::Vector3f fromB3(const b3Vec3& v)
-        {
-            return Math::Vector3f(v.x, v.y, v.z);
-        }
-
-        Math::Vector3f fromB3Pos(const b3Pos& p)
-        {
-            return Math::Vector3f(static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z));
-        }
 
         void addLocalSegment(DebugWireframe& w, b3Vec3 p1, b3Vec3 p2)
         {

@@ -17,10 +17,6 @@ namespace Dark
 
     namespace
     {
-        void copyMatrix(float dst[16], const Math::Matrix4f& m)
-        {
-            m.store(dst);
-        }
 
         void fillFullscreenPso(D3D12_GRAPHICS_PIPELINE_STATE_DESC& pso, ID3D12RootSignature* rs, ID3DBlob* vs, ID3DBlob* ps, DXGI_FORMAT format, UINT nRtv)
         {
@@ -491,9 +487,9 @@ namespace Dark
         out.invSizeFull[0]            = 1.0f / static_cast<float>(Math::Max(full.width, 1u));
         out.invSizeFull[1]            = 1.0f / static_cast<float>(Math::Max(full.height, 1u));
         const Math::Matrix4f viewProj = camera.GetViewProj();
-        copyMatrix(out.invViewProj, viewProj.Inverse());
-        copyMatrix(out.viewProj, viewProj);
-        copyMatrix(out.reprojection, ssrReprojectionMatrix(viewProj, prevViewProj));
+        (viewProj.Inverse()).store(out.invViewProj);
+        (viewProj).store(out.viewProj);
+        (ssrReprojectionMatrix(viewProj, prevViewProj)).store(out.reprojection);
         out.nearZ        = camera.GetNearZ();
         out.thickness    = settings.thickness;
         out.stride       = settings.stride;

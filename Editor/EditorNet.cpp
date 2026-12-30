@@ -42,6 +42,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "Core/UnpackRgba8.h"
 
 using namespace Dark;
 using namespace Dark::EditorDetail;
@@ -67,7 +68,6 @@ bool EditorApp::canJoinSession()
 {
     return network().role() == NetRole::Idle && editorObjectCount() == 0;
 }
-
 
 namespace
 {

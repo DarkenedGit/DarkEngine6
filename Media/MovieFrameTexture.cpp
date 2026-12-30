@@ -19,11 +19,6 @@ namespace Dark
     namespace
     {
 
-        void Transition(ID3D12GraphicsCommandList* list, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
-        {
-            recordTransition(list, resource, before, after);
-        }
-
         void CreateBgraSrv(ID3D12Device* device, ID3D12Resource* resource, D3D12_CPU_DESCRIPTOR_HANDLE dest)
         {
             D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
@@ -457,7 +452,7 @@ namespace Dark
 
         {
             GpuScope scope(cmd, "MovieNv12", ProfileColor::Hud);
-            Transition(cmd, m_frame[slot].get(), before, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            recordTransition(cmd, m_frame[slot].get(), before, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 
             cmd->SetComputeRootSignature(m_root.Get());
             cmd->SetPipelineState(m_pso.Get());
@@ -470,7 +465,7 @@ namespace Dark
             const UINT groupsY = (m_height + 7u) / 8u;
             cmd->Dispatch(groupsX, groupsY, 1);
 
-            Transition(cmd, m_frame[slot].get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            recordTransition(cmd, m_frame[slot].get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }
 
         if (!m_renderer->executeTexUpdateDirect())

@@ -29,6 +29,7 @@
 #include <cmath>
 #include <cstring>
 #include <vector>
+#include "Render/RenderHelpers.h"
 
 using namespace Dark::Math;
 
@@ -36,17 +37,7 @@ namespace Dark
 {
 namespace
 {
-    void copyMatrix(float dst[16], const Matrix4f& m)
-    {
-        m.store(dst);
-    }
 
-    GpuResource createUpload(GpuAllocator& allocator, uint64_t bytes, const wchar_t* name)
-    {
-        GpuResource out;
-        allocator.createBuffer(bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, name, out);
-        return out;
-    }
 } // namespace
 
 bool PathChase::createLineBuffers(Renderer& renderer)
@@ -189,7 +180,6 @@ void PathChase::tick(float dt, World& world, Input& input, Terrain::TerrainGrid&
     m_ai.tickHunters(world, terrain, playerInWater, dt, player, solid.empty() ? nullptr : solid.data(), static_cast<int>(solid.size()));
 }
 
-
 void PathChase::expandBounds(AABox3f& bounds) const
 {
     if (!m_world || !m_walker.valid())
@@ -279,7 +269,7 @@ void PathChase::drawPaths(ID3D12GraphicsCommandList* cmd, Renderer& renderer, co
     m_lines.bind(cmd);
     cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
     LineFrameConstants lc{};
-    copyMatrix(lc.worldViewProj, viewProj);
+    (viewProj).store(lc.worldViewProj);
     lc.color[0] = 1.0f;
     lc.color[1] = 0.85f;
     lc.color[2] = 0.15f;
@@ -289,7 +279,6 @@ void PathChase::drawPaths(ID3D12GraphicsCommandList* cmd, Renderer& renderer, co
     cmd->IASetIndexBuffer(&m_lineIbv[fi]);
     cmd->DrawIndexedInstanced(static_cast<UINT>(idx.size()), 1, 0, 0, 0);
 }
-
 
 Entity PathChase::hunterEntity(int i) const
 {

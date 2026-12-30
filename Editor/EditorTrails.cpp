@@ -12,6 +12,7 @@
 
 #include <cstdio>
 #include <vector>
+#include "Math/Matrix4f.h"
 
 using namespace Dark;
 using namespace Dark::EditorDetail;
@@ -616,7 +617,7 @@ void EditorApp::drawTrailOverlay(ID3D12GraphicsCommandList* cmd, const Matrix4f&
         if (!mesh.valid())
             return;
         LineFrameConstants lc{};
-        copyMatrix(lc.worldViewProj, viewProj);
+        (viewProj).store(lc.worldViewProj);
         lc.color[0] = r;
         lc.color[1] = g;
         lc.color[2] = b;

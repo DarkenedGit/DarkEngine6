@@ -49,7 +49,6 @@
 - method | {anon}::SceneSnapshotCommand::undo() -> bool | public | Sandbox2DEditor/Sandbox2DEditorApp.cpp | 
 - free-function | {anon}::archetypeDefaults(const char*, Vector3f&, float[4]) -> bool | file-local | Sandbox2DEditor/Sandbox2DEditorApp.cpp | 
 - free-function | {anon}::beginPlaceDrag(const char*, const char*) -> void | file-local | Sandbox2DEditor/Sandbox2DEditorApp.cpp | 
-- free-function | {anon}::copyMatrix(float[16], const Matrix4f&) -> void | file-local | Sandbox2DEditor/Sandbox2DEditorApp.cpp | 
 - free-function | {anon}::createChecker(Renderer&, Texture2D&, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint32_t, uint32_t) -> bool | file-local | Sandbox2DEditor/Sandbox2DEditorApp.cpp | 
 - free-function | {anon}::gestureLabel(const SceneFileData&, const SceneFileData&) -> const char * | file-local | Sandbox2DEditor/Sandbox2DEditorApp.cpp | 
 - free-function | {anon}::makeObject(const char*, const Vector3f&, const Vector3f&, float, float, float) -> SceneObjectData | file-local | Sandbox2DEditor/Sandbox2DEditorApp.cpp | 

@@ -75,11 +75,6 @@ namespace Dark
             return out != nullptr;
         }
 
-        void Transition(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
-        {
-            recordTransition(cmd, resource, before, after);
-        }
-
         void DrawCubeFaces(ID3D12GraphicsCommandList* cmd, const IblBakePipeline& pipe, ID3D12PipelineState* pso, uint32_t srvSlot, uint32_t mip, uint32_t size,
                            const BakeConstants& base)
         {
@@ -212,7 +207,7 @@ namespace Dark
         BakeConstants equirectConst{};
         equirectConst.sampleCount = 1;
         DrawCubeFaces(cmd, m_pipeline, m_pipeline.psoEquirect(), 0, 0, settings.equirectToCubeSize, equirectConst);
-        Transition(cmd, m_envCube.get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        recordTransition(cmd, m_envCube.get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
         for (uint32_t face = 0; face < 6; ++face)
             CreateCubeRtv(device, m_irradiance.get(), 0, face, m_pipeline.rtvCpu(face));
@@ -220,7 +215,7 @@ namespace Dark
         BakeConstants irrConst{};
         irrConst.sampleCount = settings.sampleCountIrr;
         DrawCubeFaces(cmd, m_pipeline, m_pipeline.psoIrradiance(), 1, 0, settings.irradianceSize, irrConst);
-        Transition(cmd, m_irradiance.get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        recordTransition(cmd, m_irradiance.get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
         for (uint32_t mip = 0; mip < settings.prefilterMips; ++mip)
         {
@@ -237,7 +232,7 @@ namespace Dark
             prefConst.sampleCount = settings.sampleCountPref;
             DrawCubeFaces(cmd, m_pipeline, m_pipeline.psoPrefilter(), 1, mip, size, prefConst);
         }
-        Transition(cmd, m_prefilter.get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        recordTransition(cmd, m_prefilter.get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
         if (FailedHr(cmd->Close(), "Close ibl bake list"))
         {
@@ -314,7 +309,7 @@ namespace Dark
             src.PlacedFootprint = footprints[face];
             list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
         }
-        Transition(list.Get(), outResource.get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        recordTransition(list.Get(), outResource.get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         if (FailedHr(list->Close(), "Close ibl dummy list"))
         {
             outResource.reset();

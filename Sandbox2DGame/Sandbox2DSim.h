@@ -3,7 +3,11 @@
 #include "Audio/SoundClip.h"
 #include "ECS/Entity.h"
 #include "Gameplay/Platform.h"
+#include "Math/AABox2f.h"
+#include "Math/MathDefines.h"
+#include "Math/Quaternion.h"
 #include "Math/Vector2f.h"
+#include "Math/Vector3f.h"
 #include "Scene/Scene2DScroll.h"
 
 #include <box2d/box2d.h>
@@ -94,5 +98,15 @@ namespace Dark
     void sandbox2dDestroyPhysics(Sandbox2DSim& sim);
     void sandbox2dAddPlatformBody(Sandbox2DSim& sim, Sandbox2DPlatform& platform);
     void sandbox2dDestroyPlatformBody(Sandbox2DSim& sim, Sandbox2DPlatform& platform);
+
+    inline Math::AABox2f playerBounds(const Math::Vector2f& pos, const Math::Vector2f& half)
+    {
+        return Math::AABox2f::FromCenterExtents(pos, half);
+    }
+
+    inline Math::Quaternion rotationFromFacing(float facing)
+    {
+        return Math::Quaternion::FromAxisAngle(Math::Vector3f::Y_AXIS, facing < 0.0f ? Math::Pi : 0.0f);
+    }
 
 } // namespace Dark

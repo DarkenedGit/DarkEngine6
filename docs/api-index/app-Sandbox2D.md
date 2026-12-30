@@ -32,9 +32,5 @@
 - method | Sandbox2DApp::updateCamera(float) -> void | private | Sandbox2D/Sandbox2DApp.h | 
 - method | Sandbox2DApp::updatePlayer(float) -> void | private | Sandbox2D/Sandbox2DApp.h | 
 - method | Sandbox2DApp::updatePlayerAnim(float) -> void | private | Sandbox2D/Sandbox2DApp.h | 
-- free-function | {anon}::copyMatrix(float[16], const Matrix4f&) -> void | file-local | Sandbox2D/Sandbox2DApp.cpp | 
 - free-function | {anon}::createChecker(Renderer&, Texture2D&, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint32_t, uint32_t) -> bool | file-local | Sandbox2D/Sandbox2DApp.cpp | 
 - free-function | {anon}::facingFromRotation(const Quaternion&) -> float | file-local | Sandbox2D/Sandbox2DApp.cpp | 
-- free-function | {anon}::playerBounds(const Vector2f&, const Vector2f&) -> AABox2f | file-local | Sandbox2D/Sandbox2DApp.cpp | 
-- free-function | {anon}::rotationFromFacing(float) -> Quaternion | file-local | Sandbox2D/Sandbox2DApp.cpp | 
-- free-function | {anon}::unpackRgba8(uint32_t, float[4]) -> void | file-local | Sandbox2D/Sandbox2DApp.cpp | 

@@ -34,6 +34,7 @@
 #include <cstring>
 #include <vector>
 #include <utility>
+#include "Render/RenderHelpers.h"
 
 namespace Dark
 {
@@ -143,23 +144,10 @@ namespace Dark
         static_assert(kCullCbStride >= sizeof(FoliageCullConstants), "foliage cull cb");
         static_assert(kCullCbStride % 256u == 0u, "foliage cull cb align");
 
-        GpuResource createUpload(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
-        {
-            (void)what;
-            return GpuAllocator::createBufferFromDevice(device, bytes, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, name, D3D12_RESOURCE_FLAG_NONE);
-        }
-
         GpuResource createUav(ID3D12Device* device, UINT64 bytes, const char* what, const wchar_t* name)
         {
             (void)what;
             return GpuAllocator::createBufferFromDevice(device, bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, name, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-        }
-
-        void transitionBuffer(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
-        {
-            if (!cmd || !resource || before == after)
-                return;
-            recordTransition(cmd, resource, before, after);
         }
 
         void uavBarrier(ID3D12GraphicsCommandList* cmd, ID3D12Resource* resource)
@@ -226,11 +214,6 @@ namespace Dark
                 ++slot;
             }
             return true;
-        }
-
-        void copyMatrix(float dst[16], const Math::Matrix4f& m)
-        {
-            m.store(dst);
         }
 
         bool recordTile(const Terrain::TerrainGrid& grid, float x, float z, int& tx, int& tz)
@@ -1959,7 +1942,7 @@ namespace Dark
                 forKindParts(gpu, model, false, m_gpuCull, [&](const GpuModel::Part& part, const Model::Part*, uint32_t partSlot) {
                     gpu.bindMaterial(cmd, part.materialId, kGbMaterial);
                     FoliageGBufferConstants cb{};
-                    copyMatrix(cb.localToRoot, partLocalToRoot(part.localToRoot, kind, worldScale));
+                    (partLocalToRoot(part.localToRoot, kind, worldScale)).store(cb.localToRoot);
                     cb.kindIndex = static_cast<float>(i);
                     cb.kindPad   = static_cast<float>(variant);
                     fillSurface(gpu, part.materialId, cb);
@@ -2044,8 +2027,8 @@ namespace Dark
                 forKindParts(gpu, model, true, m_gpuCull, [&](const GpuModel::Part& part, const Model::Part* cpuPart, uint32_t partSlot) {
                     gpu.bindMaterial(cmd, part.materialId, kDepthMaterial);
                     FoliageDepthConstants cb{};
-                    copyMatrix(cb.localToRoot, partLocalToRoot(part.localToRoot, kind, worldScale));
-                    copyMatrix(cb.lightWVP, lightViewProj);
+                    (partLocalToRoot(part.localToRoot, kind, worldScale)).store(cb.localToRoot);
+                    (lightViewProj).store(cb.lightWVP);
                     cb.kindIndex     = static_cast<float>(i);
                     cb.pad           = static_cast<float>(variant);
                     cb.alphaCutoff   = 0.5f;
@@ -2161,8 +2144,8 @@ namespace Dark
             cmd->SetPipelineState(part.twoSided && m_depthPsoTwoSided ? m_depthPsoTwoSided.Get() : m_depthPso.Get());
             gpu.bindMaterial(cmd, part.material, kDepthMaterial);
             FoliageDepthConstants cb{};
-            copyMatrix(cb.localToRoot, part.localToRoot);
-            copyMatrix(cb.lightWVP, lightViewProj);
+            (part.localToRoot).store(cb.localToRoot);
+            (lightViewProj).store(cb.lightWVP);
             cb.kindIndex     = static_cast<float>(part.kind);
             cb.pad           = static_cast<float>(part.variant);
             cb.alphaCutoff   = part.alphaCutoff;
@@ -2222,9 +2205,9 @@ namespace Dark
 
         Terrain::FoliageViewConstants cb{};
         if (viewProj)
-            copyMatrix(cb.viewProj, *viewProj);
+            (*viewProj).store(cb.viewProj);
         if (prevViewProj)
-            copyMatrix(cb.prevViewProj, *prevViewProj);
+            (*prevViewProj).store(cb.prevViewProj);
 
         const auto packWind = [](float dst[4], const Terrain::WindSettings& wind, double timeSec, float gust) {
             dst[0] = std::sin(wind.headingRad);

@@ -19,9 +19,15 @@ namespace Dark::Terrain
 
     constexpr int kMaxWorkingSize = 4097;
 
-    // Duplicate of TU-private Hash21 in HeightMap.cpp. NOT rand().
+    // NOT rand().
     // Returns [0,1): (h & 0x00FFFFFF) / 16777216.0f — same as createFbm.
-    float hash21(int x, int z, uint32_t seed);
+    // Inline so HeightMap can call it without linking TerrainGen.cpp.
+    inline float hash21(int x, int z, uint32_t seed)
+    {
+        uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(z) * 668265263u + seed * 2246822519u;
+        h          = (h ^ (h >> 13)) * 1274126177u;
+        return static_cast<float>(h & 0x00FFFFFFu) * (1.0f / 16777216.0f);
+    }
 
     struct ErosionParams
     {

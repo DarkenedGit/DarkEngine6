@@ -20,26 +20,6 @@ namespace Dark
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
 
-        bool readFloat(const json& v, float& out)
-        {
-            if (v.is_number_float())
-            {
-                out = static_cast<float>(v.get<double>());
-                return std::isfinite(out);
-            }
-            if (v.is_number_integer())
-            {
-                out = static_cast<float>(v.get<int64_t>());
-                return std::isfinite(out);
-            }
-            if (v.is_number_unsigned())
-            {
-                out = static_cast<float>(v.get<uint64_t>());
-                return std::isfinite(out);
-            }
-            return false;
-        }
-
         float clampWindow(float v, float lo, float hi)
         {
             if (v < lo)

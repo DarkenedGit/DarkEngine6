@@ -27,50 +27,6 @@ namespace Dark
         constexpr std::uintmax_t kMaxJsonBytes         = 64u * 1024u;
         constexpr int            kThrowableFileVersion = 1;
 
-        bool jsonToDouble(const json& v, double& out)
-        {
-            if (const auto* f = v.get_ptr<const json::number_float_t*>())
-            {
-                out = *f;
-                return std::isfinite(out);
-            }
-            if (const auto* i = v.get_ptr<const json::number_integer_t*>())
-            {
-                out = static_cast<double>(*i);
-                return true;
-            }
-            if (const auto* u = v.get_ptr<const json::number_unsigned_t*>())
-            {
-                out = static_cast<double>(*u);
-                return true;
-            }
-            return false;
-        }
-
-        bool readString(const json& obj, const char* key, std::string& out)
-        {
-            const auto it = obj.find(key);
-            if (it == obj.end() || !it->is_string())
-                return false;
-            if (const auto* s = it->get_ptr<const json::string_t*>())
-            {
-                out = *s;
-                return true;
-            }
-            return false;
-        }
-
-        bool isExactInt(double d, int& out)
-        {
-            if (!std::isfinite(d) || d < -2147483648.0 || d > 2147483647.0)
-                return false;
-            const int i = static_cast<int>(d);
-            if (static_cast<double>(i) != d)
-                return false;
-            out = i;
-            return true;
-        }
-
         bool readPositive(const json& obj, const char* key, float& out)
         {
             const auto it = obj.find(key);
@@ -125,35 +81,6 @@ namespace Dark
             if (!pathFromUtf8(out, rel) || !isPlainRelativePath(rel))
             {
                 DE_LOG_ERROR(LogCategory::Core, "ThrowableCatalog: entry '{}' has a {} that is not a confined relative path", id, label);
-                return false;
-            }
-            return true;
-        }
-
-        const json* parseRoot(std::string_view jsonText, json& root)
-        {
-            if (jsonText.empty() || jsonText.size() > kMaxJsonBytes)
-            {
-                DE_LOG_ERROR(LogCategory::Core, "ThrowableCatalog: empty or oversized json");
-                return nullptr;
-            }
-            root = json::parse(jsonText.begin(), jsonText.end(), nullptr, false);
-            if (root.is_discarded() || !root.is_object())
-            {
-                DE_LOG_ERROR(LogCategory::Core, "ThrowableCatalog: discarded or non-object json");
-                return nullptr;
-            }
-            return &root;
-        }
-
-        bool readFileVersion(const json& doc)
-        {
-            const auto verIt  = doc.find("version");
-            double     ver    = 0.0;
-            int        verInt = 0;
-            if (verIt == doc.end() || !jsonToDouble(*verIt, ver) || !isExactInt(ver, verInt) || verInt != kThrowableFileVersion)
-            {
-                DE_LOG_ERROR(LogCategory::Core, "ThrowableCatalog: unsupported version");
                 return false;
             }
             return true;
@@ -233,10 +160,10 @@ namespace Dark
     bool ThrowableCatalog::parse(std::string_view jsonText)
     {
         json        root;
-        const json* doc = parseRoot(jsonText, root);
+        const json* doc = parseRoot(jsonText, root, "ThrowableCatalog");
         if (!doc)
             return false;
-        if (!readFileVersion(*doc))
+        if (!readFileVersion(*doc, kThrowableFileVersion, "ThrowableCatalog"))
             return false;
 
         const auto itemsIt = doc->find("throwables");

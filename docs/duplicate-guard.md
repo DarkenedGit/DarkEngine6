@@ -45,7 +45,7 @@ Allowlist entries live in `scripts/dupguard/dupguard-config.json` under `allow`.
 
 ## Clone rules
 
-`python scripts/check-clones.py` fails when a changed file contains a new exact clone of at least 150 tokens that also occurs elsewhere in first-party C++. Existing clones are recorded in `scripts/dupguard/clone-baseline.json`, which can only shrink. `--all` checks the whole tree. `--list-current` lists every current region and exits 0.
+`python scripts/check-clones.py` fails when a changed file contains a new exact clone of at least 150 tokens that also occurs elsewhere in first-party C++. Existing clones are recorded in `scripts/dupguard/clone-baseline.json`, which can only shrink. A baselined clone stays covered when an edit changes its token hash but the clone is still the same region in the same files. `--all` checks the whole tree. `--list-current` lists every current region and exits 0.
 
 Excluded from both checks: `UnitTests/`, `third_party/`, `scripts/`, `docs/`, `content/`, build directories, `Assets/cgltf_impl.cpp`, and `Media/LoadingScreenFont.inl`.
 

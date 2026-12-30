@@ -8,6 +8,7 @@
 #include <windows.h>
 
 #include <filesystem>
+#include "Render/RenderHelpers.h"
 
 namespace Dark
 {
@@ -16,17 +17,6 @@ namespace Dark
 
     namespace
     {
-        std::string narrow(const wchar_t* s)
-        {
-            if (!s || !*s)
-                return {};
-            const int n = WideCharToMultiByte(CP_UTF8, 0, s, -1, nullptr, 0, nullptr, nullptr);
-            if (n <= 1)
-                return {};
-            std::string out(static_cast<size_t>(n - 1), '\0');
-            WideCharToMultiByte(CP_UTF8, 0, s, -1, out.data(), n, nullptr, nullptr);
-            return out;
-        }
 
         std::wstring widen(const std::string& s)
         {

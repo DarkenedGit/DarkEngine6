@@ -21,11 +21,6 @@ namespace Dark
 using namespace Math;
 using namespace Terrain;
 
-    void CopyMatrix(float dst[16], const Matrix4f& m)
-    {
-        m.store(dst);
-    }
-
     bool WaterWorld::create(const HeightMap& heightMap, WaterDesc desc)
     {
         // LOD swaps already park the old VB/IB. clear() would Release them
@@ -456,7 +451,7 @@ using namespace Terrain;
 
         const Matrix4f viewProj = camera.GetViewProj();
         WaterFrameConstants cb{};
-        CopyMatrix(cb.worldViewProj, viewProj);
+        (viewProj).store(cb.worldViewProj);
 
         const Vector3f cam = camera.GetPosition();
         const float    camPos[3] = { cam.x, cam.y, cam.z };

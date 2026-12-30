@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import os
@@ -707,3 +708,104 @@ def count_regions(regions: list[Region]) -> dict[tuple[str, str, str], int]:
     for region in regions:
         counts[region_key(region)] += 1
     return counts
+
+
+def mapped_line_span(old_text: str, new_text: str, line0: int, line1: int) -> tuple[int, int]:
+    """Map a 1-based inclusive line span from old_text onto new_text."""
+    old_lines = old_text.splitlines()
+    new_lines = new_text.splitlines()
+    if not old_lines or not new_lines or line1 < line0:
+        return (line0, line1)
+    matcher = difflib.SequenceMatcher(a=old_lines, b=new_lines, autojunk=False)
+    mapped: list[int] = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        for old_idx in range(i1, i2):
+            old_line = old_idx + 1
+            if old_line < line0 or old_line > line1:
+                continue
+            if tag == "equal":
+                mapped.append(j1 + (old_idx - i1) + 1)
+            elif tag == "replace" and j2 > j1:
+                mapped.append(j1 + 1)
+                mapped.append(j2)
+            else:
+                mapped.append(max(1, j1 if j1 > 0 else 1))
+    if not mapped:
+        return (line0, line1)
+    return (min(mapped), max(mapped))
+
+
+def spans_overlap(a0: int, a1: int, b0: int, b1: int) -> bool:
+    return a0 <= b1 and b0 <= a1
+
+
+def renamed_path(path: str, renames: dict[str, str]) -> str:
+    return renames.get(path, path)
+
+
+def region_corresponds(current: Region, base: Region, renames: dict[str, str], base_text, current_text) -> bool:
+    """True when current is the same clone region as base after edits that changed the token hash."""
+    base_a = renamed_path(base.file_a, renames)
+    base_b = renamed_path(base.file_b, renames)
+    if current.file_a == current.file_b:
+        if base_a != current.file_a or base_b != current.file_b:
+            return False
+        sides = ((base.line_a0, base.line_a1, current.line_a0, current.line_a1, base.file_a, current.file_a),
+                 (base.line_b0, base.line_b1, current.line_b0, current.line_b1, base.file_b, current.file_b))
+    else:
+        current_files = {current.file_a, current.file_b}
+        if {base_a, base_b} != current_files:
+            return False
+        if base_a == current.file_a:
+            sides = ((base.line_a0, base.line_a1, current.line_a0, current.line_a1, base.file_a, current.file_a),
+                     (base.line_b0, base.line_b1, current.line_b0, current.line_b1, base.file_b, current.file_b))
+        else:
+            sides = ((base.line_a0, base.line_a1, current.line_b0, current.line_b1, base.file_a, current.file_b),
+                     (base.line_b0, base.line_b1, current.line_a0, current.line_a1, base.file_b, current.file_a))
+    for old0, old1, new0, new1, old_path, new_path in sides:
+        old = base_text(old_path)
+        new = current_text(new_path)
+        if old is None or new is None:
+            return False
+        mapped0, mapped1 = mapped_line_span(old, new, old0, old1)
+        if not spans_overlap(mapped0, mapped1, new0, new1):
+            return False
+    return True
+
+
+def surviving_baseline_counts(baseline: dict | None, base_regions: list[Region], current_regions: list[Region], renames: dict[str, str], base_text, current_text) -> dict[tuple[str, str, str], int]:
+    """Count baseline clones that still exist, including ones whose token hash changed in place."""
+    counts = baseline_counts(baseline)
+    current_hash = count_regions(current_regions)
+    base_by_key: dict[tuple[str, str, str], list[Region]] = defaultdict(list)
+    for region in base_regions:
+        base_by_key[region_key(region)].append(region)
+    surviving: dict[tuple[str, str, str], int] = {}
+    used_current: set[int] = set()
+    for key, want in counts.items():
+        have = min(want, current_hash.get(key, 0))
+        if have:
+            matched = 0
+            for idx, region in enumerate(current_regions):
+                if matched >= have:
+                    break
+                if region_key(region) == key and idx not in used_current:
+                    used_current.add(idx)
+                    matched += 1
+        if current_hash.get(key, 0) >= want:
+            if have:
+                surviving[key] = have
+            continue
+        for base_region in base_by_key.get(key, []):
+            if have >= want:
+                break
+            for idx, region in enumerate(current_regions):
+                if idx in used_current:
+                    continue
+                if region_corresponds(region, base_region, renames, base_text, current_text):
+                    used_current.add(idx)
+                    have += 1
+                    break
+        if have:
+            surviving[key] = have
+    return surviving

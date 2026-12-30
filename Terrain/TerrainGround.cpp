@@ -8,7 +8,6 @@
 
 #include "third_party/nlohmann/json.hpp"
 
-
 namespace Dark::Terrain
 {
     namespace
@@ -16,19 +15,6 @@ namespace Dark::Terrain
         using json = nlohmann::json;
 
         constexpr std::uintmax_t kMaxJsonBytes = 64u * 1024u;
-
-        int layerIndex(std::string_view id)
-        {
-            if (id == "dirt")
-                return 0;
-            if (id == "grass")
-                return 1;
-            if (id == "rock")
-                return 2;
-            if (id == "snow")
-                return 3;
-            return -1;
-        }
 
         bool jsonToFloat(const json& v, float& out)
         {
@@ -50,17 +36,17 @@ namespace Dark::Terrain
             return false;
         }
 
-        bool readString(const json& obj, const char* key, std::string& out)
+        int layerIndex(std::string_view id)
         {
-            const auto it = obj.find(key);
-            if (it == obj.end())
-                return false;
-            if (const auto* s = it->get_ptr<const json::string_t*>())
-            {
-                out = *s;
-                return true;
-            }
-            return false;
+            if (id == "dirt")
+                return 0;
+            if (id == "grass")
+                return 1;
+            if (id == "rock")
+                return 2;
+            if (id == "snow")
+                return 3;
+            return -1;
         }
 
         bool readFloat(const json& obj, const char* key, float& out)

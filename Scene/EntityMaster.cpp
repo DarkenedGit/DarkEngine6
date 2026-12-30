@@ -10,6 +10,7 @@
 #include <fstream>
 #include <sstream>
 #include <unordered_map>
+#include "Core/Json.h"
 
 namespace Dark
 {
@@ -23,19 +24,6 @@ namespace Dark
         {
             static std::unordered_map<std::string, EntityMaster> cache;
             return cache;
-        }
-
-        bool readString(const json& obj, const char* key, std::string& out)
-        {
-            const auto it = obj.find(key);
-            if (it == obj.end())
-                return false;
-            if (const auto* s = it->get_ptr<const json::string_t*>())
-            {
-                out = *s;
-                return true;
-            }
-            return false;
         }
 
         bool jsonToFloat(const json& v, float& out)

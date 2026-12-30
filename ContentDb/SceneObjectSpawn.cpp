@@ -135,17 +135,6 @@ namespace Dark
             storeBag(object, bag);
         }
 
-        float numberAt(const json& value, float fallback)
-        {
-            if (const auto* number = value.get_ptr<const json::number_float_t*>())
-                return static_cast<float>(*number);
-            if (const auto* number = value.get_ptr<const json::number_integer_t*>())
-                return static_cast<float>(*number);
-            if (const auto* number = value.get_ptr<const json::number_unsigned_t*>())
-                return static_cast<float>(*number);
-            return fallback;
-        }
-
         int intAt(const json& value, int fallback)
         {
             if (const auto* number = value.get_ptr<const json::number_integer_t*>())

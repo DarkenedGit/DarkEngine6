@@ -23,20 +23,30 @@ from clone_check import (
     allow_clone,
     baseline_counts,
     clone_sources,
+    content_sha,
     count_regions,
     dump_clone_baseline,
     find_regions,
     load_clone_baseline,
     load_tokens,
+    region_corresponds,
     region_key,
+    surviving_baseline_counts,
+    tokenize_file,
+    window_hashes,
 )
 from common import (
     GuardError,
+    cat_file_batch,
     changed_paths,
     ensure_parent,
     file_at_rev,
     first_party_sources,
+    git,
+    is_excluded,
     load_config,
+    posix,
+    read_text,
     rename_map,
     repo_root_from,
     resolve_base,
@@ -57,6 +67,69 @@ def scan_tree(root: Path, config: dict, changed: set[str] | None, use_cache: boo
     timings["tokens"] = sum(len(tokens[p][0]) for p in files)
     timings["total_scan"] = time.perf_counter() - t0
     return regions, files
+
+
+def sources_at_rev(root: Path, rev: str, config: dict) -> list[str]:
+    proc = git(root, ["ls-tree", "-r", "--name-only", "-z", rev], check=False)
+    if proc.returncode != 0:
+        raise GuardError(f"cannot list sources at {rev}")
+    exts = tuple(config.get("sourceExtensions", [".h", ".hpp", ".inl", ".cpp", ".cc", ".cxx"]))
+    out = []
+    for item in proc.stdout.split(b"\0"):
+        if not item:
+            continue
+        path = posix(item.decode("utf-8", "surrogateescape"))
+        if not path.endswith(exts):
+            continue
+        if is_excluded(path, config):
+            continue
+        if path in ("Assets/cgltf_impl.cpp", "Media/LoadingScreenFont.inl"):
+            continue
+        out.append(path)
+    out.sort()
+    return out
+
+
+def scan_revision(root: Path, rev: str, config: dict, use_cache: bool, timings: dict):
+    width = int(config.get("clone", {}).get("minTokens", 150))
+    cache_dir = config.get("clone", {}).get("cacheDir", "build/dupguard/clone-cache")
+    files = sources_at_rev(root, rev, config)
+    blobs = cat_file_batch(root, [f"{rev}:{path}" for path in files])
+    cache = CloneCache(root, cache_dir, width, use_cache)
+    tokens = {}
+    pending = []
+    for path in files:
+        blob = blobs.get(f"{rev}:{path}")
+        if blob is None:
+            continue
+        text = blob.decode("utf-8", "replace")
+        sha = content_sha(text)
+        cached = cache.load(sha)
+        if cached is not None:
+            tokens[path] = cached
+            continue
+        pending.append((path, text, sha))
+    for path, text, sha in pending:
+        file_tokens = tokenize_file(path, text)
+        hashes = window_hashes(file_tokens, width)
+        cache.store(sha, file_tokens, hashes)
+        tokens[path] = (file_tokens, hashes)
+    regions = find_regions(tokens, width, None, timings)
+    return regions
+
+
+def text_at_rev(root: Path, rev: str, path: str, cache: dict) -> str | None:
+    key = (rev, path)
+    if key not in cache:
+        cache[key] = file_at_rev(root, rev, path)
+    return cache[key]
+
+
+def text_now(root: Path, path: str, cache: dict) -> str | None:
+    if path not in cache:
+        full = root / path
+        cache[path] = read_text(full) if full.is_file() else None
+    return cache[path]
 
 
 def status_for(region, counts_base, allow) -> str:
@@ -179,7 +252,17 @@ def prune_baseline(root: Path, config: dict, base: str | None) -> int:
     renames = rename_map(root, resolved)
     timings = {}
     regions, _ = scan_tree(root, config, None, True, timings)
-    current = count_regions(regions)
+    base_regions = scan_revision(root, resolved, config, True, timings)
+    rev_cache: dict = {}
+    now_cache: dict = {}
+    current = surviving_baseline_counts(
+        data,
+        base_regions,
+        regions,
+        renames,
+        lambda path: text_at_rev(root, resolved, path, rev_cache),
+        lambda path: text_now(root, path, now_cache),
+    )
     pruned = []
     for entry in data.get("entries", []):
         files = list(entry.get("files") or [])
@@ -217,15 +300,37 @@ def run_check(root: Path, config: dict, base: str | None, report: Path, scan_all
     regions, files = scan_tree(root, config, None if scan_all else changed, use_cache, timings)
     counts_base = baseline_counts(baseline)
     allow = config.get("allow", [])
-    current_counts = count_regions(regions)
+    renames = rename_map(root, resolved)
+    base_regions = scan_revision(root, resolved, config, use_cache, timings)
+    rev_cache: dict = {}
+    now_cache: dict = {}
+    base_source = lambda path: text_at_rev(root, resolved, path, rev_cache)
+    current_source = lambda path: text_now(root, path, now_cache)
+    surviving = surviving_baseline_counts(baseline, base_regions, regions, renames, base_source, current_source)
+    current_hash_counts = count_regions(regions)
     uncovered = []
     lines = []
     seen = defaultdict(int)
+    used_base: set[int] = set()
     for region in regions:
         key = region_key(region)
         seen[key] += 1
         allowed = allow_clone(region, allow)
         covered = allowed or seen[key] <= counts_base.get(key, 0)
+        if not covered:
+            for idx, base_region in enumerate(base_regions):
+                if idx in used_base:
+                    continue
+                base_key = region_key(base_region)
+                if counts_base.get(base_key, 0) <= 0:
+                    continue
+                # A still-present original hash already covers that baseline clone.
+                if current_hash_counts.get(base_key, 0) >= counts_base.get(base_key, 0):
+                    continue
+                if region_corresponds(region, base_region, renames, base_source, current_source):
+                    covered = True
+                    used_base.add(idx)
+                    break
         status = "allowed" if allowed else ("baseline" if covered else "uncovered")
         touches = scan_all or (region.file_a in (changed or set()) or region.file_b in (changed or set()))
         if not scan_all and not touches:
@@ -249,9 +354,13 @@ def run_check(root: Path, config: dict, base: str | None, report: Path, scan_all
     check_keys = list(counts_base)
     if not scan_all:
         changed_or_deleted = set(changed or [])
-        check_keys = [k for k in counts_base if k[0] in changed_or_deleted or k[1] in changed_or_deleted]
+        renamed_changed = set(changed_or_deleted)
+        for old, new in renames.items():
+            if new in changed_or_deleted:
+                renamed_changed.add(old)
+        check_keys = [k for k in counts_base if k[0] in renamed_changed or k[1] in renamed_changed]
     for key in check_keys:
-        if current_counts.get(key, 0) < counts_base.get(key, 0):
+        if surviving.get(key, 0) < counts_base.get(key, 0):
             stale.append(key)
     write_report(report, lines)
     timings["wall"] = time.perf_counter() - t0

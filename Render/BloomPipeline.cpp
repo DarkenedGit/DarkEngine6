@@ -5,25 +5,13 @@
 #include "Core/HrCheck.h"
 #include "Core/Log.h"
 #include "Math/MathHelper.h"
-
+#include "Render/RenderHelpers.h"
 
 namespace Dark
 {
 
     namespace
     {
-        void fillBlendAdditive(D3D12_GRAPHICS_PIPELINE_STATE_DESC& pso)
-        {
-            D3D12_RENDER_TARGET_BLEND_DESC& rt = pso.BlendState.RenderTarget[0];
-            rt.BlendEnable                     = TRUE;
-            rt.RenderTargetWriteMask           = D3D12_COLOR_WRITE_ENABLE_ALL;
-            rt.SrcBlend                        = D3D12_BLEND_ONE;
-            rt.DestBlend                       = D3D12_BLEND_ONE;
-            rt.BlendOp                         = D3D12_BLEND_OP_ADD;
-            rt.SrcBlendAlpha                   = D3D12_BLEND_ZERO;
-            rt.DestBlendAlpha                  = D3D12_BLEND_ONE;
-            rt.BlendOpAlpha                    = D3D12_BLEND_OP_ADD;
-        }
 
     } // namespace
 

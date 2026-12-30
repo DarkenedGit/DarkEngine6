@@ -23,6 +23,8 @@
 #include <numeric>
 #include <utility>
 #include <vector>
+#include "Render/RenderHelpers.h"
+#include "Math/Matrix4f.h"
 
 namespace Dark
 {
@@ -58,41 +60,6 @@ namespace Dark
             logged = true;
         }
 
-        GpuResource CreateUpload(GpuAllocator& allocator, UINT64 size, const wchar_t* name)
-        {
-            GpuResource out;
-            allocator.createBuffer(size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, name, out);
-            return out;
-        }
-
-        GpuAllocator* allocatorFrom(ID3D12Device* device, Renderer* retireTo)
-        {
-            if (retireTo)
-            {
-                if (GpuAllocator* allocator = retireTo->gpuAllocator())
-                    return allocator;
-            }
-            return GpuAllocator::fromDevice(device);
-        }
-
-        bool serializeRoot(const D3D12_ROOT_SIGNATURE_DESC& desc, const char* label, ComPtr<ID3DBlob>& blob)
-        {
-            ComPtr<ID3DBlob> err;
-            if (FailedHr(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err), label))
-            {
-                if (err)
-                    DE_LOG_ERROR(LogCategory::Render, "{}: {}", label, static_cast<const char*>(err->GetBufferPointer()));
-                return false;
-            }
-            return true;
-        }
-
-        void fillIdentity(float m[16])
-        {
-            std::memset(m, 0, 16 * sizeof(float));
-            m[0] = m[5] = m[10] = m[15] = 1.0f;
-        }
-
         BonePaletteCB copyPalette(const AnimPose& pose)
         {
             BonePaletteCB cb{};
@@ -106,33 +73,11 @@ namespace Dark
                 }
                 else
                 {
-                    fillIdentity(cb.curr[i]);
-                    fillIdentity(cb.prev[i]);
+                    Math::Matrix4f(Math::Matrix4f::IDENTITY).store(cb.curr[i]);
+                    Math::Matrix4f(Math::Matrix4f::IDENTITY).store(cb.prev[i]);
                 }
             }
             return cb;
-        }
-
-        void fillBatchScalars(GpuResourceCache& gpu, AssetID material, MeshBatchConstants& cb)
-        {
-            MeshGBufferConstants surface{};
-            if (const AssetRef<Material> mat = gpu.cpuMaterial(material))
-                applyMaterialSurface(*mat, surface);
-            else
-            {
-                surface.roughness     = 1.0f;
-                surface.metallic      = 0.0f;
-                surface.ao            = 1.0f;
-                surface.normalScale   = 1.0f;
-                surface.alphaCutoff   = 0.5f;
-                surface.alphaModeMask = 0.0f;
-            }
-            cb.roughness     = surface.roughness;
-            cb.metallic      = surface.metallic;
-            cb.ao            = surface.ao;
-            cb.normalScale   = surface.normalScale;
-            cb.alphaCutoff   = surface.alphaCutoff;
-            cb.alphaModeMask = surface.alphaModeMask;
         }
 
     } // namespace
@@ -490,9 +435,9 @@ namespace Dark
         m_partCapacity    = config.initialSkinnedPartsPerFrame;
         const UINT64 paletteBytes  = static_cast<UINT64>(kFrameSlots) * m_paletteCapacity * sizeof(BonePaletteCB);
         const UINT64 indexBytes    = static_cast<UINT64>(kFrameSlots) * m_partCapacity * 2u * sizeof(uint32_t);
-        m_gpu->instances = CreateUpload(*allocator, instanceBytes, L"DE.Skinned.Instances");
-        m_gpu->palettes  = CreateUpload(*allocator, paletteBytes, L"DE.Skinned.Palettes");
-        m_gpu->indices   = CreateUpload(*allocator, indexBytes, L"DE.Skinned.Indices");
+        m_gpu->instances = createUpload(*allocator, instanceBytes, L"DE.Skinned.Instances");
+        m_gpu->palettes  = createUpload(*allocator, paletteBytes, L"DE.Skinned.Palettes");
+        m_gpu->indices   = createUpload(*allocator, indexBytes, L"DE.Skinned.Indices");
         if (!m_gpu->instances || !m_gpu->palettes || !m_gpu->indices)
         {
             destroy();
