@@ -249,6 +249,7 @@ D:\DarkDev\
   - Three successful public DE6 Windows CI jobs on Dec 29, 2026 (PST) took **14.9, 18.9 and 22.6 minutes** to build and run only Debug `UnitTests`. Caching downloaded dependencies saves download time, but a hosted runner still compiles the engine. The earlier estimate of 8-12 minutes was therefore too low.
   - Measured Dec 31, 2026 on `windows-2025` with engine pin `v0.1.0` (`880cd68f`). Billed minutes below are twice the real job time, rounded to the nearest minute. Public DarkEngine6 minutes are not part of this allowance.
     - Debug, cache miss: F2142 **18m57s** (38 billed, 6 tests), Crisper **31m39s** (63 billed, 64 tests).
+    - Debug on `main` after the merge: F2142 **24m27s** (49 billed), Crisper **16m47s** (34 billed). The same workflow ranged from 16m47s to 31m39s on Crisper. The monthly example below uses the slower Debug job.
     - Debug, cache hit on that same pull request: F2142 **22m13s** (44 billed), Crisper **25m46s** (52 billed). The cache restores `build/_deps` only. F2142's hit run was slower. Crisper's hit saved about 6 minutes.
     - Release nightly, manual dispatch on `main`, cache miss: F2142 **27m22s** (55 billed, 126 `.dxil`, 6 tests), Crisper **44m20s** (89 billed, 134 `.dxil`, 64 tests). Both compare jobs logged `workflow_dispatch always builds`. A no-change scheduled skip has not been observed.
     - `main` did not see the cache saved by the pull request. A pull-request cache is not available to the default branch.
