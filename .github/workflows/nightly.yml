@@ -1,0 +1,67 @@
+# Release nightly for DarkEngine6. Debug CI stays in ci.yml.
+# Schedule and workflow_dispatch only. This repository is public, so the
+# run always builds. There is no skip-unchanged job and no Git LFS checkout.
+# Targets are UnitTests, VisualDebugger, and DarkEditor. Those link the
+# engine libraries. There is no sample executable.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      DE_NO_ASSERT_DIALOG: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Disk space
+        shell: pwsh
+        run: Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{N='FreeGB';E={[math]::Round($_.Free/1GB,2)}}, @{N='UsedGB';E={[math]::Round($_.Used/1GB,2)}}
+
+      - name: No-exceptions scan
+        shell: pwsh
+        run: ./scripts/check-no-exceptions.ps1
+
+      - name: Layering check
+        shell: pwsh
+        run: ./scripts/check-layering.ps1
+
+      - name: Path-string check
+        shell: pwsh
+        run: ./scripts/check-path-string.ps1
+
+      - name: Committed-resource check
+        shell: pwsh
+        run: ./scripts/check-committed-resource.ps1
+
+      - name: Configure
+        shell: pwsh
+        run: cmake -S . -B build -G "Visual Studio 18 2026" -A x64
+
+      - name: Build engine (Release)
+        shell: pwsh
+        run: cmake --build build --config Release --target UnitTests VisualDebugger DarkEditor --parallel
+
+      - name: Run UnitTests
+        shell: pwsh
+        working-directory: build/bin/Release
+        run: ./UnitTests.exe --gtest_brief=1 --gtest_color=no --gtest_print_time=1
+
+      - name: Disk space after build
+        if: always()
+        shell: pwsh
+        run: Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{N='FreeGB';E={[math]::Round($_.Free/1GB,2)}}, @{N='UsedGB';E={[math]::Round($_.Used/1GB,2)}}
