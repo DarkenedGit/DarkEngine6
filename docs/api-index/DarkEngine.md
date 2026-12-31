@@ -3476,6 +3476,7 @@
 - free-function | Dark::applyHealth(void*, void*, uint16_t) -> void | public | Save/PersistCore.cpp | 
 - free-function | Dark::applyHit(void*, void*, uint16_t) -> void | public | Save/PersistCore.cpp | 
 - free-function | Dark::applyHitFlinch(const Skeleton&, Math::Quaternion*, uint32_t, float, float) -> void | public | Animation/Locomotion.h | 
+- free-function | Dark::applyInputFile(ActionMap&, std::string_view, std::string_view) -> bool | public | Scene/EntityInput.h | Loads `virtualPath`, checks the file type equals `tag`, and applies rows for that app.
 - free-function | Dark::applyInteract(void*, void*, uint16_t) -> void | public | Save/PersistPlay.cpp | 
 - free-function | Dark::applyInventory(void*, void*, uint16_t) -> void | public | Save/PersistCore.cpp | 
 - free-function | Dark::applyJump(void*, void*, uint16_t) -> void | public | Save/PersistCombat.cpp | 
@@ -3795,6 +3796,7 @@
 - free-function | Dark::loadBuildingKit(const std::filesystem::path&, BuildingKit&, std::string*) -> bool | public | Scene/Building.h | 
 - free-function | Dark::loadContentDatabase(ContentError*) -> bool | public | ContentDb/ContentDb.h | Discovers content/ plus the configured mod folders, builds the archetype table, and records overlay roots.
 - free-function | Dark::loadContentPackagesForTest(const std::vector<std::filesystem::path>&, ContentError*) -> bool | public | ContentDb/ContentDb.h | Test helper.
+- free-function | Dark::loadControlGuide(ControlGuide&, std::string_view, std::string_view, std::string_view) -> bool | public | Scene/ControlGuide.h | Player file type is "player".
 - free-function | Dark::loadCueStimuli(std::string_view, std::string*) -> bool | public | Play/CharacterAudio.h | Replaces the live table.
 - free-function | Dark::loadDiscoveredContentPackagesForTest(const std::vector<std::filesystem::path>&, ContentError*) -> bool | public | ContentDb/ContentDb.h | Test helper.
 - free-function | Dark::loadEntityCombatFile(const std::filesystem::path&, EntityCombat&) -> bool | public | Scene/EntityCombat.h | 

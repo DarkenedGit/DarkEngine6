@@ -479,13 +479,13 @@ onInit(); // apps set callbacks + Idle registerEntity
 applyNetConfig(); // if netHost → host(); else if netJoin set → join(); else Idle
 ```
 
-F5/F6 (Sandbox) and Editor Network menu still work when CLI is omitted. CLI is how two processes boot already connected:
+F5/F6 and the editor Network menu still work when CLI is omitted. CLI is how two processes boot already connected. Those hosts now live in Crisper and F2142:
 
 ```
-Sandbox.exe -host
-Sandbox.exe -join 127.0.0.1
-Sandbox2D.exe -host
-Sandbox2D.exe -join 127.0.0.1
+Crisper.exe -host
+Crisper.exe -join 127.0.0.1
+F2142.exe -host
+F2142.exe -join 127.0.0.1
 ```
 
 ### LAN broadcast discovery (K25)
@@ -1309,13 +1309,14 @@ Local engine; “rollout” = mergeable PRs + a demo recipe. Engine stays offlin
 
 ```
 # Same PC (CLI — discovery is unreliable with two binds of :26161)
-build\bin\Debug\Sandbox.exe -host
-build\bin\Debug\Sandbox.exe -join 127.0.0.1
+# Hosts moved to Crisper (3D) and F2142 (2D):
+build\bin\Debug\Crisper.exe -host
+build\bin\Debug\Crisper.exe -join 127.0.0.1
 
-build\bin\Debug\Sandbox2D.exe -host
-build\bin\Debug\Sandbox2D.exe -join 127.0.0.1
+build\bin\Debug\F2142.exe -host
+build\bin\Debug\F2142.exe -join 127.0.0.1
 
-# LAN: host, then Editor Network → discovered session, or typed IP
+# LAN: host, then the editor Network menu → discovered session, or typed IP
 ```
 
 ---

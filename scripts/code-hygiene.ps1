@@ -306,7 +306,7 @@ function Invoke-ClangTidy([bool]$includesOnly) {
         Write-Host "  See $logPath for the compiler errors." -ForegroundColor Yellow
     }
     Write-Host "  Details: $csvPath"
-    if ($Fix) { Write-Host "  Fixes were applied in place. Build Editor and Sandbox, then review 'git diff' before committing." -ForegroundColor Cyan }
+    if ($Fix) { Write-Host "  Fixes were applied in place. Build UnitTests and VisualDebugger, then review 'git diff' before committing." -ForegroundColor Cyan }
     return $findings.Count
 }
 

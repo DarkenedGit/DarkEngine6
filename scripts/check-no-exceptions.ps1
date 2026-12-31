@@ -1,10 +1,10 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Fail if engine/Sandbox sources introduce try/catch/throw (or std exception types).
+    Fail if engine sources introduce try/catch/throw (or std exception types).
 
 .DESCRIPTION
-    Scans engine, Sandbox, and Editor sources for exception keywords.
+    Scans engine sources for exception keywords.
     Intended for local pre-commit or the nightly quality script.
     Does not scan UnitTests, third_party, content, or build trees.
     Comments and string literals are stripped first, so words like
@@ -68,12 +68,12 @@ foreach ($root in $roots) {
 }
 
 if ($hits.Count -eq 0) {
-    Write-Host "OK: no try/catch/throw (or std exception types) in scanned engine/Sandbox sources."
+    Write-Host "OK: no try/catch/throw (or std exception types) in scanned engine sources."
     exit 0
 }
 
 Write-Host "FAIL: exception usage found ($($hits.Count) hit(s)):"
 $hits | ForEach-Object { Write-Host "  $_" }
 Write-Host ""
-Write-Host "DarkEngine/Sandbox must use return codes + logging, not exceptions. See AGENTS.md."
+Write-Host "DarkEngine must use return codes + logging, not exceptions. See AGENTS.md."
 exit 1

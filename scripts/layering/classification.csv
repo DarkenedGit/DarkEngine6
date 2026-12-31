@@ -1,15 +1,9 @@
 pattern,tag,note
-Editor/Translate*,EC,Leaf gizmo. Header is imgui-free and used by unit tests.
 EditorUi/EditorTypeIcon.h,EA,Leaf icon helper. Includes imgui and Ui/Icons.h. Stays out of EditorCore.
-EditorCore/LocalLightAuthoring.h,EC,Leaf header-only light authoring. ImGui-free. Used by unit tests and EditorSpawn.
-Editor/AudioPreview*,EC,Leaf audio preview listing and panel.
+EditorCore/LocalLightAuthoring.h,EC,Leaf header-only light authoring. ImGui-free. Used by unit tests.
 EditorCore/*,EC,No-ImGui editor core library.
 EditorUi/*,EA,ImGui panel library. EditorUi/EditorImGui.cpp, EditorAssetBrowser.cpp, AnimEditorPanel.cpp, HsmEditorPanel.h/.cpp, HsmStatechart.h, DialogueChart.h, DialogueEditorPanel.h/.cpp, AudioPreviewPanel.cpp, and ParticleEditorPanel.cpp include imgui.h. EditorUi/EditorUi.cpp does not.
-Editor/*,EA,EditorApp member translation units and main. Stay in Editor until a later split.
 Ui/*,E,ImGui and RmlUi host helpers shared by the host exes. Not compiled into an editor core library.
-Game/*,CR,Crisper echo camouflage and vision modes including CamouflageCopyRect.
-SandboxPlay/*,CR,Sandbox play vision state. Compiled into SandboxGame, not the Sandbox glob.
-content/game/**,CR,Crisper shaders under content/game. Camouflage echo thermal ultraviolet and vision modes.
 Play/Crow*,CR,Crisper crow behavior ai.crow including CrowMesh.
 AI/WolfApproach.*,CR,Crisper wolf approach used by behavior ai.wolf.
 Play/Facility.*,CR,Crisper facility. Doors alarm hide spots and upgrade application.
@@ -51,12 +45,6 @@ Play/TerrainStream.*,E,Terrain streaming helper. No Crisper include.
 Save/PersistPlay.cpp,E+CR,Persists PowerBoxComponent beside other play components.
 Save/PersistAi.cpp,E+CR,Includes AI/WolfApproach.h and persists wolf stalk and side.
 Save/ProgressComponents.h,E+CR,FacilityProgressComponent sits beside generic clocks and quest progress.
-Sandbox/SandboxApp.*,E+CR,Includes PowerSystem.h. Fills crow services and vision camouflage and binds wolf physics.
-Sandbox/SandboxBoot.cpp,E+CR,Fills crow services calls clearFacility and stamps ai.wolf spawns.
-Sandbox/SandboxFrame.*,E+CR,Includes Game camouflage echo and vision headers plus power. Reads FacilityState.
-Sandbox/SandboxHud.cpp,E+CR,Includes EchoChirpFile.h and PowerComponents.h and draws facility state.
-Sandbox/SandboxSave.cpp,E+CR,Includes PowerSystem.h. Captures facility save and passes crow services.
-Sandbox/SandboxCommands.cpp,E+CR,Includes SandboxPlay.h. Toggles vision camouflage and ticks sandbox vision.
 Play/*,GG,Other play session code. Dialogue player presentation combat feedback throwables and services.
 Gameplay/*,GG,Other gameplay. Coin Platform throwables upgrades health packs and loot marks. Not Crisper.
 AI/*,E,Other AI services. Motive sight path awareness walkability and exposure. No Crisper include.
@@ -68,7 +56,6 @@ Terrain/*,E,Other terrain systems.
 Media/*,E,Movies and media playback. MovieHud is an exe-only HUD header.
 Character/SkillCatalog.*,E+CR,Fixed profile slot wolf is a load error if missing. Player and hunter slots stay. Rest of Character stays E. Seam is data.
 Character/*,E,Rest of Character. Body skills health and motor. No Crisper include. player.controller drives PlayerMotor from Play and ContentBuiltin.
-Sandbox/*,E,Other sandbox host files. main PathChase and the demo do not include Crisper headers.
 VisualDebugger/*,E,Debugger host. Stays off the game library.
 Math/*,E,Engine math.
 Collision/*,E,Engine collision.
@@ -86,8 +73,3 @@ Physics/*,E,Engine physics.
 Sky/*,E,Engine sky.
 Sprite/*,E,Engine sprite.
 Water/*,E,Engine water.
-Sandbox2DGame/*,E,2D level sim. Box2D platforms coins and the player body. Not Crisper.
-Sandbox2D/*,E,2D host. Not Crisper and not an editor library.
-Sandbox2DEditor/Sandbox2DEditorApp.*,EA,2D editor host. Includes EditorUi for the file dialog.
-Sandbox2DEditor/Sandbox2DInspectors.*,EA,Coin and platform document inspectors. Includes EditorCore.
-Sandbox2DEditor/*,E,2D level editor exe. Not Crisper.

@@ -52,9 +52,9 @@ jobs:
         shell: pwsh
         run: cmake -S . -B build -G "Visual Studio 18 2026" -A x64
 
-      - name: Build UnitTests (Debug)
+      - name: Build engine (Debug)
         shell: pwsh
-        run: cmake --build build --config Debug --target UnitTests --parallel
+        run: cmake --build build --config Debug --target UnitTests VisualDebugger DarkEditor --parallel
 
       - name: Run UnitTests
         shell: pwsh

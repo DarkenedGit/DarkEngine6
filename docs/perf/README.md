@@ -21,7 +21,7 @@ A baseline is valid only if its JSON says `"baselineValid": true`: the shot was 
 
 ## Command line
 
-Both `Sandbox.exe` and `SandboxEditor.exe` accept these. Parsing lives in the engine (`Core/FrameCapture`, `parseAppCommandLine`).
+Crisper.exe and CrisperEditor.exe accept these. Parsing lives in the engine (`Core/FrameCapture`, `parseAppCommandLine`). The preset file and the capture script live in the Crisper repo.
 
 | Argument | Meaning |
 |----------|---------|
@@ -68,13 +68,13 @@ The debug layer is skipped when PIX or Nsight is attached, as before, and DRED i
 
 ## Recording a baseline set
 
-On Windows, from the repo root, after a Release build:
+On Windows, from a Crisper checkout, after a Release build:
 
 ```powershell
 .\scripts\capture-baselines.ps1 -Config Release
 ```
 
-That runs every Sandbox preset plus the Editor `default` at 2560×1440 without vsync and collects the files into a new `docs/perf/baselines/` folder with a `summary.md`. Then, by hand:
+That runs the Crisper presets at 2560×1440 without vsync and collects the files into a new `docs/perf/baselines/` folder with a `summary.md`. The copy of this script in DarkEngine6 only points here. Then, by hand:
 
 1. Check every PNG: the right view, mode and no UI.
 2. Take a PIX GPU capture of at least `sandbox_default` and `editor_default`: launch under PIX with the same arguments plus `-capture-stay`, and capture after the shot. Save it into the same folder as `<host>_<preset>.wpix`. Large captures can stay out of git; note where they are in `summary.md`.

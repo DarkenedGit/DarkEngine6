@@ -1,7 +1,6 @@
 [
 {"kind":"free-function","name":"applyloot","params":"void*,void*,uint16_t","members":["external:Dark::applyLoot","file:Save/PersistFacility.cpp::applyLoot"]},
 {"kind":"free-function","name":"captureloot","params":"void*,void*","members":["external:Dark::captureLoot","file:Save/PersistFacility.cpp::captureLoot"]},
-{"kind":"free-function","name":"createchecker","params":"Renderer&,Texture2D&,uint8_t,uint8_t,uint8_t,uint8_t,uint8_t,uint8_t,uint32_t,uint32_t","members":["file:Sandbox2D/Sandbox2DApp.cpp::createChecker","file:Sandbox2DEditor/Sandbox2DEditorApp.cpp::createChecker","file:Terrain/TerrainMaterial.cpp::CreateChecker"]},
 {"kind":"free-function","name":"endswithignorecase","params":"string_view,string_view","members":["file:Assets/Model.cpp::endsWithIgnoreCase","file:Ui/RmlUiReload.cpp::endsWithIgnoreCase"]},
 {"kind":"free-function","name":"fade","params":"float","members":["file:Terrain/FoliageSpawn.cpp::fade","file:Terrain/GrassWind.cpp::fade"]},
 {"kind":"free-function","name":"fail","params":"string*,string","members":["file:Core/FrameCapture.cpp::fail","file:Gameplay/Quest.cpp::fail","file:Gameplay/Upgrades.cpp::fail","file:Scene/Building.cpp::fail"]},
@@ -11,7 +10,6 @@
 {"kind":"free-function","name":"logonce","params":"bool&,char*","members":["file:Render/DrawList.cpp::logOnce","file:Render/SkinnedInstanceBuffer.cpp::logOnce"]},
 {"kind":"free-function","name":"lowercopy","params":"string_view","members":["file:Scene/ControlGuide.cpp::lowerCopy","file:Scene/EntityInput.cpp::lowerCopy","file:Terrain/WorldEngineMap.cpp::lowerCopy"]},
 {"kind":"free-function","name":"nexttoken","params":"char*&,char*,uint32_t","members":["file:Core/Application.cpp::nextToken","file:Debug/DebugJoinArgs.cpp::nextToken"]},
-{"kind":"free-function","name":"packrgba8","params":"float[4]","members":["external:Dark::EditorDetail::packRgba8","file:Particles/GpuParticleSystem.cpp::packRgba8"]},
 {"kind":"free-function","name":"readfloat","params":"json&,char*,float&","members":["file:AI/AttackPattern.cpp::readFloat","file:Media/LoadingScreenConfig.cpp::readFloat","file:Physics/PhysicsFile.cpp::readFloat","file:Physics/PhysicsSurface.cpp::readFloat","file:Terrain/TerrainGround.cpp::readFloat"]},
 {"kind":"free-function","name":"readtextfile","params":"filesystem::path&,string&","members":["external:Dark::readTextFile","file:AI/Motive.cpp::readTextFile"]},
 {"kind":"free-function","name":"resolveconfinedfile","params":"string_view,vector<filesystem::path>&,uint64_t","members":["external:Dark::Ui::resolveConfinedFile","external:Dark::resolveConfinedFile"]},

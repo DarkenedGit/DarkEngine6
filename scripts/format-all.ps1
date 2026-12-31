@@ -119,7 +119,7 @@ Write-Host ""
 $extensions = @("*.h", "*.hpp", "*.hh", "*.inl", "*.c", "*.cc", "*.cpp", "*.cxx")
 $engineFolders = @(
     "AI", "Assets", "Collision", "Core", "ECS", "Geometry",
-    "Math", "Network", "Render", "Sandbox", "Shaders", "UnitTests"
+    "Math", "Network", "Render", "Shaders", "UnitTests"
 )
 
 function Get-SourceFiles {

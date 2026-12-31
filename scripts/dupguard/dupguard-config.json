@@ -29,14 +29,9 @@
     "DarkNet",
     "DarkGameplay",
     "DarkEngine",
-    "SandboxGame",
-    "Sandbox2DGame",
+    "DarkUi",
     "DarkEditorCore",
     "DarkEditor",
-    "app-Sandbox",
-    "app-Sandbox2D",
-    "app-SandboxEditor",
-    "app-Sandbox2DEditor",
     "app-VisualDebugger"
   ],
   "libraryMap": [
@@ -101,16 +96,9 @@
     {"glob": "Save/**", "owner": "DarkEngine"},
     {"glob": "Play/**", "owner": "DarkEngine"},
     {"glob": "ContentDb/**", "owner": "DarkEngine"},
-    {"glob": "Game/**", "owner": "SandboxGame"},
-    {"glob": "SandboxPlay/**", "owner": "SandboxGame"},
-    {"glob": "Sandbox2DGame/**", "owner": "Sandbox2DGame"},
     {"glob": "EditorCore/**", "owner": "DarkEditorCore"},
     {"glob": "EditorUi/**", "owner": "DarkEditor"},
-    {"glob": "Sandbox/**", "owner": "app-Sandbox"},
-    {"glob": "Sandbox2D/**", "owner": "app-Sandbox2D"},
-    {"glob": "Editor/**", "owner": "app-SandboxEditor"},
-    {"glob": "Ui/**", "owner": "app-SandboxEditor"},
-    {"glob": "Sandbox2DEditor/**", "owner": "app-Sandbox2DEditor"},
+    {"glob": "Ui/**", "owner": "DarkUi"},
     {"glob": "VisualDebugger/**", "owner": "app-VisualDebugger"}
   ],
   "reachability": {
@@ -120,15 +108,10 @@
     "DarkNet": ["DarkFoundation", "DarkNet"],
     "DarkGameplay": ["DarkFoundation", "DarkGameplay"],
     "DarkEngine": ["DarkFoundation", "DarkAssets", "DarkRender", "DarkNet", "DarkGameplay", "DarkEngine"],
-    "SandboxGame": ["DarkFoundation", "DarkAssets", "DarkRender", "DarkNet", "DarkGameplay", "DarkEngine", "SandboxGame"],
-    "Sandbox2DGame": ["DarkFoundation", "DarkAssets", "DarkRender", "DarkNet", "DarkGameplay", "DarkEngine", "Sandbox2DGame"],
+    "DarkUi": ["DarkFoundation", "DarkAssets", "DarkRender", "DarkNet", "DarkGameplay", "DarkEngine", "DarkUi"],
     "DarkEditorCore": ["DarkFoundation", "DarkEditorCore"],
     "DarkEditor": ["DarkFoundation", "DarkEditorCore", "DarkEditor"],
-    "app-Sandbox": ["DarkFoundation", "DarkAssets", "DarkRender", "DarkNet", "DarkGameplay", "DarkEngine", "SandboxGame", "app-Sandbox"],
-    "app-Sandbox2D": ["DarkFoundation", "DarkAssets", "DarkRender", "DarkNet", "DarkGameplay", "DarkEngine", "Sandbox2DGame", "app-Sandbox2D"],
-    "app-SandboxEditor": ["DarkFoundation", "DarkAssets", "DarkRender", "DarkNet", "DarkGameplay", "DarkEngine", "SandboxGame", "DarkEditorCore", "DarkEditor", "app-SandboxEditor"],
-    "app-Sandbox2DEditor": ["DarkFoundation", "DarkAssets", "DarkRender", "DarkNet", "DarkGameplay", "DarkEngine", "Sandbox2DGame", "DarkEditorCore", "DarkEditor", "app-Sandbox2DEditor"],
-    "app-VisualDebugger": ["DarkFoundation", "DarkAssets", "DarkRender", "DarkNet", "DarkGameplay", "DarkEngine", "app-VisualDebugger"]
+    "app-VisualDebugger": ["DarkFoundation", "DarkAssets", "DarkRender", "DarkNet", "DarkGameplay", "DarkEngine", "DarkUi", "app-VisualDebugger"]
   },
   "allow": []
 }

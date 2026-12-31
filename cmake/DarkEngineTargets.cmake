@@ -139,9 +139,6 @@ set(DE_GAMEPLAY_FOLDERS
     Gameplay
     Combat
 )
-# The game's shader root (Game/GameShaders.h), baked beside content/shaders by de_shaders.
-set(DE_GAME_SHADER_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/content/game/shaders")
-
 # Remaining engine folders compiled by the DarkEngine umbrella only.
 set(DE_ENGINE_REST_FOLDERS
     AI
@@ -180,33 +177,15 @@ file(GLOB DE_CONTENT_CODE_SOURCES CONFIGURE_DEPENDS
 )
 list(APPEND DE_ENGINE_REST_SOURCES ${DE_CONTENT_CODE_SOURCES})
 
-# Runtime HLSL lives under content/shaders (not a Shaders/ source folder), the game's under
-# DE_GAME_SHADER_ROOT. Add them to DarkEngine and SandboxGame so they appear in the VS solution;
-# do not compile them.
+# Runtime HLSL lives under content/shaders (not a Shaders/ source folder).
+# List it on DarkEngine so it appears in the VS solution; do not compile it.
+# A game calls de_add_shader_root for its own shader folder after this file.
 file(GLOB_RECURSE DE_SHADER_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/content/shaders/*.hlsl"
     "${CMAKE_CURRENT_SOURCE_DIR}/content/shaders/*.hlsli"
 )
 list(APPEND DE_ENGINE_REST_SOURCES ${DE_SHADER_SOURCES})
-file(GLOB_RECURSE DE_GAME_SHADER_SOURCES CONFIGURE_DEPENDS
-    "${DE_GAME_SHADER_ROOT}/*.hlsl"
-    "${DE_GAME_SHADER_ROOT}/*.hlsli"
-)
 
-de_glob_folder(DE_SANDBOXGAME_SOURCES Game)
-list(APPEND DE_SANDBOXGAME_SOURCES ${DE_GAME_SHADER_SOURCES})
-# Not under Sandbox/, so de_glob_folder(Sandbox) does not compile these.
-list(APPEND DE_SANDBOXGAME_SOURCES
-    "${CMAKE_CURRENT_SOURCE_DIR}/SandboxPlay/SandboxPlay.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/SandboxPlay/SandboxPlay.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/SandboxPlay/SandboxFrameFeatures.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/SandboxPlay/SandboxFrameFeatures.cpp"
-)
-
-de_glob_folder(DE_SANDBOX_SOURCES Sandbox)
-de_glob_folder(DE_SANDBOX2D_SOURCES Sandbox2D)
-de_glob_folder(DE_SANDBOX2DGAME_SOURCES Sandbox2DGame)
-de_glob_folder(DE_EDITOR_SOURCES Editor)
 de_glob_folder(DE_EDITORCORE_SOURCES EditorCore)
 de_glob_folder(DE_EDITORUI_SOURCES EditorUi)
 de_glob_folder(DE_UI_SOURCES Ui)
@@ -215,7 +194,7 @@ de_glob_folder(DE_VISUALDEBUGGER_SOURCES VisualDebugger)
 # MainMenu is non-ImGui host UI (SpritePipeline); RmlPaths (path policy) and RmlUploadPool
 # (upload sub-allocation) have no RmlUi dependency and are linked here so UnitTests can test
 # them. Keep them out of DarkRender and compile
-# it once into DarkEngine so Sandbox / Sandbox2D / UnitTests / Editor all link it without
+# it once into DarkEngine so UnitTests and host exes link it without
 # pulling ImGuiHost into targets that do not use Dear ImGui.
 # Other Ui/*.cpp (ImGuiHost, ImGuiGameChrome, RmlUi host) stay in DE_UI_SOURCES.
 # Root CMakeLists compiles that list once into DarkUi. Host exes link DarkUi.
@@ -237,11 +216,6 @@ de_mark_ide_only(
     ${DE_NET_SOURCES}
     ${DE_GAMEPLAY_SOURCES}
     ${DE_ENGINE_REST_SOURCES}
-    ${DE_SANDBOXGAME_SOURCES}
-    ${DE_SANDBOX2DGAME_SOURCES}
-    ${DE_SANDBOX_SOURCES}
-    ${DE_SANDBOX2D_SOURCES}
-    ${DE_EDITOR_SOURCES}
     ${DE_EDITORCORE_SOURCES}
     ${DE_EDITORUI_SOURCES}
     ${DE_UI_SOURCES}
@@ -258,9 +232,6 @@ include(cmake/AgilitySdk.cmake)
 include(cmake/Dxc.cmake)
 include(cmake/D3D12MA.cmake)
 include(cmake/ShaderBake.cmake)
-if(DE_BUILD_SANDBOX_APPS)
-    de_add_shader_root("${DE_GAME_SHADER_ROOT}")
-endif()
 include(cmake/HostExe.cmake)
 
 # --- Layered engine libraries ------------------------------------------------------
@@ -278,12 +249,8 @@ include(cmake/HostExe.cmake)
 #   DarkEngine umbrella PUBLIC-links all layers and compiles the rest
 #   (AI Animation Audio Character Debug Input Media Particles Scene Sky Sprite
 #    Terrain Water + Application/Window/MemoryTracker + content shaders).
-#   SandboxGame compiles Game/* plus the listed SandboxPlay sources and lists
-#   content/game/shaders. It PRIVATE-links DarkEngine. DarkEngine does not
-#   link SandboxGame.
-#   Sandbox2DGame compiles Sandbox2DGame/*. It PRIVATE-links DarkEngine. The root
-#   CMakeLists PRIVATE-links box2d after that target exists. DarkEngine does not
-#   link Sandbox2DGame. Sandbox2D links Sandbox2DGame instead of box2d.
+#   Games live in their own repos and link these libraries. They do not add
+#   a library inside this tree.
 #
 #   Assets headers include Animation types; Animation/*.cpp stay in DarkEngine.
 #   Gameplay/HealthPack includes Character/Health; ProjectileWeapon includes
@@ -335,7 +302,7 @@ if(DE_ENABLE_GPU_MARKERS)
         "${DE_WINPIX_INCLUDE}"
         "${DE_SOURCE_DIR}/third_party/nvtx/include"
     )
-    # PUBLIC so the import library reaches Sandbox / Editor / UnitTests.
+    # PUBLIC so the import library reaches VisualDebugger and UnitTests.
     # A STATIC library does not absorb a DLL import lib on its own.
     target_link_libraries(DarkRender PUBLIC "${DE_WINPIX_LIB}")
 else()
@@ -399,24 +366,6 @@ target_link_libraries(DarkEngine
 # Box3D is added in the root CMakeLists after this file. Root appends
 # target_link_libraries(DarkEngine PRIVATE box3d::box3d).
 set_target_properties(DarkEngine PROPERTIES FOLDER "Engine")
-
-if(DE_BUILD_SANDBOX_APPS)
-add_library(SandboxGame STATIC ${DE_SANDBOXGAME_SOURCES})
-source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_SANDBOXGAME_SOURCES})
-de_engine_target_common(SandboxGame)
-target_link_libraries(SandboxGame PRIVATE DarkEngine)
-set_target_properties(SandboxGame PROPERTIES FOLDER "Engine")
-
-add_library(Sandbox2DGame STATIC ${DE_SANDBOX2DGAME_SOURCES})
-source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_SANDBOX2DGAME_SOURCES})
-de_engine_target_common(Sandbox2DGame)
-# box2d/box2d.h is included by Sandbox2DSim.h. PRIVATE box2d::box2d (root CMakeLists)
-# does not publish that include directory to Sandbox2D.
-target_include_directories(Sandbox2DGame PUBLIC
-    "${DE_SOURCE_DIR}/third_party/box2d/include")
-target_link_libraries(Sandbox2DGame PRIVATE DarkEngine)
-set_target_properties(Sandbox2DGame PROPERTIES FOLDER "Engine")
-endif()
 
 add_library(DarkEditorCore STATIC ${DE_EDITORCORE_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_EDITORCORE_SOURCES})
