@@ -203,10 +203,10 @@ $imguiAllowFiles = @{
     'Play/MotiveHud.h'  = $true
     'Play/CombatHud.h'  = $true
 }
-$imguiAllowRoots = @('Editor', 'EditorCore', 'EditorUi', 'Ui', 'Sandbox', 'Sandbox2DEditor', 'VisualDebugger')
-$editorTrees = @('Editor', 'EditorCore', 'EditorUi')
-$r1Allow = @('Editor', 'EditorCore', 'EditorUi', 'UnitTests', 'Sandbox2DEditor')
-$badEditorRoots = @('Sandbox', 'Sandbox2D', 'Games')
+$imguiAllowRoots = @('EditorCore', 'EditorUi', 'Ui', 'VisualDebugger')
+$editorTrees = @('EditorCore', 'EditorUi')
+$r1Allow = @('EditorCore', 'EditorUi', 'UnitTests')
+$badEditorRoots = @('Games')
 $badEditorTags = @('CR', 'CR?', 'CW', 'E+CR', 'EA')
 
 function Test-LayerEdge([string]$fromRel, [string]$spec, [bool]$angle) {

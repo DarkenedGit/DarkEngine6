@@ -658,7 +658,7 @@
 - free-function | Dark::jsonFloatOr(const nlohmann::json&, const char*, float&, float, const char*, std::string*) -> bool | public | Core/Json.h | 
 - free-function | Dark::jsonIntOr(const nlohmann::json&, const char*, int&, int, const char*, std::string*) -> bool | public | Core/Json.h | 
 - free-function | Dark::jsonStringOr(const nlohmann::json&, const char*, std::string&, const std::string&, const char*, std::string*) -> bool | public | Core/Json.h | nlohmann value()/get<T>() hits JSON_THROW_USER (log and abort) on a type mismatch.
-- free-function | Dark::jsonThrow(const std::exception&, const char*, int) -> void | public | Core/JsonThrowConfig.h | Logs ex.what() and the json.hpp location, then ends the process.
+- free-function | Dark::jsonThrow(const char*, const char*, int) -> void | public | Core/JsonThrowConfig.h | Logs the nlohmann message and the json.hpp location, then ends the process.
 - free-function | Dark::jsonToDouble(const nlohmann::json&, double&) -> bool | public | Core/Json.h | Strict readers.
 - free-function | Dark::mainThreadBound() -> bool | public | Core/MainThread.h | False until bindMainThread.
 - free-function | Dark::makeEntityID(EntityID, uint32_t) -> EntityID | public | ECS/Entity.h | 
@@ -685,9 +685,11 @@
 - free-function | Dark::scheduleMember(TimerQueue&, T&, double, TimerMode, const char*) -> TimerHandle | public | Core/TimerQueue.h | Fills a TimerDesc with timerThunk.
 - free-function | Dark::secureRandomBytes(void*, size_t) -> bool | public | Core/SecureRandom.h | OS cryptographic RNG (BCryptGenRandom).
 - free-function | Dark::secureRandomU32(uint32_t&) -> bool | public | Core/SecureRandom.h | 
+- free-function | Dark::setUserDataAppName(std::wstring_view) -> bool | public | Core/Paths.h | Folder name under %LOCALAPPDATA%.
 - free-function | Dark::timerThunk(void*) -> void | public | Core/TimerQueue.h | 
 - free-function | Dark::unbindMainThread() -> void | public | Core/MainThread.h | 
-- free-function | Dark::userDataDirectory() -> std::filesystem::path | public | Core/Paths.h | Per-user data root: %LOCALAPPDATA%/DarkEngine6.
+- free-function | Dark::userDataAppName() -> std::wstring_view | public | Core/Paths.h | 
+- free-function | Dark::userDataDirectory() -> std::filesystem::path | public | Core/Paths.h | Per-user data root: %LOCALAPPDATA%/<app name>.
 - free-function | Dark::utf16FromWmUnichar(uint32_t, char16_t[2]) -> int | public | Core/Utf16.h | WM_UNICHAR wParam: kUnicodeNochar returns 0 (the query, not a character).
 - free-function | Dark::utf16ToUtf8(std::u16string_view) -> std::string | public | Core/Utf16.h | 
 - free-function | Dark::utf8ToUtf16(std::string_view) -> std::u16string | public | Core/Utf16.h | 
@@ -721,11 +723,13 @@
 - free-function | Dark::{anon}::readVec3(const nlohmann::json&, const char*, float (&out)[3], const std::string&, std::string*) -> bool | file-local | Core/FrameCapture.cpp | 
 - free-function | Dark::{anon}::reject(const char*, const char*) -> void | file-local | Core/TimerQueue.cpp | 
 - free-function | Dark::{anon}::rejectType(const char*, const char*, const nlohmann::json&, const char*, std::string*) -> bool | file-local | Core/Json.cpp | 
+- free-function | Dark::{anon}::safeAppFolderName(std::wstring_view) -> bool | file-local | Core/Paths.cpp | 
 - free-function | Dark::{anon}::samePart(const std::filesystem::path&, const std::filesystem::path&, PathCase) -> bool | file-local | Core/ConfinedPath.cpp | 
 - free-function | Dark::{anon}::splitCommandLine(const char*) -> std::vector<std::string> | file-local | Core/FrameCapture.cpp | Splits on spaces.
 - free-function | Dark::{anon}::statJson(const CaptureStat&) -> nlohmann::json | file-local | Core/FrameCapture.cpp | 
 - free-function | Dark::{anon}::state() -> LogState & | file-local | Core/Log.cpp | 
 - free-function | Dark::{anon}::steadyMs() -> int64_t | file-local | Core/JobSystem.cpp | 
+- free-function | Dark::{anon}::userDataAppNameStorage() -> std::wstring & | file-local | Core/Paths.cpp | 
 - free-function | Dark::{anon}::visionFromName(std::string_view, CaptureVision&) -> bool | file-local | Core/FrameCapture.cpp | 
 - free-function | Dark::{anon}::widenUtf8(const char*) -> std::wstring | file-local | Core/Log.cpp | 
 - free-function | Dark::{anon}::win32Reason(const char*, DWORD) -> std::string | file-local | Core/AtomicFile.cpp | 

@@ -39,16 +39,14 @@ def copy_tools(dst: Path) -> None:
         {"glob": "Render/**", "owner": "DarkRender"},
         {"glob": "EditorCore/**", "owner": "DarkEditorCore"},
         {"glob": "EditorUi/**", "owner": "DarkEditor"},
-        {"glob": "Editor/**", "owner": "app-SandboxEditor"},
-        {"glob": "Sandbox/**", "owner": "app-Sandbox"},
+        {"glob": "Ui/**", "owner": "DarkUi"},
     ]
     cfg["catalogOwners"] = [
         "DarkFoundation",
         "DarkRender",
         "DarkEditorCore",
         "DarkEditor",
-        "app-SandboxEditor",
-        "app-Sandbox",
+        "DarkUi",
     ]
     cfg["allow"] = []
     write(dst / "scripts" / "dupguard" / "dupguard-config.json", json.dumps(cfg, indent=2) + "\n")

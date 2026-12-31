@@ -377,15 +377,11 @@ def reuse_hint(group: dict, config: dict) -> str:
     if any(e.file_local for e in ents):
         return "reuse means moving it to a shared header in a library both files can use, not including the .cpp"
     editor = {"DarkEditor", "DarkEditorCore"}
-    engineish = {"DarkFoundation", "DarkAssets", "DarkRender", "DarkNet", "DarkGameplay", "DarkEngine", "SandboxGame", "Sandbox2DGame", "app-Sandbox", "app-Sandbox2D"}
+    engineish = {"DarkFoundation", "DarkAssets", "DarkRender", "DarkNet", "DarkGameplay", "DarkEngine", "DarkUi"}
     if any(o in editor for o in owners) and any(o in engineish for o in owners):
         return "editor code cannot be included here; if both need it, move it down to the engine"
     if "DarkEditor" in owners and "DarkEditorCore" in owners:
         return "DarkEditorCore must not see ImGui or DarkEditor"
-    if any(o in {"SandboxGame", "Sandbox2DGame"} for o in owners) and any(
-        o in {"DarkFoundation", "DarkAssets", "DarkRender", "DarkNet", "DarkGameplay", "DarkEngine"} for o in owners
-    ):
-        return "engine libraries do not link game libraries"
     first = ents[0]
     return f"reuse {first.qualified} from {first.file}"
 

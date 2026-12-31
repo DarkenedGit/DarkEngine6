@@ -12,23 +12,7 @@ file(GLOB_RECURSE DE_UNITTEST_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/*.hpp"
 )
 
-# Game, sandbox, and the 3D net-replica test compile only with the in-tree games.
-# The engine-only binary links DarkEditorCore, DarkEngine, and GTest.
-if(NOT DE_BUILD_SANDBOX_APPS)
-    set(_de_unit_kept "")
-    foreach(_de_src IN LISTS DE_UNITTEST_SOURCES)
-        file(RELATIVE_PATH _de_rel "${CMAKE_CURRENT_SOURCE_DIR}" "${_de_src}")
-        if(NOT _de_rel MATCHES "^(Game|Sandbox|Sandbox2D)/" AND NOT _de_rel MATCHES "^Editor/EditorNetReplicaTests\\.cpp$")
-            list(APPEND _de_unit_kept "${_de_src}")
-        endif()
-    endforeach()
-    set(DE_UNITTEST_SOURCES "${_de_unit_kept}")
-endif()
-
 add_executable(UnitTests ${DE_UNITTEST_SOURCES})
-if(DE_BUILD_SANDBOX_APPS)
-    target_sources(UnitTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../Sandbox2DGame/Sandbox2DCamera.cpp")
-endif()
 
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_UNITTEST_SOURCES})
 
@@ -39,9 +23,6 @@ target_link_libraries(UnitTests
         DarkEngine
         GTest::gtest_main
 )
-if(DE_BUILD_SANDBOX_APPS)
-    target_link_libraries(UnitTests PRIVATE SandboxGame)
-endif()
 
 target_include_directories(UnitTests
     PRIVATE

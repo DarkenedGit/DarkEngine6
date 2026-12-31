@@ -86,7 +86,6 @@ SRC+=( scripts/linux-tests/LogStub.cpp scripts/linux-tests/Stubs.cpp )
 SRC+=( Core/Utf16.cpp )
 SRC+=( Render/SkinningRingConfig.cpp )
 SRC+=( Play/AimTuningParse.cpp )
-SRC+=( Sandbox2DGame/Sandbox2DCamera.cpp )
 
 TESTS=( UnitTests/Collision/CapsuleCollisionTests.cpp UnitTests/Collision/StaticCollisionTests.cpp
         UnitTests/Collision/SweptSphereBoxTests.cpp UnitTests/Collision/SweptThinObstacleTests.cpp
@@ -111,7 +110,6 @@ TESTS+=( UnitTests/Core/PathTextTests.cpp UnitTests/Scene/SceneTextTests.cpp )
 TESTS+=( UnitTests/Render/SkinningRingConfigTests.cpp )
 TESTS+=( UnitTests/Play/AimOffsetTests.cpp UnitTests/Play/AimSwayTests.cpp UnitTests/Play/AimPostureTests.cpp
          UnitTests/Play/AimHoldTests.cpp UnitTests/Play/AimTuningTests.cpp )
-TESTS+=( UnitTests/Sandbox2D/ForwardScrollTests.cpp )
 : > "$OUT/cxx.cmds"
 OBJS=()
 for f in "${SRC[@]}" "${TESTS[@]}"; do

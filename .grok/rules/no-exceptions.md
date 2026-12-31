@@ -1,6 +1,6 @@
 # Hard rule: no C++ exceptions
 
-Never add `try`, `catch`, or `throw` to DarkEngine or Sandbox code.
+Never add `try`, `catch`, or `throw` to DarkEngine code.
 
 Never use `std::runtime_error`, `std::invalid_argument`, or other exception types for control flow.
 

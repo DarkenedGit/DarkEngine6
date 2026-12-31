@@ -4,6 +4,8 @@ A home C++ game engine, the sixth version of DarkEngine. Windows only for now: *
 
 This engine is still in progress. This README covers only what is in the tree today. Design notes in the tree (`*/DESIGN-*.md`) each give their own status (Draft, Proposed, Approved, Accepted, Implemented). A design doc does not mean the feature has shipped.
 
+The 3D game is [Crisper](https://github.com/DarkenedGit/Crisper). The 2D game is [F2142](https://github.com/DarkenedGit/F2142). Both link this repository. Game shells, game editors, and game content live in those repos. This tree keeps the engine libraries, `VisualDebugger`, and `UnitTests`.
+
 ## Targets
 
 | Target | Kind | Role |
@@ -14,20 +16,15 @@ This engine is still in progress. This README covers only what is in the tree to
 | `DarkNet` | static lib | `Network/*` (`ws2_32`) |
 | `DarkGameplay` | static lib | `Weapons/*`, `Gameplay/*`, `Combat/*` |
 | `DarkEngine` | static lib | Umbrella: `AI`, `Animation`, `Audio`, `Character`, `Debug`, `Input`, `Media`, `Particles`, `Physics`, `Play`, `Save`, `Scene`, `Sky`, `Sprite`, `Terrain`, `Water`, the content database (`ContentDb/*.cpp`), plus `Application` / `Window` / `MemoryTracker` and `Ui/MainMenu`. PUBLIC-links every layer; PRIVATE-links Box3D |
-| `SandboxGame` | static lib | `Game/*` (the game's render code: echolocation, camouflage, vision modes) and `SandboxPlay/*` (play and frame features shared by Sandbox and Editor Play-in-editor). PRIVATE-links `DarkEngine` |
-| `Sandbox2DGame` | static lib | `Sandbox2DGame/*`: shared 2D simulation and camera. PRIVATE-links `DarkEngine` and Box2D |
+| `DarkUi` | static lib | `Ui/*` except `MainMenu`, `RmlPaths`, and `RmlUploadPool` (those stay in `DarkEngine`). PUBLIC-links `DarkEngine`, `imgui_editor`, and RmlUi |
 | `DarkEditorCore` | static lib | `EditorCore/*`: undo stack, editor registry, gizmo math, 2D dragging and grid. PRIVATE-links `DarkFoundation`; no ImGui |
 | `DarkEditor` | static lib | `EditorUi/*`: editor panels, asset browser, file dialog. PUBLIC-links `DarkEditorCore` and `imgui_editor` |
-| `Sandbox` | exe | 3D sample game (ImGui Dev Tools) |
-| `Sandbox2D` | exe | 2D sample (Box2D): side-scroller follow camera, or a forward scroller from the level `scroll` block |
-| `SandboxEditor` | exe | ImGui 3D editor (Win32 + DX12) with Play-in-editor |
-| `Sandbox2DEditor` | exe | Separate ImGui 2D level editor with Play |
-| `VisualDebugger` | exe | Connects to a running host over TCP for performance and debug data |
-| `UnitTests` | exe | GoogleTest suite (built when `DE_BUILD_TESTS` is on) |
+| `VisualDebugger` | exe | Connects to a running host over TCP for performance and debug data. Links `DarkEngine` and `DarkUi` |
+| `UnitTests` | exe | GoogleTest suite (built when `DE_BUILD_TESTS` is on). Links `DarkEditorCore`, `DarkEngine`, and GTest |
 
-Hosts link `DarkEngine`. Sandbox and SandboxEditor also link `SandboxGame`; Sandbox2D and Sandbox2DEditor also link `Sandbox2DGame`; both editors also link `DarkEditor`. Each engine `.cpp` compiles in exactly one target. Every `Render/*.cpp` compiles into `DarkRender`; the loading screen and the movie presenters, which call the movie player, live in `Media/` and compile into `DarkEngine`. The layer graph is documented at the top of `cmake/DarkEngineTargets.cmake`.
+Games link these libraries from their own repositories. Each engine `.cpp` compiles in exactly one target. Every `Render/*.cpp` compiles into `DarkRender`; the loading screen and the movie presenters, which call the movie player, live in `Media/` and compile into `DarkEngine`. The layer graph is documented at the top of `cmake/DarkEngineTargets.cmake`.
 
-HLSL lives in `content/shaders/` (engine) and `content/game/shaders/` (game). Debug builds, both editors and UnitTests compile it at runtime with DXC; Release game exes load DXIL baked at build time (see [Shaders](#shaders)).
+HLSL lives in `content/shaders/`. A game adds its own shader root with `de_add_shader_root`. Debug hosts and UnitTests compile shaders at runtime with DXC; a Release game exe loads DXIL baked at build time (see [Shaders](#shaders)).
 
 ## What is in the tree
 
@@ -204,7 +201,7 @@ Build everything (Debug):
 cmake --build build --config Debug
 ```
 
-Executables land in `build/bin/<Config>/`. On each build, `content/` is copied next to `Sandbox.exe`, `Sandbox2D.exe`, `SandboxEditor.exe`, `Sandbox2DEditor.exe`, and `UnitTests.exe`. `WinPixEventRuntime.dll` is copied next to every executable when GPU markers are on. Every executable also gets the Agility runtime in `D3D12/` (`D3D12Core.dll`, plus `d3d12SDKLayers.dll` in Debug). Exes that compile shaders at runtime get `dxc/` (`dxcompiler.dll`, `dxil.dll`); game exes get the baked shaders in `shaders/`. The per-exe setup is `de_host_exe` in `cmake/HostExe.cmake`.
+Executables land in `build/bin/<Config>/`. On each build, `content/` is copied next to `VisualDebugger.exe` and `UnitTests.exe`. `WinPixEventRuntime.dll` is copied next to every executable when GPU markers are on. Every executable also gets the Agility runtime in `D3D12/` (`D3D12Core.dll`, plus `d3d12SDKLayers.dll` in Debug). Exes that compile shaders at runtime get `dxc/` (`dxcompiler.dll`, `dxil.dll`); a Release game exe gets the baked shaders in `shaders/`. The per-exe setup is `de_host_exe` in `cmake/HostExe.cmake`.
 
 ### CMake options
 
@@ -221,13 +218,13 @@ Example: `cmake -S . -B ./build -DDE_ENABLE_GPU_MARKERS=OFF`.
 
 | Dependency | How it arrives |
 |------------|----------------|
-| Box2D 3.x | vendored, `third_party/box2d` (Sandbox2DGame) |
+| Box2D 3.x | vendored, `third_party/box2d`. Built when `DE_ENABLE_BOX2D` is on (default). Games that need it link `box2d::box2d` |
 | Box3D 0.1.0 | vendored, `third_party/box3d` (`Physics/`) |
 | cgltf | vendored, `third_party/cgltf` |
 | nlohmann/json | vendored, `third_party/nlohmann` |
 | NVTX 3 (headers only) | vendored, `third_party/nvtx` |
 | Dear ImGui v1.91.8-docking | `FetchContent` at configure, pinned to a commit SHA (tag v1.91.8-docking in a comment) |
-| RmlUi 6.3 | `FetchContent` at configure, pinned to a commit SHA (tag 6.3 in a comment; no `GIT_SHALLOW`), linked by Sandbox, Editor, and VisualDebugger (`Ui/RmlUiHost`). MIT |
+| RmlUi 6.3 | `FetchContent` at configure, pinned to a commit SHA (tag 6.3 in a comment; no `GIT_SHALLOW`), linked by `DarkUi` (`Ui/RmlUiHost`). MIT |
 | FreeType VER-2-13-3 | `FetchContent` at configure, pinned to a commit SHA (tag VER-2-13-3 in a comment; no `GIT_SHALLOW`; for RmlUi always, and for ImGui when `DE_ENABLE_FREETYPE=ON`, default ON) |
 | GoogleTest v1.15.2 | `FetchContent` at configure, pinned to a commit SHA (tag v1.15.2 in a comment; no `GIT_SHALLOW`; tests only) |
 | WinPixEventRuntime 1.0.240308001 | NuGet download at configure (SHA-256 checked), into `build/_deps/` |
@@ -239,34 +236,31 @@ Some art folders are gitignored (for example `content/models/BirchTree`, `Nature
 
 ## Run
 
+This repository builds `VisualDebugger` and `UnitTests`. Crisper and F2142 build the games.
+
 ```bat
-build\bin\Debug\Sandbox.exe
-build\bin\Debug\Sandbox.exe -scene:stealth_test.json
-build\bin\Debug\Sandbox2D.exe
-build\bin\Debug\SandboxEditor.exe
-build\bin\Debug\Sandbox2DEditor.exe
 build\bin\Debug\VisualDebugger.exe -join 127.0.0.1
 ```
 
-Editor opens a blank 3D scene: the grid on Y=0 at the origin, with no terrain. File → Open 3D Level still starts on `content/scenes/level.json`. Sandbox builds its 3D level from that file unless `-scene:` names another one.
+From a Crisper checkout: `build\bin\Debug\Crisper.exe` and `build\bin\Debug\CrisperEditor.exe`. From an F2142 checkout: `build\bin\Debug\F2142.exe` and `build\bin\Debug\F2142Editor.exe`. Host flags below are parsed by the engine.
 
 ### Command-line flags
 
 | Flag | Hosts | Effect |
 |------|-------|--------|
-| `-host [port]` / `-host:<port>` | Sandbox, Sandbox2D, Editor | Host a network session (default port 26160) |
-| `-join <ipv4>` / `-join:<ipv4>` | Sandbox, Sandbox2D, Editor | Join a session |
-| `-debug [port]` / `-debug:<port>` | Sandbox, Sandbox2D, Editor | Start the debug server on 127.0.0.1 (default TCP 26162) |
-| `-debug-lan [port]` | Sandbox, Sandbox2D, Editor | Start the debug server on every interface. Generates a per-session token, logs it as `DebugServer: LAN token ...` in the game log, and the VisualDebugger must send it (Token field). |
+| `-host [port]` / `-host:<port>` | Crisper, F2142, and their editors | Host a network session (default port 26160) |
+| `-join <ipv4>` / `-join:<ipv4>` | Crisper, F2142, and their editors | Join a session |
+| `-debug [port]` / `-debug:<port>` | Crisper, F2142, and their editors | Start the debug server on 127.0.0.1 (default TCP 26162) |
+| `-debug-lan [port]` | Crisper, F2142, and their editors | Start the debug server on every interface. Generates a per-session token, logs it as `DebugServer: LAN token ...` in the game log, and the VisualDebugger must send it (Token field). |
 | `-join <ipv4>` | VisualDebugger | Connect to a host's debug server (default port 26162). |
 | `-token <value>` | VisualDebugger | LAN session token, the same value as the Token field. Use with `-join` against a `-debug-lan` host. |
-| `-scene:<file>` | Sandbox, Editor | Load `content/scenes/<file>` instead of `level.json` (colon form only). The Editor opens it on start. |
-| `-menu` / `-no-menu` | Sandbox, Sandbox2D | Force the main menu on or off. Env `DE_NO_MENU` also turns it off, and `-host` / `-join` skip it. |
-| `-debug-levels` / `-no-debug-levels` | Sandbox | Show or hide the right-side jump-to-level list. Sandbox defaults to on. Env `DE_NO_DEBUG_LEVELS` also hides it. |
+| `-scene:<file>` | Crisper and CrisperEditor | Load a scene file (colon form only). The editor opens it on start. |
+| `-menu` / `-no-menu` | Crisper, F2142 | Force the main menu on or off. Env `DE_NO_MENU` also turns it off, and `-host` / `-join` skip it. |
+| `-debug-levels` / `-no-debug-levels` | Crisper | Show or hide the right-side jump-to-level list. Env `DE_NO_DEBUG_LEVELS` also hides it. |
 | `-splash` / `-no-splash` | all | Force the boot splash on or off |
 | `-no-vsync` | all | Present without vsync (timing runs) |
 | `-window WxH` | all | Window size, e.g. `-window 2560x1440` |
-| `-capture-frame N -camera <preset>` | Sandbox, Editor | Shoot frame N from a camera preset in `content/perf/capture_cameras.json`, write a PNG and timing JSON, then quit. Also `-capture-avg K`, `-capture-out <dir>`, `-capture-stay`. See [docs/perf/README.md](docs/perf/README.md). |
+| `-capture-frame N -camera <preset>` | Crisper and CrisperEditor | Shoot frame N from a camera preset, write a PNG and timing JSON, then quit. Also `-capture-avg K`, `-capture-out <dir>`, `-capture-stay`. See [docs/perf/README.md](docs/perf/README.md). |
 | `-mods-nearby` | all | Also scan nearby and parent-of-exe `mods/` folders, and accept a nearby `mods.json`. See [Packages](#packages). |
 | `-mods:<dir>` | all | Extra `mods/` folder (repeatable). See [Packages](#packages). |
 
@@ -377,7 +371,7 @@ For numbers from another process, run a host with `-debug` and connect `VisualDe
 
 ## Testing
 
-GitHub Actions runs the same checks on `main` and on pull requests (`.github/workflows/ci.yml`): the no-exceptions, layering, path-string, and committed-resource scans, a Debug `UnitTests` build and run on Windows, and `scripts/linux-tests/run.sh` on Linux. See [docs/ci/windows-ci-proposal.md](docs/ci/windows-ci-proposal.md).
+GitHub Actions runs the same checks on `main` and on pull requests (`.github/workflows/ci.yml`): the no-exceptions, layering, path-string, and committed-resource scans, a Debug build of `UnitTests`, `VisualDebugger`, and `DarkEditor` (the other libraries come in as dependencies), a `UnitTests` run on Windows, and `scripts/linux-tests/run.sh` on Linux. See [docs/ci/windows-ci-proposal.md](docs/ci/windows-ci-proposal.md).
 
 ```bat
 cmake --build build --config Debug --target UnitTests
@@ -398,34 +392,27 @@ On Linux, `scripts/linux-tests/run.sh` builds and runs the unit tests that do no
 
 ```
 AI/ Animation/ Assets/ Audio/ Character/ Collision/ Combat/ Core/
-Debug/ ECS/ Game/ Gameplay/ Input/ Math/ Media/ Network/ Particles/
+Debug/ ECS/ Gameplay/ Input/ Math/ Media/ Network/ Particles/
 Physics/ Render/ Save/ Scene/ Sky/ Sprite/ Terrain/ Water/ Weapons/
-Play/             play code shared by Sandbox and Editor Play (attach, camera, motor, spawners, crows, facility, PlaySession, ...)
-Scene/SceneWorld.h  one scene simulation per app (terrain, water, foliage, physics, sky)
-Ui/               ImGui helpers + `RmlUiHost` (player UI) + MainMenu
-SandboxPlay/      3D play and frame features shared by Sandbox and Editor Play (SandboxGame)
-Sandbox/          3D sample. See the shell split below.
-Sandbox2D/        2D sample
-Sandbox2DGame/    shared 2D sim and camera (follow / forward scroll)
-Sandbox2DEditor/  2D level editor with Play
-Editor/           ImGui 3D editor (SandboxEditor)
+Play/             shared play (attach, camera, motor, spawners, crows, facility, PlaySession, ...)
+Scene/SceneWorld.h  one scene simulation per host (terrain, water, foliage, physics, sky)
+Ui/               ImGui helpers + `RmlUiHost` + MainMenu (DarkUi, except MainMenu / RmlPaths / RmlUploadPool)
 EditorCore/       editor core without ImGui (undo, registry, gizmo math, 2D drag and grid)
-EditorUi/         shared ImGui editor panels and tools
+EditorUi/         shared ImGui editor panels and tools (DarkEditor)
 VisualDebugger/   remote perf / debug viewer
 UnitTests/        GoogleTest suite, one folder per module
 ContentDb/        content database (`ContentDb/*.cpp` compiled into DarkEngine)
-content/          runtime data: shaders, scenes, archetypes, entities, input files, models, terrain, ai, skills, audio, items, quests, movies, ui, ...
+content/          engine data: shaders, fonts, env, render, and base ui
 third_party/      box2d, box3d, cgltf, nlohmann, nvtx
 cmake/            compiler options, layered targets, content copy, Version.h, NuGet packages (WinPixEventRuntime, Agility SDK, DXC), shader bake, de_host_exe
 docs/plans/       feature plans and notes
 scripts/          format, check scripts, Sourcetrail setup, asset generators
-Pref/             Nsight Graphics project file
 AGENTS.md         rules for humans and coding agents
 ```
 
 Design docs live next to the code they describe (for example `Render/DESIGN-*.md`, `Terrain/DESIGN-*.md`, `Water/DESIGN-water-bodies.md`, `Combat/DESIGN-status-effects.md`, `Save/DESIGN-save-load.md`).
 
-The Sandbox shell is split. `SandboxApp` owns the window, the input map, `onUpdate`, the play host, net pawn glue, one `SceneWorld`, one `PlaySession`, dialogue, movie playback, and the save system. `onRender` calls `SandboxFrame::render()`. `SandboxBoot.cpp` defines scene boot (`prepareBoot`, `startScene`, the spawn batches). `onInit` stays in `SandboxApp.cpp`. The Editor owns its own `SceneWorld` and `PlaySession`. Its edit camera, GPU pipelines, stream-authoring list, and terrain-authoring flags stay on `EditorApp`.
+Crisper and F2142 each own one `SceneWorld` and one `PlaySession`. GPU pipelines stay on the frame that submits them.
 
 | File | Owns |
 |------|------|

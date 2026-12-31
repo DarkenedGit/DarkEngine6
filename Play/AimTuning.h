@@ -21,7 +21,7 @@ namespace Dark
         float offsetFraction = 0.0f;
     };
 
-    // Header defaults match content/weapons/aim.json. A missing file keeps these.
+    // Built-in defaults. A game may override them with weapons/aim.json. A missing file keeps these.
     struct AimTuning
     {
         AimRecoilTuning recoil;

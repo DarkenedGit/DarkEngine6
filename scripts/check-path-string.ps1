@@ -10,8 +10,8 @@
     pathUtf8 (Core/PathText.h). Stored text is read with pathFromText.
     Old keys use pathLegacyText.
 
-    Scans the same trees as check-no-exceptions.ps1 (engine, Sandbox,
-    and Editor; not UnitTests, third_party, docs, scripts, content, or
+    Scans the same trees as check-no-exceptions.ps1 (engine sources;
+    not UnitTests, third_party, docs, scripts, content, or
     build). Sources are read as UTF-8. Comments and string literals are
     stripped first, including block comments and raw strings that span
     lines, so // inside a quoted URL is not treated as a comment. A

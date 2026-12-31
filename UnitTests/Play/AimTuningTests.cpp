@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
 
 #include "Play/AimTuning.h"
+#include "TestContentFile.h"
 
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -12,7 +14,10 @@ namespace
 {
     bool readShipped(std::string& out)
     {
-        std::ifstream in("content/weapons/aim.json", std::ios::binary);
+        const std::filesystem::path path = Dark::Test::findCheckedInContent("weapons/aim.json");
+        if (path.empty())
+            return false;
+        std::ifstream in(path, std::ios::binary);
         if (!in)
             return false;
         std::ostringstream ss;

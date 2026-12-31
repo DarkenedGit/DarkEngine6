@@ -99,6 +99,7 @@
 - method | Dark::UndoStack::undoTop() const -> EditorCommand * | public | EditorCore/UndoStack.h | 
 - free-function | Dark::addGridLine(LineMeshData&, float, float, float, float, float) -> void | public | EditorCore/Grid2D.h | 
 - free-function | Dark::buildGridLines(LineMeshData&, LineMeshData&, const Math::Vector2f&, const Math::Vector2f&, float) -> void | public | EditorCore/Grid2D.h | 
+- free-function | Dark::copyAuthoredLocalLight(LocalLightComponent&, const SceneObjectData&) -> void | public | EditorCore/LocalLightAuthoring.h | Shared authored fields.
 - free-function | Dark::propertyValuesEqual(const Math::Quaternion&, const Math::Quaternion&) -> bool | public | EditorCore/PropertyChange.h | Quaternion has no operator==.
 - free-function | Dark::propertyValuesEqual(const Math::Vector3f&, const Math::Vector3f&) -> bool | public | EditorCore/PropertyChange.h | 
 - free-function | Dark::propertyValuesEqual(const T&, const T&) -> bool | public | EditorCore/PropertyChange.h | Equality for the no-change test.

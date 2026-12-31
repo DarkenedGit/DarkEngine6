@@ -682,7 +682,7 @@ bool RmlUiHost::bindCreditsModel()
     engine.code  = "L01";
     engine.title = "[credits.sec.engine]";
     engine.entries.push_back(creditLine("[credits.role.project]", { "DarkEngine6" }));
-    engine.entries.push_back(creditLine("[credits.role.shell]", { "Sandbox" }));
+    engine.entries.push_back(creditLine("[credits.role.shell]", { "host" }));
     m_impl->creditSections.push_back(std::move(engine));
 
     CreditSection type;

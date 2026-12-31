@@ -33,6 +33,8 @@
 - free-function | Dark::drawAssetDropTarget(void (*onPlace)(void*user,const char*archetypeId,const char*modelPath,bool useMouse), void*) -> void | public | EditorUi/EditorAssetBrowser.h | 
 - free-function | Dark::drawDialogueChart(DialogueGraphDef&, int&, ImVec2&, float&) -> bool | public | EditorUi/DialogueChart.h | Node boxes at DialogueNode::x/y.
 - free-function | Dark::drawHsmStatechart(const HsmGraphDef&, const HsmGraphInstance*, int&, ImVec2&, float&, bool) -> bool | public | EditorUi/HsmStatechart.h | Nested UML-style statechart.
+- free-function | Dark::drawTypeIconImage(uint64_t) -> bool | public | EditorUi/EditorTypeIcon.h | PNG when the Editor loaded one.
+- free-function | Dark::iconForContentName(std::string_view) -> const char * | public | EditorUi/EditorTypeIcon.h | Archetype editor.icon names.
 - free-function | Dark::listContentAudioWavs(const std::filesystem::path&, std::vector<AudioPreviewEntry>&) -> bool | public | EditorUi/AudioPreviewListing.h | Lists .wav files under a content/audio directory.
 - free-function | Dark::pickEditorFile(void*, bool, const wchar_t*, const wchar_t*, const wchar_t*, const std::filesystem::path&, std::filesystem::path&) -> bool | public | EditorUi/EditorFileDialog.h | Win32 open/save dialog.
 - free-function | Dark::refreshAssetListing(AssetBrowserListing&) -> void | public | EditorUi/EditorAssetBrowser.h | 

@@ -35,14 +35,9 @@ endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(DE_ENABLE_ASSERTS "Enable DE_ASSERT" ON)
-option(DE_BUILD_SANDBOX_APPS "Build in-tree Sandbox/Sandbox2D executables and game libs" ${PROJECT_IS_TOP_LEVEL})
 option(DE_BUILD_TESTS "Build UnitTests executable and CTest targets" ${PROJECT_IS_TOP_LEVEL})
 option(DE_ENABLE_BOX2D "Build Box2D 3.x static library for 2D games" ON)
 option(DE_ENABLE_GPU_MARKERS "PIX + NVTX markers for PIX, Nsight Graphics, and Nsight Systems" ON)
-
-if(DE_BUILD_SANDBOX_APPS AND NOT DE_ENABLE_BOX2D)
-    message(FATAL_ERROR "DE_BUILD_SANDBOX_APPS requires DE_ENABLE_BOX2D because Sandbox2DGame includes box2d.")
-endif()
 
 # --- Generated Core/Version.h ------------------------------------------------------
 # Git hash is filled by cmake/GenerateVersion.cmake (configure + whenever HEAD moves).
@@ -114,7 +109,7 @@ unset(_de_version_deps)
 
 include(cmake/DarkEngineTargets.cmake)
 
-# --- Box2D (third_party, used by Sandbox2DGame and future 2D games) ---------------
+# --- Box2D (third_party). Games that need it link box2d::box2d themselves. -----
 # box2d's own CMake already creates the box2d::box2d alias. Do not add another.
 if(DE_ENABLE_BOX2D)
 # Box2D 3.x is a C library. When it is not the top-level project its samples,
@@ -144,10 +139,6 @@ unset(_de_save_verbose)
 if (TARGET box2d)
     set_property(TARGET box2d PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
     set_target_properties(box2d PROPERTIES FOLDER "ThirdParty")
-endif()
-
-if(DE_BUILD_SANDBOX_APPS)
-    target_link_libraries(Sandbox2DGame PRIVATE box2d::box2d)
 endif()
 endif()
 
@@ -229,46 +220,6 @@ if (TARGET box2d)
     unset(_de_box2d_crt)
 endif()
 unset(_de_engine_crt)
-
-if(DE_BUILD_SANDBOX_APPS)
-# --- Sandbox executable ------------------------------------------------------------
-add_executable(Sandbox WIN32 ${DE_SANDBOX_SOURCES})
-
-source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_SANDBOX_SOURCES})
-
-target_link_libraries(Sandbox PRIVATE DarkEngine SandboxGame)
-
-if (COMMAND de_set_compiler_options)
-    de_set_compiler_options(Sandbox)
-endif()
-
-set_target_properties(Sandbox PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
-    VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
-)
-
-de_copy_content(Sandbox)
-de_host_exe(Sandbox SHADERS BAKED_RELEASE)
-
-# --- Sandbox2D executable (side-scrolling 2D template) -----------------------------
-add_executable(Sandbox2D WIN32 ${DE_SANDBOX2D_SOURCES})
-
-source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_SANDBOX2D_SOURCES})
-
-target_link_libraries(Sandbox2D PRIVATE DarkEngine Sandbox2DGame)
-
-if (COMMAND de_set_compiler_options)
-    de_set_compiler_options(Sandbox2D)
-endif()
-
-set_target_properties(Sandbox2D PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
-    VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
-)
-
-de_copy_content(Sandbox2D)
-de_host_exe(Sandbox2D SHADERS BAKED_RELEASE)
-endif()
 
 # --- Dear ImGui (Editor UI) --------------------------------------------------------
 option(DE_ENABLE_FREETYPE "Build ImGui with FreeType (sharper UI fonts)" ON)
@@ -423,10 +374,6 @@ target_link_libraries(DarkUi
 )
 set_target_properties(DarkUi PROPERTIES FOLDER "Engine")
 
-if(DE_BUILD_SANDBOX_APPS)
-target_link_libraries(Sandbox PRIVATE DarkUi)
-endif()
-
 # --- DarkEditor --------------------------------------------------------------------
 # Lives here so the imgui_editor link is after add_library(imgui_editor).
 add_library(DarkEditor STATIC ${DE_EDITORUI_SOURCES})
@@ -435,54 +382,6 @@ de_engine_target_common(DarkEditor)
 target_link_libraries(DarkEditor PUBLIC DarkEditorCore imgui_editor)
 target_link_libraries(DarkEditor PRIVATE comdlg32)
 set_target_properties(DarkEditor PROPERTIES FOLDER "Engine")
-
-if(DE_BUILD_SANDBOX_APPS)
-# --- SandboxEditor executable ------------------------------------------------------
-add_executable(SandboxEditor WIN32 ${DE_EDITOR_SOURCES})
-
-source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_EDITOR_SOURCES})
-
-target_link_libraries(SandboxEditor PRIVATE DarkEditor DarkEngine SandboxGame DarkUi comdlg32)
-
-target_include_directories(SandboxEditor PRIVATE
-    "${DE_SOURCE_DIR}/third_party"
-)
-
-if (COMMAND de_set_compiler_options)
-    de_set_compiler_options(SandboxEditor)
-endif()
-
-set_target_properties(SandboxEditor PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
-    VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
-)
-
-de_copy_content(SandboxEditor)
-de_host_exe(SandboxEditor SHADERS RUNTIME)
-
-# --- Sandbox2DEditor executable ----------------------------------------------------
-de_glob_folder(DE_SANDBOX2DEDITOR_SOURCES Sandbox2DEditor)
-de_mark_ide_only(${DE_SANDBOX2DEDITOR_SOURCES})
-
-add_executable(Sandbox2DEditor WIN32 ${DE_SANDBOX2DEDITOR_SOURCES})
-
-source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${DE_SANDBOX2DEDITOR_SOURCES})
-
-# EditorFileDialog.obj references GetOpenFileNameW. DarkEditor keeps comdlg32 PRIVATE.
-target_link_libraries(Sandbox2DEditor PRIVATE DarkEngine Sandbox2DGame DarkEditor DarkUi comdlg32)
-
-if (COMMAND de_set_compiler_options)
-    de_set_compiler_options(Sandbox2DEditor)
-endif()
-
-set_target_properties(Sandbox2DEditor PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
-    VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
-)
-
-de_copy_content(Sandbox2DEditor)
-de_host_exe(Sandbox2DEditor SHADERS RUNTIME)
-endif()
 
 # --- Visual Debugger executable ----------------------------------------------------
 add_executable(VisualDebugger WIN32 ${DE_VISUALDEBUGGER_SOURCES})
