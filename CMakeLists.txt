@@ -1,4 +1,12 @@
 cmake_minimum_required(VERSION 3.22)
+
+# CMP0141 (CMake 3.25) takes the MSVC debug format from
+# CMAKE_MSVC_DEBUG_INFORMATION_FORMAT. Unset, that stays ProgramDatabase (/Zi).
+# CI passes Embedded (/Z7) so a compiler cache can store the object files.
+if(POLICY CMP0141)
+    cmake_policy(SET CMP0141 NEW)
+endif()
+
 project(DarkEngine6 VERSION 0.1.0 LANGUAGES C CXX)
 
 # Parent game lists call de_* functions after add_subdirectory. A directory-scope set()
