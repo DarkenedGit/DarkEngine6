@@ -247,11 +247,19 @@ D:\DarkDev\
   - Optional `ubuntu-24.04` job (1x multiplier) for portable F2142 logic tests, manual only.
 - **Private-repo monthly budget (GitHub Free = 2,000 mins/month, shared across all private repos; Windows = 2x multiplier = 1,000 real Windows mins/month):**
   - Three successful public DE6 Windows CI jobs on Dec 29, 2026 (PST) took **14.9, 18.9 and 22.6 minutes** to build and run only Debug `UnitTests`. Caching downloaded dependencies saves download time, but a hosted runner still compiles the engine. The earlier estimate of 8-12 minutes was therefore too low.
-  - Planning assumptions (replace with measured times after the first runs): **15 real mins per Debug run = 30 billed mins**, and **20 real mins per standalone Release nightly run = 40 billed mins**. Nightly Release runners start clean, so they pay for a full build and shader bake.
-  - Nightly Release for 30 nights, two repos: 30 x 2 = **60 runs = 1,200 real mins = 2,400 billed mins**. That alone exceeds the free monthly allowance. A 31-night month is 62 runs = 2,480 billed mins. Even at an optimistic 12 real mins per Release run, 60 runs cost 1,440 billed mins.
-  - Example with typical activity: assume 30 Debug runs/month across both repos (20 PR runs + 10 pushes to `main`, including submodule bumps) = 30 x 30 = **900 billed mins**.
-    - Every night, two private repos: 2,400 + 900 = **3,300 billed mins** (1,300 over the free allowance).
-    - Decided Dec 30, 2026: the nightly Release build runs only when the game commit or its engine pin changed since the last successful Release build (skip otherwise). Example: about 10 Release builds per repo per month (20 runs) cost 800 billed mins; total about 800 + 900 = **1,700 billed mins**, inside the 2,000 free minutes.
+  - Measured Dec 31, 2026 on `windows-2025` with engine pin `v0.1.0` (`880cd68f`). Billed minutes below are twice the real job time, rounded to the nearest minute. Public DarkEngine6 minutes are not part of this allowance.
+    - Debug, cache miss: F2142 **18m57s** (38 billed, 6 tests), Crisper **31m39s** (63 billed, 64 tests).
+    - Debug, cache hit on that same pull request: F2142 **22m13s** (44 billed), Crisper **25m46s** (52 billed). The cache restores `build/_deps` only. F2142's hit run was slower. Crisper's hit saved about 6 minutes.
+    - Release nightly, manual dispatch on `main`, cache miss: F2142 **27m22s** (55 billed, 126 `.dxil`, 6 tests), Crisper **44m20s** (89 billed, 134 `.dxil`, 64 tests). Both compare jobs logged `workflow_dispatch always builds`. A no-change scheduled skip has not been observed.
+    - `main` did not see the cache saved by the pull request. A pull-request cache is not available to the default branch.
+    - Public DarkEngine6: Debug Windows **20m12s** (3779 passed, 17 skipped) and Linux **3m37s** (375 passed). Release nightly Windows **29m02s** (3779 passed, 17 skipped).
+  - The Dec 30 planning figures were 15 real minutes for Debug (30 billed) and 20 real minutes for Release (40 billed). The measured jobs are slower. A hosted runner still compiles the engine after a dependency-cache hit.
+  - Same activity shape, using the slower measured Debug job and the measured Release job: 15 Debug runs per repo and 10 Release runs per repo.
+    - Debug: 15 x 44 + 15 x 63 = **1,605 billed**.
+    - Release: 10 x 55 + 10 x 89 = **1,440 billed**.
+    - Total **3,045 billed**, about 1,000 over the 2,000 free minutes.
+  - Release every night is further over: 30 x (55 + 89) = **4,320 billed** before any Debug run.
+  - Decided Dec 30, 2026: the nightly Release build runs only when the game commit or its engine pin changed since the last successful Release build. That skip stays. The old example of about 10 Release builds per repo plus 30 Debug runs at **1,700 billed** does not survive the measured Crisper Release job.
   - Optional Linux jobs run only manually and are not included. DE6's public CI does not consume the private allowance. The template repo is not scheduled unless a generated game enables its workflows.
 - **Controls:** cancel in-progress PR runs, `paths-ignore` for `docs/**` and `*.md` on PR and push triggers, Debug only on PRs and pushes to `main`, and Release only in the nightly workflow or by manual dispatch. Keep optional Linux jobs manual.
 - **DarkEngine6 CI:** Trim the existing `.github/workflows/ci.yml` to engine targets plus `UnitTests`. Its Debug Windows job builds every engine library (including `DarkEditorCore`, `DarkEditor`, and `DarkUi`), `VisualDebugger`, and `UnitTests`, then runs `UnitTests`; the Linux job keeps running `scripts/linux-tests/run.sh`. **DE6 should match the same schedule** for consistency: Debug on PRs and pushes to `main`, and a separate nightly `.github/workflows/nightly.yml` (cron plus `workflow_dispatch`) that builds Release engine libraries, `VisualDebugger`, and `UnitTests` and runs the Release tests. DE6 is public, so these runs do not use the private-repo allowance.
@@ -288,7 +296,7 @@ Every phase builds and passes tests before moving to the next. Stacked PRs are f
 1. **Engine `UnitTests` breaking after game content removal:** 42+ test files read from `content/`. **Mitigation:** Brief 04 explicitly runs `UnitTests.exe` against an engine-only content tree *before* any content is deleted from DE6.
 2. **CMake `FetchContent` / NuGet re-downloading on every game build:** Each game's `build/` folder is separate from DE6's `build/`. **Mitigation:** Support optional `FETCHCONTENT_BASE_DIR` / shared NuGet cache locally and `actions/cache` in CI.
 3. **Submodule drift during active engine + game iteration:** Forgetting to push DE6 commits before pushing a game submodule bump breaks CI. **Mitigation:** Commit and push DE6 PRs to `main` first, then bump `darkengine6/` in the game repo; use `-DDE6_SOURCE_DIR=...` only for temporary local testing.
-4. **Private Actions minute exhaustion:** At estimated times, running Release every night in both private repos can exceed the free 2,000 minutes before counting any PR builds. **Mitigation:** Measure the first runs, decide on the saving in section 8, cancel in-progress PR runs, and set a GitHub Actions spending limit in account settings.
+4. **Private Actions minute exhaustion:** Measured Dec 31, 2026, 15 Debug runs per repo plus 10 Release runs per repo is about **3,045 billed minutes**, over the free 2,000 (section 3.6). **Mitigation:** The unchanged-night skip in section 8 stays. A month that builds Release 10 times in each private repo does not fit beside that Debug load. Cancel in-progress PR runs, and set a GitHub Actions spending limit in account settings.
 5. **`check-layering.ps1` CMake rules:** Moving `Ui/*.cpp` into `DarkUi` must stay compliant with `check-layering.ps1` (which forbids `DarkEditor`/`DarkEditorCore` from compiling `Ui/*.cpp` and forbids `DarkEngine`/`UnitTests` from linking `imgui_editor`). Brief 02 updates `check-layering.ps1` alongside the CMake change.
 
 ---
@@ -318,8 +326,9 @@ Every phase builds and passes tests before moving to the next. Stacked PRs are f
 
 ## 8. Decisions on follow-up questions (Dec 30, 2026)
 
-1. **Nightly CI cost:** skip the nightly Release build when neither the game commit nor the engine pin changed since the last successful Release build. Briefs 05, 06, and 08 implement this skip check.
+1. **Nightly CI cost:** skip the nightly Release build when neither the game commit nor the engine pin changed since the last successful Release build. Briefs 05, 06, and 08 implement this skip check. The first manual dispatches on Dec 31, 2026 always built. A second scheduled run with no new commits has not been observed.
 2. **Existing user data:** Travis copies any saves or settings from `%LOCALAPPDATA%\DarkEngine6` by hand. No automatic migration.
+3. **Measured budget (Dec 31, 2026):** section 3.6 replaces the 15-minute Debug and 20-minute Release assumptions. The first private Release jobs were **27m22s** (F2142, 55 billed) and **44m20s** (Crisper, 89 billed).
 
 ---
 

@@ -37,11 +37,10 @@ Add a separate `.github/workflows/nightly.yml` to each repo:
 
 - **Private-repo monthly budget (GitHub Free = 2,000 mins/month, shared across all private repos; Windows = 2x multiplier = 1,000 real Windows mins/month):**
   - Three successful public DE6 Windows CI jobs on Dec 29, 2026 (PST) took **14.9, 18.9 and 22.6 minutes** to build and run only Debug `UnitTests`. Caching downloaded dependencies saves download time, but a hosted runner still compiles the engine. The earlier estimate of 8-12 minutes was therefore too low.
-  - Planning assumptions (replace with measured times after the first runs): **15 real mins per Debug run = 30 billed mins**, and **20 real mins per standalone Release nightly run = 40 billed mins**. Nightly Release runners start clean, so they pay for a full build and shader bake.
-  - Nightly Release for 30 nights, two repos: 30 x 2 = **60 runs = 1,200 real mins = 2,400 billed mins**. That alone exceeds the free monthly allowance. A 31-night month is 62 runs = 2,480 billed mins. Even at an optimistic 12 real mins per Release run, 60 runs cost 1,440 billed mins.
-  - Example with typical activity: assume 30 Debug runs/month across both repos (20 PR runs + 10 pushes to `main`, including submodule bumps) = 30 x 30 = **900 billed mins**.
-    - Every night, two private repos: 2,400 + 900 = **3,300 billed mins** (1,300 over the free allowance).
-    - Decided Dec 30, 2026: the nightly Release build runs only when the game commit or its engine pin changed since the last successful Release build (skip otherwise). Example: about 10 Release builds per repo per month (20 runs) cost 800 billed mins; total about 800 + 900 = **1,700 billed mins**, inside the 2,000 free minutes.
+  - Measured Dec 31, 2026 (`windows-2025`, pin `v0.1.0`). Billed minutes are twice the real job time. Details and the monthly arithmetic are in `PLAN.md` section 3.6.
+    - Debug cache miss: F2142 **18m57s** (38 billed), Crisper **31m39s** (63 billed). Cache hit on the same pull request: F2142 **22m13s** (44 billed), Crisper **25m46s** (52 billed).
+    - Release nightly on `main`: F2142 **27m22s** (55 billed), Crisper **44m20s** (89 billed). Both were cache misses. `workflow_dispatch` logged `workflow_dispatch always builds`. A no-change scheduled skip has not been observed.
+    - The same activity shape as the Dec 30 example (15 Debug runs per repo at the slower Debug job, plus 10 Release runs per repo) is **3,045 billed minutes**, over the 2,000 free minutes. The unchanged-night skip stays. The old **1,700 billed** example does not survive the measured Crisper Release job.
   - Optional Linux jobs run only manually and are not included. DE6's public CI does not consume the private allowance. The template repo is not scheduled unless a generated game enables its workflows.
 
 ## DarkEngine6 CI Update
