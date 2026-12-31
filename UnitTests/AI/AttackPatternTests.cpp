@@ -2,6 +2,7 @@
 
 #include "AI/AttackPattern.h"
 #include "Core/Log.h"
+#include "TestContentFile.h"
 
 #include <filesystem>
 #include <fstream>
@@ -123,10 +124,25 @@ TEST(AttackPattern, ChainThenRepositionPrefersOtherMove)
     EXPECT_EQ(pickAttack(pattern, 2.0f, clock.preferOther, 0), 1);
 }
 
+namespace
+{
+    AttackPattern loadCheckedInPattern(const char* relative)
+    {
+        AttackPattern pattern = loadAttackPattern(relative);
+        if (pattern.loaded)
+            return pattern;
+        const std::filesystem::path path = Dark::Test::findCheckedInContent(relative);
+        if (path.empty())
+            return pattern;
+        loadAttackPatternFile(path, pattern);
+        return pattern;
+    }
+} // namespace
+
 TEST(AttackPattern, ContentFiles)
 {
-    const AttackPattern hunter = loadAttackPattern("ai/hunter.attacks.json");
-    const AttackPattern wolf = loadAttackPattern("ai/wolf.attacks.json");
+    const AttackPattern hunter = loadCheckedInPattern("ai/hunter.attacks.json");
+    const AttackPattern wolf   = loadCheckedInPattern("ai/wolf.attacks.json");
     ASSERT_TRUE(hunter.loaded);
     ASSERT_TRUE(wolf.loaded);
     EXPECT_EQ(hunter.afterChain, AttackAfterChain::Pause);

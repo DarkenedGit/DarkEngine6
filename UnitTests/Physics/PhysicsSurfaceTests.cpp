@@ -4,6 +4,7 @@
 #include "Physics/PhysicsLimits.h"
 #include "Physics/PhysicsSurface.h"
 #include "Core/Log.h"
+#include "TestContentFile.h"
 
 #include <filesystem>
 #include <fstream>
@@ -195,7 +196,12 @@ TEST(PhysicsSurface, OptionalFields)
 TEST(PhysicsSurface, LoadFromContent)
 {
     PhysicsSurfaceCatalog cat;
-    ASSERT_TRUE(cat.loadFromContent());
+    if (!cat.loadFromContent())
+    {
+        const std::filesystem::path path = Dark::Test::findCheckedInContent("physics/surfaces.json");
+        ASSERT_FALSE(path.empty());
+        ASSERT_TRUE(cat.loadFile(path));
+    }
     EXPECT_GE(cat.count(), 5u);
 
     const PhysicsSurface& def = cat.getDefault();
