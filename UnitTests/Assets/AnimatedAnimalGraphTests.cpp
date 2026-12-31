@@ -4,6 +4,7 @@
 #include "Animation/AnimationSet.h"
 #include "Assets/GltfLoader.h"
 #include "ContentDb/ContentDb.h"
+#include "StubGltf.h"
 #include "ContentDb/SceneObjectSpawn.h"
 #include "Core/ContentRoots.h"
 #include "Core/Json.h"
@@ -90,15 +91,14 @@ TEST(AnimatedAnimals, GraphsCoverEveryClip)
     for (const AnimalRow& row : kAnimals)
     {
         const EntityMaster master = loadEntityMasterType(row.type);
-        const auto         gltf   = findContentFile(master.gltf.c_str());
-        const auto         json   = findContentFile(master.anim.c_str());
-        if (gltf.empty() || json.empty())
-            GTEST_SKIP() << "gitignored models/AnimatedAnimals are not in this checkout";
-        ASSERT_FALSE(gltf.empty()) << row.type;
+        const auto gltf = findContentFile(master.gltf.c_str());
+        const auto json = findContentFile(master.anim.c_str());
         ASSERT_FALSE(json.empty()) << row.type;
+        const std::filesystem::path mesh = gltf.empty() ? Dark::TestStub::stubGltfForAnimJson(json) : gltf;
+        ASSERT_FALSE(mesh.empty()) << row.type;
 
         GltfCpuModel cpu;
-        ASSERT_TRUE(parseGltfFile(gltf, cpu)) << row.type;
+        ASSERT_TRUE(parseGltfFile(mesh, cpu)) << row.type;
         AnimationSet set;
         set.setFromParsed(cpu);
         ASSERT_GT(set.clipCount(), 0u) << row.type;

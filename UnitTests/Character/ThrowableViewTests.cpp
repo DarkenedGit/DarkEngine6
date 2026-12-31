@@ -87,11 +87,12 @@ TEST(ThrowableView, MissingModelSkipsMeshAndAllowsThrow)
 
     const std::string rock = throwableVisualModelPath("rock");
     ASSERT_FALSE(rock.empty());
-    if (!contentFile(rock))
-        GTEST_SKIP() << "catalog rock model is not in content";
     const ThrowableMeshChoice present = throwableMeshChoice(rock);
-    EXPECT_TRUE(present.attachMesh);
     EXPECT_TRUE(present.allowThrow);
+    if (contentFile(rock))
+        EXPECT_TRUE(present.attachMesh);
+    else
+        EXPECT_FALSE(present.attachMesh);
 }
 
 TEST(ThrowableView, EditorPlayUsesTheSameHandChoice)

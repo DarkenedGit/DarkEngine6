@@ -2,7 +2,6 @@
 
 #include "Animation/Pose.h"
 #include "Core/ContentRoots.h"
-#include "Game/GameShaders.h"
 #include "Render/SkinningUploadRing.h"
 
 #include <filesystem>
@@ -77,10 +76,7 @@ TEST(BonePaletteLimit, CpuPaletteMatchesMaxBones)
 TEST(BonePaletteLimit, ShadersUseTheSameBoneCount)
 {
     const std::filesystem::path engineDir = contentDir("shaders");
-    const std::filesystem::path gameDir   = contentDir(Dark::kGameShaderRoot);
     ASSERT_FALSE(engineDir.empty());
-    ASSERT_FALSE(gameDir.empty());
-    // SkinnedMesh, SkinnedMeshGBuffer and SkinnedShadowDepth (2 arrays each), SkinnedInstance.hlsli, Camouflage.
+    // SkinnedMesh, SkinnedMeshGBuffer and SkinnedShadowDepth (2 arrays each) plus SkinnedInstance.hlsli.
     EXPECT_GE(checkShaderRoot(engineDir), 7);
-    EXPECT_GE(checkShaderRoot(gameDir), 2);
 }

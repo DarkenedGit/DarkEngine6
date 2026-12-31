@@ -84,6 +84,18 @@ namespace
         spanZ = maxZ - minZ;
     }
 
+    Model::Part boxPart(const char* name, float x, float y0, float y1, float z)
+    {
+        Model::Part part;
+        part.name = name;
+        part.mesh.positions.push_back(Math::Vector3f(0.0f, y0, 0.0f));
+        part.mesh.positions.push_back(Math::Vector3f(0.05f, y1, 0.0f));
+        part.mesh.positions.push_back(Math::Vector3f(0.0f, y1, 0.05f));
+        part.mesh.indices = { 0, 1, 2 };
+        part.localToRoot  = Math::Matrix4f::TranslationMatrix(x, 0.0f, z);
+        return part;
+    }
+
     void expectGrounded(const std::vector<Model::Part>& kept, const char* label)
     {
         for (const Model::Part& part : kept)
@@ -109,9 +121,16 @@ namespace
 
 TEST(FoliageShowcase, BirchKeepsOneLod0Tree)
 {
+    std::vector<Model::Part> parts;
     if (findContentFile("models/BirchTree/scene.gltf").empty())
-        GTEST_SKIP() << "gitignored models/BirchTree is not in this checkout";
-    const std::vector<Model::Part> parts = partsFromFile("models/BirchTree/scene.gltf");
+    {
+        parts.push_back(boxPart("trunk", 0.0f, 0.0f, 5.0f, 0.0f));
+        parts.push_back(boxPart("crown", 0.0f, 0.0f, 5.0f, 0.0f));
+        parts.push_back(boxPart("LOD1_leaf", 0.0f, 0.0f, 5.0f, 0.0f));
+        parts.push_back(boxPart("far", 2.0f, 0.0f, 1.0f, 0.0f));
+    }
+    else
+        parts = partsFromFile("models/BirchTree/scene.gltf");
     ASSERT_GT(parts.size(), 2u);
     std::vector<Model::Part> kept;
     ASSERT_TRUE(makeFoliageShowcaseParts(parts, kept));
@@ -128,9 +147,14 @@ TEST(FoliageShowcase, BirchKeepsOneLod0Tree)
 
 TEST(FoliageShowcase, DandelionKeepsOriginPlant)
 {
+    std::vector<Model::Part> parts;
     if (findContentFile("models/Dandelion/dandelion_01_2k.gltf").empty())
-        GTEST_SKIP() << "gitignored models/Dandelion is not in this checkout";
-    const std::vector<Model::Part> parts = partsFromFile("models/Dandelion/dandelion_01_2k.gltf");
+    {
+        parts.push_back(boxPart("flower", 0.0f, 0.0f, 0.3f, 0.0f));
+        parts.push_back(boxPart("far", 2.0f, 0.0f, 0.3f, 0.0f));
+    }
+    else
+        parts = partsFromFile("models/Dandelion/dandelion_01_2k.gltf");
     ASSERT_GT(parts.size(), 1u);
     std::vector<Model::Part> kept;
     ASSERT_TRUE(makeFoliageShowcaseParts(parts, kept));
@@ -147,9 +171,14 @@ TEST(FoliageShowcase, DandelionKeepsOriginPlant)
 
 TEST(FoliageShowcase, RockKeepsOneBoulder)
 {
+    std::vector<Model::Part> parts;
     if (findContentFile("models/RockMoss/rock_moss_set_01_2k.gltf").empty())
-        GTEST_SKIP() << "gitignored models/RockMoss is not in this checkout";
-    const std::vector<Model::Part> parts = partsFromFile("models/RockMoss/rock_moss_set_01_2k.gltf");
+    {
+        parts.push_back(boxPart("boulder", 0.0f, 0.0f, 1.0f, 0.0f));
+        parts.push_back(boxPart("far", 2.0f, 0.0f, 1.0f, 0.0f));
+    }
+    else
+        parts = partsFromFile("models/RockMoss/rock_moss_set_01_2k.gltf");
     ASSERT_GT(parts.size(), 1u);
     std::vector<Model::Part> kept;
     ASSERT_TRUE(makeFoliageShowcaseParts(parts, kept));

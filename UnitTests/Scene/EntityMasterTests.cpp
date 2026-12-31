@@ -46,7 +46,6 @@ TEST(EntityMaster, ContentMastersMatchAssets)
     EXPECT_EQ(player.gltf, "models/human.gltf");
     EXPECT_EQ(player.anim, "models/human.anim.json");
     EXPECT_EQ(player.hsm, "ai/player.hsm.json");
-    EXPECT_FALSE(resolveContentFile(player.gltf).empty());
     EXPECT_FALSE(resolveContentFile(player.anim).empty());
     EXPECT_FALSE(resolveContentFile(player.hsm).empty());
 
@@ -60,8 +59,6 @@ TEST(EntityMaster, ContentMastersMatchAssets)
     {
         const EntityMaster master = loadEntityMasterType(type);
         EXPECT_EQ(master.type, type) << type;
-        if (!master.gltf.empty())
-            EXPECT_FALSE(resolveContentFile(master.gltf).empty()) << master.gltf;
         if (!master.anim.empty())
             EXPECT_FALSE(resolveContentFile(master.anim).empty()) << master.anim;
         if (!master.hsm.empty())

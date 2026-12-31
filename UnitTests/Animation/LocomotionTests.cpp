@@ -6,6 +6,7 @@
 #include "Animation/Locomotion.h"
 #include "Assets/GltfLoader.h"
 #include "Core/ContentRoots.h"
+#include "StubGltf.h"
 
 #include <cmath>
 #include <fstream>
@@ -41,11 +42,13 @@ std::string readText(const std::filesystem::path& path)
 
 bool bindGraph(const char* gltfRel, const char* jsonRel, GltfCpuModel& cpu, AssetRef<AnimationSet>& set, AnimGraphDef& def, AnimGraphInstance& graph)
 {
-	const auto gltf = findContentFile(gltfRel);
+	auto gltf = findContentFile(gltfRel);
 	const auto jsonPath = findContentFile(jsonRel);
-	if (gltf.empty() || jsonPath.empty())
+	if (jsonPath.empty())
 		return false;
-	if (!parseGltfFile(gltf, cpu))
+	if (gltf.empty())
+		gltf = Dark::TestStub::stubGltfForAnimJson(jsonPath);
+	if (gltf.empty() || !parseGltfFile(gltf, cpu))
 		return false;
 	set = std::make_shared<AnimationSet>();
 	set->setFromParsed(cpu);

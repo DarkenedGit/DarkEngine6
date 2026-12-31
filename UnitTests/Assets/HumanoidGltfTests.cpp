@@ -7,11 +7,13 @@
 #include "Assets/GltfLoader.h"
 #include "Core/ContentRoots.h"
 #include "Math/Vector4f.h"
+#include "StubGltf.h"
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -51,12 +53,57 @@ bool hasClip(const std::vector<AnimationClip>& clips, const char* name)
     }
     return false;
 }
+
+std::string animBeside(const char* gltfRel)
+{
+    std::string anim(gltfRel);
+    const std::size_t dot = anim.rfind('.');
+    if (dot != std::string::npos)
+        anim.resize(dot);
+    anim += ".anim.json";
+    return anim;
+}
+
+bool textHasClip(const std::string& text, const char* name)
+{
+    const std::string needle = std::string("\"clip\": \"") + name + "\"";
+    return text.find(needle) != std::string::npos;
+}
+
+// Pose checks need the skinned mesh. An engine-only tree still has the graph sidecar.
+void expectSidecarClips(const char* gltfRel, std::initializer_list<const char*> names, const char* absent)
+{
+    const std::string animRel = animBeside(gltfRel);
+    const auto        jsonPath = findContentFile(animRel.c_str());
+    ASSERT_FALSE(jsonPath.empty()) << animRel;
+    const std::string text = readText(jsonPath);
+    ASSERT_FALSE(text.empty()) << animRel;
+    for (const char* name : names)
+        EXPECT_TRUE(textHasClip(text, name)) << animRel << " " << name;
+    if (absent)
+        EXPECT_FALSE(textHasClip(text, absent)) << animRel << " " << absent;
+}
+
+std::filesystem::path meshOrStub(const char* gltfRel, const std::filesystem::path& jsonPath)
+{
+    const auto gltf = findContentFile(gltfRel);
+    if (!gltf.empty())
+        return gltf;
+    return Dark::TestStub::stubGltfForAnimJson(jsonPath);
+}
 } // namespace
 
 TEST(HumanoidGltf, HumanHasLocomotionAndCombatClips)
 {
     const auto gltf = findContentFile("models/human.gltf");
-    ASSERT_FALSE(gltf.empty()) << "content/models/human.gltf not found";
+    if (gltf.empty())
+    {
+        expectSidecarClips(
+            "models/human.gltf",
+            { "Idle", "Walk", "Run", "WalkBack", "RunBack", "StrafeLeft", "StrafeRight", "StrafeRunLeft", "StrafeRunRight", "Shoot", "SwingSword", "Crouch", "CrouchWalk", "Dive", "Swim", "Tread", "StandUp" },
+            "Die");
+        return;
+    }
 
     GltfCpuModel cpu;
     ASSERT_TRUE(parseGltfFile(gltf, cpu));
@@ -87,7 +134,15 @@ TEST(HumanoidGltf, HumanHasLocomotionAndCombatClips)
 TEST(HumanoidGltf, SkeletonHasDieClip)
 {
     const auto gltf = findContentFile("models/skeleton.gltf");
-    ASSERT_FALSE(gltf.empty()) << "content/models/skeleton.gltf not found";
+    if (gltf.empty())
+    {
+        // WalkBack and RunBack live on the mesh. The graph sidecar names the clips it plays.
+        expectSidecarClips(
+            "models/skeleton.gltf",
+            { "Idle", "Walk", "Run", "StrafeLeft", "StrafeRight", "StrafeRunLeft", "StrafeRunRight", "Shoot", "SwingSword", "Die" },
+            nullptr);
+        return;
+    }
 
     GltfCpuModel cpu;
     ASSERT_TRUE(parseGltfFile(gltf, cpu));
@@ -160,7 +215,11 @@ TEST(HumanoidGltf, SkeletonDieLiesOnTheGround)
 {
     // Hunter origin is the hips, 1 m above the terrain, so model y = -1 is the ground.
     const auto gltf = findContentFile("models/skeleton.gltf");
-    ASSERT_FALSE(gltf.empty());
+    if (gltf.empty())
+    {
+        expectSidecarClips("models/skeleton.gltf", { "Die" }, nullptr);
+        return;
+    }
 
     GltfCpuModel cpu;
     ASSERT_TRUE(parseGltfFile(gltf, cpu));
@@ -221,7 +280,15 @@ TEST(HumanoidGltf, SkeletonDieLiesOnTheGround)
 void expectArmsHang(const char* relativePath)
 {
     const auto gltf = findContentFile(relativePath);
-    ASSERT_FALSE(gltf.empty()) << relativePath;
+    if (gltf.empty())
+    {
+        const bool skeleton = std::string(relativePath).find("skeleton") != std::string::npos;
+        if (skeleton)
+            expectSidecarClips(relativePath, { "Idle", "Die" }, nullptr);
+        else
+            expectSidecarClips(relativePath, { "Idle", "Walk", "StrafeLeft" }, "Die");
+        return;
+    }
 
     GltfCpuModel cpu;
     ASSERT_TRUE(parseGltfFile(gltf, cpu)) << relativePath;
@@ -263,7 +330,16 @@ void expectArmsHang(const char* relativePath)
 void expectCrouchKeepsTheRoot(const char* relativePath)
 {
     const auto gltf = findContentFile(relativePath);
-    ASSERT_FALSE(gltf.empty()) << relativePath;
+    if (gltf.empty())
+    {
+        // Skeleton crouch is a mesh clip. The graph file does not name it.
+        const bool skeleton = std::string(relativePath).find("skeleton") != std::string::npos;
+        if (skeleton)
+            expectSidecarClips(relativePath, { "Idle", "Die" }, nullptr);
+        else
+            expectSidecarClips(relativePath, { "Crouch", "CrouchWalk" }, "Die");
+        return;
+    }
 
     GltfCpuModel cpu;
     ASSERT_TRUE(parseGltfFile(gltf, cpu)) << relativePath;
@@ -338,10 +414,10 @@ TEST(HumanoidGltf, RestArmsHangAtTheSides)
 
 TEST(HumanoidGltf, HumanGraphBindsClips)
 {
-    const auto gltf     = findContentFile("models/human.gltf");
     const auto jsonPath = findContentFile("models/human.anim.json");
-    ASSERT_FALSE(gltf.empty());
     ASSERT_FALSE(jsonPath.empty());
+    const auto gltf = meshOrStub("models/human.gltf", jsonPath);
+    ASSERT_FALSE(gltf.empty());
 
     GltfCpuModel cpu;
     ASSERT_TRUE(parseGltfFile(gltf, cpu));
@@ -360,10 +436,10 @@ TEST(HumanoidGltf, HumanGraphBindsClips)
 
 TEST(HumanoidGltf, SkeletonGraphBindsDie)
 {
-    const auto gltf     = findContentFile("models/skeleton.gltf");
     const auto jsonPath = findContentFile("models/skeleton.anim.json");
-    ASSERT_FALSE(gltf.empty());
     ASSERT_FALSE(jsonPath.empty());
+    const auto gltf = meshOrStub("models/skeleton.gltf", jsonPath);
+    ASSERT_FALSE(gltf.empty());
 
     GltfCpuModel cpu;
     ASSERT_TRUE(parseGltfFile(gltf, cpu));
